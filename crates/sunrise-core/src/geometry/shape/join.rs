@@ -3,21 +3,27 @@ use crate::geometry::{Aabb, Axis, COLLISION_EPSILON, Vec3};
 
 const STACK_MERGE_CAP: usize = 64;
 
-/// A four-bit truth table, indexed as (first << 1) | second.
-/// True for two empty cells would describe an unbounded volume, which vanilla
-/// rejects for shape joins. Typed errors preserve that rejection here.
+/// Vanilla's `BooleanOp` as a 4-bit truth table indexed by `(first << 1) | second`; unbounded ops (`apply(false, false)`) fail on join.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeOp(u8);
 impl ShapeOp {
+    /// Neither shape's cells: an empty result.
     pub const FALSE: Self = Self(0);
+    /// Both shapes' cells: the intersection.
     pub const AND: Self = Self(8);
+    /// Either shape's cells: the union.
     pub const OR: Self = Self(14);
+    /// Exactly one shape's cells: the symmetric difference.
     pub const XOR: Self = Self(6);
+    /// The first shape's cells alone: the difference, first minus second.
     pub const ONLY_FIRST: Self = Self(4);
+    /// The second shape's cells alone: the difference, second minus first.
     pub const ONLY_SECOND: Self = Self(2);
+    /// Construct a `BooleanOp` from its four truth-table bits, `(first << 1) | second`.
     pub const fn from_truth_table(bits: u8) -> Self {
         Self(bits & 15)
     }
+    /// Evaluate the operation for a cell with occupancy `(first, second)`.
     pub const fn apply(self, first: bool, second: bool) -> bool {
         self.0 & (1 << ((first as u8) * 2 + second as u8)) != 0
     }

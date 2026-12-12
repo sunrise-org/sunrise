@@ -722,6 +722,8 @@ impl crate::game::ServerGame<'_> {
                     && let Some(b) = lp.common.lv.bodies.boats.get_mut(key)
                 {
                     b.previous = v;
+                    // teleportSetPosition: clearMovementThisTick.
+                    b.recorded_moves.clear();
                     let angles = rotation.map(|r| {
                         let [yaw, pitch] = teleport_angles([b.yaw, b.pitch], r);
                         (b.yaw, b.pitch, b.previous_yaw) = (yaw, pitch, yaw);
@@ -735,6 +737,8 @@ impl crate::game::ServerGame<'_> {
                     && let Some(c) = lp.common.lv.bodies.carts.get_mut(key)
                 {
                     c.previous = v;
+                    // teleportSetPosition: clearMovementThisTick.
+                    c.recorded_moves.clear();
                     let angles = rotation.map(|r| {
                         let [yaw, pitch] = teleport_angles([c.yaw, c.pitch], r);
                         (c.yaw, c.pitch, c.previous_yaw, c.previous_pitch) =

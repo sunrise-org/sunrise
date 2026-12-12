@@ -269,7 +269,7 @@ pub(in crate::game) struct ReturnOwner {
     pub width: f32,
 }
 
-/// `ThrownTrident.tick` on a server's client: flies on between the server's updates and returns by Loyalty; true when it is discarded.
+/// `ThrownTrident.tick` on a server's client: flies on between updates, emits crit streaks and returns by Loyalty; true when discarded.
 pub(in crate::game) fn remote_tick(
     t: &mut ThrownTrident,
     pose: &mut LivePose,
@@ -306,6 +306,23 @@ pub(in crate::game) fn remote_tick(
     }
     let original = *position;
     let movement = *velocity;
+    if t.critical {
+        for i in 0..4 {
+            let f = f64::from(i) / 4.0;
+            events.push((
+                original,
+                ArrowEvent::Particle {
+                    kind: ArrowParticle::Crit,
+                    position: Vec3::new(
+                        original.x + movement.x * f,
+                        original.y + movement.y * f,
+                        original.z + movement.z * f,
+                    ),
+                    velocity: Vec3::new(-movement.x, -movement.y + 0.2, -movement.z),
+                },
+            ));
+        }
+    }
     if t.was_touching_water {
         let drag = movement.scale(f64::from(WATER_INERTIA));
         for _ in 0..4 {
@@ -330,7 +347,11 @@ pub(in crate::game) fn remote_tick(
         t.turn_towards_movement(movement);
         let to = original.add_vector(movement);
         match w.clip(original, to) {
-            Some((at, _, _)) => t.stick_in_block(position, velocity, at, movement),
+            Some((at, _, _)) => {
+                t.stick_in_block(position, velocity, at, movement);
+                // AbstractArrow.onHitBlock: setCritArrow(false).
+                t.critical = false;
+            }
             None => *position = to,
         }
         t.finish_flight_motion(velocity);

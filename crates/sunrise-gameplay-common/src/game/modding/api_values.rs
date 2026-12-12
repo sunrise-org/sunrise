@@ -2357,6 +2357,16 @@ pub mod item_model_snapshot_tests {
             Err(StackReadError::UnknownItem)
         );
     }
+
+    /// Owned engine stacks with an unresolved item are refused before reaching `ItemResource`.
+    #[test]
+    fn owned_stack_conversion_refuses_an_unresolved_item() {
+        prepare_stack_boundary_tests();
+        assert_eq!(
+            EngineStack::new("example:unknown", 1).try_into_api(),
+            Err(StackReadError::UnknownItem)
+        );
+    }
 }
 
 impl TryIntoApi for sunrise_game_data::suggestion::Suggestion {

@@ -48,7 +48,7 @@ pub struct IntGameRuleKey(pub(crate) u32);
 pub struct FluidKey(pub(crate) u32);
 
 impl FluidKey {
-    /// Whether this fluid is in `tag` (`FluidState.is(TagKey)`), over `tags`'s current
+    /// Whether this fluid is in `tag` (`FluidState::is(TagKey)`), over `tags`'s current
     /// authoritative snapshot. An unknown tag is `Some(false)`; unavailable tags or mappings
     /// return `None`.
     pub fn is_in_tag(self, tags: &dyn Tags, tag: TagKey<FluidKey>) -> Option<bool> {
@@ -189,7 +189,7 @@ impl FluidState {
     pub fn is_source(self) -> bool {
         self.source
     }
-    /// Whether this state's fluid is in `tag` (`FluidState.is(TagKey)`), delegating through
+    /// Whether this state's fluid is in `tag` (`FluidState::is(TagKey)`), delegating through
     /// `self.fluid`. An unknown tag is `Some(false)`; unavailable tags or mappings return
     /// `None`.
     pub fn is_in_tag(self, tags: &dyn Tags, tag: TagKey<FluidKey>) -> Option<bool> {
@@ -1468,7 +1468,7 @@ pub enum ClipFluid {
     SourceOnly,
     /// `ANY`: stop at every non-empty fluid (`!FluidState.isEmpty`), including waterlogged blocks.
     Any,
-    /// `WATER`: stop at fluids in the `minecraft:water` fluid tag (`FluidState.is(FluidTags.WATER)`), including tagged mod fluids and waterlogged blocks.
+    /// `WATER`: stop at fluids in the `minecraft:water` fluid tag (`FluidState::is(FluidTags.WATER)`), including tagged mod fluids and waterlogged blocks.
     Water,
 }
 
@@ -2001,6 +2001,15 @@ pub trait LevelHost {
     ) -> Result<crate::AttachmentBatch, crate::PartStateError> {
         Err(crate::PartStateError::Stale)
     }
+    /// Validates `entity` against this level's identity and live block-entity generation without snapshotting attachments.
+    // hidden: typed BlockEntityPartState write holder validation.
+    #[doc(hidden)]
+    fn block_entity_part_holder(
+        &self,
+        _entity: crate::BlockEntityRef,
+    ) -> Result<crate::Holder, crate::PartStateError> {
+        Err(crate::PartStateError::Stale)
+    }
     /// Read this level's copy of a block entity's saved data without identity or position
     /// metadata. This never loads chunks or opens loot containers. A mod holder
     /// without declared inventory slots exposes saved `Items` as mod-owned NBT
@@ -2119,6 +2128,10 @@ pub trait LevelHost {
     /// available. `None` in a callback whose level view has no dimension: the friction and hit
     /// hooks have none.
     fn dimension(&self) -> Option<DimensionKey> {
+        None
+    }
+    /// Shared server game time (`Level.getGameTime`), or `None` in callbacks whose level view has no world time (friction and hit hooks).
+    fn game_time(&self) -> Option<i64> {
         None
     }
     /// `LevelReader.enabledFeatures`: the feature flags the world enables.

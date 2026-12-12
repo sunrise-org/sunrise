@@ -281,7 +281,7 @@ pub fn queue_block_effects(
     }
 }
 
-/// `LavaFluid.entityInside` and `WaterFluid.entityInside` at the fluid's
+/// `LavaFluid.entityInside` and `WaterFluid::entityInside` at the fluid's
 /// position in the walk. Lava shares its slots with a filled lava cauldron.
 pub fn queue_fluid_effects(
     effects: &mut mod_api::InsideEffects,
@@ -303,7 +303,7 @@ pub fn queue_fluid_effects(
 /// The collector a walk queues its per-step effects into. `advanceStep` is the only
 /// call the shared walk makes on it; the kind's own moments queue the effects.
 pub trait StepCollector {
-    /// `InsideBlockEffectApplier.StepBasedCollector.advanceStep`.
+    /// `InsideBlockEffectApplier.StepBasedCollector::advanceStep`.
     fn advance_step(&mut self, step: i32);
 }
 
@@ -652,7 +652,7 @@ impl MovementSweep {
             let delta = movement.to.subtract(movement.from);
             let to = match movement.original {
                 Some(original) if delta.length_squared() > 0.0 => {
-                    let axes = Axis::step_order(original);
+                    let axes = original.step_order();
                     let mut to = None;
                     while let Some(&axis) = axes.get(self.axis) {
                         self.axis += 1;

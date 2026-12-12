@@ -324,6 +324,21 @@ fn generic_entries_follow_real_server_tables_and_atomic_reload() {
                         })),
                         None
                     );
+                    let crafting =
+                        host(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:recipe_type", "minecraft:crafting")
+                            .expect("recipe_type resolves on live server host");
+                    assert_eq!(crafting.registry.as_str(), "minecraft:recipe_type");
+                    assert!(registry_lists(
+                        host(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp }),
+                        "minecraft:recipe_type",
+                        "minecraft:crafting"
+                    ));
+                    assert_eq!(
+                        host(&sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                            .registry_entry("minecraft:recipe_type", "minecraft:no_such_type"),
+                        None
+                    );
                     for (registry, entry) in [
                         ("minecraft:damage_type", "minecraft:fall"),
                         ("minecraft:villager_type", "minecraft:plains"),

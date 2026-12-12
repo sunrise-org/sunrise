@@ -626,6 +626,7 @@ impl ServerGame<'_> {
                 None,
                 None,
                 Some(super::commands::Target::Mob(mob)),
+                0.0,
             )
             .unwrap_or_default();
         self.piglin_throw_items(lp, key, items);

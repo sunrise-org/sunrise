@@ -15,6 +15,9 @@ mod fluid_passage_tests;
 #[cfg(test)]
 #[path = "modding/native_block_metadata_reads_tests.rs"]
 mod native_block_metadata_reads_tests;
+#[cfg(test)]
+#[path = "modding/native_brush_tests.rs"]
+mod native_brush_tests;
 #[path = "modding/native_chunk_requests.rs"]
 pub(in crate::game) mod native_chunk_requests;
 #[cfg(test)]
@@ -1132,6 +1135,13 @@ pub struct ServerState {
     pub(in crate::game) profile: crate::game::server_side::profile_capture_server::ServerProfile,
     /// Contact hurts a vehicle tick queued; applied once its copy is stored.
     pub(in crate::game) vehicle_contact_hurts: Vec<crate::game::entity_server::ContactHurt>,
+    /// The buffers a vehicle's block walk reuses from one pass to the next.
+    pub(in crate::game) vehicle_walk:
+        std::cell::Cell<crate::game::entity_server::VehicleWalkBuffers>,
+    /// The minecart a block hurt took out of the level in the middle of its tick (`ServerGame::hurt_ticked_cart`), for the rest of that tick.
+    pub(in crate::game) broken_cart: Option<crate::game::entity_server::BrokenCart>,
+    /// While a ticked minecart's block hurts run on its stored row (`ServerGame::hurt_ticked_cart`): its id, and whether a hurt broke it and its row stays listed, removed, for the rest of its tick.
+    pub(in crate::game) hurt_cart: Option<(u32, bool)>,
     /// The registries native mods registered data map types for, as of the
     /// server tables' last build: what `data_maps_updated` fires for.
     pub(in crate::game::server_side) data_map_registries: Vec<String>,
@@ -1757,6 +1767,9 @@ impl ServerState {
             profile,
             structure_spawns,
             vehicle_contact_hurts: Vec::new(),
+            vehicle_walk: std::cell::Cell::default(),
+            broken_cart: None,
+            hurt_cart: None,
             data_map_registries: Vec::new(),
             open_container_slots: None,
             world_adopted: false,

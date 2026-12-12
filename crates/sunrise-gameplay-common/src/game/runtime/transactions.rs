@@ -15,7 +15,7 @@ use sunrise_level::{
     effects::EffectInstance,
     world::{BlockEntityExtras, ModifiedChunks, World},
 };
-use sunrise_mod_runtime::attachments::{AttachmentQueryScopes, Attachments};
+use sunrise_mod_runtime::attachments::{AttachmentQueryScopes, Attachments, Holder};
 use sunrise_sim::{
     living_attributes::ModifierChanges,
     menu::QuickCraftDrag,
@@ -226,7 +226,7 @@ pub struct OpenTransactions {
     pub(in crate::game) tag: Option<Box<u8>>,
     pub(in crate::game) next_frame: u64,
     /// Live scratch rows; the frame opening a loan owns its ID.
-    pub scratch: HashMap<u64, scratch::Scratch>,
+    pub scratch: FxHashMap<u64, scratch::Scratch>, // LOOKUP
     pub closing: Option<TransactionLifecycle>,
     /// Implicit container notices waiting for this quick move's source settlement.
     pub quick_move_notices: Option<Vec<QuickMoveNotice>>,
@@ -517,6 +517,63 @@ impl OpenTransactions {
                 contents_watches: loan.contents_watches.snapshot(loan.identity),
             });
         }
+    }
+
+    /// Keeps a world-resident holder's attachments and chunk dirty mark in the open transaction.
+    pub fn journal_world_attachments(
+        &mut self,
+        key: LevelKey,
+        world: &World,
+        hoppers: &HashMap<Pos, HopperState>,
+        holder: Holder,
+    ) {
+        if matches!(holder, Holder::BlockEntity(_)) {
+            self.writes = self.writes.wrapping_add(1);
+        }
+        let Some(journal) = self.level_mut(key) else {
+            return;
+        };
+        journal
+            .level_save_gate
+            .get_or_insert_with(SaveGateLease::enter);
+        let chunk = match holder {
+            Holder::BlockEntity([x, _, z]) => Some((x >> 4, z >> 4)),
+            Holder::Chunk(chunk) => Some((chunk[0], chunk[1])),
+            _ => None,
+        };
+        if let Some(chunk) = chunk {
+            journal
+                .chunk_marks
+                .entry(chunk)
+                .or_insert_with(|| world.modified.mark(chunk));
+        }
+        if let Holder::BlockEntity([x, y, z]) = holder {
+            let pos = (x, y, z);
+            journal
+                .block_entities
+                .entry(pos)
+                .or_insert_with(|| Kept::capture(world, hoppers, pos));
+            return;
+        }
+        if !matches!(holder, Holder::Chunk(_) | Holder::Level)
+            || journal.attachments.contains_key(&holder)
+        {
+            return;
+        }
+        let Ok(existing) = super::mod_api_host::world_attachment_ref(world, holder) else {
+            return;
+        };
+        let kept = match existing {
+            Some(map) => KeptAttachments {
+                contents: map.clone(),
+                indexed: map.has_index_binding(),
+            },
+            None => KeptAttachments {
+                contents: Attachments::default(),
+                indexed: false,
+            },
+        };
+        journal.attachments.insert(holder, kept);
     }
 
     pub fn mark_scoped_menu_write(

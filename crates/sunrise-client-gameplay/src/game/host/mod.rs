@@ -11,6 +11,10 @@ impl Host for crate::game::client_side::ClientAtRef<'_, '_> {
     fn backend(&self) -> Option<BackendRef<'_>> {
         Some(BackendRef::of(self))
     }
+    fn is_client_side(&self) -> bool {
+        // This game is the client's: it renders and never simulates a world.
+        true
+    }
 }
 
 #[cfg(feature = "client")]

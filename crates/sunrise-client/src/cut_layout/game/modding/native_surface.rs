@@ -175,7 +175,7 @@ mod tests {
                         player.velocity = Vec3::new(0.2, 0.0, 0.0);
                         let meta = game.side_game_side_meta(&lp.common, &lp.pl);
                         let session_lock = meta.session_lock;
-                        let side = game_side!(lp.common;
+                        let side = game_side!(lp;
                             game.common,
                             meta,
                             game.common.level.enabled_features.as_arc(),
@@ -633,8 +633,7 @@ mod tests {
                     Ok(true)
                 );
                 let facts = game.res.facts();
-                let side =
-                    game_side!(lp2.common; game, game.side_game_side_meta(&lp2.common, &lp2.pl));
+                let side = game_side!(lp2; game, game.side_game_side_meta(&lp2.common, &lp2.pl));
                 let view = FrictionLevel {
                     world: &lp2.common.lv.world,
                     registry,
@@ -683,8 +682,7 @@ mod tests {
                     (3, 64, 3),
                     sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
                 );
-                let side =
-                    game_side!(lp2.common; game, game.side_game_side_meta(&lp2.common, &lp2.pl));
+                let side = game_side!(lp2; game, game.side_game_side_meta(&lp2.common, &lp2.pl));
                 let coefficient = |_: sunrise_world::registry::BlockStateId| None;
                 let view = FrictionView(
                     FrictionLevel {

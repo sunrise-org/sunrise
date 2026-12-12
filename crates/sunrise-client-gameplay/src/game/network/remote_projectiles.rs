@@ -381,7 +381,7 @@ impl crate::game::ClientGame<'_> {
         self.arrow_makeparticle(at, color, 20);
     }
 
-    /// `handleAddEntity` for these types; false when `kind` isn't one.
+    /// Clears any prior projectile under `packet.id` and spawns the new remote projectile.
     pub fn spawn_remote_projectile(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -501,8 +501,8 @@ impl crate::game::ClientGame<'_> {
         let Some(key) = key else {
             return;
         };
-        // Fireball.DATA_ITEM_STACK: the item a fireball is drawn as; ThrowableItemProjectile.DATA_ITEM_STACK: the potion it is.
-        if let Some(stack) = values.iter().find_map(|(index, _, value)| match value {
+        // Fireball / ThrowableItemProjectile DATA_ITEM_STACK; wire None is an explicit empty stack.
+        if let Some(wire) = values.iter().find_map(|(index, _, value)| match value {
             Value::Item(stack)
                 if *index == ThrowableItemProjectileC::DATA_ITEM_STACK.index()
                     || *index == FireballC::DATA_ITEM_STACK.index() =>
@@ -510,15 +510,15 @@ impl crate::game::ClientGame<'_> {
                 Some(stack)
             }
             _ => None,
-        }) && let Some(stack) = self.to_stack(stack)
-        {
+        }) && let Some(stack) = match wire {
+            None => Some(ItemStack::new("minecraft:air", 0)),
+            Some(_) => self.to_stack(wire),
+        } {
             let projectiles = &mut lp.common.lv.bodies.projectiles;
-            if let Some(p) = projectiles.get_mut(key).filter(|p| {
-                matches!(
-                    p.kind,
-                    ProjectileKind::Potion(..) | ProjectileKind::ExperienceBottle
-                )
-            }) {
+            if let Some(p) = projectiles
+                .get_mut(key)
+                .filter(|p| matches!(p.kind, ProjectileKind::Potion(..)))
+            {
                 p.set_thrown_item(Some(stack));
             } else {
                 remote_projectile_item(projectiles, key, stack);
@@ -566,12 +566,13 @@ impl crate::game::ClientGame<'_> {
                     _ => {}
                 }
             } else if let Some(t) = bodies.tridents.get_mut(key) {
-                // AbstractArrow.ID_FLAGS (no physics) and IN_GROUND, and ThrownTrident.ID_LOYALTY.
+                // AbstractArrow.ID_FLAGS, IN_GROUND, and ThrownTrident.ID_LOYALTY.
                 match value {
                     Value::Bool(no_gravity) if *index == EntityC::DATA_NO_GRAVITY.index() => {
                         t.no_gravity = *no_gravity;
                     }
                     Value::Byte(flags) if *index == AbstractArrowC::ID_FLAGS.index() => {
+                        t.critical = flags & 1 != 0;
                         t.no_physics = flags & 2 != 0;
                     }
                     Value::Bool(in_ground) if *index == AbstractArrowC::IN_GROUND.index() => {
@@ -1893,7 +1894,7 @@ pub(in crate::game) mod tests {
             Some(("minecraft:diamond", 1)),
             "one of it, as `setItem` keeps"
         );
-        // An empty stack restores the fire charge, and a snowball is no `Fireball`: it has no item to set.
+        // The default fire charge goes back when the server sends an empty stack.
         remote_projectile_item(&mut column, key(13), ItemStack::new("minecraft:air", 1));
         assert_eq!(
             column
@@ -1904,8 +1905,26 @@ pub(in crate::game) mod tests {
                 .map(|i| (&*i.item, i.count)),
             Some(("minecraft:fire_charge", 1))
         );
-        remote_projectile_item(&mut column, key(14), ItemStack::new("minecraft:diamond", 1));
+        // A snowball is no `Fireball`, but a `ThrowableItemProjectile` with its own item (#6916).
+        remote_projectile_item(&mut column, key(14), ItemStack::new("minecraft:diamond", 4));
         assert_eq!(column.get(key(14)).unwrap().item, None);
+        assert_eq!(
+            column.get(key(14)).unwrap().drawn_item(),
+            Some(ItemStack::new("minecraft:diamond", 1))
+        );
+        remote_projectile_item(&mut column, key(14), ItemStack::new("minecraft:air", 0));
+        assert_eq!(column.get(key(14)).unwrap().drawn_item(), None);
+        assert_eq!(column.get(key(14)).unwrap().item_sprite(), None);
+        remote_projectile_item(
+            &mut column,
+            key(14),
+            ItemStack::new("minecraft:snowball", 1),
+        );
+        assert_eq!(column.get(key(14)).unwrap().drawn_item(), None);
+        assert_eq!(
+            column.get(key(14)).unwrap().item_sprite(),
+            Some("item/snowball")
+        );
     }
 }
 

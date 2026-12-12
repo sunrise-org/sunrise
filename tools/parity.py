@@ -713,13 +713,16 @@ def libtest_packages(commands):
     return packages
 
 
+NO_DEP_INFO_SAID = set()  # (package, deps folder) whose missing dep-info was said, once per run
+
+
 def libtest_crates(packages):
     """The workspace crates a lib test run of packages compiles, and the dep-info files rustc wrote for them. Cargo
     runs the test binary itself, out of the trace's sight, and a crate's dep-info (`deps/<crate>-*.d`) names that
     crate's own files only, so this is conservative: the packages, the crate folder each one's `[lib] path` points
     into (sunrise-client-lib's sources sit in sunrise-client's), the crates whose Rust sources their dep-info names,
     and every workspace crate they link (path dependencies, transitively). A package with no dep-info is said out
-    loud: its sources then come from its manifest alone."""
+    loud, once a run: its sources then come from its manifest alone."""
     infos, named = [], set(packages)
     for package in packages:
         manifest = ROOT / "crates" / package / "Cargo.toml"
@@ -727,7 +730,8 @@ def libtest_crates(packages):
         if lib and inside(manifest.parent / lib, ROOT / "crates"):
             named.add(parity_reach.crate_of((manifest.parent / lib).resolve().relative_to(ROOT).as_posix()))
         found = sorted((TARGET / "debug" / "deps").glob(f"{package.replace('-', '_')}-*.d"))
-        if not found:
+        if not found and (package, TARGET) not in NO_DEP_INFO_SAID:
+            NO_DEP_INFO_SAID.add((package, TARGET))
             print(f"warning: no dep-info for {package}'s lib tests under {TARGET / 'debug' / 'deps'}: "
                   "its crates come from its manifest alone", file=sys.stderr, flush=True)
         for info in found:
@@ -1001,8 +1005,8 @@ def publish(name, record):
     """Share a pass, so any worktree with the same inputs can reuse it."""
     if record["status"] != "pass" or "key" not in record:
         return
-    fields = ("record_version", "dependencies", "artifacts", "libtest_crates", "fixture_record_version", "fixture_runs",
-              "fixture_ownership")
+    fields = ("record_version", "dependencies", "artifacts", "libtest_crates", "libtest_inputs",
+              "fixture_record_version", "fixture_runs", "fixture_ownership")
     for path, data in ((SHARED / "passes" / name / f"{record['key']}.json", record),
                        (SHARED / "dependencies" / f"{name}.json", {k: record[k] for k in fields if k in record})):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1066,9 +1070,19 @@ def outcome(name, script, passed, elapsed, trace_path, hasher=None):
     if trace:
         record["record_version"] = RECORD_VERSION
         record["dependencies"], record["artifacts"] = dependencies(trace, harness_settings(script).get("PARITY_RUST_SCOPE"))
-        crates = sorted(libtest_crates(libtest_packages(trace["commands"]))[0])
+        crates, infos = libtest_crates(libtest_packages(trace["commands"]))
         if crates:
-            record["libtest_crates"] = crates
+            record["libtest_crates"] = sorted(crates)
+            # Resolve relative dep-info paths against ROOT so callers outside the checkout record them too.
+            inputs = set()
+            for path in infos:
+                if str(path).endswith(".rs"):
+                    continue
+                resolved = Path(path) if os.path.isabs(path) else ROOT / path
+                if inside(resolved, ROOT) and not inside(resolved, LOCAL) and not inside(resolved, ROOT / "target") \
+                        and resolved.is_file():
+                    inputs.add(resolved.resolve().relative_to(ROOT).as_posix())
+            record["libtest_inputs"] = sorted(inputs)
         if source_layout(ROOT) != "legacy":
             record["fixture_record_version"] = FIXTURE_RECORD_VERSION
             record["fixture_runs"] = fixture_runs(trace["commands"])
@@ -1872,7 +1886,11 @@ def affected_harnesses(found, records, changed, reach=True, base=None):
         if graph is None or any(not path.startswith("crates/") for path in hit):
             affected.add(name)  # no narrowing, or a file narrowing always keeps (tools/, Java oracles)
             continue
-        if any(parity_reach.crate_of(path) in record.get("libtest_crates", ()) for path in hit):
+        libtest_crates = record.get("libtest_crates", ())
+        libtest_inputs = record.get("libtest_inputs")
+        if any(parity_reach.crate_of(path) in libtest_crates
+               or (path in libtest_inputs if libtest_inputs is not None else bool(libtest_crates) and not path.endswith(".rs"))
+               for path in hit):
             affected.add(name)  # a lib test compiles its crates whole: narrowing from a probe would drop them
             continue
         if not over and time.monotonic() - started > budget:

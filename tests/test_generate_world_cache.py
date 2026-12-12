@@ -84,7 +84,7 @@ class GenerateWorldCacheTests(unittest.TestCase):
         second.write_bytes(b'second')
 
         def key(*jars):
-            return locator._world_cache_key(['java', '-cp', os.pathsep.join(map(str, jars)), 'net.minecraft.server.Main'])
+            return locator._world_cache_key(['java', '-cp', os.pathsep.join(map(str, jars)), 'net.minecraft.server.Main'], None)
 
         self.assertEqual(key(first, second), key(first, second))
         self.assertNotEqual(key(first, second), key(second, first))

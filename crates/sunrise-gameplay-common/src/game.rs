@@ -121,7 +121,7 @@ macro_rules! game_side {
     ($lp:expr; $s:expr, $meta:expr) => {{
         let meta: $crate::game::native_surface::SideMeta<'_> = $meta;
         let session_lock = meta.session_lock;
-        $crate::game_side!($lp;
+        $crate::game_side!($lp.common;
             $s,
             meta,
             $crate::game::side_ops::tables::SideOps::side_level_features(
@@ -135,13 +135,24 @@ macro_rules! game_side {
                 )
             } else {
                 session_lock.then(|| $s.res.items())
-            }
+            },
+            $crate::game::Side::streaming_state($crate::game::SideGame::side_state($s), &$lp)
+                .biome_zoom;
+            $lp.common.lv.dim()
         )
     }};
     ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr) => {
-        $crate::game_side!($lp; $s, $meta, $features, $tags; $lp.lv.dim())
+        $crate::game_side!(
+            $lp.common;
+            $s,
+            $meta,
+            $features,
+            $tags,
+            sunrise_core::biome::BiomeZoom::new(0);
+            $lp.common.lv.dim()
+        )
     };
-    ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr; $dim:expr) => {{
+    ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr, $biome_zoom:expr; $dim:expr) => {{
         let meta: $crate::game::native_surface::SideMeta<'_> = $meta;
         $crate::game::native_surface::GameSide {
             dim: $dim,
@@ -150,6 +161,7 @@ macro_rules! game_side {
             facts: $s.res.facts(),
             tables: $crate::game::native_block_tables::BlockTables::new(&$s.res, &$s.pack),
             biomes: $crate::world_biomes!($s),
+            biome_zoom: $biome_zoom,
             behaviours: $s.res.behaviours(),
             features: $features,
             items: $s.res.items(),
@@ -977,6 +989,7 @@ pub struct GameLevel<'w> {
     pub cake_requested: std::cell::Cell<bool>,
     pub cake_answer: Option<bool>,
     pub api_level: Option<mod_api::LevelRef>,
+    pub level_key: transactions::LevelKey,
     pub part_state_index: Option<
         &'w std::sync::Arc<
             std::sync::Mutex<
@@ -984,7 +997,7 @@ pub struct GameLevel<'w> {
             >,
         >,
     >,
-    pub attachment_query_scopes: &'w sunrise_mod_runtime::attachments::AttachmentQueryScopes,
+    pub transactions: &'w mut transactions::OpenTransactions,
     pub attachment_decode_context: sunrise_mod_runtime::attachments::SharedCodecContext,
     pub positions: piston_carry_common::PositionState<'w>,
     pub border: &'w sunrise_core::geometry::border::BorderGeometry,
@@ -1003,7 +1016,7 @@ pub struct GameLevel<'w> {
     pub environment: &'w Environment,
     pub raining: bool,
     pub thundering: bool,
-    /// `Level.getGameTime`, from this game's `LevelData`.
+    /// `Level::getGameTime`, from this game's `LevelData`.
     pub game_time: i64,
     pub day_time: i64,
     /// Block states a sculk listener watches (`LevelData.sculk_watched`); every block write records against it.
@@ -1442,6 +1455,7 @@ pub struct WorldTables {
 
 pub struct PreparedParts {
     block_states: Arc<api_values::block_state::Index>,
+    block_tags: Option<Arc<native_worldgen_parts::BlockTagTables>>,
     parts: Option<mod_api::Parts>,
     cauldrons: Arc<cauldron_interactions::Table>,
 }
@@ -4053,7 +4067,7 @@ pub fn outline_stop(
         inside: false,
     })
 }
-/// `VoxelShape.clip` of a fluid source's shape for a ray that starts in the
+/// `VoxelShape::clip` of a fluid source's shape for a ray that starts in the
 /// source's own block `cell`: the face and point it hits, in `pick_fluid`'s
 /// `Hit` terms. `FlowingFluid.getShape` is the whole block under the same
 /// fluid and `getOwnHeight` (8/9) tall otherwise. A start inside the shape
@@ -4449,6 +4463,7 @@ use self::item_abilities::ItemAbilitiesGameExt1 as _;
 use self::transactions::entities::EntityRemovalGameExt as _;
 
 pub trait GameGameExt3<'__sg>: crate::game::SideGame<'__sg> {
+    /// Whether a known-present resident row in `dimension` is not hidden by a removal mark or pending removal.
     fn resident_source_target_visible(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,

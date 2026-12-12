@@ -2323,7 +2323,7 @@ impl crate::game::ServerGame<'_> {
         Ok(true)
     }
 
-    /// `BlockState.CODEC`: a block name or `{id, properties}` (or legacy `{Name, Properties}`).
+    /// `BlockState.CODEC`: a block name, or `{id, properties}` with each property read alone.
     pub fn state_from_nbt(&self, tag: &Tag) -> Option<BlockStateId> {
         entity_nbt::state_from_nbt(self.common.pack.assets.registry, tag)
     }

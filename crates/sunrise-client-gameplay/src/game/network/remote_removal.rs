@@ -3,6 +3,7 @@
 use super::replicas::{DetachedCamera, OwnedPose, replica_kind_name};
 use crate::game::ClientGame;
 use mod_api::EntityId;
+use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::entity_leave_level::GameHooks as _;
 use sunrise_sim::store::{
     base::RemovalReason, classes_generated::kind_spec, key::EntityKey, occupant::ClientOccupant,
@@ -130,9 +131,27 @@ impl ClientGame<'_> {
         self.detach_camera_if_matching(lp, |cam_id| removed.contains(&(cam_id as u32)));
         let notify_leave = mod_api::__private::listened(mod_api::HookId::EntityLeaveLevel);
         let mut left: Vec<(u32, String)> = Vec::new();
-        // Snapshot before removing passenger keys: a removed passenger can
-        // precede its vehicle, whose other seat state still needs clearing.
+        let mut removed_holders: Vec<u32> = Vec::new();
+        let mut removed_knots: Vec<[i32; 3]> = Vec::new();
         for &id in ids {
+            self.entity_section_forget(lp, id as u32);
+            if let Some(knot) = self
+                .client
+                .replicas
+                .key_by_wire_i32(id)
+                .and_then(|key| lp.common.lv.bodies.knots.get(key))
+            {
+                removed_knots.push(knot.fence);
+            }
+            let was_present = self.client.replicas.key_by_wire_i32(id).is_some()
+                || self
+                    .client
+                    .remote
+                    .as_ref()
+                    .is_some_and(|r| r.level_entity_uuids.contains_key(&id));
+            if was_present {
+                removed_holders.push(id as u32);
+            }
             self.detach_remote_tracking_entity(lp, id);
             self.client.audio.0.remove_sound_entity(id as u32);
             // Entity.setRemoved detaches every passenger, even when no empty
@@ -162,6 +181,28 @@ impl ClientGame<'_> {
                 r.synced_attributes.remove(&id);
             }
             self.retire_replica(lp, id);
+        }
+        if !removed_holders.is_empty() || !removed_knots.is_empty() {
+            use sunrise_sim::mobs::leash::Holder;
+            let bodies = &mut lp.common.lv.bodies;
+            let (mobs, boats, knots) = (&mut bodies.mobs, &mut bodies.boats, &bodies.knots);
+            let evicted = |holder: &Holder| match holder {
+                Holder::Mob(id) | Holder::Boat(id) => removed_holders.contains(id),
+                Holder::Knot(block) => {
+                    removed_knots.contains(block) && !knots.iter().any(|(_, k)| k.fence == *block)
+                }
+                Holder::Player => false,
+            };
+            for (_, mob) in mobs.iter_mut() {
+                if mob.extra.leash.as_ref().is_some_and(evicted) {
+                    mob.extra.leash = None;
+                }
+            }
+            for (_, boat) in boats.iter_mut() {
+                if boat.leash.as_ref().is_some_and(evicted) {
+                    boat.leash = None;
+                }
+            }
         }
         if !left.is_empty()
             && let Some(dimension) = self

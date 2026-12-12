@@ -117,7 +117,7 @@ pub(crate) mod tests {
                             let meta =
                                 sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt::side_game_side_meta(game, &lp2.common, &lp2.pl);
                             let session_lock = meta.session_lock;
-                            let side = game_side!(lp2.common;
+                            let side = game_side!(lp2;
                                 game.common,
                                 meta,
                                 game.common.level.enabled_features.as_arc(),

@@ -837,9 +837,14 @@ impl crate::game::ServerGame<'_> {
         } else {
             false
         };
-        let rabbit_variant =
-            self.common
-                .bred_rabbit_variant(&mut lp.common, p_key, &p, &p_base, q.as_ref());
+        let rabbit_variant = self.common.bred_rabbit_variant(
+            &mut lp.common,
+            lp.lv.streaming.biome_zoom,
+            p_key,
+            &p,
+            &p_base,
+            q.as_ref(),
+        );
         let axolotl = if p.species() == Species::Axolotl {
             let other = q.as_ref().map_or(p.extra.variant, |q| q.extra.variant);
             lp.common.lv.bodies.mobs.get_mut(p_key).map(|m| {
@@ -1519,6 +1524,7 @@ impl crate::game::ServerGame<'_> {
                 origin,
                 None,
                 Some(super::commands::Target::Mob(mob)),
+                0.0,
             )
             .unwrap_or_default();
         let dropped = !stacks.is_empty();
@@ -3080,7 +3086,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 MobEvent::DropGift { table, at } => {
                     let stacks = self
-                        .roll_table_at(lp, table, Some(at), None, None)
+                        .roll_table_at(lp, table, Some(at), None, None, 0.0)
                         .unwrap_or_default();
                     for stack in stacks {
                         // The ItemEntity constructor's motion, from the
@@ -4179,14 +4185,15 @@ impl crate::game::ServerGame<'_> {
             .items()
             .get(&item)
             .is_some_and(|i| i.max_damage > 0);
-        // Wolf.mobInteract: the owner's #wolf_collar_dyes item only ever dyes the
-        // collar; one of the colour the collar already has does nothing.
-        let wolf_collar_dye = self
-            .common
-            .res
-            .items()
+        // Wolf.mobInteract / Cat.mobInteract read active collar-dye tags and stack effective dye.
+        let items = world_items!(self);
+        let wolf_collar_dye = items
             .item_tags
             .get("minecraft:wolf_collar_dyes")
+            .is_some_and(|t| t.contains(&*item));
+        let cat_collar_dye = items
+            .item_tags
+            .get("minecraft:cat_collar_dyes")
             .is_some_and(|t| t.contains(&*item));
         let parrot_poisonous = self
             .common
@@ -4258,18 +4265,11 @@ impl crate::game::ServerGame<'_> {
         // `Sheep.shear` adds a spread on top of the ItemEntity's own motion.
         let mut wool = false;
         let is_food = m.kind.food.contains(&item);
-        let dye_colour = self
-            .common
-            .res
-            .items()
-            .get(&item)
-            .and_then(|i| i.dye.as_deref())
-            .and_then(|dye| {
-                sunrise_level::dyes::DYE_NAMES
-                    .iter()
-                    .position(|d| *d == dye)
-            })
-            .map(|c| c as u8);
+        let collar_dye = held
+            .as_ref()
+            .and_then(|stack| world_recipes!(self).effective_dye(stack))
+            .map(|c| c as u8)
+            .filter(|&c| c != m.extra.color);
         let baby_turtle = species == Species::Turtle && m.is_baby();
         // MushroomCow.getEffectsFromItemStack: the item's block supplies them.
         let stew_effects = (species == Species::Mooshroom && m.extra.variant == 1 && !m.is_baby())
@@ -4357,6 +4357,7 @@ impl crate::game::ServerGame<'_> {
                         Some(feet),
                         held.as_ref(),
                         Some(super::commands::Target::Mob(mob.0)),
+                        0.0,
                     )
                     .unwrap_or_default();
                 wool = true;
@@ -4399,11 +4400,24 @@ impl crate::game::ServerGame<'_> {
                 );
                 consume = true;
             }
+            // Wolf.mobInteract: #wolf_collar_dyes dyes with a differing effective dye or falls through to super.
+            Species::Wolf
+                if m.extra.tame
+                    && m.extra.owner == Some(acting)
+                    && wolf_collar_dye
+                    && collar_dye.is_some() =>
+            {
+                if let Some(c) = collar_dye {
+                    m.extra.color = c;
+                }
+                consume = true;
+            }
             // Wolf.mobInteract: the owner puts wolf armor on a tamed adult.
             Species::Wolf
                 if item == "minecraft:wolf_armor"
                     && m.extra.tame
                     && m.extra.owner == Some(acting)
+                    && !wolf_collar_dye
                     && m.extra.body_id().is_none()
                     && !m.is_baby() =>
             {
@@ -4421,6 +4435,7 @@ impl crate::game::ServerGame<'_> {
                 if item == "minecraft:armadillo_scute"
                     && m.extra.tame
                     && m.extra.owner == Some(acting)
+                    && !wolf_collar_dye
                     && m.extra.sitting
                     && m.extra.body_id().is_some()
                     && m.extra.body_damage() > 0 =>
@@ -4433,16 +4448,6 @@ impl crate::game::ServerGame<'_> {
                     .set_body_damage(m.extra.body_damage() - (max_damage as f32 * 0.125) as i32);
                 consume = true;
                 eat = Some((Cow::Borrowed("item.wolf_armor.repair"), 1.0, 1.0));
-            }
-            Species::Wolf
-                if m.extra.tame
-                    && m.extra.owner == Some(acting)
-                    && dye_colour.is_some_and(|c| c != m.extra.color) =>
-            {
-                if let Some(c) = dye_colour {
-                    m.extra.color = c;
-                }
-                consume = true;
             }
             // Wolf.mobInteract: Animal.mobInteract first breeds an adult or
             // grows a baby with the food; only when it did not does the owner
@@ -4479,13 +4484,14 @@ impl crate::game::ServerGame<'_> {
                 self.after_taming_roll(lp, key, tamed);
                 self.mark_mob_chunk(lp, key);
             }
-            // Cat.mobInteract: dye, heal or sit when tame; fish may tame a wild one.
+            // Cat.mobInteract: #cat_collar_dyes dyes with a differing effective dye or skips healing to super/sit.
             Species::Cat
                 if m.extra.tame
                     && m.extra.owner == Some(acting)
-                    && dye_colour.is_some_and(|c| c != m.extra.color) =>
+                    && cat_collar_dye
+                    && collar_dye.is_some() =>
             {
-                if let Some(c) = dye_colour {
+                if let Some(c) = collar_dye {
                     m.extra.color = c;
                 }
                 m.persistent = true;
@@ -4494,6 +4500,7 @@ impl crate::game::ServerGame<'_> {
             Species::Cat
                 if m.extra.tame
                     && m.extra.owner == Some(acting)
+                    && !cat_collar_dye
                     && is_food
                     && synced.health() < m.attrs.max_health =>
             {
@@ -6769,7 +6776,7 @@ impl crate::game::ServerGame<'_> {
         let velocity = self.known_player_movement(lp);
         let start = Vec3::new(eye[0], eye[1] - 0.1, eye[2]);
         let mut proj = Projectile::new(kind.clone(), start, Some(Who::Player));
-        proj.set_egg_item(stack);
+        proj.set_thrown_item(Some(stack.clone()));
         let mut random = sunrise_level::random_source::fresh_entity_random();
         let mut thrown = Vec3::ZERO;
         proj.shoot_from_rotation(

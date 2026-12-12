@@ -22,7 +22,7 @@ use sunrise_sim::store::occupant::ClientOccupant;
 use sunrise_world::entity_move::MoverType;
 
 impl crate::game::ClientGame<'_> {
-    fn client_walk_entity(&self, id: u32) -> Option<EntityKey> {
+    pub(in crate::game::client_side) fn client_walk_entity(&self, id: u32) -> Option<EntityKey> {
         self.client.replicas.key_by_wire(EntityId::new(id)?)
     }
 

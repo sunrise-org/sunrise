@@ -1228,6 +1228,338 @@ mod tests {
             })
         });
     }
+
+    /// #7509: a killed non-living entity is invisible immediately and restored only on transaction abort.
+    #[test]
+    #[ignore = "daily"]
+    fn a_killed_non_living_entity_is_not_visible_until_an_abort_restores_it() {
+        use super::super::native_entity_refs::tests::{
+            bind_local_player, prepare_entity_ticking_neighborhood, with_game_at,
+        };
+        use super::super::native_guest_turn_tests::{with_guest_body, with_guests_at};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, AtomicU32, Ordering},
+        };
+        use sunrise_core::prepared_test_support::{SERVER_INPUTS, WORLDGEN_INPUTS};
+        use sunrise_gameplay_common::game::GameGameExt3 as _;
+        use sunrise_gameplay_common::game::boats_common::Boat;
+        use sunrise_gameplay_common::game::commands_common::Target;
+        use sunrise_items::items::ItemStack;
+        use sunrise_protocol::{buf::Reader, ids::play::clientbound::TAKE_ITEM_ENTITY};
+        use sunrise_sim::{
+            entities::ExperienceOrb,
+            lan::{Out, PlayerSender},
+            motion::PlayerMotion,
+        };
+
+        let root = crate::prepared_test_root::prepared_root(&[SERVER_INPUTS, WORLDGEN_INPUTS]);
+        let with_prepared_resident_game =
+            |test: Box<dyn FnOnce(&mut crate::game::ServerGame<'_>)>| {
+                with_game_at(root.clone(), |game| {
+                    game.with_turn(|game, lp| {
+                        prepare_entity_ticking_neighborhood(
+                            game,
+                            lp,
+                            sunrise_core::position::ChunkPos::new(0, 0),
+                        );
+                    });
+                    test(game);
+                });
+            };
+
+        struct KillOrbOnXpChange {
+            orb_id: Arc<AtomicU32>,
+            killed: Arc<AtomicBool>,
+        }
+        #[mod_api::__subscriptions]
+        impl mod_api::Hooks for KillOrbOnXpChange {
+            fn player_xp_change(
+                &self,
+                host: &mut dyn mod_api::ServerHost,
+                _: &mut mod_api::PlayerXpChangeEvent<'_>,
+            ) -> mod_api::Flow {
+                let id = self.orb_id.load(Ordering::Relaxed);
+                let killed = host
+                    .entity(id)
+                    .expect("orb handle live during xp callback")
+                    .kill(host);
+                assert_eq!(killed, Ok(true));
+                self.killed.store(true, Ordering::Relaxed);
+                mod_api::Flow::Continue
+            }
+        }
+
+        // 1. Killing the orb inside `player_xp_change` makes `host_take_orb` return `false`.
+        let callback_orb_id = Arc::new(AtomicU32::new(0));
+        let callback_killed = Arc::new(AtomicBool::new(false));
+        let mods = vec![mod_api::ModEntry::new(
+            "kill-orb-on-xp",
+            Box::new(KillOrbOnXpChange {
+                orb_id: Arc::clone(&callback_orb_id),
+                killed: Arc::clone(&callback_killed),
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(mods, || {
+            with_prepared_resident_game(Box::new(|game| {
+                game.with_turn(|game, lp| {
+                    let at = Vec3::new(0.5, 70.0, 0.5);
+                    let console_body = Box::new(PlayerMotion::new(game.motion, at));
+                    game.with_console_body(lp, console_body, |game, lp| {
+                        bind_local_player(game, lp, 20, 123);
+                        game.server.players.forged_actor().name = Some("OrbProbe".into());
+                        lp.pl.xp_delay = 0;
+                        lp.common.pl.experience = Default::default();
+                        let orb_id = game.take_entity_id();
+                        callback_orb_id.store(orb_id, Ordering::Relaxed);
+                        let (base, _) = admit_parts(orb_id, "minecraft:experience_orb", at, 0.0);
+                        let orb_key = admit_body(game, lp, base, |bodies, key| {
+                            let mut orb = ExperienceOrb::new(at, 5);
+                            orb.count = 2;
+                            bodies.orbs.insert(key, orb);
+                        });
+                        assert!(
+                            !game.host_take_orb(lp, orb_key),
+                            "host_take_orb must return false when a callback kills the orb"
+                        );
+                        assert!(callback_killed.load(Ordering::Relaxed));
+                        assert!(!lp.common.lv.bodies.orbs.contains(orb_key));
+                    })
+                })
+            }));
+        });
+
+        // 2. Killing the orb inside `player_exp_cooldown_change` prevents guest `TakeItemEntity`.
+        struct KillOrbOnCooldown {
+            orb_id: Arc<AtomicU32>,
+            killed: Arc<AtomicBool>,
+        }
+        #[mod_api::__subscriptions]
+        impl mod_api::Hooks for KillOrbOnCooldown {
+            fn player_exp_cooldown_change(
+                &self,
+                host: &mut dyn mod_api::ServerHost,
+                _: &mut mod_api::PlayerExpCooldownChangeEvent<'_>,
+            ) {
+                let id = self.orb_id.load(Ordering::Relaxed);
+                let killed = host
+                    .entity(id)
+                    .expect("orb handle live during cooldown callback")
+                    .kill(host);
+                assert_eq!(killed, Ok(true));
+                self.killed.store(true, Ordering::Relaxed);
+            }
+        }
+        let guest_orb_id = Arc::new(AtomicU32::new(0));
+        let guest_killed = Arc::new(AtomicBool::new(false));
+        let guest_mods = vec![mod_api::ModEntry::new(
+            "kill-orb-on-cooldown",
+            Box::new(KillOrbOnCooldown {
+                orb_id: Arc::clone(&guest_orb_id),
+                killed: Arc::clone(&guest_killed),
+            }),
+        )]
+        .into();
+        mod_platform::testing::with_mods(guest_mods, || {
+            with_guests_at(root.clone(), |game| {
+                game.with_turn(|game, lp| {
+                    prepare_entity_ticking_neighborhood(
+                        game,
+                        lp,
+                        sunrise_core::position::ChunkPos::new(0, 0),
+                    );
+                });
+                let (tx, rx) = std::sync::mpsc::channel();
+                let at = [3.0, 64.0, 5.0];
+                let (conn, guest_entity_id, guest_uuid, guest_name) = {
+                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
+                    hub.guests.update(0, |guest| {
+                        guest.sender = PlayerSender::new(tx, Default::default());
+                        guest.loaded = true;
+                    });
+                    (
+                        hub.guests[0].conn,
+                        hub.guests[0].entity_id,
+                        hub.guests[0].uuid,
+                        hub.guests[0].name.clone(),
+                    )
+                };
+                with_guest_body(game, conn, |parts| parts.seed(at));
+                game.with_turn(|game, lp| {
+                    let orb_id = game.take_entity_id();
+                    guest_orb_id.store(orb_id, Ordering::Relaxed);
+                    let orb_at = Vec3::new(at[0], at[1], at[2]);
+                    let (base, _) = admit_parts(orb_id, "minecraft:experience_orb", orb_at, 0.0);
+                    let orb_key = admit_body(game, lp, base, |bodies, key| {
+                        let mut orb = ExperienceOrb::new(orb_at, 5);
+                        orb.count = 2;
+                        bodies.orbs.insert(key, orb);
+                    });
+                    let _ = rx.try_iter().count();
+                    assert!(
+                        !game.guest_take_orb(
+                            lp,
+                            conn,
+                            guest_entity_id,
+                            at,
+                            guest_uuid,
+                            &guest_name,
+                            orb_key
+                        ),
+                        "guest_take_orb must return false when cooldown callback kills the orb"
+                    );
+                    assert!(guest_killed.load(Ordering::Relaxed));
+                    assert!(!lp.common.lv.bodies.orbs.contains(orb_key));
+                    let sent_take = rx.try_iter().any(|out| {
+                        let Out::Packet(body) = out else {
+                            return false;
+                        };
+                        Reader::new(&body).varint().ok() == Some(TAKE_ITEM_ENTITY)
+                    });
+                    assert!(
+                        !sent_take,
+                        "guest_take_orb must not send TakeItemEntity after cooldown callback kills the orb"
+                    );
+                });
+            });
+        });
+
+        // 3. Audited #7509 row-resolving callers & transactional abort.
+        with_prepared_resident_game(Box::new(|game| {
+            game.with_turn(|game, lp| {
+                let overworld = mod_api::DimensionKey::OVERWORLD;
+                let level = game.native_current_level(lp).unwrap();
+                let ints_uuid = sunrise_sim::lan::playerdata::ints_uuid;
+
+                // Experience orb: row-resolving callers read a killed orb as gone.
+                let orb_id = game.take_entity_id();
+                let orb_at = Vec3::new(1.0, 70.0, 1.0);
+                let (base, _) = admit_parts(orb_id, "minecraft:experience_orb", orb_at, 0.0);
+                let orb_key = admit_body(game, lp, base, |bodies, key| {
+                    bodies.orbs.insert(key, ExperienceOrb::new(orb_at, 5));
+                });
+                let orb = Target::Orb(orb_id);
+                let orb_ref = game.entity(lp, orb_id).unwrap();
+                let orb_uuid_ints = game.uuid_for(lp, orb_id);
+                let orb_uuid = mod_api::EntityUuid(game.entity_uuid(lp, orb_ref).unwrap());
+                assert!(game.native_orb_ref(lp, orb_ref).is_ok());
+                assert!(game.native_orb_mut(lp, orb_ref).is_ok());
+                assert_eq!(
+                    game.level_target_by_uuid(
+                        lp,
+                        super::super::Dim::Overworld,
+                        ints_uuid(orb_uuid_ints)
+                    ),
+                    Some(orb)
+                );
+                assert_eq!(
+                    game.level_entity_by_uuid(lp, level, orb_uuid),
+                    Some(orb_ref)
+                );
+
+                assert_eq!(orb_ref.kill(&mut game.at(lp)), Ok(true));
+                assert!(!lp.common.lv.bodies.orbs.contains(orb_key));
+                assert!(game.native_orb_ref(lp, orb_ref).is_err());
+                assert!(game.native_orb_mut(lp, orb_ref).is_err());
+                assert_eq!(
+                    game.level_target_by_uuid(
+                        lp,
+                        super::super::Dim::Overworld,
+                        ints_uuid(orb_uuid_ints)
+                    ),
+                    None
+                );
+                assert_eq!(game.level_entity_by_uuid(lp, level, orb_uuid), None);
+                assert!(game.entity(lp, orb_id).is_none());
+
+                // Boat: boat_by_uuid and vehicle_by_uuid read a killed boat as gone.
+                let boat_id = game.take_entity_id();
+                let boat_at = Vec3::new(2.0, 70.0, 2.0);
+                let (base, cold) = admit_parts(boat_id, "minecraft:oak_boat", boat_at, 0.0);
+                game.admit_new_boat(lp, base, cold, Boat::new("oak".into(), boat_at, 0.0));
+                game.native_joins_flush(lp, false, 0);
+                let boat_ref = game.entity(lp, boat_id).unwrap();
+                let boat_uuid = game.uuid_for(lp, boat_id);
+                assert_eq!(game.boat_by_uuid(lp, boat_uuid), Some(boat_id));
+                assert_eq!(game.vehicle_by_uuid(lp, boat_uuid), Some(boat_id));
+                assert_eq!(boat_ref.kill(&mut game.at(lp)), Ok(true));
+                assert_eq!(game.boat_by_uuid(lp, boat_uuid), None);
+                assert_eq!(game.vehicle_by_uuid(lp, boat_uuid), None);
+                assert_eq!(
+                    game.level_target_by_uuid(
+                        lp,
+                        super::super::Dim::Overworld,
+                        ints_uuid(boat_uuid)
+                    ),
+                    None
+                );
+                assert!(game.entity(lp, boat_id).is_none());
+
+                // Dropped item: committed kill removes the row immediately.
+                game.spawn_item(
+                    lp,
+                    ItemStack::new("minecraft:diamond", 1),
+                    [1.5, 70.0, 1.5],
+                    [0.0; 3],
+                    0,
+                );
+                let (item_key, _) = lp.common.lv.bodies.items.iter().next().unwrap();
+                let item_id = lp.common.lv.store.base(item_key).unwrap().id.get();
+                let item_uuid = game.uuid_for(lp, item_id);
+                let item_ref = game.entity(lp, item_id).unwrap();
+                assert_eq!(item_ref.kill(&mut game.at(lp)), Ok(true));
+                assert_eq!(
+                    game.level_target_by_uuid(
+                        lp,
+                        super::super::Dim::Overworld,
+                        ints_uuid(item_uuid)
+                    ),
+                    None
+                );
+                assert!(game.entity(lp, item_id).is_none());
+
+                // Transactional kill stays hidden until commit and restores on abort.
+                let kept_id = game.take_entity_id();
+                let kept_at = Vec3::new(2.0, 70.0, 2.0);
+                let (base, _) = admit_parts(kept_id, "minecraft:experience_orb", kept_at, 0.0);
+                admit_body(game, lp, base, |bodies, key| {
+                    bodies.orbs.insert(key, ExperienceOrb::new(kept_at, 5));
+                });
+                let kept = Target::Orb(kept_id);
+                let kept_ref = game.entity(lp, kept_id).unwrap();
+                let kept_uuid = game.uuid_for(lp, kept_id);
+                game.storage_scope(lp, |game, lp, _| {
+                    assert_eq!(kept_ref.kill(&mut game.at(lp)), Ok(true));
+                    assert!(!game.resident_source_target_visible(lp, overworld, kept));
+                    assert!(game.native_orb_ref(lp, kept_ref).is_err());
+                    assert_eq!(
+                        game.level_target_by_uuid(
+                            lp,
+                            super::super::Dim::Overworld,
+                            ints_uuid(kept_uuid)
+                        ),
+                        None
+                    );
+                    ((), false)
+                });
+                assert!(
+                    game.resident_source_target_visible(lp, overworld, kept),
+                    "an abort leaves the orb visible as it was"
+                );
+                assert!(game.native_orb_ref(lp, kept_ref).is_ok());
+                assert_eq!(
+                    game.level_target_by_uuid(
+                        lp,
+                        super::super::Dim::Overworld,
+                        ints_uuid(kept_uuid)
+                    ),
+                    Some(kept)
+                );
+                assert!(game.entity(lp, kept_id).is_some());
+            })
+        }));
+    }
 }
 
 #[cfg(test)]

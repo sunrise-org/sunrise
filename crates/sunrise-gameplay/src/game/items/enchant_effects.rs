@@ -49,6 +49,21 @@ fn damage_victim_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Opti
     .then_some(key)
 }
 
+/// [`damage_victim_key`] and every other body with an `Entity::random` a mod may read: items, shots, tridents, rockets, frames, bolts and fangs.
+fn random_copy_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    let key = entity_key_of(lp, id)?;
+    let bodies = &lp.common.lv.bodies;
+    (bodies.items.contains(key)
+        || bodies.projectiles.contains(key)
+        || bodies.tridents.contains(key)
+        || bodies.rockets.contains(key)
+        || bodies.item_frames.contains(key)
+        || bodies.bolts.contains(key)
+        || bodies.fangs.contains(key))
+    .then_some(key)
+    .or_else(|| damage_victim_key(lp, id))
+}
+
 /// `EquipmentSlot.getName` of each `mobs::finalize` slot (hands, feet to head).
 pub(in crate::game) const MOB_SLOTS: [&str; 6] =
     ["mainhand", "offhand", "feet", "legs", "chest", "head"];
@@ -474,8 +489,7 @@ impl ServerGame<'_> {
         let random = lp.common.lv.store.random_mut(key)?;
         Some(effect(random))
     }
-    /// A copy of `Entity.getRandom` for the body that the damage effect is about, its own
-    /// stream left where it is: what [`Self::with_damage_victim_random`] would draw from.
+    /// A clone of `Entity::random` for read-only mod API queries (`modify_knockback`), its own stream left where it is.
     pub(in crate::game) fn damage_victim_random_copy(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -502,7 +516,7 @@ impl ServerGame<'_> {
             }
             None => {}
         }
-        let key = damage_victim_key(lp, id)?;
+        let key = random_copy_key(lp, id)?;
         let random = lp.common.lv.store.cold(key)?.random.as_ref()?;
         Some(copy(random))
     }
@@ -2566,7 +2580,7 @@ pub(in crate::game::server_side) fn repaired_and_left(
 
 /// `EnchantmentHelper.getRandomItemWith(REPAIR_WITH_XP, player, ItemStack::isDamaged)`:
 /// collects damaged effect-bearing pieces in `EquipmentSlot.VALUES` order and picks
-/// one with the player's own random (`Entity.random`), never the level's.
+/// one with the player's own random (`Entity::random`), never the level's.
 pub(in crate::game::server_side) fn pick_mending_slot(
     slots: [(PlayerSlot, &Option<ItemStack>); 6],
     enchantments: &Enchantments,

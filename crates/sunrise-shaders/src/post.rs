@@ -10,7 +10,8 @@
 //! - A program that fails to translate is reported and treated as missing (2.5).
 //! - Terrain draws with the first program of its fallback chain that loads (2.3).
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::{self, Config};
 use crate::custom::Custom;
@@ -237,6 +238,63 @@ const GROUPS: [(Group, &str); 6] = [
     (Group::Composite, "composite"),
     (Group::Final, "final"),
 ];
+
+/// The loader's ordered `gbuffers` fallback chains, including the optional one-program slots.
+/// Tools that predict which pack program the loader will try use this list instead of rebuilding
+/// the chains from filenames. Shadow chains are included; callers gate them on the shadow pass.
+pub fn post_program_fallback_chains() -> &'static [&'static [&'static str]] {
+    static CHAINS: &[&[&str]] = &[
+        &WATER,
+        &TERRAIN,
+        &TERRAIN_SOLID,
+        &TERRAIN_CUTOUT,
+        &LINES,
+        &SKY,
+        &SKY_TEXTURED,
+        &ENTITIES,
+        &BLOCK,
+        &CLOUDS,
+        &HAND,
+        &HAND_WATER,
+        &WEATHER,
+        &ENTITIES_TRANSLUCENT,
+        &BEACON_BEAM,
+        &PARTICLES,
+        &["gbuffers_damagedblock"],
+        &["gbuffers_block_translucent"],
+        &["gbuffers_particles_translucent"],
+        &["shadow"],
+        &["shadow_water", "shadow"],
+        &["shadow_entities", "shadow"],
+        &["shadow_block", "shadow"],
+    ];
+    CHAINS
+}
+
+/// Whether the post and gbuffers loader has a path that can consider `name`.
+///
+/// Shader fuzzing uses this to avoid treating arbitrary stage pairs as programs Sunrise should
+/// load. Keep the gbuffers names tied to the fallback chains below.
+pub fn post_program_supported(name: &str) -> bool {
+    let numbered = |base: &str| {
+        name.strip_prefix(base)
+            .and_then(|suffix| suffix.parse::<u8>().ok())
+            .is_some_and(|number| {
+                (1..=99).contains(&number) && number.to_string() == name[base.len()..]
+            })
+    };
+    GROUPS.iter().any(|(group, base)| {
+        if *group == Group::Final {
+            name == *base
+        } else {
+            name == *base || numbered(base)
+        }
+    }) || name == "shadowcomp"
+        || numbered("shadowcomp")
+        || post_program_fallback_chains()
+            .iter()
+            .any(|chain| chain.contains(&name))
+}
 
 /// The path of program `name`'s `ext` stage in `folder` (`""`: the base folder): how the loader
 /// and the identity scan (`identity::asked`) name a stage file, whose presence both test with
@@ -741,11 +799,35 @@ pub enum ShadowCulling {
     Reversed,
 }
 
+/// A program or compute stage the loader found but could not load.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoaderRefusal {
+    /// A named render program was rejected.
+    Program(String),
+    /// A compute shader file was rejected.
+    ComputeStage(String),
+}
+
+/// The identity of an enabled compute stage dispatched by the loader.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputeStageAttempt {
+    /// The render program that dispatched the compute stages (`composite`).
+    pub owner: String,
+    /// The compute stage's logical name (`composite_a`).
+    pub name: String,
+    /// The stage path in the pack (`world0/composite_a.csh`).
+    pub path: String,
+}
+
 #[derive(Clone)]
 pub struct Post {
     /// The folder the programs came from: `""` for `shaders` itself, else `world0`...
     pub folder: String,
     pub programs: Vec<PostProgram>,
+    /// Typed records for loader rejections; `notes` retains its human-readable messages.
+    pub loader_refusals: Vec<LoaderRefusal>,
+    /// Enabled compute stages the loader attempted to dispatch, whether or not they translated.
+    pub compute_stage_attempts: Vec<ComputeStageAttempt>,
     /// The flips of the virtual `deferred_pre` and `composite_pre` (6.1.6).
     pub deferred_pre: Vec<(u32, bool)>,
     pub composite_pre: Vec<(u32, bool)>,
@@ -1111,11 +1193,37 @@ pub fn load_post(
     macros: &Macros,
     inputs: &GameInputs,
 ) -> Post {
+    load_post_inner(pack, folder, properties, macros, inputs, false).0
+}
+
+/// Loads a post-processing pack and returns the preprocessed byte size of every stage in its
+/// active shader folder, including stages belonging to disabled or skipped programs. This audit
+/// mode is for tools; the ordinary game loader does not collect sizes or preprocess extra stages.
+pub fn load_post_with_sizes(
+    pack: &Pack,
+    folder: &str,
+    properties: &Properties,
+    macros: &Macros,
+    inputs: &GameInputs,
+) -> (Post, BTreeMap<String, usize>) {
+    load_post_inner(pack, folder, properties, macros, inputs, true)
+}
+
+fn load_post_inner(
+    pack: &Pack,
+    folder: &str,
+    properties: &Properties,
+    macros: &Macros,
+    inputs: &GameInputs,
+    audit_sizes: bool,
+) -> (Post, BTreeMap<String, usize>) {
     let inputs = &off_terrain_fade(inputs);
     let limits = inputs.interface_limits;
     let mut post = Post {
         folder: folder.to_owned(),
         programs: Vec::new(),
+        loader_refusals: Vec::new(),
+        compute_stage_attempts: Vec::new(),
         deferred_pre: flips(properties, "deferred_pre"),
         composite_pre: flips(properties, "composite_pre"),
         terrain: None,
@@ -1232,7 +1340,9 @@ pub fn load_post(
         switches: crate::switches_on(pack),
         options,
         geometry: None,
-        limits: inputs.interface_limits,
+        audit_sizes,
+        stage_sizes: RefCell::new(BTreeMap::new()),
+        limits,
         indirect,
         post: &mut post,
     };
@@ -1572,7 +1682,29 @@ pub fn load_post(
         [&inputs.terrain_geometry, &inputs.entity_geometry].map(Option::as_ref),
         &inputs.mod_programs,
     );
-    post
+    if audit_sizes {
+        let unprocessed: Vec<String> = loader
+            .pack
+            .list(folder)
+            .into_iter()
+            .filter(|file| {
+                file.rsplit_once('.').is_some_and(|(_, extension)| {
+                    ["vsh", "fsh", "gsh", "csh", "tcs", "tes"].contains(&extension)
+                })
+            })
+            .map(|file| match folder {
+                "" => file,
+                folder => format!("{folder}/{file}"),
+            })
+            .filter(|file| !loader.stage_sizes.borrow().contains_key(file))
+            .collect();
+        for file in unprocessed {
+            let _ = loader.preprocess(&file);
+        }
+    }
+    let stage_sizes = std::mem::take(&mut *loader.stage_sizes.borrow_mut());
+    drop(loader);
+    (post, stage_sizes)
 }
 
 /// Whether the shadow pass runs (2.5) and, when it does, its programs: `shadow_solid` and
@@ -1794,6 +1926,8 @@ struct Loader<'a> {
     options: Macros,
     /// The game's geometry read vertex by vertex, while loading shadow programs.
     geometry: Option<crate::GeometryInputs>,
+    audit_sizes: bool,
+    stage_sizes: RefCell<BTreeMap<String, usize>>,
     /// The device's stage interface limits ([`GameInputs::interface_limits`]).
     limits: naga::front::glsl::InterfaceLimits,
     /// `indirect.<pass>` values by pass, as `properties` holds them.
@@ -1876,12 +2010,26 @@ impl Loader<'_> {
         }
         match read {
             ProgramRead::Tessellated => {
+                if self.audit_sizes {
+                    for ext in ["tcs", "tes"] {
+                        let stage = path(ext);
+                        if self.pack.exists(&stage) {
+                            let _ = self.preprocess(&stage);
+                        }
+                    }
+                }
+                self.post
+                    .loader_refusals
+                    .push(LoaderRefusal::Program(name.clone()));
                 self.post.notes.push(format!(
                     "{name}: uses a tessellation stage (unsupported); skipped"
                 ));
                 return None;
             }
             ProgramRead::NoGeometry => {
+                self.post
+                    .loader_refusals
+                    .push(LoaderRefusal::Program(name.clone()));
                 self.post.notes.push(format!(
                     "{name}: uses a geometry stage (supported for the shadow pass's terrain and entities only); skipped"
                 ));
@@ -1895,26 +2043,37 @@ impl Loader<'_> {
         }
         let vertex = self.preprocess(&vsh);
         let fragment = self.preprocess(&fsh);
-        let notes = &mut self.post.notes;
         let problems: Vec<String> = [&vertex, &fragment]
             .iter()
             .flat_map(|pp| diagnostics(pp))
             .collect();
         if !problems.is_empty() {
-            notes.extend(problems);
-            notes.push(format!("{name}: skipped"));
+            self.post
+                .loader_refusals
+                .push(LoaderRefusal::Program(name.clone()));
+            self.post.notes.extend(problems);
+            self.post.notes.push(format!("{name}: skipped"));
             return None;
         }
-        notes.extend([&vertex, &fragment].iter().flat_map(|pp| warnings(pp)));
+        self.post
+            .notes
+            .extend([&vertex, &fragment].iter().flat_map(|pp| warnings(pp)));
         let program = match translate(&vertex, &fragment) {
             Ok(p) => p,
             Err(errors) => {
-                notes.extend(errors.iter().map(ToString::to_string));
-                notes.push(format!("{name}: skipped"));
+                self.post
+                    .loader_refusals
+                    .push(LoaderRefusal::Program(name.clone()));
+                self.post
+                    .notes
+                    .extend(errors.iter().map(ToString::to_string));
+                self.post.notes.push(format!("{name}: skipped"));
                 return None;
             }
         };
-        notes.extend(program.notes.iter().map(ToString::to_string));
+        self.post
+            .notes
+            .extend(program.notes.iter().map(ToString::to_string));
         self.post.config.read_vertex(&vertex);
         self.post.config.read(&fragment);
         let mut buffers =
@@ -1989,52 +2148,64 @@ impl Loader<'_> {
         #[cfg(test)]
         tests::STAGES_READ.with_borrow_mut(|read| read.push(path.to_owned()));
         let mut pp = preprocess(self.pack, path, self.macros);
-        if self.post.images.is_empty() || !pp.code().contains("image") {
-            return pp;
-        }
-        let source: Vec<&str> = pp.code().split('\n').collect();
-        let lines: Vec<String> = source
-            .iter()
-            .enumerate()
-            .map(|(n, &line)| {
-                // A qualifier on the line before (`layout(r32ui)` then `uniform uimage3D v;`).
-                let qualified = line.contains("layout")
-                    || source[..n]
+        let pp = if self.post.images.is_empty() || !pp.code().contains("image") {
+            pp
+        } else {
+            let source: Vec<&str> = pp.code().split('\n').collect();
+            let lines: Vec<String> = source
+                .iter()
+                .enumerate()
+                .map(|(n, &line)| {
+                    // A qualifier on the line before (`layout(r32ui)` then `uniform uimage3D v;`).
+                    let qualified = line.contains("layout")
+                        || source[..n]
+                            .iter()
+                            .rev()
+                            .find(|l| !l.trim().is_empty())
+                            .is_some_and(|l| {
+                                l.trim_start().starts_with("layout") && !l.contains(';')
+                            });
+                    let words: Vec<&str> = line
+                        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                        .collect();
+                    let image = self
+                        .post
+                        .images
                         .iter()
-                        .rev()
-                        .find(|l| !l.trim().is_empty())
-                        .is_some_and(|l| l.trim_start().starts_with("layout") && !l.contains(';'));
-                let words: Vec<&str> = line
-                    .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                    .collect();
-                let image = self
-                    .post
-                    .images
-                    .iter()
-                    .find(|i| words.contains(&i.name.as_str()));
-                match image {
-                    Some(i)
-                        if words.contains(&"uniform")
-                            && !qualified
-                            && words.iter().any(|w| {
-                                ["image1D", "image2D", "image3D"]
-                                    .iter()
-                                    .any(|d| w.ends_with(d))
-                            }) =>
-                    {
-                        format!("layout({}) {line}", i.qualifier)
+                        .find(|i| words.contains(&i.name.as_str()));
+                    match image {
+                        Some(i)
+                            if words.contains(&"uniform")
+                                && !qualified
+                                && words.iter().any(|w| {
+                                    ["image1D", "image2D", "image3D"]
+                                        .iter()
+                                        .any(|d| w.ends_with(d))
+                                }) =>
+                        {
+                            format!("layout({}) {line}", i.qualifier)
+                        }
+                        _ => line.to_owned(),
                     }
-                    _ => line.to_owned(),
+                })
+                .collect();
+            match pp.with_code("image format rewrite", lines.join("\n")) {
+                Ok(out) => out,
+                Err(error) => {
+                    pp.refuse(error.message);
+                    pp
                 }
-            })
-            .collect();
-        match pp.with_code("image format rewrite", lines.join("\n")) {
-            Ok(out) => out,
-            Err(error) => {
-                pp.refuse(error.message);
-                pp
             }
+        };
+        if self.audit_sizes {
+            let size = pp.code().len();
+            self.stage_sizes
+                .borrow_mut()
+                .entry(path.to_owned())
+                .and_modify(|seen| *seen = (*seen).max(size))
+                .or_insert(size);
         }
+        pp
     }
 
     /// A program with a geometry stage, folded into its vertex stage. A refusal notes the
@@ -2049,26 +2220,35 @@ impl Loader<'_> {
         inputs: &crate::GeometryInputs,
     ) -> Option<PostProgram> {
         let stages = [vsh, gsh, fsh].map(|p| self.preprocess(p));
-        let notes = &mut self.post.notes;
         let problems: Vec<String> = stages.iter().flat_map(diagnostics).collect();
         if !problems.is_empty() {
-            notes.extend(problems);
-            notes.push(format!("{name}: skipped"));
+            self.post
+                .loader_refusals
+                .push(LoaderRefusal::Program(name.clone()));
+            self.post.notes.extend(problems);
+            self.post.notes.push(format!("{name}: skipped"));
             return None;
         }
         // Conditions read as false, as the other programs' (`load`).
-        notes.extend(stages.iter().flat_map(warnings));
+        self.post.notes.extend(stages.iter().flat_map(warnings));
         let [vertex, geometry, fragment] = &stages;
         let (program, triangles) =
             match crate::translate_geometry(vertex, geometry, fragment, inputs, self.limits) {
                 Ok(p) => p,
                 Err(errors) => {
-                    notes.extend(errors.iter().map(ToString::to_string));
-                    notes.push(format!("{name}: skipped"));
+                    self.post
+                        .loader_refusals
+                        .push(LoaderRefusal::Program(name.clone()));
+                    self.post
+                        .notes
+                        .extend(errors.iter().map(ToString::to_string));
+                    self.post.notes.push(format!("{name}: skipped"));
                     return None;
                 }
             };
-        notes.extend(program.notes.iter().map(ToString::to_string));
+        self.post
+            .notes
+            .extend(program.notes.iter().map(ToString::to_string));
         self.post.config.read_vertex(vertex);
         self.post.config.read(fragment);
         let mut buffers =
@@ -2108,6 +2288,7 @@ impl Loader<'_> {
     /// The compute programs of composite-style program `name` that are on and translate.
     /// Translation refusals are noted with their authored position and stage when known.
     fn compute(&mut self, name: &str) -> Vec<(String, ComputeProgram)> {
+        let owner = name.to_owned();
         let mut out = Vec::new();
         let paths = compute_paths(|p| self.pack.exists(p), self.folder, name);
         for (name, path) in paths {
@@ -2120,16 +2301,23 @@ impl Loader<'_> {
             ) {
                 continue;
             }
+            self.post.compute_stage_attempts.push(ComputeStageAttempt {
+                owner: owner.clone(),
+                name: name.clone(),
+                path: path.clone(),
+            });
             let pp = self.preprocess(&path);
             let problems = diagnostics(&pp);
-            let notes = &mut self.post.notes;
             if !problems.is_empty() {
-                notes.extend(problems);
-                notes.push(format!("{name}: skipped"));
+                self.post
+                    .loader_refusals
+                    .push(LoaderRefusal::ComputeStage(path.clone()));
+                self.post.notes.extend(problems);
+                self.post.notes.push(format!("{name}: skipped"));
                 continue;
             }
             // Conditions read as false, as the other programs' (`load`).
-            notes.extend(warnings(&pp));
+            self.post.notes.extend(warnings(&pp));
             let indirect = match self.indirect.get(name.as_str()) {
                 None => None,
                 Some(value) => match self
@@ -2139,20 +2327,30 @@ impl Loader<'_> {
                 {
                     Ok(indirect) => Some(indirect),
                     Err(why) => {
-                        notes.push(format!("`indirect.{name}`: {why}"));
-                        notes.push(format!("{name}: skipped"));
+                        self.post
+                            .loader_refusals
+                            .push(LoaderRefusal::ComputeStage(path.clone()));
+                        self.post.notes.push(format!("`indirect.{name}`: {why}"));
+                        self.post.notes.push(format!("{name}: skipped"));
                         continue;
                     }
                 },
             };
             match crate::translate::translate_compute_with(&pp, indirect) {
                 Ok(program) => {
-                    notes.extend(program.notes.iter().map(ToString::to_string));
+                    self.post
+                        .notes
+                        .extend(program.notes.iter().map(ToString::to_string));
                     out.push((name, program));
                 }
                 Err(errors) => {
-                    notes.extend(errors.iter().map(ToString::to_string));
-                    notes.push(format!("{name}: skipped"));
+                    self.post
+                        .loader_refusals
+                        .push(LoaderRefusal::ComputeStage(path.clone()));
+                    self.post
+                        .notes
+                        .extend(errors.iter().map(ToString::to_string));
+                    self.post.notes.push(format!("{name}: skipped"));
                 }
             }
         }
@@ -2215,6 +2413,23 @@ fn enabled(
         }
     }
     eval_condition(&condition, macros).ok() != Some(0)
+}
+
+/// Whether the loader considers `name` enabled using the candidate's already-admitted option texts.
+pub fn program_enabled_from_sources(
+    properties_text: &str,
+    folder: &str,
+    name: &str,
+    files: &BTreeMap<String, String>,
+    macros: &Macros,
+) -> bool {
+    let mut resolved = macros.clone();
+    resolved.drop_feature_answers();
+    let (switches, values) = crate::options::admitted_options_and_switches(files);
+    let base_options = crate::options::apply_options_to_macros(&resolved, &switches, &values);
+    let (properties, _, options) =
+        crate::options::read_properties_with_options(properties_text, base_options, &mut resolved);
+    enabled(&properties, folder, name, &options, &switches)
 }
 
 /// `blend.<program>`: `Some(None)` for `off`, `Some(factors)`, or `None` when absent or not

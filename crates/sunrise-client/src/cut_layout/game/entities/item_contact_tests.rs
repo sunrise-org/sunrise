@@ -624,7 +624,8 @@ fn tnt_cart_fall_dispatches_restitution_only_if_the_cart_survives() {
                                             assert_eq!(
                                                 game.move_cart(
                                                     lp, key, &mut cart,
-                                                    Vec3::new(0.0, -0.5, 0.0)
+                                                    Vec3::new(0.0, -0.5, 0.0),
+                                                    false
                                                 ),
                                                 survives
                                             );
@@ -925,7 +926,7 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                             sunrise_gameplay_common::game::Side::levels_generation(state, id),
                         ))
                     });
-                    let side = sunrise_gameplay_common::game_side!(lp.common;
+                    let side = sunrise_gameplay_common::game_side!(lp;
                         common,
                         sunrise_gameplay_common::game::native_surface::SideMeta::without_actor(sunrise_gameplay_common::game::Side::actor_uuid(state), level, false),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(state, common.level.enabled_features.as_arc()),
@@ -1794,7 +1795,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                             sunrise_gameplay_common::game::Side::levels_generation(state, id),
                         ))
                     });
-                    let side = sunrise_gameplay_common::game_side!(lp2.common;
+                    let side = sunrise_gameplay_common::game_side!(lp2;
                         common,
                         sunrise_gameplay_common::game::native_surface::SideMeta::without_actor(sunrise_gameplay_common::game::Side::actor_uuid(state), level, false),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(state, common.level.enabled_features.as_arc()),

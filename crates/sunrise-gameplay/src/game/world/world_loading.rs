@@ -204,6 +204,7 @@ impl WorldRequest {
         let session = super::world_session::PreparedSession::open(
             sunrise_sim::save::SessionLock::acquire(&save_root)?,
         )?;
+        sunrise_sim::save::migrate_sunrise_generated_structures(&save_root)?;
         // RandomSequences: the world's data/minecraft/random_sequences.dat.
         let rand_sequences = super::trading::read_random_sequences_bound(session.root())?;
         let existing = Level::read_with_registry(&save_root, rule_registry.clone());

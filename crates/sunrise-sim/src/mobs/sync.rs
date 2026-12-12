@@ -48,7 +48,21 @@ pub fn pose_id(m: &Mob) -> u8 {
         Species::Frog | Species::Cat | Species::Ocelot | Species::Goat => m.extra.pose,
         // LivingEntity.startSleeping: the pose, with the bed in index 14.
         Species::Villager if villager::sleeping(m) => SLEEPING,
-        _ => STANDING,
+        // Standing until a mod sets it (`EntityRef::set_pose`).
+        _ => m.extra.pose,
+    }
+}
+
+/// Whether `Entity::setPose` can set this mob's pose from outside: not a warden, a breeze or a
+/// camel, which read their pose from their own state (`pose_id`), not a sleeper in a bed, whose
+/// pose reads sleeping until it wakes, and not a mob whose pose is its avatar's stance.
+pub fn pose_settable(m: &Mob) -> bool {
+    match m.species() {
+        Species::Warden | Species::Breeze | Species::Camel | Species::CamelHusk => false,
+        _ => {
+            !villager::sleeping(m)
+                && !matches!(&*m.kind.id, "minecraft:player" | "minecraft:mannequin")
+        }
     }
 }
 

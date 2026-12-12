@@ -699,7 +699,7 @@ fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
     a.item == b.item
 }
 
-/// `LecternBlockEntity.getPageCount`: a written book's pages, else a
+/// `LecternBlockEntity::getPageCount`: a written book's pages, else a
 /// writable book's.
 pub fn book_pages(stack: &ItemStack) -> usize {
     stack.data().map_or(0, |d| match &d.written {

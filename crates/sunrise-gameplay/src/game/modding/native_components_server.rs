@@ -1,5 +1,5 @@
 use crate::game::ServerGame;
-use sunrise_core::random::{EntityRandom, LegacyRandom};
+use sunrise_core::random::LegacyRandom;
 use sunrise_items::items::ItemStack;
 
 impl ServerGame<'_> {
@@ -93,13 +93,7 @@ impl ServerGame<'_> {
         Ok(worn)
     }
 
-    /// `EnchantmentHelper.modifyKnockback` for a stack nobody wears, behind
-    /// `ItemResource::modify_knockback`. As in vanilla, an effect's requirements are checked on
-    /// the level's random and its value applied on the victim's own (`victim.getRandom()`), here
-    /// each on a copy, so neither stream moves. The context carries the three entities' kinds
-    /// and their fall distance and flying state, from the same place an attack reads them. A
-    /// stale handle is an absent entity (`causing` falls back to `direct`, as in
-    /// `EntityRef::hurt`); an entity in another level than the one in place refuses the read.
+    /// Read-only `EnchantmentHelper.modifyKnockback` on copies of level and victim RNGs (refuses parked or RNG-less victims).
     pub(in crate::game) fn item_resource_modify_knockback(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -115,20 +109,41 @@ impl ServerGame<'_> {
         }
         let items = server_world_items!(self);
         items.get(&stack.item)?;
-        let in_place = |entity: mod_api::EntityRef| -> Option<bool> {
-            Some(self.entity_level(lp, entity)?.dimension() == lp.common.lv.dim().key())
+        // Distinguish current-level, stale (absent), and parked handles so parked sources refuse the read.
+        enum Reach {
+            Here,
+            Absent,
+            Parked,
+        }
+        let reach = |entity: mod_api::EntityRef| -> Option<Reach> {
+            let dimension = lp.common.lv.dim().key();
+            match self.resolve_server_entity_in(lp, entity, dimension) {
+                Err(mod_api::EntityReadError::Stale) => Some(Reach::Absent),
+                Err(_) => Some(Reach::Parked),
+                Ok((_, Some(resident))) => Some(if resident.dim.key() == dimension {
+                    Reach::Here
+                } else {
+                    Reach::Parked
+                }),
+                Ok((_, None)) => {
+                    let here = self.entity_level(lp, entity)?.dimension() == dimension;
+                    Some(if here { Reach::Here } else { Reach::Parked })
+                }
+            }
         };
-        if !in_place(victim)? {
+        if !matches!(reach(victim), Some(Reach::Here)) {
             return None;
         }
         self.common.health_resources.damage.id(damage_type)?;
-        let resolve = |entity: Option<mod_api::EntityRef>| match entity {
-            None => Some(None),
-            Some(entity) => match in_place(entity) {
+        let resolve = |entity: Option<mod_api::EntityRef>| -> Option<Option<mod_api::EntityRef>> {
+            match entity {
                 None => Some(None),
-                Some(true) => Some(Some(entity)),
-                Some(false) => None,
-            },
+                Some(entity) => match reach(entity)? {
+                    Reach::Here => Some(Some(entity)),
+                    Reach::Absent => Some(None),
+                    Reach::Parked => None,
+                },
+            }
         };
         let direct = resolve(direct)?;
         let causing = resolve(causing)?.or(direct);
@@ -164,14 +179,8 @@ impl ServerGame<'_> {
         let world_random = lp.common.lv.world.random.get();
         let mut level_random =
             LegacyRandom::from((world_random.state(), world_random.cached_gaussian()));
-        let mut victim_random = self
-            .damage_victim_random_copy(lp, victim.id().get())
-            .unwrap_or_else(|| {
-                EntityRandom::own(LegacyRandom::from((
-                    level_random.state(),
-                    level_random.cached_gaussian(),
-                )))
-            });
+        // Refuse entities without a stored `Entity.random` instead of borrowing the level's.
+        let mut victim_random = self.damage_victim_random_copy(lp, victim.id().get())?;
         Some(self.item_enchantments().modify_entity_value(
             &levels,
             "minecraft:knockback",

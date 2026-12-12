@@ -4295,6 +4295,7 @@ pub(super) mod tests {
     mod pending_move_bound_tests;
     mod pending_move_scope_tests;
     mod pending_move_tests;
+    mod skin_parts_tests;
     mod sound_tests;
     use super::*;
 

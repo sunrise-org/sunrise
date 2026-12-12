@@ -82,6 +82,20 @@ fn updated_pose(
     flags: PoseFlags,
     server: bool,
 ) -> Pose {
+    updated_body(v, scene, player, flags, server, Pose::Standing, None).pose
+}
+
+/// [`updated_pose`]'s body, after the update, for a player that was in `start` and whose pose a
+/// mod holds as `held`.
+fn updated_body(
+    v: &crate::test_fixtures::Vanilla,
+    scene: &mut crate::world::World,
+    player: i32,
+    flags: PoseFlags,
+    server: bool,
+    start: Pose,
+    held: Option<Pose>,
+) -> PlayerMotion {
     let (assets, binding, resources) = (&v.assets, &v.collision, &v.motion);
     let mut body = PlayerMotion::new(resources, Vec3::new(20.5, 10.0, 20.5));
     body.entity_id = player;
@@ -91,6 +105,8 @@ fn updated_pose(
     body.auto_spin_attack_ticks = if flags.auto_spin_attack { 2 } else { 0 };
     body.shift_key_down = flags.shift_key_down;
     body.flying = flags.flying;
+    body.set_pose(start).unwrap();
+    body.held_pose = held;
     let mut w = MotionWorld {
         game_time: 0,
         health_rules: crate::world::HealthRules::default(),
@@ -113,7 +129,7 @@ fn updated_pose(
     } else {
         w.update_player_pose().unwrap();
     }
-    body.pose
+    body
 }
 
 /// `Player.getDesiredPose` is answered in one place,
@@ -178,4 +194,53 @@ fn a_replaced_desired_pose_reaches_every_pose_update() {
         updated_pose(v, &mut scene, entity, standing, false),
         Pose::Standing
     );
+}
+
+/// A pose a mod holds (`EntityRef::set_pose` with `hold`) is the one `updatePlayerPose` leaves
+/// in the client's prediction and in the server's copy of a player, whatever
+/// `Player.getDesiredPose` says and whether it would fit; its box is that pose's
+/// (`Avatar.POSES`). Without the hold the update takes the desired pose, as vanilla does.
+#[test]
+#[ignore = "daily"]
+fn a_held_pose_survives_update_player_pose() {
+    let root = crate::prepared_test_root::prepared_root(&[
+        sunrise_core::prepared_test_support::SERVER_INPUTS,
+        &["movement-properties.nbt"],
+    ]);
+    let assets = crate::assets::Assets::load(&root).unwrap();
+    let facts = crate::blocks::BlockFacts::load(&root, assets.registry).unwrap();
+    let collision = crate::collisions::load(&root, assets.registry).unwrap();
+    let motion = crate::motion::MotionResources::load(&root, &assets).unwrap();
+    let v = &crate::test_fixtures::Vanilla {
+        root,
+        assets,
+        facts,
+        collision,
+        motion,
+    };
+    let mut scene = crate::world::World::test_scene_with_placements(&v.assets, &[], 2).unwrap();
+    let (hub, _rx, _slab) = hub_with_a_guest();
+    let entity = hub.guests[0].entity_id;
+    // Standing flags want the standing pose.
+    let standing = CASES[0];
+    for server in [false, true] {
+        for held in [Pose::Swimming, Pose::Sleeping, Pose::Crouching] {
+            let body = updated_body(v, &mut scene, entity, standing, server, held, Some(held));
+            assert_eq!(body.pose, held, "held {held:?}, on the server: {server}");
+            // Avatar.POSES heights: crawling 0.6, crouching 1.5, in bed 0.2.
+            let height = match held {
+                Pose::Swimming => 0.6_f32,
+                Pose::Crouching => 1.5,
+                _ => 0.2,
+            };
+            assert_eq!(body.dimensions.height, height, "held {held:?}");
+            let released = updated_body(v, &mut scene, entity, standing, server, held, None);
+            assert_eq!(
+                released.pose,
+                Pose::Standing,
+                "no hold, on the server: {server}"
+            );
+            assert_eq!(released.dimensions.height, 1.8);
+        }
+    }
 }

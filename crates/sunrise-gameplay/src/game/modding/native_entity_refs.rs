@@ -21,10 +21,10 @@ use core::ops::ControlFlow;
 use mod_api::{
     BlockFace, BlockShapeKind, BlockUpdateFlags, ClipBlock, ClipFluid, ClipHit, DimensionKey,
     EntityId, EntityRayHit, EntityRef, Incarnation, LevelReadError, LevelRef, LevelWriteError,
-    NeighbourUpdate,
+    NeighbourUpdate, PlayerRef,
 };
 #[allow(unused_imports)]
-use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_core::geometry::{Aabb, Direction, Vec3};
 use sunrise_gameplay_common::game::native_entity_refs_common::{
     server_occupant_incarnation, server_occupant_matches_incarnation,
 };
@@ -34,6 +34,7 @@ use sunrise_gameplay_common::game::transactions::After;
 #[allow(unused_imports)]
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::{CellAppearance, CellEdit};
+use sunrise_level::containers::BlockEntity;
 use sunrise_sim::store::{
     occupant::ServerOccupant,
     query::{QueryControl, QueryHit, QueryRoute},
@@ -329,12 +330,7 @@ impl crate::game::ServerGame<'_> {
             crate::game::server_side::spill::block_drops_of(level, at, state, tool, entity)
         }))
     }
-    /// One roll of the world's loot table `table` (`LootTable.getRandomItems`) with `origin` as
-    /// ORIGIN, `tool` as TOOL and `entity` as THIS_ENTITY when given: the context
-    /// `/loot … fish <table> <pos> <tool>` gives. It draws from the table's random sequence,
-    /// else the level random, and the stacks come split to their stack sizes. None for a
-    /// missing table, a stale handle or one of a parked level, a client, and an `entity` that
-    /// names nothing.
+    /// Roll `table` (`LootTable.getRandomItems`) with `origin`/`tool`/`entity` and `bounded_luck(luck)`; `None` when stale, parked, client, or missing.
     pub fn level_roll_loot(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -343,6 +339,7 @@ impl crate::game::ServerGame<'_> {
         origin: [f64; 3],
         tool: Option<&ItemStack>,
         entity: Option<EntityRef>,
+        luck: f32,
     ) -> Option<Vec<ItemStack>> {
         if !self.common.is_logical_server()
             || !self.level_handle_current(lp, level)
@@ -355,7 +352,8 @@ impl crate::game::ServerGame<'_> {
             Some(entity) => Some(self.native_entity_target(lp, entity)?),
             None => None,
         };
-        self.roll_table_at(lp, table, Some(origin), tool, this)
+        let luck = sunrise_world::loot::bounded_luck(luck);
+        self.roll_table_at(lp, table, Some(origin), tool, this, luck)
     }
     /// Set a block through Level.setBlock. Typed errors distinguish stale/unavailable
     /// levels; Ok(false) preserves vanilla's position/no-change refusal.
@@ -820,6 +818,53 @@ impl crate::game::ServerGame<'_> {
         }
         let _ = self.server_process_level_events(lp);
         grown
+    }
+    /// One brush stroke on `pos` (`BrushableBlockEntity::brush`), refusing non-brushable, stale, parked, foreign-player, or in-transaction calls.
+    pub fn level_brush_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        pos: [i32; 3],
+        face: Direction,
+        player: Option<PlayerRef>,
+        tool: Option<&ItemStack>,
+    ) -> bool {
+        if !self.native_level_write_allowed(lp, level, pos)
+            || lp.common.lv.dim().key() != level.dimension()
+        {
+            return false;
+        }
+        // Stroke counters, dust, and completion writes are not journalled; refuse while a level transaction is open.
+        if self.common.transactions.overlaps(lp.common.lv.dim()) {
+            return false;
+        }
+        let key = (pos[0], pos[1], pos[2]);
+        if !matches!(
+            lp.common.lv.world.block_entities.get(&key),
+            Some(BlockEntity::Brushable(_))
+        ) {
+            return false;
+        }
+        let face = face.normal();
+        let tool = super::brush_server::BrushTool::Explicit(tool);
+        match player {
+            Some(player) => {
+                let Some(body) = self.player_body(lp, player) else {
+                    return false;
+                };
+                if !self.native_entity_here(lp, body.entity()) {
+                    return false;
+                }
+                let mut completed = false;
+                if !self.native_as_player_handle(lp, player, |game, lp| {
+                    completed = game.brush_block(lp, pos, face, tool, true);
+                }) {
+                    return false;
+                }
+                completed
+            }
+            None => self.brush_block(lp, pos, face, tool, false),
+        }
     }
     /// Set the biome of the cell holding `pos` to `biome` (`/fillbiome` for one cell). False for a
     /// refused write, a stale handle, a client, an unknown biome and an unchanged cell.

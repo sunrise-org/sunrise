@@ -175,7 +175,7 @@ impl crate::game::CommonGame<'_> {
         (i64::from(y1) + 1) as f32
     }
 
-    /// `Entity.move`'s fall reset for an entity that keeps a fall and moves on
+    /// `Entity::move`'s fall reset for an entity that keeps a fall and moves on
     /// by `moved` from `from`: a move of a block or more casts up to 8 blocks
     /// of it (`ClipContext.Block.FALLDAMAGE_RESETTING`, `ClipContext.Fluid.WATER`)
     /// and a hit resets the fall, before the move's own drop counts.
@@ -443,6 +443,10 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .id
             .get();
         b.previous = *pos;
+        // Only the passes empty `movementThisTick`: a server boat keeps its driver's packet moves.
+        if controlled {
+            b.recorded_moves.clear();
+        }
         b.previous_yaw = b.yaw;
         // Entity.commonTick: the client's interpolation, before the boat ticks.
         if controlled {
@@ -611,8 +615,13 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             b.ground.on_ground,
         ) {
             b.fall_distance = self.vehicle_fall_reset(&lp.common, b.fall_distance, *pos, moved);
+            let from = *pos;
             *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
-            let side = game_side!(lp.common; self, self.side_game_side_fields(&lp.common, &lp.pl));
+            // Only a server's `applyEffectsFromBlocks` reads the moves.
+            if self.is_logical_server() {
+                b.record_move(from, movement, moved);
+            }
+            let side = game_side!(lp; self, self.side_game_side_fields(&lp.common, &lp.pl));
             let motion = sunrise_sim::motion::BodyMotion {
                 world: &lp.common.lv.world,
                 collision: self.collision,
@@ -652,7 +661,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         self.body_motion(
             &lp.common,
-            &game_side!(lp.common; self, self.side_game_side_fields(&lp.common, &lp.pl)),
+            &game_side!(lp; self, self.side_game_side_fields(&lp.common, &lp.pl)),
         )
         .apply_block_speed(*pos, vel);
         self.boat_step_on(lp, key, id, b, *pos, vel);
@@ -855,6 +864,8 @@ pub struct Boat {
     pub wood: Arc<str>,
     pub(in crate::game) type_names: [Arc<str>; 2],
     pub previous: Vec3,
+    /// The moves `Entity::move` recorded since the last `applyEffectsFromBlocks` (`Entity.movementThisTick`), which its first pass sweeps: the boat's own move in its tick, or each accepted move of its driver's packets.
+    pub recorded_moves: Vec<sunrise_sim::entities::Movement>,
     pub yaw: f32,
     pub previous_yaw: f32,
     pub delta_rotation: f32,
@@ -887,8 +898,7 @@ pub struct Boat {
     pub hurt_time: i32,
     pub hurt_dir: i32,
     pub damage: f32,
-    /// `Entity.ticksFrozen` (`TicksFrozen` in its save): powder snow builds
-    /// it up (`InsideBlockEffectType.FREEZE`); only a living entity melts it.
+    /// `Entity.ticksFrozen` (`TicksFrozen` in its save): powder snow builds it up (`InsideBlockEffectType.FREEZE`) and lava clears it (`CLEAR_FREEZE`); only a living entity thaws on its own.
     pub ticks_frozen: i32,
     /// `Entity.noGravity` (`NoGravity` in its save).
     pub no_gravity: bool,
@@ -976,6 +986,31 @@ pub(in crate::game) fn put_ticks_frozen(map: &mut sunrise_core::nbt::Compound, t
 pub const WIDTH: f64 = 1.375;
 pub const HEIGHT: f64 = 0.5625;
 impl Boat {
+    /// `Entity::move`'s recording of a move from `from` that asked for `wanted` and went `moved`, unless it was blocked outright. Past 100 moves (`addMovementThisTick`), the first two are joined into one.
+    pub fn record_move(&mut self, from: Vec3, wanted: Vec3, moved: Vec3) {
+        if moved.length_squared() <= 1.0e-7
+            && wanted.length_squared() - moved.length_squared() >= 1.0e-7
+        {
+            return;
+        }
+        if self.recorded_moves.len() >= 100 {
+            let second = self.recorded_moves.remove(1);
+            self.recorded_moves[0] = sunrise_sim::entities::Movement {
+                from: self.recorded_moves[0].from,
+                to: second.to,
+                wanted: None,
+            };
+        }
+        self.recorded_moves.push(sunrise_sim::entities::Movement {
+            from,
+            to: from.add_vector(moved),
+            wanted: Some(wanted),
+        });
+    }
+    /// `Entity.removeLatestMovementRecording`: drops the last recorded move, if any.
+    pub fn remove_latest_move(&mut self) {
+        self.recorded_moves.pop();
+    }
     pub(in crate::game) fn apply_step_writes(
         &mut self,
         velocity: &mut Vec3,
@@ -1026,6 +1061,7 @@ impl Boat {
             wood,
             type_names,
             previous: position,
+            recorded_moves: Vec::new(),
             yaw,
             previous_yaw: yaw,
             delta_rotation: 0.0,
@@ -1162,7 +1198,7 @@ impl Boat {
         }
         tag
     }
-    /// The start of `Entity.move`: a boat made stuck since its last move goes its
+    /// The start of `Entity::move`: a boat made stuck since its last move goes its
     /// velocity times the multiplier, and its velocity and the multiplier are spent.
     pub fn take_movement(&mut self, vel: &mut Vec3) -> Vec3 {
         if self.stuck.length_squared() <= 1.0e-7 {

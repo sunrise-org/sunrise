@@ -137,7 +137,7 @@ fn stored_block_pos(tag: &Compound) -> Option<[i32; 3]> {
 
 /// The pitch `Entity.load` leaves on a hanging entity: `setXRot` ignores a
 /// non-finite value and otherwise clamps `xRot % 360` to +-90. `Painting` and
-/// `HangingEntity.setDirection` only write the yaw, so the loaded pitch is
+/// `HangingEntity::setDirection` only write the yaw, so the loaded pitch is
 /// kept and `Entity.saveWithoutId` writes it back.
 pub(super) fn loaded_pitch(raw: Option<&Tag>) -> f32 {
     raw.map_or(0.0, |tag| loaded_rotation(tag)[1])
@@ -244,7 +244,7 @@ pub fn item_frame_to_nbt(
         on_ground: raw.is_some_and(|raw| flag(raw, "OnGround")),
         fall_distance: raw.map_or(0.0, |raw| ground_from_nbt(raw).1),
     };
-    let mut tag = base.tag(raw);
+    let mut tag = base.non_mob_tag(raw);
     // `Entity.saveWithoutId`: `CustomName` before the frame's own fields.
     if let Some(name) = &f.custom_name {
         put(&mut tag, "CustomName", name.clone());

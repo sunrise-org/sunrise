@@ -144,7 +144,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `ServerLevel.getEntity(UUID)`: the live occupant of this level's store under `uuid`.
-    fn level_target_by_uuid(
+    pub(in crate::game) fn level_target_by_uuid(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         dim: Dim,

@@ -99,7 +99,7 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
                     |host, tx| {
                         assert_eq!(set(host, tx, 1, None), Ok(false));
                         assert_eq!(set(host, tx, 0, Some(dirt.clone())), Ok(true));
-                        let level = entity.level(host).unwrap();
+                        let level = entity.level();
                         let external = level.capability(host, &ITEMS, [1, 64, 1], None).unwrap();
                         assert_eq!(
                             external.insert_at(host, tx, 1, &ItemResource::of(&diamond), 1),
@@ -280,9 +280,7 @@ fn internal_slots_preserve_automation_limits_and_nested_transactions() {
                     ),
                     Ok(None)
                 );
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 lp.common.lv.world.block_entities.remove(&pos);
                 assert_eq!(
                     get(
@@ -410,9 +408,7 @@ fn container_moves_roll_back_slots_and_saved_data_in_any_order() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let entity = container_holder(game, lp, 3);
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 let items = level
                     .capability(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -528,9 +524,7 @@ fn a_container_move_keeps_one_slot_not_the_entity() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let entity = container_holder(game, lp, 100_000);
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 let items = level
                     .capability(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -607,9 +601,7 @@ fn a_child_whole_capture_keeps_its_older_slot_entries() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let entity = container_holder(game, lp, 3);
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 let items = level
                     .capability(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -720,9 +712,7 @@ fn an_insert_past_a_short_mod_list_rolls_back_its_length() {
                     panic!()
                 };
                 holder.items.clear();
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 let items = level
                     .capability(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -801,9 +791,7 @@ fn each_slot_journalled_container_aborts_to_its_exact_stacks() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let entity = mod_holder(game, lp);
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 for block in [
                     "minecraft:chest",
                     "minecraft:barrel",
@@ -870,9 +858,7 @@ fn a_kept_slot_goes_back_only_into_the_block_entity_it_came_from() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let entity = mod_holder(game, lp);
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 let at @ [x, y, z] = [3, 64, 1];
                 let pos = (x, y, z);
                 let [chest, barrel, air] = ["minecraft:chest", "minecraft:barrel", "minecraft:air"]
@@ -1008,12 +994,7 @@ fn timing_container_moves_beside_saved_data() {
                             lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
                             keys: usize| {
                     let entity = container_holder(game, lp, keys);
-                    let level = entity
-                        .level(&sunrise_gameplay::game::server_side::ServerAtRef {
-                            g: game,
-                            lp: &*lp,
-                        })
-                        .unwrap();
+                    let level = entity.level();
                     let items = level
                         .capability(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -1061,9 +1042,7 @@ fn storage_asks_a_game_container_by_kind_and_rolls_back_with_its_transaction() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let entity = mod_holder(game, lp);
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 let chest = game
                     .pack
                     .assets
@@ -1255,9 +1234,7 @@ fn storage_writes_abort_to_the_exact_state_of_every_container_kind() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let entity = mod_holder(game, lp);
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 let pos = (3, 64, 1);
                 let of =
                     |id: &str| ItemResource::of(&ItemStack::new(id, 1).try_into_api().unwrap());
@@ -1371,9 +1348,7 @@ fn an_aborted_bulk_transfer_conserves_every_item() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
                 let entity = mod_holder(game, lp);
-                let level = entity
-                    .level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
-                    .unwrap();
+                let level = entity.level();
                 let (a, b) = ((3, 64, 1), (5, 64, 1));
                 container_at(game, lp, a, "minecraft:chest");
                 container_at(game, lp, b, "minecraft:barrel");
@@ -1481,7 +1456,7 @@ fn timing_storage_against_items_across_barrel_cells() {
         super::native_entity_refs::tests::with_game_at(root, |game| {
             game.with_turn(|game, lp| {
             let entity = mod_holder(game, lp);
-            let level = entity.level(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }).unwrap();
+            let level = entity.level();
             let side = (cells as f64).sqrt().ceil() as i32;
             for cx in 0..=(side * 2) / 16 {
                 for cz in 0..=side / 16 {

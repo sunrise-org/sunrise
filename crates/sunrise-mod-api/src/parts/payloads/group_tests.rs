@@ -3,9 +3,9 @@
 use super::*;
 use crate::{
     Backend, BackendMut, ChunkRef, DimensionKey, EntityId, EntityReadError, EntityRef, Host,
-    IPayloadContext, Incarnation, LevelReadError, LevelRef, PAYLOAD_BUNDLE_LIMIT, PayloadAccepted,
-    PayloadBundle, PayloadBytes, PayloadSendError, PayloadToken, PlayerBodyRef, PlayerRecord,
-    PlayerRef, Players, ServerHost, ToClient, Wire, WorldEpoch,
+    IPayloadContext, Incarnation, LevelReadError, LevelRef, PayloadAccepted, PayloadBundle,
+    PayloadBytes, PayloadSendError, PayloadToken, PlayerBodyRef, PlayerRecord, PlayerRef, Players,
+    ServerHost, ToClient, Wire, WorldEpoch,
 };
 use core::ops::ControlFlow;
 use std::collections::HashMap;
@@ -195,24 +195,12 @@ impl Double {
         &self,
         bundle: &PayloadBundle,
     ) -> Result<Vec<(String, Vec<u8>)>, PayloadSendError> {
-        let raw = mod_vocab::__private::game::bundled_payloads(bundle);
-        if raw.len() > PAYLOAD_BUNDLE_LIMIT {
-            return Err(PayloadSendError::BundleTooLarge {
-                count: raw.len() as u64,
-                limit: PAYLOAD_BUNDLE_LIMIT as u64,
-            });
-        }
-        let mut entries = Vec::with_capacity(raw.len());
-        for (id, bytes, token) in raw {
-            if let Some(token) = token {
-                self.table.check_token(token)?;
-            }
-            if self.table.drop_counters(&id.0).is_some() {
-                return Err(PayloadSendError::DroppableInBundle(id.clone()));
-            }
-            entries.push((id.0.clone(), bytes.to_vec()));
-        }
-        Ok(entries)
+        Ok(self
+            .table
+            .validate_bundle(bundle)?
+            .into_iter()
+            .map(|(id, bytes)| (id.0.clone(), bytes.to_vec()))
+            .collect())
     }
     fn deliver_bundle_entries(
         &mut self,

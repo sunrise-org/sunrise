@@ -176,6 +176,57 @@ impl crate::game::ServerGame<'_> {
             _ => false,
         }
     }
+    /// `Entity.setPose` for a player (`hold` keeps it through `updatePlayerPose`) or a mob (its
+    /// synched pose). False for other kinds, a stale handle, a client, a pose a player cannot
+    /// take, and a mob whose pose its species derives (`sync::pose_settable`).
+    pub fn entity_set_pose(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        entity: EntityRef,
+        pose: mod_api::Pose,
+        hold: bool,
+    ) -> bool {
+        if !self.common.is_logical_server() {
+            return false;
+        }
+        // A player takes `Avatar`'s stances only: the pose must survive the round trip.
+        let avatar = Pose::from(pose);
+        let player_pose = (mod_api::Pose::from(avatar) == pose).then_some(avatar);
+        let set_body = |body: &mut sunrise_sim::motion::PlayerMotion| {
+            player_pose.is_some_and(|avatar| {
+                let set = body.set_pose(avatar).is_ok();
+                if set {
+                    body.held_pose = hold.then_some(avatar);
+                }
+                set
+            })
+        };
+        match self.native_entity_target(lp, entity) {
+            // The acting body: a guest's turn hands its own body over, with the hold on it.
+            Some(Target::Player) => lp.common.pl.player.as_deref_mut().is_some_and(set_body),
+            Some(target @ Target::Guest(_)) => {
+                let Some((conn, done)) = self
+                    .player_motion_mut(lp, target)
+                    .map(|(conn, body)| (conn, set_body(body)))
+                else {
+                    return false;
+                };
+                if done && let Some(lan) = self.server.lan.as_mut() {
+                    lan.hub.update_guest(conn, |guest| guest.needs_sync = true);
+                }
+                done
+            }
+            Some(Target::Mob(id)) => mob_body_mut(lp, id).is_some_and(|m| {
+                if !sync::pose_settable(m) {
+                    return false;
+                }
+                m.extra.pose = pose.id() as u8;
+                m.needs_sync = true;
+                true
+            }),
+            _ => false,
+        }
+    }
     /// Whether the entity is in lava (`Entity.isInLava`): players and mobs.
     pub(in crate::game) fn entity_is_in_lava(
         &self,
@@ -411,7 +462,7 @@ impl crate::game::ServerGame<'_> {
             _ => false,
         }
     }
-    /// Whether the entity makes no sounds (`Entity.isSilent`, its `Silent` tag), for every kind.
+    /// Whether the entity makes no sounds (`Entity::isSilent`, its `Silent` tag), for every kind.
     pub(in crate::game) fn entity_is_silent(
         &self,
         lp: &crate::game::server_side::ServerTurn,

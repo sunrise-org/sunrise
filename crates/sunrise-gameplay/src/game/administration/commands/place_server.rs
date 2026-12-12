@@ -34,7 +34,7 @@ impl crate::game::ServerGame<'_> {
         if !stays_inside(ns) || !stays_inside(path) {
             return None;
         }
-        let saved = RelPath::new(&format!("generated/{ns}/structures/{path}.nbt"))
+        let saved = RelPath::new(&format!("generated/{ns}/structure/{path}.nbt"))
             .ok()
             .zip(self.server.session.root().ok())
             .and_then(|(rel, root)| root.read_dat(&rel).ok().flatten());

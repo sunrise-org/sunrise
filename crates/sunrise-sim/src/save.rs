@@ -206,8 +206,9 @@ pub fn level_of_dir(world: &Path, dir: &Path) -> Option<sunrise_core::level_key:
 }
 mod session;
 pub use session::{
-    SessionLock, downgraded_from, incompatible_version, migrate_legacy, needs_file_fixes,
-    upgrade_older_world, upgrade_older_world_with,
+    SessionLock, downgraded_from, incompatible_version, migrate_legacy,
+    migrate_sunrise_generated_structures, needs_file_fixes, upgrade_older_world,
+    upgrade_older_world_with,
 };
 
 /// `LevelStorageAccess.checkForLowDiskSpace`: under 64 MiB usable.

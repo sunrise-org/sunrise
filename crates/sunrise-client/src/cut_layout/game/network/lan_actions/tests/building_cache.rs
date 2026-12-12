@@ -258,4 +258,120 @@ fn a_guest_put_in_spectator_mid_tick_no_longer_blocks() {
     assert!(!mover_at(&after, 8.5));
 }
 
+fn with_mover<R>(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    edit: impl FnOnce(&mut sunrise_sim::lan::BodyParts<'_>) -> R,
+) -> R {
+    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+    edit(&mut game.server.players.get_mut(key).unwrap().body_parts())
+}
+
+/// Host placement outside a guest turn is blocked by a dead guest through death tick 19 and allowed at 20.
+#[test]
+#[ignore = "daily"]
+fn a_host_placement_is_refused_at_a_dead_guests_body_until_it_is_removed() {
+    use sunrise_gameplay_common::game::Hit;
+    use sunrise_items::items::ItemStack;
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    let (floor, cell) = ([8, 99, 8], [8, 100, 8]);
+    game.with_turn(|game, lp| {
+        lp.common.pl.player.as_mut().unwrap().position = Vec3::new(10.5, 100.0, 8.5);
+        let air = lp.common.lv.world.block(cell[0], cell[1], cell[2]);
+        let hit = Hit {
+            pos: floor,
+            face: [0, 1, 0],
+            point: [8.5, 100.0, 8.5],
+            inside: false,
+        };
+        for death_time in [0, 19, 20] {
+            with_mover(game, |mover| {
+                mover.body.set_position([8.5, 100.0, 8.5]);
+                mover.body.set_health(0.0);
+                mover.death.dead = true;
+                mover.death.death_time = death_time;
+            });
+            lp.common.pl.using = None;
+            lp.common.pl.cooldowns = Default::default();
+            *game.held_mut(&mut lp.common) = Some(ItemStack::new("minecraft:stone", 1));
+            game.server.use_failed = false;
+            game.use_hand(lp, Some(&hit)).unwrap();
+            let placed = lp.common.lv.world.block(cell[0], cell[1], cell[2]) != air;
+            assert_eq!(placed, death_time >= 20, "death tick {death_time}");
+        }
+    })
+}
+
+/// A corpse cannot newly trigger an unpowered plate, but keeps a pressed plate down through death tick 19.
+#[test]
+#[ignore = "daily"]
+fn a_dead_guests_body_keeps_a_pressure_plate_pressed_until_it_is_removed() {
+    let mut resources = None;
+    let mut game = game(&mut resources);
+    game.with_turn(|game, lp| {
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                let mut chunk = lp
+                    .common
+                    .lv
+                    .world
+                    .chunks
+                    .get(&(cx, cz))
+                    .map(|existing| (**existing).clone())
+                    .unwrap_or_else(|| Chunk::empty(cx, cz));
+                chunk.lit = true;
+                lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
+            }
+        }
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        game.update_chunk_tickets(lp);
+        let plate = [8, 100, 8];
+        let is_powered =
+            |game: &sunrise_gameplay::game::ServerGame<'_>,
+             lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                let state = lp.common.lv.world.block(plate[0], plate[1], plate[2]);
+                game.common.prop(state, "powered").as_deref() == Some("true")
+            };
+        assert!(game.run_command(lp, "setblock 8 100 8 minecraft:stone_pressure_plate"));
+        with_mover(game, |mover| {
+            mover.body.set_position([8.5, 100.0, 8.5]);
+            mover.body.set_health(0.0);
+            mover.death.dead = true;
+            mover.death.death_time = 0;
+        });
+        game.tick_blocks(lp).unwrap();
+        assert!(
+            !is_powered(game, lp),
+            "a dead guest alone cannot trigger an unpowered plate"
+        );
+
+        // Living guest powers the plate, then dies; scheduled re-checks keep it pressed through tick 19.
+        with_mover(game, |mover| {
+            mover.body.set_health(20.0);
+            mover.death.dead = false;
+            mover.death.death_time = 0;
+        });
+        game.tick_blocks(lp).unwrap();
+        assert!(is_powered(game, lp), "living guest powers the plate");
+
+        for death_time in [0, 19, 20] {
+            with_mover(game, |mover| {
+                mover.body.set_health(0.0);
+                mover.death.dead = true;
+                mover.death.death_time = death_time;
+            });
+            for _ in 0..20 {
+                game.level_data.game_time += 1;
+                game.tick_blocks(lp).unwrap();
+            }
+            assert_eq!(
+                is_powered(game, lp),
+                death_time < 20,
+                "death tick {death_time}"
+            );
+        }
+    })
+}
+
+use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

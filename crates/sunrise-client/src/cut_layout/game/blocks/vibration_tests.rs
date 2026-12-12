@@ -261,7 +261,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
             {
                 let meta = game.server_game_side_meta(&lp.common);
                 let session_lock = meta.session_lock;
-                let side = game_side!(lp.common;
+                let side = game_side!(lp;
                     game.common,
                     meta,
                     game.common.level.enabled_features.as_arc(),

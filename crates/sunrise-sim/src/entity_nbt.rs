@@ -47,13 +47,8 @@ mod mob_death;
 mod refs;
 mod saved_attributes;
 
-use {
-    sunrise_core::nbt::{Compound, Tag},
-    sunrise_world::{
-        chunk::BlockState,
-        registry::{BlockRegistry, BlockStateId},
-    },
-};
+use sunrise_core::nbt::{Compound, Tag};
+use sunrise_world::registry::{BlockRegistry, BlockStateId};
 
 include!("entity_nbt/common.rs");
 
@@ -619,30 +614,9 @@ pub fn state_to_nbt(registry: &BlockRegistry, state: BlockStateId) -> Tag {
         None => string("minecraft:air"),
     }
 }
-/// `BlockState.CODEC` read back: a block name or `{id, properties}` (or the
-/// legacy `{Name, Properties}`). Omitted properties take the block's defaults.
-/// A name the registry does not know at all reads as `None`.
+/// `BlockState.CODEC` ([`BlockRegistry::codec_state`]): an unknown block name reads as `None`.
 pub fn state_from_nbt(registry: &BlockRegistry, tag: &Tag) -> Option<BlockStateId> {
-    let state = match tag.get("Name") {
-        Some(Tag::String(name)) => BlockState {
-            name: name.to_string_lossy(),
-            properties: match tag.get("Properties") {
-                Some(Tag::Compound(p)) => p
-                    .iter()
-                    .filter_map(|(k, v)| match v {
-                        Tag::String(v) => Some((k.to_string_lossy(), v.to_string_lossy())),
-                        _ => None,
-                    })
-                    .collect(),
-                _ => Default::default(),
-            },
-        },
-        _ => BlockState::from_nbt(tag).ok()?,
-    };
-    registry
-        .id(&state)
-        .or_else(|| registry.resolve(&state).ok())
-        .or_else(|| registry.default_state(&state.name))
+    registry.codec_state(tag)
 }
 /// `BlockState.isAir`: air, cave air and void air.
 fn is_air(registry: &BlockRegistry, state: BlockStateId) -> bool {
@@ -1037,18 +1011,10 @@ pub use trident::{
 mod hanging;
 pub use hanging::*;
 
-/// FallingBlockEntity.readAdditionalSaveData uses the modern state codec.
+/// `FallingBlockEntity.readAdditionalSaveData`: `BlockState.CODEC`, else sand.
 pub fn falling_state_from_nbt(registry: &BlockRegistry, tag: &Tag) -> Option<BlockStateId> {
-    BlockState::from_nbt(tag)
-        .ok()
-        .and_then(|mut state| {
-            state.name = sunrise_core::identifier::Identifier::parse(&state.name)
-                .ok()?
-                .to_string();
-            registry
-                .id(&state)
-                .or_else(|| registry.default_state(&state.name))
-        })
+    registry
+        .codec_state(tag)
         .or_else(|| registry.default_state("minecraft:sand"))
 }
 
@@ -2537,6 +2503,7 @@ mod tests {
                 life: 9,
                 shake: 3,
                 dealt_damage: true,
+                critical: true,
                 pickup: Pickup::CreativeOnly,
                 left_owner: true,
                 has_been_shot: true,
@@ -2561,6 +2528,9 @@ mod tests {
         assert_eq!(tag.get("OnGround"), Some(&Tag::Byte(1)));
         assert_eq!((t.in_ground, t.life, t.shake), (true, 9, 3));
         assert_eq!((t.dealt_damage, t.pickup), (true, Pickup::CreativeOnly));
+        // `AbstractArrow.addAdditionalSaveData`: `crit` is `isCritArrow()`.
+        assert!(t.critical);
+        assert_eq!(tag.get("crit"), Some(&Tag::Byte(1)));
         assert!(t.left_owner && t.has_been_shot);
         assert_eq!(t.owner, Some([5, 6, 7, 8]));
         assert_eq!((t.yaw, t.pitch), (10.0, 20.0));
@@ -2771,13 +2741,11 @@ mod tests {
     }
 
     #[test]
-    fn falling_decode_modern_boundary_keeps_shared_legacy_reader() {
+    fn falling_decode_modern_boundary_reads_only_the_current_keys() {
         let registry = falling_decode_registry();
+        // `BlockStateFieldNamesFix` (5006) renamed `Name`: `BlockState.CODEC` refuses it.
         let legacy = Tag::compound([("Name", string("minecraft:gravel"))]);
-        assert_eq!(
-            state_from_nbt(&registry, &legacy),
-            registry.default_state("minecraft:gravel")
-        );
+        assert_eq!(state_from_nbt(&registry, &legacy), None);
         for (state, expected) in [
             (string("minecraft:sand"), "minecraft:sand"),
             (
@@ -2792,6 +2760,66 @@ mod tests {
             put(&mut input, "BlockState", state);
             let saved = falling_decode_save(&registry, &input);
             assert_eq!(saved.get("BlockState"), Some(&string(expected)));
+        }
+    }
+
+    /// `StateDefinition.appendPropertyCodec`: a missing, bad or unknown property leaves the rest.
+    #[test]
+    fn block_state_codec_reads_each_property_alone() {
+        let state = |facing: &str, half: &str| {
+            Tag::compound([
+                ("id", string("minecraft:oak_stairs")),
+                (
+                    "properties",
+                    Tag::compound([("facing", string(facing)), ("half", string(half))]),
+                ),
+            ])
+        };
+        let registry = BlockRegistry::from_nbt(&Tag::compound([
+            ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
+            (
+                "states",
+                Tag::List(vec![
+                    string("minecraft:sand"),
+                    state("north", "bottom"),
+                    state("north", "top"),
+                    state("east", "bottom"),
+                    state("east", "top"),
+                ]),
+            ),
+            (
+                "defaults",
+                Tag::compound([
+                    ("minecraft:sand", Tag::Int(0)),
+                    ("minecraft:oak_stairs", Tag::Int(1)),
+                ]),
+            ),
+        ]))
+        .unwrap();
+        let stairs = r#"id:"minecraft:oak_stairs""#;
+        let read: [String; 7] = [
+            format!(r#"{{{stairs},properties:{{facing:"east"}}}}"#),
+            r#"{id:"oak_stairs",properties:{facing:"east",half:"top"}}"#.into(),
+            format!(r#"{{{stairs},properties:{{facing:"up",half:"top"}}}}"#),
+            format!(r#"{{{stairs},properties:{{facing:"east",color:"red"}}}}"#),
+            format!(r#"{{{stairs},properties:{{facing:1,half:"top"}}}}"#),
+            format!(r#"{{{stairs},Properties:{{facing:"east"}}}}"#),
+            r#""minecraft:oak_stairs""#.into(),
+        ];
+        for (snbt, id) in read.iter().zip([3, 4, 2, 3, 2, 1, 1]) {
+            let tag = sunrise_core::nbt::parse_snbt(snbt).unwrap().0;
+            let id = Some(BlockStateId(id));
+            assert_eq!(state_from_nbt(&registry, &tag), id, "{snbt}");
+            assert_eq!(falling_state_from_nbt(&registry, &tag), id, "{snbt}");
+        }
+        let sand = Some(BlockStateId(0));
+        for snbt in [
+            r#"{Name:"minecraft:oak_stairs"}"#,
+            r#"{id:"minecraft:missing"}"#,
+        ] {
+            let tag = sunrise_core::nbt::parse_snbt(snbt).unwrap().0;
+            assert_eq!(state_from_nbt(&registry, &tag), None, "{snbt}");
+            assert_eq!(falling_state_from_nbt(&registry, &tag), sand, "{snbt}");
         }
     }
 
@@ -3889,6 +3917,7 @@ mod tests {
                 life: 0,
                 shake: 0,
                 dealt_damage: false,
+                critical: loaded.critical,
                 pickup: loaded.pickup,
                 left_owner: loaded.left_owner,
                 has_been_shot: loaded.has_been_shot,
@@ -3907,6 +3936,46 @@ mod tests {
         assert!(tag.get("LeftOwner").is_none());
         assert_eq!(tag.get("HasBeenShot"), Some(&Tag::Byte(0)));
         assert_eq!(tag.get("pickup"), Some(&Tag::Byte(0)));
+    }
+    /// `AbstractArrow` NBT save/load round-trips `crit` for both false and true.
+    #[test]
+    fn a_trident_round_trips_its_crit_flag() {
+        let item = ItemStack::new("minecraft:trident", 1);
+        for crit in [false, true] {
+            let tag = trident_to_nbt(
+                &TridentSave {
+                    position: Vec3::new(7.5, 0.0, 7.5),
+                    motion: Vec3::ZERO,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    in_ground: false,
+                    life: 0,
+                    shake: 0,
+                    dealt_damage: false,
+                    critical: crit,
+                    pickup: Pickup::Disallowed,
+                    left_owner: false,
+                    has_been_shot: false,
+                    owner: None,
+                    no_gravity: false,
+                    on_ground: false,
+                    fire_ticks: 0,
+                    fall_distance: 0.0,
+                    sound_event: TRIDENT_HIT_GROUND,
+                    item: &item,
+                },
+                [0; 4],
+                None,
+                &Default::default(),
+            );
+            assert_eq!(tag.get("crit"), Some(&Tag::Byte(i8::from(crit))));
+            assert_eq!(trident_from_nbt(&tag).unwrap().critical, crit);
+        }
+        // An absent `crit` is false, a nonzero one true (getBooleanOr).
+        let absent = Tag::compound([("Pos", doubles(&[0.0, 0.0, 0.0]))]);
+        assert!(!trident_from_nbt(&absent).unwrap().critical);
+        let sentinel = Tag::compound([("Pos", doubles(&[0.0, 0.0, 0.0])), ("crit", Tag::Byte(2))]);
+        assert!(trident_from_nbt(&sentinel).unwrap().critical);
     }
     #[test]
     fn orbs_keep_their_count() {

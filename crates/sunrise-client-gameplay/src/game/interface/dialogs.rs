@@ -349,7 +349,7 @@ impl ClientGame<'_> {
                 _ => None,
             })
             .collect();
-        self.open_screen_overlay(lp, "dialog", |game, lp| {
+        let committed = self.open_screen_overlay(lp, "dialog", |game, lp| {
             game.client.dialogs.0.revision = game.client.dialogs.0.revision.wrapping_add(1);
             game.client.dialogs.0.open = Some(Open {
                 dialog,
@@ -369,13 +369,20 @@ impl ClientGame<'_> {
             game.set_mapping_held("key.use", false);
             game.capture(lp, false);
         });
+        if committed
+            && !self.client.dialogs.0.warning
+            && self.observed_overlay_now() == Some("dialog")
+        {
+            self.client.menu_focus.clear_focus();
+        }
     }
 
     /// `clearDialog`: the dialog closes (under the warning screen, Back then
     /// returns to what was open before it).
     pub fn clear_dialog(&mut self, lp: &mut crate::game::ClientTurn) {
+        let foreground = self.observed_overlay_now() == Some("dialog");
         if self.client.dialogs.0.open.take().is_some() && !self.dialog_open() {
-            self.dialog_receiver_changed(lp);
+            self.dialog_receiver_changed_with_focus(lp, foreground);
         }
     }
 
@@ -388,6 +395,18 @@ impl ClientGame<'_> {
     }
 
     fn dialog_receiver_changed(&mut self, lp: &mut crate::game::ClientTurn) {
+        self.dialog_receiver_changed_with_focus(lp, true);
+    }
+
+    fn dialog_receiver_changed_with_focus(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        clear_focus: bool,
+    ) {
+        // Gui.setScreen clears screen focus only when the foreground receiver changes.
+        if clear_focus {
+            self.client.menu_focus.clear_focus();
+        }
         self.refresh_screen_widgets(lp);
         if lp.common.pl.player.is_some()
             && self.client.screen == super::Screen::Playing
@@ -413,12 +432,18 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         dialog: ClosedDialog,
     ) {
-        self.open_screen_overlay(lp, "dialog", |game, _lp| {
+        let committed = self.open_screen_overlay(lp, "dialog", |game, _lp| {
             game.client.dialogs.0.revision = game.client.dialogs.0.revision.wrapping_add(1);
             game.client.dialogs.0.open = Some(*dialog.0);
             game.client.dialogs.0.waiting = None;
             game.client.dialogs.0.waiting_narrated = false;
         });
+        if committed
+            && !self.client.dialogs.0.warning
+            && self.observed_overlay_now() == Some("dialog")
+        {
+            self.client.menu_focus.clear_focus();
+        }
     }
 
     /// `DialogScreen.runAction`: the click event, then the screen the dialog's
@@ -1168,9 +1193,12 @@ impl ClientGame<'_> {
         let [wx, wy, ww, wh] = layout.warning;
         if ui::hovered(cursor, wx, wy, ww, wh) {
             self.play_audio_button_click(lp);
-            self.open_screen_overlay(lp, "dialog", |game, _lp| {
-                game.client.dialogs.0.warning = true
-            });
+            if self.open_screen_overlay(lp, "dialog", |game, _lp| {
+                game.client.dialogs.0.warning = true;
+            }) && self.observed_overlay_now() == Some("dialog")
+            {
+                self.client.menu_focus.clear_focus();
+            }
             return Ok(true);
         }
         let shift = self.client.modifiers.shift_key();

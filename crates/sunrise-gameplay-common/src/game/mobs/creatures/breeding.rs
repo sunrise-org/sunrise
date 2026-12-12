@@ -10,6 +10,7 @@ impl crate::game::CommonGame<'_> {
     pub fn bred_rabbit_variant(
         &mut self,
         lp: &mut crate::game::CommonTurn,
+        biome_zoom: sunrise_core::biome::BiomeZoom,
         parent: sunrise_sim::store::key::EntityKey,
         p: &Mob,
         p_base: &sunrise_sim::store::base::EntityBase,
@@ -24,7 +25,7 @@ impl crate::game::CommonGame<'_> {
             .filter(|q| q.species() == Species::Rabbit)
             .map(|q| q.extra.variant);
         let at = p_base.position().components().map(|c| c.floor() as i32);
-        let facts = self.biome_facts(lp, at[0], at[1], at[2]);
+        let facts = self.biome_facts(lp, biome_zoom, at[0], at[1], at[2]);
         let fresh = sunrise_sim::mobs::rabbit::random_variant(
             facts.white_rabbit,
             facts.gold_rabbit,

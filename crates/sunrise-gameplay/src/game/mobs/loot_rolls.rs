@@ -101,6 +101,8 @@ pub(in crate::game) struct EntityRoll<'a> {
     pub direct_attacker: Option<&'a Subject>,
     /// `LAST_DAMAGE_PLAYER` with the luck it brings.
     pub credited: Option<(&'a Subject, f32)>,
+    /// `LootParams.withLuck` of a roll with no credited player; `credited`'s luck wins when present.
+    pub luck: f32,
     pub damage: Option<DamageRoll<'a>>,
     pub seed: Option<NonZeroI64>,
     /// Asks a mod listening to `enchanted_entity_loot` for each attacker enchantment level the table reads.
@@ -216,7 +218,7 @@ fn with_facts<R>(
         tool_extra: roll.tool.map(|tool| tool as &dyn LootAbilityTool),
         enchantment_active: None,
         container: None,
-        luck: roll.credited.map_or(0.0, |(_, luck)| luck),
+        luck: roll.credited.map_or(roll.luck, |(_, luck)| luck),
     };
     Ok(f(&facts))
 }
@@ -622,7 +624,7 @@ impl ServerGame<'_> {
         }
     }
 
-    /// One roll of `table` with `origin`, `held` as TOOL and `this` as THIS_ENTITY when given; None for a missing table or a `this` that names nothing.
+    /// One roll of `table` with `origin`, `held` as TOOL, `this` as THIS_ENTITY when given and `luck` as `LootParams.withLuck` (0 for none); None for a missing table or a `this` that names nothing.
     pub(in crate::game::server_side) fn roll_table_at(
         &mut self,
         lp: &mut ServerTurn,
@@ -630,6 +632,7 @@ impl ServerGame<'_> {
         origin: Option<[f64; 3]>,
         held: Option<&ItemStack>,
         this: Option<Target>,
+        luck: f32,
     ) -> Option<Vec<ItemStack>> {
         let this = match this {
             Some(target) => Some(self.loot_subject(lp, target)?),
@@ -640,6 +643,7 @@ impl ServerGame<'_> {
             origin,
             tool: held,
             this: this.as_ref(),
+            luck,
             ..EntityRoll::default()
         };
         match self.roll_entity_loot(lp, &roll) {

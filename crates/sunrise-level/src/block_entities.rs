@@ -188,6 +188,10 @@ pub struct BlockEntities {
     /// The signs a player's editor is on (`SignBlockEntity.playerWhoMayEdit`
     /// set), so the level's tick checks those alone instead of every sign.
     sign_editors: FxHashSet<Pos>, // LOOKUP
+    /// Sculk block entities that may not be idle, so `tick_sculk_blocks` skips idle ones.
+    active_sculk: FxHashSet<Pos>, // LOOKUP
+    /// Positions where a sculk block entity left the map, drained by `sculk_sync_index`.
+    retired_sculk: FxHashSet<Pos>, // LOOKUP
     asleep: FxHashSet<Pos>, // LOOKUP
     /// The sleeping positions that are hoppers, a subset of `asleep`: the item and
     /// vehicle scans look at these alone, never at another kind's sleep.
@@ -814,6 +818,46 @@ impl BlockEntities {
             self.sign_editors.remove(&pos);
         }
     }
+    /// Keeps `pos` listed in `active_sculk` whenever `entity` is a non-idle sculk block entity.
+    fn note_sculk(&mut self, pos: Pos, entity: &BlockEntity) {
+        if matches!(entity, BlockEntity::Sculk(sculk) if !sculk.idle()) {
+            self.active_sculk.insert(pos);
+        } else {
+            self.active_sculk.remove(&pos);
+        }
+    }
+    /// Whether any sculk block entity positions were retired since the last drain.
+    pub fn has_retired_sculk(&self) -> bool {
+        !self.retired_sculk.is_empty()
+    }
+    /// Drains positions where a sculk block entity was removed, unloaded, or replaced by non-sculk.
+    pub fn drain_retired_sculk(&mut self) -> impl Iterator<Item = Pos> + '_ {
+        self.retired_sculk.drain() // ORDER-FREE: the caller removes each by key
+    }
+    /// Whether no sculk block entity is currently marked active.
+    pub fn active_sculk_empty(&self) -> bool {
+        self.active_sculk.is_empty()
+    }
+    /// The positions of sculk block entities that may not be idle, in no order.
+    pub fn active_sculk(&self) -> impl Iterator<Item = &Pos> {
+        self.active_sculk.iter() // ORDER-FREE: the caller sorts by index rank
+    }
+    /// Recomputes whether `pos` belongs in `active_sculk` from its current state.
+    pub fn refresh_sculk_active(&mut self, pos: Pos) {
+        if matches!(self.map.get(&pos), Some(BlockEntity::Sculk(sculk)) if !sculk.idle()) {
+            self.active_sculk.insert(pos);
+        } else {
+            self.active_sculk.remove(&pos);
+        }
+    }
+    fn mark_all_sculk_active(&mut self) {
+        // ORDER-FREE: set inserts keyed by position
+        for (&pos, entity) in &self.map {
+            if matches!(entity, BlockEntity::Sculk(_)) {
+                self.active_sculk.insert(pos);
+            }
+        }
+    }
     /// `LevelChunk.getBlockEntity`: the block entity at `pos`, if any.
     pub fn get(&self, pos: &Pos) -> Option<&BlockEntity> {
         self.map.get(pos)
@@ -839,22 +883,29 @@ impl BlockEntities {
         pos: &Pos,
         accepts: impl FnOnce(&BlockEntity) -> bool,
     ) -> Option<&mut BlockEntity> {
-        if !accepts(self.map.get(pos)?) {
+        let entity = self.map.get(pos)?;
+        if !accepts(entity) {
             return None;
         }
+        let is_sculk = matches!(entity, BlockEntity::Sculk(_));
         self.container_count_dirty = true;
         self.wake_at(pos);
         self.wake_below(pos);
+        if is_sculk {
+            self.active_sculk.insert(*pos);
+        }
         self.map.get_mut(pos)
     }
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Pos, &mut BlockEntity)> {
         self.container_count_dirty = true;
         self.clear_asleep();
+        self.mark_all_sculk_active();
         self.map.iter_mut() // ORDER-FREE: per-entry edits, no order-sensitive effect
     }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut BlockEntity> {
         self.container_count_dirty = true;
         self.clear_asleep();
+        self.mark_all_sculk_active();
         self.map.values_mut() // ORDER-FREE: per-entry edits, no order-sensitive effect
     }
     /// Lends the resident instance and the indexes needed for a journal before-image.
@@ -964,8 +1015,10 @@ impl BlockEntities {
         let new_box = shows_box(&entity);
         let new_is_container = is_container_entity(&entity);
         self.note_sign_editor(pos, &entity);
+        self.note_sculk(pos, &entity);
         self.wake_at(&pos);
         self.wake_below(&pos);
+        let new_is_sculk = matches!(entity, BlockEntity::Sculk(_));
         let old = self.map.insert(pos, entity);
         if !self.container_count_dirty {
             if old.as_ref().is_some_and(is_container_entity) {
@@ -974,6 +1027,11 @@ impl BlockEntities {
             if new_is_container {
                 self.container_count += 1;
             }
+        }
+        if new_is_sculk {
+            self.retired_sculk.remove(&pos);
+        } else if matches!(old, Some(BlockEntity::Sculk(_))) {
+            self.retired_sculk.insert(pos);
         }
         list(&mut self.columns, pos);
         if self.on_load_enabled && new_identity && new_is_mod {
@@ -1027,6 +1085,9 @@ impl BlockEntities {
         if absent && shows_box(entity) {
             self.boxes.insert(pos);
         }
+        if matches!(entity, BlockEntity::Sculk(_)) {
+            self.active_sculk.insert(pos);
+        }
         entity
     }
     /// `LevelChunk.removeBlockEntity`: the block entity and its slot.
@@ -1041,10 +1102,14 @@ impl BlockEntities {
         if !self.container_count_dirty && removed.as_ref().is_some_and(is_container_entity) {
             self.container_count -= 1;
         }
+        if matches!(removed, Some(BlockEntity::Sculk(_))) {
+            self.retired_sculk.insert(*pos);
+        }
         unlist(&mut self.mods, *pos);
         unlist(&mut self.columns, *pos);
         self.boxes.remove(pos);
         self.sign_editors.remove(pos);
+        self.active_sculk.remove(pos);
         removed
     }
     /// The block entity at `pos`, out of the map for a while: its slot stays
@@ -1055,6 +1120,7 @@ impl BlockEntities {
         if !self.container_count_dirty && is_container_entity(&entity) {
             self.container_count -= 1;
         }
+        self.active_sculk.remove(pos);
         let token = next_token();
         let kind = match &entity {
             BlockEntity::Mod(entity) => TakenType::Mod(entity.kind()),
@@ -1134,6 +1200,7 @@ impl BlockEntities {
         }
         self.note_box(pos, Some(&entity));
         self.note_sign_editor(pos, &entity);
+        self.note_sculk(pos, &entity);
         let new_is_container = is_container_entity(&entity);
         let old = self.map.insert(pos, entity);
         if !self.container_count_dirty {
@@ -1208,6 +1275,9 @@ impl BlockEntities {
                 if !self.container_count_dirty && is_container_entity(&removed) {
                     self.container_count -= 1;
                 }
+                if matches!(removed, BlockEntity::Sculk(_)) {
+                    self.retired_sculk.insert(pos);
+                }
                 self.unloaded(pos);
             } else {
                 // Taken out: its lease goes, as `retire_taken` drops it.
@@ -1229,11 +1299,20 @@ impl BlockEntities {
         }
         self.clear_asleep();
         let mut gone = Vec::new();
+        let active_sculk = &mut self.active_sculk;
+        let retired_sculk = &mut self.retired_sculk;
         // ORDER-FREE: each gone entry unloads keyed by position
         self.map.retain(|p, e| {
             let kept = keep(p, e);
             if !kept {
+                if matches!(e, BlockEntity::Sculk(_)) {
+                    retired_sculk.insert(*p);
+                }
                 gone.push(*p);
+            } else if matches!(e, BlockEntity::Sculk(s) if !s.idle()) {
+                active_sculk.insert(*p);
+            } else if !active_sculk.is_empty() {
+                active_sculk.remove(p);
             }
             kept
         });
@@ -1260,6 +1339,7 @@ impl BlockEntities {
         unlist(&mut self.columns, pos);
         self.boxes.remove(&pos);
         self.sign_editors.remove(&pos);
+        self.active_sculk.remove(&pos);
     }
     pub fn clear(&mut self) {
         self.contents_watches = ContentsWatches::default();
@@ -1273,6 +1353,8 @@ impl BlockEntities {
         self.columns.clear();
         self.boxes.clear();
         self.sign_editors.clear();
+        self.active_sculk.clear();
+        self.retired_sculk.clear();
         self.clear_asleep();
         self.tickers = Arc::default();
         self.live.clear();
@@ -1319,6 +1401,7 @@ impl BlockEntities {
             let new_is_container = is_container_entity(&e);
             self.note_box(p, Some(&e));
             self.note_sign_editor(p, &e);
+            self.note_sculk(p, &e);
             let old = self.map.insert(p, e);
             if !self.container_count_dirty {
                 if old.as_ref().is_some_and(is_container_entity) {
@@ -2221,6 +2304,92 @@ mod tests {
         check(&mut b, "insert hopper before clear");
         b.clear();
         check(&mut b, "clear");
+    }
+
+    #[test]
+    fn active_sculk_tracks_non_idle_sculk_across_mutations_and_unloads() {
+        use crate::chunk::block_entity::{Info, SculkEntity, SculkKind};
+
+        let idle_sensor = || BlockEntity::Sculk(Box::new(SculkEntity::new(SculkKind::Sensor)));
+        let active_sensor = || {
+            let mut s = SculkEntity::new(SculkKind::Sensor);
+            s.vibration.schedule(
+                Info {
+                    event: "minecraft:step",
+                    distance: 1.0,
+                    pos: [0.5, 64.5, 0.5],
+                    source: None,
+                    owner: None,
+                    source_uuid: None,
+                    owner_uuid: None,
+                },
+                10,
+            );
+            BlockEntity::Sculk(Box::new(s))
+        };
+        let active = |b: &BlockEntities| {
+            let mut v: Vec<Pos> = b.active_sculk().copied().collect();
+            v.sort_unstable();
+            v
+        };
+
+        let mut b = level();
+        let (p, q, r) = ((1, 64, 1), (2, 64, 2), (20, 64, 20));
+        b.insert(p, idle_sensor());
+        assert!(b.active_sculk_empty());
+        b.insert(q, active_sensor());
+        assert_eq!(active(&b), [q]);
+
+        // Mutable borrow conservatively marks a sculk block active; refresh clears if still idle.
+        assert!(b.get_mut(&p).is_some());
+        assert_eq!(active(&b), [p, q]);
+        b.refresh_sculk_active(p);
+        assert_eq!(active(&b), [q]);
+
+        // Take removes from active while out; put restores active status from entity state.
+        let (lease, taken) = b.take(&q).unwrap();
+        assert!(b.active_sculk_empty());
+        assert!(b.put(lease, taken));
+        assert_eq!(active(&b), [q]);
+
+        // Chunk load notes non-idle sculk entities; column unload clears them and marks them retired.
+        b.load_chunk(vec![(r, active_sensor())]);
+        assert_eq!(active(&b), [q, r]);
+        b.unload_column((r.0 >> 4, r.2 >> 4));
+        assert_eq!(active(&b), [q]);
+        assert_eq!(b.drain_retired_sculk().collect::<Vec<_>>(), [r]);
+        assert!(!b.has_retired_sculk());
+
+        // Replace with idle or another block entity clears active; removal marks retired.
+        b.insert(q, idle_sensor());
+        assert!(b.active_sculk_empty());
+        b.insert(q, active_sensor());
+        b.remove(&q);
+        assert!(b.active_sculk_empty());
+        assert_eq!(b.drain_retired_sculk().collect::<Vec<_>>(), [q]);
+
+        // Retain updates active_sculk and marks dropped sculk rows retired.
+        b.insert(p, active_sensor());
+        b.insert(q, idle_sensor());
+        b.insert(r, active_sensor());
+        assert_eq!(active(&b), [p, r]);
+        b.retain(|pos, entity| {
+            if *pos == p {
+                *entity = idle_sensor();
+                true
+            } else if *pos == q {
+                *entity = active_sensor();
+                true
+            } else {
+                false
+            }
+        });
+        assert_eq!(active(&b), [q]);
+
+        // Clear empties active_sculk.
+        b.insert(p, active_sensor());
+        b.clear();
+        assert!(b.active_sculk_empty());
     }
 }
 

@@ -8,15 +8,26 @@ use sunrise_sim::store::move_gate::{MoveGate as StoreMoveGate, MoveOutcome};
 use sunrise_sim::store::occupant::ServerOccupant;
 
 impl ServerGame<'_> {
-    /// Entity.move for a cart: collisions zero the blocked components, the world border's walls
-    /// among them (`CollisionGetter.borderCollision`, asked for every entity).
+    /// Entity.move for a cart: collisions zero the blocked components, the world border's walls among them (`CollisionGetter.borderCollision`, asked for every entity). `sense` is set when an `OldMinecartBehavior` pass here senses blocks.
     pub fn move_cart(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
         c: &mut Minecart,
         delta: Vec3,
+        sense: bool,
     ) -> bool {
+        self.move_cart_colliding(lp, key, c, delta, sense).0
+    }
+    /// [`Self::move_cart`], and whether the move's Y was cut short (`Entity.move`'s `verticalCollision`, on the move the gate and the stuck multiplier left).
+    pub(in crate::game::server_side) fn move_cart_colliding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        c: &mut Minecart,
+        delta: Vec3,
+        sense: bool,
+    ) -> (bool, bool) {
         let Some((id, mut position, mut velocity)) = lp
             .common
             .lv
@@ -24,8 +35,9 @@ impl ServerGame<'_> {
             .base(key)
             .map(|base| (base.id.get(), base.position(), base.velocity))
         else {
-            return false;
+            return (false, false);
         };
+        let mut vertical = false;
         // #2414: `AbstractMinecart.move` passes SELF for the cart's own tick.
         let mut gate = sunrise_sim::move_gate::armed(
             &self.common.loop_context,
@@ -67,6 +79,8 @@ impl ServerGame<'_> {
             c.ground.on_ground,
         ) {
             let from = position;
+            // `Entity.move` compares Y exactly (`Mth.equal` is only for X and Z).
+            vertical = delta.y != moved.y;
             let landed_bounds = c.bounds_at(Vec3::new(
                 position.x + moved.x,
                 position.y + moved.y,
@@ -78,6 +92,17 @@ impl ServerGame<'_> {
                 .move_entity(ServerOccupant::Entity(key), &store_gate)
             {
                 position = record.to_pos;
+            }
+            // `Entity.move` records it unless blocked; only `NewMinecartBehavior` sweeps it.
+            if self.minecart_improvements()
+                && (moved.length_squared() > 1.0e-7
+                    || delta.length_squared() - moved.length_squared() < 1.0e-7)
+            {
+                c.recorded_moves.push(sunrise_sim::entities::Movement {
+                    from,
+                    to: position,
+                    wanted: Some(delta),
+                });
             }
             let side = game_side!(lp; self);
             let motion = sunrise_sim::motion::BodyMotion {
@@ -114,7 +139,7 @@ impl ServerGame<'_> {
                         .removals
                         .contains(&super::commands::Target::Cart(id)))
             {
-                return false;
+                return (false, vertical);
             }
             let entity = (id, c.kind.id());
             let response = self
@@ -138,11 +163,14 @@ impl ServerGame<'_> {
                 .apply_block_speed(position, &mut velocity);
         }
         self.set_cart_velocity(lp, key, velocity);
-        // OldMinecartBehavior applies block effects here; NewMinecartBehavior after each track step.
+        // OldMinecartBehavior applies block effects here and at tick end. NewMinecartBehavior applies them after recording each track step. A hurt that breaks the cart there ends the move.
         if !self.minecart_improvements() {
-            self.cart_block_effects(lp, key, c);
+            return (
+                self.cart_block_effects(lp, key, c, position, sense),
+                vertical,
+            );
         }
-        true
+        (true, vertical)
     }
 
     /// Publish a cart's velocity into its base.

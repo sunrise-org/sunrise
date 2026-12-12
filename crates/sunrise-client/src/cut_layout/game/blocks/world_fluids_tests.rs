@@ -1095,54 +1095,59 @@ fn live_structure_restores_fluid_directly_and_retries_with_a_neighbour_source() 
     use sunrise_world::worldgen::structure::{Mirror, Rotation, StructureTemplate};
     with_liquid_part(|game, _, calls| {
         game.with_turn(|game, lp| {
-        sunrise_gameplay_common::game::growth_features::install_live_features(
-            &game.res,
-            &game.pack,
-            &game.options,
-            &Default::default(),
-        );
-        let water = state(game, "minecraft:water");
-        let [x, y, z] = AT;
-        lp.common.lv.world.set(x, y, z, water).unwrap();
-        lp.common.lv.world.set(x + 2, y, z - 1, water).unwrap();
-        let (tag, _) = parse_snbt(r#"{size:[3,1,1],palette:[{Name:"minecraft:dandelion"}],blocks:[{pos:[0,0,0],state:0},{pos:[2,0,0],state:0}]}"#).unwrap();
-        let template = StructureTemplate::from_nbt(
-            &tag,
-            game.pack.assets.registry,
-            game.state_transforms().unwrap(),
-        );
-        let settings = sunrise_world::level::TemplateSettings {
-            mirror: Mirror::None,
-            rotation: Rotation::None,
-            pivot: [0; 3],
-            ignore_entities: true,
-            known_shape: true,
-            integrity: 1.0,
-            seed: 0,
-            flags: 2,
-        };
-        assert!(game.place_template_object(
-            lp, &template,
-            BlockPos::new(x, y, z),
-            settings,
-            Mirror::None,
-            Rotation::None
-        ));
-        let emerald = state(game, "minecraft:emerald_block");
-        assert_eq!(block(game, lp), emerald);
-        assert_eq!(lp.common.lv.world.block(x + 2, y, z), emerald);
-        assert!(calls.queried.lock().unwrap().is_empty());
-        let placed = calls.placed.lock().unwrap();
-        assert_eq!(
-            placed.iter().map(|fluid| fluid.fluid).collect::<Vec<_>>(),
-            [
-                key("minecraft:water"),
-                key("minecraft:empty"),
-                key("minecraft:water")
-            ]
-        );
-        assert!(placed[0].is_source() && placed[2].is_source());
-    });
+            sunrise_gameplay_common::game::growth_features::install_live_features(
+                &game.res,
+                &game.pack,
+                &game.options,
+                &Default::default(),
+            );
+            let water = state(game, "minecraft:water");
+            let [x, y, z] = AT;
+            lp.common.lv.world.set(x, y, z, water).unwrap();
+            lp.common.lv.world.set(x + 2, y, z - 1, water).unwrap();
+            let snbt = concat!(
+                r#"{size:[3,1,1],palette:[{id:"minecraft:dandelion"}],"#,
+                r#"blocks:[{pos:[0,0,0],state:0},{pos:[2,0,0],state:0}]}"#,
+            );
+            let (tag, _) = parse_snbt(snbt).unwrap();
+            let template = StructureTemplate::from_nbt(
+                &tag,
+                game.pack.assets.registry,
+                game.state_transforms().unwrap(),
+            );
+            let settings = sunrise_world::level::TemplateSettings {
+                mirror: Mirror::None,
+                rotation: Rotation::None,
+                pivot: [0; 3],
+                ignore_entities: true,
+                known_shape: true,
+                integrity: 1.0,
+                seed: 0,
+                flags: 2,
+            };
+            assert!(game.place_template_object(
+                lp,
+                &template,
+                BlockPos::new(x, y, z),
+                settings,
+                Mirror::None,
+                Rotation::None
+            ));
+            let emerald = state(game, "minecraft:emerald_block");
+            assert_eq!(block(game, lp), emerald);
+            assert_eq!(lp.common.lv.world.block(x + 2, y, z), emerald);
+            assert!(calls.queried.lock().unwrap().is_empty());
+            let placed = calls.placed.lock().unwrap();
+            assert_eq!(
+                placed.iter().map(|fluid| fluid.fluid).collect::<Vec<_>>(),
+                [
+                    key("minecraft:water"),
+                    key("minecraft:empty"),
+                    key("minecraft:water")
+                ]
+            );
+            assert!(placed[0].is_source() && placed[2].is_source());
+        });
     });
 }
 

@@ -28,6 +28,8 @@ pub struct ThrownTrident {
     /// `AbstractArrow.shakeTime`: seven ticks after sticking, no pickup.
     pub shake: i32,
     pub dealt_damage: bool,
+    /// `AbstractArrow.isCritArrow` (`ID_FLAGS` bit 1), loaded from `crit` NBT and cleared on block hit.
+    pub critical: bool,
     pub loyalty: u32,
     pub no_physics: bool,
     pub returning: u32,
@@ -119,6 +121,7 @@ impl ThrownTrident {
         self.in_ground_time = 0;
         self.shake = n.shake;
         self.dealt_damage = n.dealt_damage;
+        self.critical = n.critical;
         self.pickup = n.pickup;
         self.left_owner = n.left_owner;
         self.has_been_shot = n.has_been_shot;
@@ -149,6 +152,7 @@ impl ThrownTrident {
                 life: self.life,
                 shake: self.shake,
                 dealt_damage: self.dealt_damage,
+                critical: self.critical,
                 pickup: self.pickup,
                 left_owner: self.left_owner,
                 has_been_shot: self.has_been_shot,
@@ -194,6 +198,7 @@ impl ThrownTrident {
             life: 0,
             shake: 0,
             dealt_damage: false,
+            critical: false,
             loyalty: 0,
             no_physics: false,
             returning: 0,

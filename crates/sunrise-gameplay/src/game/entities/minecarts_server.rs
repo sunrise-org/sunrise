@@ -27,6 +27,7 @@ use sunrise_gameplay_common::game::minecarts::pickup_instead_of_push;
 use sunrise_gameplay_common::game::minecarts::push_along;
 use sunrise_gameplay_common::game::minecarts::takes_push_from_cart;
 use sunrise_gameplay_common::game::minecarts::tnt_ignites_by_collision;
+use sunrise_gameplay_common::game::powder_snow::extinguish_pitch;
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_gameplay_common::game::{
     api_values::TryIntoApi, cart_rails::dispatch_cart_rail_direction,
@@ -140,6 +141,17 @@ fn cart_box(store: &EntityStore<ServerOccupant>, key: EntityKey) -> Aabb {
     store
         .bounds(key)
         .unwrap_or_else(|| Aabb::new(Vec3::ZERO, Vec3::ZERO))
+}
+
+/// What a cart does with the living entities it meets ([`ServerGame::cart_meets_mobs`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MobMeet {
+    /// `OldMinecartBehavior`: each boards or is pushed.
+    Both,
+    /// `NewMinecartBehavior.pickupEntities`: the first that boards ends it.
+    Pickup,
+    /// `NewMinecartBehavior.pushEntities`: only those that cannot board.
+    Push,
 }
 
 /// The `DamageSource` a cart took, as `VehicleEntity.hurtServer` and `chestVehicleDestroyed` read it.
@@ -489,13 +501,15 @@ impl crate::game::ServerGame<'_> {
         let hit = CartHit::projectile(owner, guest);
         self.hurt_cart(lp, key, damage, creative, false, hit);
     }
-    /// `applyEffectsFromBlocks` for a cart: a bubble column lifts or drags it and resets the fall distance.
+    /// `applyEffectsFromBlocks` for a cart: the `stepOn` of the block under it (a block contact's `EntityWrite::Hurt` lands now, [`Self::hurt_ticked_cart`]); with `sense`, the entity-sensing blocks' `entityInside` ([`Self::cart_inside_blocks`]), which `checkInsideBlocks` runs before `applyAndClear`; a bubble column lifts or drags it and resets the fall distance, then the pass's lava and fire ([`Self::cart_fire_pass`]). `old` is the cart's `oldPosition`, which only a `NewMinecartBehavior` pass sweeps from. Returns false when a hurt took the cart out of the level.
     pub(in crate::game::server_side) fn cart_block_effects(
         &mut self,
         lp: &mut ServerTurn,
         key: EntityKey,
         c: &mut Minecart,
-    ) {
+        old: Vec3,
+        sense: bool,
+    ) -> bool {
         let Some((id, position, mut velocity)) = lp
             .common
             .lv
@@ -503,13 +517,12 @@ impl crate::game::ServerGame<'_> {
             .base(key)
             .map(|base| (base.id.get(), base.position(), base.velocity))
         else {
-            return;
+            return false;
         };
-        let bounds = c.bounds_at(position);
         let writes = self.body_step_on(
             lp,
             (id, c.kind.id()),
-            (position, bounds),
+            (position, c.bounds_at(position)),
             &c.ground,
             &mut velocity,
         );
@@ -519,9 +532,33 @@ impl crate::game::ServerGame<'_> {
             &mut velocity,
             Some(&mut c.fall_distance),
             Some(&mut c.stuck),
-            None,
+            Some(&mut c.fire_ticks),
         );
-        self.queue_vehicle_contact_hurts(super::commands::Target::Cart(id), hurts);
+        self.put_body_velocity(lp, key, velocity);
+        let target = super::commands::Target::Cart(id);
+        let mut hurts = hurts.into_iter().map(|(damage_type, amount)| {
+            crate::game::entity_server::ContactHurt {
+                target,
+                damage_type,
+                amount,
+                lava: false,
+            }
+        });
+        if !self.hurt_ticked_cart(lp, key, c, &mut hurts) {
+            // A `stepOn` that broke the cart skips its inside blocks but still ends the pass.
+            if self.hurt_broke(id) {
+                self.cart_pass_finish(lp, key, c, c.fire_ticks, c.ticks_frozen > 0);
+                c.recorded_moves.clear();
+            }
+            return false;
+        }
+        if sense {
+            let here = cart_position(lp, key);
+            self.cart_inside_blocks(lp, key, c, here, here);
+        }
+        let position = cart_position(lp, key);
+        let bounds = c.bounds_at(position);
+        let mut velocity = cart_velocity(lp, key);
         if sunrise_sim::motion::bubble_column_push_over(
             &lp.common.lv.world,
             self.common.pack.assets.registry,
@@ -534,28 +571,274 @@ impl crate::game::ServerGame<'_> {
             c.fall_distance = 0.0;
         }
         self.put_body_velocity(lp, key, velocity);
+        // WebBlock.entityInside: makeStuckInBlock(0.25, 0.05, 0.25) for every cobweb the box (deflated by 1.0E-5) is in; it resets the fall distance.
         let b = bounds.deflate(Vec3::new(1e-5, 1e-5, 1e-5));
         let (lo, hi) = (b.min_position(), b.max_position());
         let facts = self.common.res.facts();
-        let mut froze = false;
         for x in lo.x.floor() as i32..=hi.x.floor() as i32 {
             for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
                 for z in lo.z.floor() as i32..=hi.z.floor() as i32 {
-                    let name = &*facts.get(lp.common.lv.world.block(x, y, z)).name;
-                    if name == "minecraft:powder_snow" {
-                        froze = true;
-                    }
-                    if name == "minecraft:cobweb" {
+                    if &*facts.get(lp.common.lv.world.block(x, y, z)).name == "minecraft:cobweb" {
                         c.fall_distance = 0.0;
                         c.stuck = Vec3::new(0.25, f64::from(0.05_f32), 0.25);
                     }
                 }
             }
         }
-        if froze {
-            c.ticks_frozen = (c.ticks_frozen + 1)
-                .min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
+        self.cart_fire_pass(lp, key, c, old)
+    }
+    /// `AbstractMinecart.tick`'s own lava check, after the behaviour and `updateFluidInteraction`, for a cart in lava fluid (`isInLava`; a lava cauldron holds none): `Entity::lavaIgnite` (`igniteForSeconds(15)`, whose `igniteForTicks` clears the frost), `Entity::lavaHurt` ([`Self::hurt_ticked_cart`]), and the fall halved. It comes on top of the lava its passes met and outside `applyEffectsFromBlocks`, so no extinguish sound follows. Returns false when the hurt took the cart out of the level. For a cart a pass already broke, see [`Self::broken_cart_lava_hurt`].
+    pub(in crate::game::server_side) fn cart_in_lava(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        c: &mut Minecart,
+    ) -> bool {
+        let Some(id) = cart_id(lp, key) else {
+            return false;
+        };
+        c.fire_ticks = c.fire_ticks.max(300);
+        c.ticks_frozen = 0;
+        let lava = crate::game::entity_server::ContactHurt::lava(super::commands::Target::Cart(id));
+        let alive = self.hurt_ticked_cart(lp, key, c, &mut std::iter::once(lava));
+        c.fall_distance *= 0.5;
+        alive
+    }
+    /// Whether a block hurt in this tick took the cart `id` out of the level ([`Self::hurt_ticked_cart`]).
+    pub(in crate::game) fn hurt_broke(&self, id: u32) -> bool {
+        self.server.broken_cart.as_ref().is_some_and(|b| b.id == id)
+    }
+    /// Where the cart `id` is in its tick: where a hurt that took its row out left it, else the store's.
+    fn ticked_position(&self, lp: &ServerTurn, key: EntityKey, id: u32) -> Vec3 {
+        self.server
+            .broken_cart
+            .as_ref()
+            .filter(|b| b.id == id)
+            .and_then(|b| b.left.as_ref())
+            .map_or_else(|| cart_position(lp, key), |(at, _)| *at)
+    }
+    /// `AbstractMinecart.tick`'s lava check on the cart `id` a hurt broke: ignite, burn sound, half fall.
+    pub(in crate::game) fn broken_cart_lava_hurt(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        id: u32,
+        c: &mut Minecart,
+    ) {
+        c.fire_ticks = c.fire_ticks.max(300);
+        c.ticks_frozen = 0;
+        let audible = self
+            .server
+            .broken_cart
+            .as_ref()
+            .filter(|b| b.id == id && !b.silent)
+            .map(|b| b.left.is_some());
+        if let Some(left) = audible {
+            let burn = if left {
+                self.server
+                    .broken_cart
+                    .as_mut()
+                    .and_then(|b| b.left.as_mut())
+                    .map(|(at, random)| (*at, super::boats::lava_hurt_pitch(random)))
+            } else {
+                let at = cart_position(lp, key);
+                lp.common
+                    .lv
+                    .store
+                    .random_mut(key)
+                    .map(|random| (at, super::boats::lava_hurt_pitch(random)))
+            };
+            if let Some((at, pitch)) = burn {
+                self.burn_sound([at.x, at.y, at.z], pitch);
+            }
         }
+        c.fall_distance *= 0.5;
+    }
+    /// Runs `action` with the ticked copy of a cart in its row (at the key it is given), where a cart a block hurt broke stays, removed, until its tick ends: code that reads the cart from its row (its push, its command) works on it as its tick has left it, and `c` takes back what `action` changed. The row holds the cart as it is, so mods may reach it meanwhile. Nothing runs once the row is gone. False when the row is gone afterwards; `c` is then not the cart's.
+    pub(in crate::game::server_side) fn with_ticked_cart_row(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        c: &mut Minecart,
+        action: impl FnOnce(&mut Self, &mut ServerTurn),
+    ) -> bool {
+        use crate::game::entity_server::trade_with_row;
+        let Some(id) = cart_id(lp, key) else {
+            return false;
+        };
+        let Some(stored) = lp.common.lv.bodies.carts.get_mut(key) else {
+            return false;
+        };
+        trade_with_row(stored, c);
+        let held = self.server.held_out.last() == Some(&id);
+        if held {
+            self.server.held_out.pop();
+        }
+        action(self, lp);
+        if held {
+            self.server.held_out.push(id);
+        }
+        let Some(stored) = lp.common.lv.bodies.carts.get_mut(key) else {
+            return false;
+        };
+        trade_with_row(stored, c);
+        true
+    }
+    /// `MinecartCommandBlock::activateMinecart`'s `performCommand`, where the tick calls it ([`Self::activate_cart`] marks it due): before the tick's later block passes, on the cart's row holding the ticked copy. False when the command took the cart out of the list.
+    pub(in crate::game::server_side) fn run_activated_command(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        c: &mut Minecart,
+        index: &mut CartIndex,
+    ) -> bool {
+        if !std::mem::take(&mut c.command_due) {
+            return true;
+        }
+        let Some(id) = cart_id(lp, key) else {
+            return false;
+        };
+        let listed = self.with_ticked_cart_row(lp, key, c, |game, lp| {
+            game.perform_cart_command(lp, id);
+        });
+        // The command can move or replace any cart.
+        index.forget_carts();
+        listed
+    }
+    /// The lava, fire blocks, water and powder snow of one `applyEffectsFromBlocks` of a cart. A `NewMinecartBehavior` pass goes to `Entity::applyEffectsFromBlocks`, which sweeps the moves `Entity.move` recorded since the last pass (and on to where the cart is), or with none from `old` (`oldPosition`) to where it is. An `OldMinecartBehavior` pass (`AbstractMinecart.applyEffectsFromBlocks`) looks at the box where the cart is and drops the recorded moves. The walk's steps ([`Self::vehicle_inside_steps`]) apply in order, each in `InsideBlockEffectType` order: powder snow freezes the cart (FREEZE), fire and lava thaw it (CLEAR_FREEZE), a fire block lights it (`BaseFireBlock::fireIgnite`) and hurts it (`inFire`), lava lights it (`LAVA_IGNITE`, `igniteForSeconds(15)`) and hurts it (`Entity::lavaHurt`), and a burning cart melts the powder snow (with `mob_griefing`, `PowderSnowBlock.entityInside`'s `runBefore`) before water and powder snow put it out (EXTINGUISH). The hurts land there and then ([`Self::hurt_ticked_cart`]); a hurt that breaks the cart ends the steps, as `applyAndClear` stops at a dead entity. Then rain puts it out. A pass that put the cart out or thawed it ends with the extinguish sound (`wasOnFire && !isOnFire() || wasFreezing && !isFreezing()`, no `Silent` check, its pitch from the cart's own random), after the burn sounds and whether or not a hurt broke the cart, and a cart neither burning nor lit this pass ends at 0 (`-getFireImmuneTicks()`, [`Minecart::settle_fire`]). Returns false when a hurt took the cart out of the level. The cart's own lava check at the end of its tick is [`Self::cart_in_lava`].
+    pub(in crate::game::server_side) fn cart_fire_pass(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        c: &mut Minecart,
+        old: Vec3,
+    ) -> bool {
+        use sunrise_sim::entities::Movement;
+        let Some(id) = cart_id(lp, key) else {
+            return false;
+        };
+        let at = cart_position(lp, key);
+        // The log's buffer goes back to the cart, emptied, for the next pass.
+        let mut swept = std::mem::take(&mut c.recorded_moves);
+        let still = [Movement {
+            from: at,
+            to: at,
+            wanted: None,
+        }];
+        let moves: &[Movement] = if self.minecart_improvements() {
+            match swept.last() {
+                None => swept.push(Movement {
+                    from: old,
+                    to: at,
+                    wanted: None,
+                }),
+                Some(last) if last.to.distance_squared(at) > f64::from(9.999_999_4e-11_f32) => {
+                    let from = last.to;
+                    swept.push(Movement {
+                        from,
+                        to: at,
+                        wanted: None,
+                    });
+                }
+                Some(_) => {}
+            }
+            &swept
+        } else {
+            &still
+        };
+        let steps =
+            self.vehicle_inside_steps(lp, moves, |p| c.bounds_at(p), c.fall_distance, true, true);
+        let griefing = self
+            .common
+            .ui
+            .rules
+            .bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING);
+        let (before, was_freezing) = (c.fire_ticks, c.ticks_frozen > 0);
+        let target = super::commands::Target::Cart(id);
+        let lava_hurt = crate::game::entity_server::ContactHurt::lava(target);
+        let mut alive = true;
+        for step in &steps {
+            if !step.snow.is_empty() {
+                c.ticks_frozen = (c.ticks_frozen + 1)
+                    .min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
+            }
+            if step.thaws() {
+                c.ticks_frozen = 0;
+            }
+            if !step.fire.is_empty() {
+                // `BaseFireBlock.fireIgnite`: a cooldown counts up, then `igniteForSeconds(8)`.
+                if c.fire_ticks < 0 {
+                    c.fire_ticks += 1;
+                }
+                if c.fire_ticks >= 0 {
+                    c.fire_ticks = c.fire_ticks.max(160);
+                }
+                let mut hurts =
+                    step.fire
+                        .iter()
+                        .map(|&amount| crate::game::entity_server::ContactHurt {
+                            target,
+                            damage_type: "minecraft:in_fire",
+                            amount,
+                            lava: false,
+                        });
+                if !self.hurt_ticked_cart(lp, key, c, &mut hurts) {
+                    alive = false;
+                    break;
+                }
+            }
+            if step.lava > 0 {
+                // `igniteForTicks` clears the frost too; then each block's `lavaHurt`.
+                c.fire_ticks = c.fire_ticks.max(300);
+                if !self.hurt_ticked_cart(
+                    lp,
+                    key,
+                    c,
+                    &mut std::iter::repeat_n(lava_hurt, step.lava),
+                ) {
+                    alive = false;
+                    break;
+                }
+            }
+            if griefing && c.fire_ticks > 0 {
+                for &cell in &step.snow {
+                    self.powder_snow_melt(lp, cell);
+                }
+            }
+            if step.extinguishes() {
+                // clearFire
+                c.fire_ticks = c.fire_ticks.min(0);
+            }
+        }
+        self.reuse_inside_steps(steps);
+        self.cart_pass_finish(lp, key, c, before, was_freezing);
+        swept.clear();
+        c.recorded_moves = swept;
+        alive
+    }
+    /// The end of `Entity::applyEffectsFromBlocks`, run even when the pass broke the cart.
+    pub(in crate::game::server_side) fn cart_pass_finish(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        c: &mut Minecart,
+        before: i32,
+        was_freezing: bool,
+    ) {
+        // Where the cart is now: a mod a hurt called may have moved it.
+        let at = cart_position(lp, key);
+        // Rain (`clearFire`); a cart not burning has nothing to put out.
+        if c.fire_ticks > 0 && self.in_rain(lp, at, c.bounds_at(at).max_position().y) {
+            c.fire_ticks = 0;
+        }
+        if (before > 0 && c.fire_ticks <= 0) || (was_freezing && c.ticks_frozen <= 0) {
+            let pitch = lp.common.lv.store.random_mut(key).map(extinguish_pitch);
+            if let Some(pitch) = pitch {
+                self.extinguish_sound_at([at.x, at.y, at.z], pitch);
+            }
+        }
+        // Not burning and not lit this pass: `setRemainingFireTicks(-getFireImmuneTicks())`.
+        c.settle_fire(before);
     }
     /// `Entity.checkInsideBlocks` for a recorded move of the cart `key` from `from` to `to`: sensing blocks on the path run `entityInside`.
     pub(in crate::game::server_side) fn cart_inside_blocks(
@@ -600,32 +883,7 @@ impl crate::game::ServerGame<'_> {
         }
         let _ = self.server_process_level_events(lp);
     }
-    /// `lavaHurt` twice a tick in lava: from the block effects, then from `AbstractMinecart.tick`'s own `isInLava`.
-    pub(in crate::game::server_side) fn cart_lava_tick(
-        &mut self,
-        lp: &mut ServerTurn,
-        key: EntityKey,
-    ) {
-        for _ in 0..2 {
-            let (Some(id), Some(bounds), Some(kind)) = (
-                cart_id(lp, key),
-                lp.common.lv.store.bounds(key),
-                lp.common.lv.bodies.carts.get(key).map(|c| c.kind.id()),
-            ) else {
-                return;
-            };
-            if !self.in_lava(lp, bounds) {
-                return;
-            }
-            let p = cart_position(lp, key);
-            let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lava", false);
-            if !self.refuses_lava_hurt(lp, id, kind, vanilla) {
-                self.hurt_cart(lp, key, 4.0, false, true, CartHit::default());
-            }
-            self.lava_hurt_sound(lp, [p.x, p.y, p.z]);
-        }
-    }
-    /// `AbstractMinecart.getMaxSpeed`: the behavior's, which a furnace minecart cuts.
+    /// `AbstractMinecart.getMaxSpeed`: the behavior's, which a furnace minecart cuts (`MinecartFurnace::getMaxSpeed`).
     pub(in crate::game::server_side) fn cart_max_speed(&self, c: &Minecart) -> f64 {
         if self.minecart_improvements() {
             furnace_speed(c, self.max_speed_new(c))
@@ -633,13 +891,17 @@ impl crate::game::ServerGame<'_> {
             self.max_speed(c)
         }
     }
-    /// `comeOffTrack`.
+    /// `comeOffTrack`. Returns false when the cart left the level in its move, unless a block hurt broke it there.
     pub(in crate::game::server_side) fn come_off_track(
         &mut self,
         lp: &mut ServerTurn,
         key: EntityKey,
         c: &mut Minecart,
+        index: &mut CartIndex,
     ) -> bool {
+        let Some(id) = cart_id(lp, key) else {
+            return false;
+        };
         let max = self.cart_max_speed(c);
         let mut v = cart_velocity(lp, key);
         v.x = v.x.clamp(-max, max);
@@ -648,7 +910,8 @@ impl crate::game::ServerGame<'_> {
             v = Vec3::new(v.x * 0.5, v.y * 0.5, v.z * 0.5);
         }
         self.put_body_velocity(lp, key, v);
-        if !self.move_cart(lp, key, c, v) {
+        // A cart the move's block hurt broke still takes the drag.
+        if !self.move_ticked_cart(lp, key, c, v, index) && !self.hurt_broke(id) {
             return false;
         }
         if !c.ground.on_ground {
@@ -811,7 +1074,7 @@ impl crate::game::ServerGame<'_> {
         ) * if c.in_water { 0.5 } else { 1.0 }
             / 20.0
     }
-    /// `OldMinecartBehavior.moveAlongTrack`.
+    /// `OldMinecartBehavior.moveAlongTrack`. Returns false when the cart left the level in its move, unless a block hurt broke it there.
     pub(in crate::game::server_side) fn move_along_track(
         &mut self,
         lp: &mut ServerTurn,
@@ -898,11 +1161,11 @@ impl crate::game::ServerGame<'_> {
             0.0,
             (scale * v.z).clamp(-max, max),
         );
-        if !self.move_cart(lp, key, c, delta) {
+        // A hurt-broken cart moves on: `OldMinecartBehavior.moveAlongTrack` has no `isAlive` check. `AbstractMinecart.move`'s pass senses at the rail's top height (below it is lowered).
+        if !self.move_cart(lp, key, c, delta, true) && !self.hurt_broke(id) {
             return false;
         }
         let mut here = cart_position(lp, key);
-        self.cart_inside_blocks(lp, key, c, here, here);
         let at = |e: [i32; 3], p: Vec3| {
             p.x.floor() as i32 - pos[0] == e[0] && p.z.floor() as i32 - pos[2] == e[2]
         };
@@ -956,6 +1219,7 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         c: &mut Minecart,
         intent: [f64; 2],
+        index: &mut CartIndex,
     ) -> bool {
         let mut first = true;
         let mut movement_left = 0.0;
@@ -971,13 +1235,14 @@ impl crate::game::ServerGame<'_> {
             let pos = self.rail_block(lp, cart_position(lp, key), true);
             let Some(rail) = self.rail(lp, Some(id), pos[0], pos[1], pos[2]) else {
                 c.on_rails = false;
-                if !self.come_off_track(lp, key, c) {
+                if !self.come_off_track(lp, key, c, index) {
                     return false;
                 }
                 self.finish_cart_step(lp, key, c, step_start, initial);
-                if first || cart_position(lp, key).distance(step_start) > f64::from(1.0e-5_f32) {
-                    self.cart_block_effects(lp, key, c);
-                    self.cart_block_effects(lp, key, c);
+                if (first || cart_position(lp, key).distance(step_start) > f64::from(1.0e-5_f32))
+                    && !self.cart_block_passes(lp, key, c, step_start)
+                {
+                    return false;
                 }
                 return true;
             };
@@ -990,6 +1255,9 @@ impl crate::game::ServerGame<'_> {
             self.note_cart_pass(lp, id, pos);
             if &*rail.name == "minecraft:activator_rail" {
                 self.activate_cart(lp, key, c, rail.powered);
+                if !self.run_activated_command(lp, key, c, index) {
+                    return false;
+                }
             }
             let ridden = self.has_seated_passengers(lp, id);
             let current = cart_velocity(lp, key);
@@ -1064,21 +1332,35 @@ impl crate::game::ServerGame<'_> {
             } else {
                 movement_left + (new_h - initial_h)
             };
-            let Some(left) = self.new_step_along_track(lp, key, c, pos, &rail, movement_left)
+            let Some(left) =
+                self.new_step_along_track(lp, key, c, pos, &rail, movement_left, index)
             else {
                 return false;
             };
             movement_left = left;
             self.finish_cart_step(lp, key, c, step_start, initial);
-            if first || cart_position(lp, key).distance(step_start) > f64::from(1.0e-5_f32) {
-                self.cart_block_effects(lp, key, c);
-                self.cart_block_effects(lp, key, c);
+            // NewMinecartBehavior.moveAlongTrack applies block effects twice, after recording the step, including a stationary first step. The loop goes on only while the cart `isAlive`.
+            if (first || cart_position(lp, key).distance(step_start) > f64::from(1.0e-5_f32))
+                && !self.cart_block_passes(lp, key, c, step_start)
+            {
+                return false;
             }
             first = false;
         }
         true
     }
-    /// `applyNaturalSlowdown` (with `MinecartFurnace`'s push) of a cart moving at `velocity`; `factor` is `getSlowdownFactor`.
+    /// `NewMinecartBehavior.moveAlongTrack`'s two `applyEffectsFromBlocks` after a track step. A cart the first one breaks is removed, so the second does nothing (`Entity::isAffectedByBlocks`). Returns false when a hurt took the cart out of the level.
+    fn cart_block_passes(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        c: &mut Minecart,
+        step_start: Vec3,
+    ) -> bool {
+        self.cart_block_effects(lp, key, c, step_start, false)
+            && self.cart_block_effects(lp, key, c, step_start, false)
+    }
+    /// `applyNaturalSlowdown` (with `MinecartFurnace`'s push) of a cart moving at `velocity`; `factor` is `getSlowdownFactor`: 0.997 riding, the empty cart's own by behavior.
     pub fn natural_slowdown(
         &self,
         c: &mut Minecart,
@@ -1121,6 +1403,7 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         rail: &Rail,
         mut movement_left: f64,
+        index: &mut CartIndex,
     ) -> Option<f64> {
         if movement_left < f64::from(1.0e-5_f32) {
             return Some(0.0);
@@ -1168,7 +1451,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             movement_left = 0.0;
         }
-        if !self.move_cart(lp, key, c, old.vector_to(new_pos)) {
+        if !self.move_ticked_cart(lp, key, c, old.vector_to(new_pos), index) {
             return None;
         }
         let mut now = cart_position(lp, key);
@@ -1253,8 +1536,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `OldMinecartBehavior.pushAndPickupEntities` for living entities in cart `key`'s box (0.2 wider on each side): an eligible mob boards a moving rideable cart; others get `Entity.push`.
     pub fn pickup_from_cart(&mut self, lp: &mut ServerTurn, key: EntityKey) {
-        let (Some(id), Some(bounds), Some(kind)) = (
-            cart_id(lp, key),
+        let (Some(bounds), Some(kind)) = (
             lp.common.lv.store.bounds(key),
             lp.common.lv.bodies.carts.get(key).map(|c| c.kind),
         ) else {
@@ -1265,8 +1547,21 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let reach = f64::from(0.2f32);
-        let pos = cart_position(lp, key);
         let hitbox = bounds.inflate(Vec3::new(reach, 0.0, reach));
+        self.cart_meets_mobs(lp, key, hitbox, MobMeet::Both);
+    }
+    /// The living entities in `hitbox` that rideable cart `key` meets, as `meet` says: each eligible mob boards it (`startRiding`) and the others get `Entity.push(cart)`. True when a mob boarded (`Pickup`) or one was pushed (`Push`), as `NewMinecartBehavior` counts them.
+    fn cart_meets_mobs(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        hitbox: Aabb,
+        meet: MobMeet,
+    ) -> bool {
+        let Some(id) = cart_id(lp, key) else {
+            return false;
+        };
+        let pos = cart_position(lp, key);
         let cart_at = ServerOccupant::Entity(key);
         let mut occupied = self.has_seated_passengers(lp, id);
         let mut near = Vec::new();
@@ -1316,6 +1611,7 @@ impl crate::game::ServerGame<'_> {
                     .collect()
             }
         };
+        let mut met = false;
         for mob in candidates {
             let Some(m) = lp.common.lv.bodies.mobs.get(mob) else {
                 continue;
@@ -1335,6 +1631,9 @@ impl crate::game::ServerGame<'_> {
                 .vehicle_of(ServerOccupant::Entity(mob))
                 .is_some();
             if pickup_instead_of_push(species, passenger, occupied) && !player {
+                if meet == MobMeet::Push {
+                    continue;
+                }
                 if can_ride_cart(species, cooldown)
                     && let Some(cart_eid) = lp.common.lv.store.base(key).map(|b| b.id)
                     && self
@@ -1349,9 +1648,16 @@ impl crate::game::ServerGame<'_> {
                 {
                     occupied = true;
                     self.vehicle_picked_up();
+                    if meet == MobMeet::Pickup {
+                        return true;
+                    }
                 }
                 continue;
             }
+            if meet == MobMeet::Pickup {
+                continue;
+            }
+            met = true;
             if !takes_push_from_cart(species) {
                 continue;
             }
@@ -1377,6 +1683,204 @@ impl crate::game::ServerGame<'_> {
                 self.put_body_velocity(lp, mob, now.add_vector(v));
             }
         }
+        met
+    }
+    /// `NewMinecartBehavior.pushAndPickupEntities` for cart `key`, in `AbstractMinecart::move` after its first `Entity.move`: an empty rideable cart takes the first mob it can in its box grown 0.2 sideways (no speed needed); only a cart that `collided` pushes, the carts and the mobs it cannot take in its box grown 1.0E-7. True when the move goes on: a mob boarded and nothing was pushed.
+    fn push_and_pickup_new(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        collided: bool,
+        index: &mut CartIndex,
+    ) -> bool {
+        let (Some(id), Some(bounds), Some(rideable)) = (
+            cart_id(lp, key),
+            lp.common.lv.store.bounds(key),
+            lp.common
+                .lv
+                .bodies
+                .carts
+                .get(key)
+                .map(|c| c.kind == CartKind::Rideable),
+        ) else {
+            return false;
+        };
+        let picked = rideable && !self.has_seated_passengers(lp, id) && {
+            let reach = f64::from(0.2f32);
+            let hitbox = bounds.inflate(Vec3::new(reach, 0.0, reach));
+            self.cart_meets_mobs(lp, key, hitbox, MobMeet::Pickup)
+        };
+        if !collided {
+            return false;
+        }
+        // The mount hooks may have taken the cart out of its row.
+        let Some(bounds) = lp
+            .common
+            .lv
+            .store
+            .bounds(key)
+            .filter(|_| lp.common.lv.bodies.carts.contains(key))
+        else {
+            return false;
+        };
+        let reach = 1.0e-7;
+        let hitbox = bounds.inflate(Vec3::new(reach, reach, reach));
+        let mut pushed = rideable && self.cart_meets_mobs(lp, key, hitbox, MobMeet::Push);
+        if rideable && lp.common.lv.bodies.carts.contains(key) {
+            pushed |= self.push_players_and_boats_new(lp, key, hitbox);
+        }
+        if lp.common.lv.bodies.carts.contains(key) {
+            pushed |= self.push_carts_in(lp, key, hitbox, index, true);
+        }
+        picked && !pushed
+    }
+    /// `NewMinecartBehavior.pushEntities` for players and (while occupied) boats in `hitbox`, under team collision rules.
+    fn push_players_and_boats_new(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        hitbox: Aabb,
+    ) -> bool {
+        let Some(id) = cart_id(lp, key) else {
+            return false;
+        };
+        let pos = cart_position(lp, key);
+        let occupied = self.has_seated_passengers(lp, id);
+        let host_hit = self.server_acting_vehicle_id(lp) != Some(id)
+            && !self.common.spectator(&lp.common)
+            && lp
+                .common
+                .pl
+                .player
+                .as_ref()
+                .is_some_and(|p| !p.health.dead_or_dying() && hitbox.intersects(p.bounds()));
+        let guest_hits: Vec<(Vec3, String)> = match self.server.lan.as_ref() {
+            Some(host) => {
+                let players = crate::game::server_side::players::ServerPlayersRef::new(
+                    &self.server.players,
+                    &lp.common.pl,
+                    &lp.pl,
+                );
+                let level = lp.lv.hub_level();
+                host.hub
+                    .guests
+                    .iter()
+                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
+                    .filter(|g| {
+                        host.hub.here(level, g)
+                            && g.loaded
+                            && !g.body.death.dead
+                            && !g.spectator()
+                            && self.server_player_vehicle_id(lp, g.row.player) != Some(id)
+                            && hitbox.intersects(g.bounds())
+                    })
+                    .map(|g| {
+                        let [x, y, z] = g.position();
+                        (Vec3::new(x, y, z), g.name.clone())
+                    })
+                    .collect()
+            }
+            None => Vec::new(),
+        };
+        let boat_hits: Vec<(EntityKey, u32, Vec3)> = if occupied {
+            let store = &lp.common.lv.store;
+            lp.common
+                .lv
+                .bodies
+                .boats
+                .iter()
+                .filter_map(|(boat, _)| {
+                    let (base, bounds) = (store.base(boat)?, store.bounds(boat)?);
+                    hitbox
+                        .intersects(bounds)
+                        .then(|| (boat, base.id.get(), base.position()))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        if !host_hit && guest_hits.is_empty() && boat_hits.is_empty() {
+            return false;
+        }
+        let own = self.team_with_owner(lp, id, || None);
+        let host_allowed = host_hit && pushable_by(own, self.player_team(lp), true);
+        let guest_positions: Vec<Vec3> = guest_hits
+            .into_iter()
+            .filter(|(_, name)| pushable_by(own, self.common.score.board.players_team(name), true))
+            .map(|(g_pos, _)| g_pos)
+            .collect();
+        let allowed_boats: Vec<(EntityKey, u32, Vec3)> = boat_hits
+            .into_iter()
+            .filter(|(_, b_id, _)| pushable_by(own, self.team_with_owner(lp, *b_id, || None), true))
+            .collect();
+        let mut pushed = false;
+        if host_allowed {
+            pushed = true;
+            if let Some(p_pos) = lp.common.pl.player.as_ref().map(|p| p.position)
+                && let Some(v) =
+                    sunrise_gameplay_common::game::boats_common::push_impulse(pos, p_pos)
+            {
+                if !occupied {
+                    let now = cart_velocity(lp, key);
+                    self.put_body_velocity(lp, key, now.subtract(v));
+                }
+                if let Some(p) = lp.common.pl.player.as_mut() {
+                    p.velocity = p.velocity.add_vector(v);
+                }
+            }
+        }
+        for g_pos in guest_positions {
+            pushed = true;
+            if !occupied
+                && let Some(v) =
+                    sunrise_gameplay_common::game::boats_common::push_impulse(pos, g_pos)
+            {
+                let now = cart_velocity(lp, key);
+                self.put_body_velocity(lp, key, now.subtract(v));
+            }
+        }
+        for (boat, b_id, b_pos) in allowed_boats {
+            pushed = true;
+            if !self.has_seated_passengers(lp, b_id)
+                && let Some(v) =
+                    sunrise_gameplay_common::game::boats_common::push_impulse(pos, b_pos)
+            {
+                let now = cart_velocity(lp, boat);
+                self.put_body_velocity(lp, boat, now.add_vector(v));
+            }
+        }
+        pushed
+    }
+    /// `AbstractMinecart::move` for a ticked cart: `Entity.move`, then under `minecart_improvements` `pushAndPickupEntities` on the cart's row, and the rest of the move when it goes on. False when the cart left the level.
+    pub(in crate::game::server_side) fn move_ticked_cart(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        c: &mut Minecart,
+        delta: Vec3,
+        index: &mut CartIndex,
+    ) -> bool {
+        // `OldMinecartBehavior`'s move applies block effects, the sensing blocks too.
+        if !self.minecart_improvements() {
+            return self.move_cart(lp, key, c, delta, true);
+        }
+        let to = cart_position(lp, key).add_vector(delta);
+        let (moved, vertical) = self.move_cart_colliding(lp, key, c, delta, false);
+        if !moved {
+            return false;
+        }
+        let collided = c.ground.horizontal_collision || vertical;
+        let mut go_on = false;
+        if !self.with_ticked_cart_row(lp, key, c, |game, lp| {
+            go_on = game.push_and_pickup_new(lp, key, collided, index);
+        }) {
+            return false;
+        }
+        if go_on {
+            let rest = cart_position(lp, key).vector_to(to);
+            return self.move_cart(lp, key, c, rest, false);
+        }
+        true
     }
     /// A cart as a new entity: its base and cold state into the store and the directory, its body into the level's cart column.
     pub fn admit_new_cart(
@@ -1635,13 +2139,25 @@ impl crate::game::ServerGame<'_> {
             );
         }
     }
-    /// `OldMinecartBehavior.pushAndPickupEntities` for carts, at the end of cart `key`'s own tick: each other cart in its box gets `push(cart key)`.
+    /// `OldMinecartBehavior.pushAndPickupEntities` for carts, at the end of cart `key`'s own tick: each other cart in its box gets `push(cart key)`, then the mobs it meets.
     pub fn push_from_cart(&mut self, lp: &mut ServerTurn, key: EntityKey, index: &mut CartIndex) {
         let Some(bounds) = lp.common.lv.store.bounds(key) else {
             return;
         };
         let reach = f64::from(0.2f32);
         let hitbox = bounds.inflate(Vec3::new(reach, 0.0, reach));
+        self.push_carts_in(lp, key, hitbox, index, false);
+        self.pickup_from_cart(lp, key);
+    }
+    /// Each other cart in `hitbox` gets `push(cart key)`: `pushOtherMinecart` along cart `key`'s facing only, or under `new` (`minecart_improvements`) from its own movement in any direction. True when a cart was in it.
+    fn push_carts_in(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        hitbox: Aabb,
+        index: &mut CartIndex,
+        new: bool,
+    ) -> bool {
         let mut near = std::mem::take(&mut index.near);
         index.carts_near(
             &lp.common.lv.store,
@@ -1650,7 +2166,8 @@ impl crate::game::ServerGame<'_> {
             hitbox,
             &mut near,
         );
-        let allowed = self.cart_push_allowed(lp, key, &near);
+        let allowed = self.cart_push_allowed(lp, key, &near, new);
+        let mut pushed = false;
         for (k, &other_key) in near.iter().enumerate() {
             if !allowed[k] || other_key == key {
                 continue;
@@ -1666,6 +2183,7 @@ impl crate::game::ServerGame<'_> {
             if !hitbox.intersects(this_bounds) {
                 continue;
             }
+            pushed = true;
             let (this_kind, this_yaw) = lp
                 .common
                 .lv
@@ -1692,13 +2210,16 @@ impl crate::game::ServerGame<'_> {
             let pow = (1.0 / d).min(1.0);
             xa = xa * pow * f64::from(0.1f32) * 0.5;
             za = za * pow * f64::from(0.1f32) * 0.5;
-            let dir = glam::DVec2::new(other_pos.x - this_pos.x, other_pos.z - this_pos.z)
-                .normalize_or_zero();
-            let r = f64::from(this_yaw * 0.017453292f32);
-            let facing = glam::DVec2::new(f64::from(trig::cos(r)), f64::from(trig::sin(r)))
-                .normalize_or_zero();
-            if dir.dot(facing).abs() < f64::from(0.8f32) {
-                continue;
+            // pushOtherMinecart (old movement): only along this cart's facing.
+            if !new {
+                let dir = glam::DVec2::new(other_pos.x - this_pos.x, other_pos.z - this_pos.z)
+                    .normalize_or_zero();
+                let r = f64::from(this_yaw * 0.017453292f32);
+                let facing = glam::DVec2::new(f64::from(trig::cos(r)), f64::from(trig::sin(r)))
+                    .normalize_or_zero();
+                if dir.dot(facing).abs() < f64::from(0.8f32) {
+                    continue;
+                }
             }
             let (mt, mo) = (this.velocity, other.velocity);
             let (ft, fo) = (
@@ -1726,20 +2247,26 @@ impl crate::game::ServerGame<'_> {
             self.put_body_velocity(lp, key, no);
         }
         index.near = near;
-        self.pickup_from_cart(lp, key);
+        pushed
     }
-    /// A moving rideable cart pushes only what its own team's and the target's collision rules allow; any other cart pushes every cart in its box.
-    fn cart_push_allowed(&self, lp: &ServerTurn, key: EntityKey, near: &[EntityKey]) -> Vec<bool> {
+    /// The carts (as `near` holds them) that cart `key` pushes, as `EntitySelector.pushableBy(cart)` filters them: a rideable cart keeps only what its own team's and the target's collision rules allow, under `new` (`NewMinecartBehavior.pushEntities`) at any speed and otherwise (`OldMinecartBehavior.pushAndPickupEntities`) only while moving; any other cart pushes every minecart in its box.
+    fn cart_push_allowed(
+        &self,
+        lp: &ServerTurn,
+        key: EntityKey,
+        near: &[EntityKey],
+        new: bool,
+    ) -> Vec<bool> {
         let v = cart_velocity(lp, key);
-        let moving = lp
+        let filtered = lp
             .common
             .lv
             .bodies
             .carts
             .get(key)
             .is_some_and(|c| c.kind == CartKind::Rideable)
-            && v.x * v.x + v.z * v.z >= 0.01;
-        if !moving {
+            && (new || v.x * v.x + v.z * v.z >= 0.01);
+        if !filtered {
             return vec![true; near.len()];
         }
         let own = cart_id(lp, key).and_then(|id| self.team_with_owner(lp, id, || None));
@@ -1750,14 +2277,19 @@ impl crate::game::ServerGame<'_> {
             })
             .collect()
     }
-    /// Runs `push_from_cart` for the cart being ticked (`c` is a copy of the stored one): the stored cart takes `c` for the push and `c` takes back what the push changed; the rolled loot stays with `c`.
+    /// Runs `push_from_cart` for the cart `id` being ticked (`c` is a copy of the stored one): the stored cart takes `c` for the push and `c` takes back what the push changed. The rolled loot stays with `c`: the stored cart is without it for the whole tick, and a mineshaft's chest cart carries its whole roll as NBT. A legacy cart a block hurt broke in this tick pushes from its row, still listed but removed ([`Self::with_ticked_cart_row`]).
     pub(in crate::game::server_side) fn push_from_ticked_cart(
         &mut self,
         lp: &mut ServerTurn,
         key: EntityKey,
+        id: u32,
         c: &mut Minecart,
         index: &mut CartIndex,
     ) {
+        if self.hurt_broke(id) {
+            self.with_ticked_cart_row(lp, key, c, |game, lp| game.push_from_cart(lp, key, index));
+            return;
+        }
         if !lp.common.lv.bodies.carts.contains(key) {
             return;
         }
@@ -1817,7 +2349,7 @@ impl crate::game::ServerGame<'_> {
         c.yaw = yaw % 360.0;
         c.pitch = pitch.clamp(-45.0, 45.0) % 360.0;
     }
-    /// `AbstractMinecart.tick` for the cart `key`; returns false once it is gone.
+    /// `AbstractMinecart.tick` for the cart `key`; returns false once it is gone. The block hurts of its passes land as they come ([`Self::hurt_ticked_cart`]); when one took the cart out of the level, `ServerState::broken_cart` names it afterwards, and its row, which stayed listed (removed) for the rest of the tick, leaves it now.
     pub fn tick_cart(
         &mut self,
         lp: &mut ServerTurn,
@@ -1829,6 +2361,41 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = cart_id(lp, key) else {
             return false;
         };
+        let alive = self.tick_cart_steps(lp, key, id, c, intent, index);
+        if self
+            .server
+            .broken_cart
+            .as_ref()
+            .is_some_and(|b| b.id == id && b.kept)
+        {
+            let target = super::commands::Target::Cart(id);
+            let removals = &mut lp.common.lv.persist.removals;
+            if let Some(k) = removals.iter().position(|t| *t == target) {
+                removals.remove(k);
+            }
+            // Unless taken out meanwhile, the row leaves holding the cart as its tick left it.
+            if lp.common.lv.persist.notified_vehicle_removals.remove(&id) {
+                // The tick has ended: the row may leave now.
+                let held = self.server.broken_cart.take();
+                self.with_ticked_cart_row(lp, key, c, |game, lp| {
+                    game.take_destroyed_vehicle_row(lp, target, id);
+                });
+                self.server.broken_cart = held;
+            }
+        }
+        alive
+    }
+    /// [`Self::tick_cart`] before a broken cart's row leaves the list; `id` is the cart's wire id.
+    fn tick_cart_steps(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        id: u32,
+        c: &mut Minecart,
+        intent: [f64; 2],
+        index: &mut CartIndex,
+    ) -> bool {
+        self.server.broken_cart = None;
         c.tick_count += 1;
         c.previous = cart_position(lp, key);
         c.previous_yaw = c.yaw;
@@ -1852,8 +2419,9 @@ impl crate::game::ServerGame<'_> {
         let gravity = c.get_gravity();
         let v = cart_velocity(lp, key);
         self.put_body_velocity(lp, key, Vec3::new(v.x, v.y - gravity, v.z));
+        // A hurt-broken cart ticks on, minus later passes and track steps; other removals end it.
         if improved {
-            if !self.move_along_track_new(lp, key, c, intent) {
+            if !self.move_along_track_new(lp, key, c, intent, index) && !self.hurt_broke(id) {
                 return false;
             }
         } else {
@@ -1861,21 +2429,25 @@ impl crate::game::ServerGame<'_> {
             let rail = self.rail(lp, Some(id), pos[0], pos[1], pos[2]);
             c.on_rails = rail.is_some();
             if let Some(rail) = rail {
-                if !self.move_along_track(lp, key, c, pos, &rail, intent) {
+                if !self.move_along_track(lp, key, c, pos, &rail, intent) && !self.hurt_broke(id) {
                     return false;
                 }
                 self.note_cart_pass(lp, id, pos);
                 if &*rail.name == "minecraft:activator_rail" {
                     self.activate_cart(lp, key, c, rail.powered);
+                    if !self.run_activated_command(lp, key, c, index) {
+                        return false;
+                    }
                 }
-            } else if !self.come_off_track(lp, key, c) {
+            } else if !self.come_off_track(lp, key, c, index) && !self.hurt_broke(id) {
                 return false;
             }
         }
-        c.first_tick = false;
+        // `isInLava` below still reads the first tick's `firstTick`.
+        let first_tick = std::mem::replace(&mut c.first_tick, false);
         if !improved {
             c.pitch = 0.0;
-            let position = cart_position(lp, key);
+            let position = self.ticked_position(lp, key, id);
             let (xd, zd) = (c.previous.x - position.x, c.previous.z - position.z);
             if xd * xd + zd * zd > 0.001 {
                 c.yaw = sunrise_core::geometry::trig::atan2_degrees_double(zd, xd);
@@ -1890,15 +2462,22 @@ impl crate::game::ServerGame<'_> {
             }
             c.yaw %= 360.0;
             c.pitch %= 360.0;
-            self.cart_block_effects(lp, key, c);
-            let here = cart_position(lp, key);
-            self.cart_inside_blocks(lp, key, c, here, here);
         }
-        self.push_from_ticked_cart(lp, key, c, index);
-        let position = cart_position(lp, key);
+        if !improved && !self.hurt_broke(id) {
+            let here = cart_position(lp, key);
+            if !self.cart_block_effects(lp, key, c, here, true) && !self.hurt_broke(id) {
+                return false;
+            }
+        }
+        // `OldMinecartBehavior.tick` pushes and picks up here, a broken cart too; `NewMinecartBehavior` in its moves.
+        let broken = self.hurt_broke(id);
+        if !improved {
+            self.push_from_ticked_cart(lp, key, id, c, index);
+        }
+        let position = self.ticked_position(lp, key, id);
         let bounds = c.bounds_at(position);
         let mut velocity = cart_velocity(lp, key);
-        let (water, _, _) = sunrise_sim::entities::update_entity_fluids(
+        let (water, lava, _) = sunrise_sim::entities::update_entity_fluids(
             bounds,
             position,
             bounds.max_position().y,
@@ -1912,7 +2491,22 @@ impl crate::game::ServerGame<'_> {
         if c.in_water {
             c.fall_distance = 0.0;
         }
-        self.entity_powder_snow_particles(lp, c.previous, position, bounds, velocity, false);
+        // `isInLava` is false on the first tick.
+        if lava > 0.0 && !first_tick {
+            if broken {
+                self.broken_cart_lava_hurt(lp, key, id, c);
+            } else if !self.cart_in_lava(lp, key, c) && !self.hurt_broke(id) {
+                return false;
+            }
+        }
+        // `MinecartFurnace`/`TNT`/`Spawner` ticks follow `super.tick()` with no `isAlive` check.
+        let broken = self.hurt_broke(id);
+        let position = self.ticked_position(lp, key, id);
+        let bounds = c.bounds_at(position);
+        let velocity = cart_velocity(lp, key);
+        if !broken {
+            self.entity_powder_snow_particles(lp, c.previous, position, bounds, velocity, false);
+        }
         match c.kind {
             CartKind::Furnace => {
                 if c.fuel > 0 {
@@ -1944,11 +2538,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             CartKind::Spawner => {
-                if c.spawner.as_ref().is_some_and(|s| s.spawn_delay <= 0)
+                if !broken
+                    && c.spawner.as_ref().is_some_and(|s| s.spawn_delay <= 0)
                     && (mod_api::__private::listened(mod_api::HookId::MobSpawnPositionCheck)
                         || mod_api::__private::listened(mod_api::HookId::FinalizeSpawn))
                     && let Some(stored) = lp.common.lv.bodies.carts.get_mut(key)
                 {
+                    // The stored cart takes the fluid state for the shared spawner hooks; mutable hooks cannot touch it until the tick finishes.
                     stored.in_water = c.in_water;
                     stored.fall_distance = c.fall_distance;
                 }
@@ -1964,7 +2560,7 @@ impl crate::game::ServerGame<'_> {
             }
             _ => {}
         }
-        true
+        !broken
     }
     /// The rider's tick: the cart moves with the rider's input as its push.
     pub fn tick_cart_riding(&mut self, lp: &mut ServerTurn, keys: Keys) -> bool {
@@ -1990,7 +2586,8 @@ impl crate::game::ServerGame<'_> {
         };
         crate::game::record_turn!(lp.common.lv.dim(), id, kind, None);
         let result = section_steps::tick_riding(lp, self, key, intent);
-        if self.apply_vehicle_contact_hurts(lp, super::commands::Target::Cart(id)) {
+        // A block hurt that broke the cart in its tick ends the ride's turn.
+        if self.server.broken_cart.take().is_some_and(|b| b.id == id) {
             return true;
         }
         let Some((alive, cart_step, player_step)) = result else {
@@ -2006,7 +2603,7 @@ impl crate::game::ServerGame<'_> {
         }
         true
     }
-    /// `AbstractMinecart.tick` as one scheduled turn; a cart a player rides ticks with its rider and only takes its lava here.
+    /// `AbstractMinecart.tick` as one scheduled turn; a cart a player rides ticks with its rider.
     pub fn tick_cart_body(
         &mut self,
         lp: &mut ServerTurn,
@@ -2035,21 +2632,14 @@ impl crate::game::ServerGame<'_> {
                 index.forget_carts();
                 index.stamp = Some(game_time);
             }
-            let (due, step) = section_steps::tick(lp, self, key, &mut index);
-            if !self.apply_vehicle_contact_hurts(lp, super::commands::Target::Cart(id))
-                && lp.common.lv.bodies.carts.contains(key)
-            {
+            let step = section_steps::tick(lp, self, key, &mut index);
+            // A cart a block hurt removed tells no section step; the turn's `entity_tick_post` still follows.
+            let broke = self.server.broken_cart.take().is_some_and(|b| b.id == id);
+            if !broke && lp.common.lv.bodies.carts.contains(key) {
                 section_steps::tell(lp, self, id, step);
-                if due {
-                    self.perform_cart_command(lp, id);
-                    index.forget_carts();
-                }
             }
             self.server.cart_index = index;
             sunrise_threads::work::clear_work();
-        }
-        if lp.common.lv.bodies.carts.contains(key) {
-            self.cart_lava_tick(lp, key);
         }
         Ok(())
     }

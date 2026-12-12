@@ -2907,6 +2907,7 @@ impl crate::game::ServerGame<'_> {
             let native_player_incarnation = self
                 .server_acting_body(lp)
                 .and_then(|body| mod_api::Incarnation::new(body.guard.get()));
+            let attachment_decode_context = self.attachment_codec_context(lp);
             let mut level = GameLevel {
                 cake_probe: false,
                 cake_requested: std::cell::Cell::new(false),
@@ -2916,9 +2917,10 @@ impl crate::game::ServerGame<'_> {
                 } else {
                     self.native_client_level()
                 },
+                level_key: sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
                 part_state_index: self.common.attachment_indexes.get(&lp.common.lv.dim()),
-                attachment_query_scopes: &self.common.transactions.attachment_query_scopes,
-                attachment_decode_context: self.attachment_codec_context(lp),
+                transactions: &mut self.common.transactions,
+                attachment_decode_context,
                 command_block_transition: None,
                 positions: piston_carry_common::PositionState {
                     gateways: &mut lp.lv.anims.gateway_servers,

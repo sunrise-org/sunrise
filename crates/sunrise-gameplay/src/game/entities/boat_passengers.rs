@@ -646,6 +646,20 @@ impl crate::game::ServerGame<'_> {
         .is_some()
     }
 
+    /// Whether cart `id`'s removed row stays listed: a block hurt in its tick broke it.
+    fn keeps_broken_cart_row(&mut self, id: u32) -> bool {
+        if let Some((hurt, kept)) = &mut self.server.hurt_cart
+            && *hurt == id
+        {
+            *kept = true;
+            return true;
+        }
+        self.server
+            .broken_cart
+            .as_ref()
+            .is_some_and(|b| b.id == id && b.kept)
+    }
+
     /// The physical sweep of an already logically removed boat or cart.
     pub(in crate::game::server_side) fn take_destroyed_vehicle_row(
         &mut self,
@@ -653,6 +667,17 @@ impl crate::game::ServerGame<'_> {
         target: Target,
         id: u32,
     ) {
+        // A hurt-broken cart's removed row stays until `tick_cart` ends, through nested sweeps too.
+        if let Target::Cart(_) = target
+            && self.keeps_broken_cart_row(id)
+        {
+            let persist = &mut lp.common.lv.persist;
+            if !persist.removals.contains(&target) {
+                persist.removals.push(target);
+            }
+            persist.notified_vehicle_removals.insert(id);
+            return;
+        }
         let Some(key) = vehicle_key(lp, id) else {
             return;
         };

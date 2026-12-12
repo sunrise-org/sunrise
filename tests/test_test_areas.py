@@ -156,6 +156,19 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual([[sys.executable, "tools/parity.py", "tnt_fuse"]], commands)
         self.assertEqual(["tnt_proof"], tiers["by_hand"])
 
+    def test_named_only_harnesses_stay_discoverable_but_out_of_area_batch_runs(self):
+        area = areas.Area("worldgen", "", (), (), ("structure_*",), ())
+        commands, tiers = areas.plan(
+            area,
+            ["structure_blocks", "structure_density", "structure_layout"],
+            [],
+            [],
+            named_only={"structure_blocks": "needs private data", "structure_layout": "needs private data"},
+        )
+        self.assertEqual([[sys.executable, "tools/parity.py", "structure_density"]], commands)
+        self.assertEqual(["structure_density"], tiers["harnesses"])
+        self.assertEqual(["structure_blocks", "structure_layout"], tiers["named_only"])
+
     def test_an_opt_in_lan_check_runs_only_on_prebuilt_binaries(self):
         area = areas.Area("mods", "", (), (), (), ("recipes-smod",))
         commands, tiers = areas.plan(area, [], ["chest", "recipes-smod"], [], lan=True)

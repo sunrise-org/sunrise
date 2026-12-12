@@ -418,6 +418,12 @@ impl ServerGame<'_> {
             return true;
         };
         self.entity_event_by(lp, "minecraft:entity_damage", hurt_at, hit.by);
+        // A `vanilla_game_event` hook may have removed carts: find this one again.
+        if !lp.common.lv.bodies.carts.contains(key)
+            || lp.common.lv.persist.removals.contains(&target)
+        {
+            return true;
+        }
         if destroyed {
             let Some((at, velocity)) = lp
                 .common

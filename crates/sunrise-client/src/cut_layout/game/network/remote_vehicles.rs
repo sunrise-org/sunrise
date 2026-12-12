@@ -254,6 +254,421 @@ pub(crate) mod tests {
         });
     }
 
+    /// A mount whose angles all differ, so only its view (`yHeadRotO`, `xRotO` past 90) passes.
+    fn distinct_mount_view(
+        game: &sunrise_client_gameplay::game::ClientGame<'_>,
+        lp: &mut sunrise_client_gameplay::game::ClientTurn,
+        id: i32,
+    ) {
+        let m = lp.common.lv.bodies.mobs.get_mut(key_of(game, id)).unwrap();
+        (m.yaw, m.previous_yaw, m.body_yaw) = (10.0, 10.0, 20.0);
+        (m.head_yaw, m.previous_head_yaw) = (30.0, -170.5);
+        (m.head_pitch, m.previous_head_pitch) = (5.0, 95.0);
+    }
+
+    /// `AbstractHorse::addPassenger` snaps the local player and its old look to the horse's view.
+    #[test]
+    #[ignore = "daily"]
+    fn a_rider_turns_to_its_horses_view_on_the_passenger_list() {
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "HorseRider").unwrap();
+                    game.handle_packet(lp, login(7)).unwrap();
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(sunrise_sim::motion::PlayerMotion::new(
+                            game.motion,
+                            Vec3::new(0.5, 64.0, 0.5),
+                        ));
+                    game.tick_player_model(lp);
+                    game.spawn_entity(lp, 8, "minecraft:horse", [0.5, 64.0, 2.5], [0.0; 3]);
+                    distinct_mount_view(game, lp, 8);
+                    (lp.common.pl.yaw, lp.common.pl.pitch) = (0.0, 25.0);
+                    game.remote_set_passengers(lp, 8, vec![7]);
+                    assert_eq!((lp.common.pl.yaw, lp.common.pl.pitch), (-170.5, 90.0));
+                    assert_eq!(game.client.rope_rot_old, (-170.5, 90.0));
+                    let model = game.client.player_model.as_ref().unwrap();
+                    assert_eq!((model.previous_head_pitch, model.head_pitch), (90.0, 90.0));
+                    // A second list snaps again, to the view the horse reports now.
+                    let mount = lp.common.lv.bodies.mobs.get_mut(key_of(game, 8)).unwrap();
+                    (mount.head_yaw, mount.previous_head_yaw) = (30.0, 30.0);
+                    (mount.head_pitch, mount.previous_head_pitch) = (-40.0, -40.0);
+                    (lp.common.pl.yaw, lp.common.pl.pitch) = (0.0, 25.0);
+                    game.remote_set_passengers(lp, 8, vec![7]);
+                    assert_eq!((lp.common.pl.yaw, lp.common.pl.pitch), (30.0, -40.0));
+                });
+            });
+        });
+    }
+
+    /// `AbstractHorse::addPassenger` snaps every listed rider (including a camel's second mob rider).
+    #[test]
+    #[ignore = "daily"]
+    fn every_rider_on_the_list_turns_to_its_camels_view() {
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "CamelRiders").unwrap();
+                    game.handle_packet(lp, login(7)).unwrap();
+                    game.spawn_entity(lp, 8, "minecraft:camel", [0.5, 64.0, 2.5], [0.0; 3]);
+                    game.spawn_entity(lp, 9, "minecraft:zombie", [0.5, 65.0, 2.5], [0.0; 3]);
+                    // The packet path: `spawn_entity` tracks, `spawn_remote_object` builds the body.
+                    for (id, kind) in [
+                        (10, "minecraft:armor_stand"),
+                        (11, "minecraft:text_display"),
+                        (12, "minecraft:interaction"),
+                    ] {
+                        game.spawn_entity(lp, id, kind, [0.5, 65.0, 2.5], [0.0; 3]);
+                        game.spawn_remote_object(lp, id, kind, [0.5, 65.0, 2.5], [0.0; 3], 0);
+                    }
+                    // An orb lives in its own store and the camera reads its tracked angles.
+                    game.spawn_entity(
+                        lp,
+                        13,
+                        "minecraft:experience_orb",
+                        [0.5, 65.0, 2.5],
+                        [3.0; 3],
+                    );
+                    // Distinct previous position and rotation: a full snap-to would reset them.
+                    let display_key = key_of(game, 11);
+                    let display = game.client.replicas.live_pose_mut(display_key).unwrap();
+                    display.old_pos.x += 9.0;
+                    (display.old_yaw, display.old_pitch) = (7.0, 8.0);
+                    let display_previous_x = display.old_pos.x;
+                    let interaction = game.client.interactions.get_mut(&12).unwrap();
+                    interaction.previous.x += 9.0;
+                    let interaction_previous_x = interaction.previous.x;
+                    (interaction.previous_yaw, interaction.previous_pitch) = (7.0, 8.0);
+                    distinct_mount_view(game, lp, 8);
+                    let rider = lp.common.lv.bodies.mobs.get_mut(key_of(game, 9)).unwrap();
+                    (rider.head_pitch, rider.previous_head_pitch) = (-40.0, -40.0);
+                    (lp.common.pl.yaw, lp.common.pl.pitch) = (0.0, 25.0);
+                    game.remote_set_passengers(lp, 8, vec![7, 9, 10, 11, 12, 13]);
+                    assert_eq!((lp.common.pl.yaw, lp.common.pl.pitch), (-170.5, 90.0));
+                    let rider = lp.common.lv.bodies.mobs.get(key_of(game, 9)).unwrap();
+                    assert_eq!(
+                        (
+                            rider.yaw,
+                            rider.previous_yaw,
+                            rider.head_pitch,
+                            rider.previous_head_pitch
+                        ),
+                        (-170.5, -170.5, 90.0, 90.0)
+                    );
+                    let view = game.client.replica_store.view();
+                    let stand = view.base(key_of(game, 10)).unwrap();
+                    assert_eq!((stand.yaw, stand.pitch), (-170.5, 90.0));
+                    let orb_key = key_of(game, 13);
+                    let orb = view.base(orb_key).unwrap();
+                    let orb_pose = game.client.replicas.live_pose(orb_key).unwrap();
+                    assert_eq!((orb.yaw, orb_pose.old_yaw), (-170.5, -170.5));
+                    assert_eq!((orb.pitch, orb_pose.old_pitch), (90.0, 90.0));
+                    // Displays and interactions take the rotation only; the old position stays.
+                    let display = view.base(display_key).unwrap();
+                    let display_pose = game.client.replicas.live_pose(display_key).unwrap();
+                    assert_eq!((display.yaw, display.pitch), (-170.5, 90.0));
+                    assert_eq!(
+                        (display_pose.old_yaw, display_pose.old_pitch),
+                        (-170.5, 90.0)
+                    );
+                    assert_eq!(display_pose.old_pos.x, display_previous_x);
+                    let interaction = game.client.interactions.get(&12).unwrap();
+                    assert_eq!((interaction.yaw, interaction.pitch), (-170.5, 90.0));
+                    assert_eq!(
+                        (interaction.previous_yaw, interaction.previous_pitch),
+                        (-170.5, 90.0)
+                    );
+                    assert_eq!(interaction.previous.x, interaction_previous_x);
+                });
+            });
+        });
+    }
+
+    /// `AbstractHorse::addPassenger` snaps dragon, armor-stand, and arrow bodies while living cameras keep head yaw.
+    #[test]
+    #[ignore = "daily"]
+    fn a_rider_whose_camera_reads_its_own_body_turns_with_it() {
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "DragonRider").unwrap();
+                    game.handle_packet(lp, login(7)).unwrap();
+                    game.spawn_entity(lp, 8, "minecraft:horse", [0.5, 64.0, 2.5], [0.0; 3]);
+                    game.spawn_entity(
+                        lp,
+                        9,
+                        "minecraft:ender_dragon",
+                        [0.5, 65.0, 2.5],
+                        [25.0, 15.0, 40.0],
+                    );
+                    game.spawn_entity(lp, 10, "minecraft:arrow", [0.5, 65.0, 2.5], [40.0; 3]);
+                    assert!(game.spawn_remote_projectile(
+                        lp,
+                        "minecraft:arrow",
+                        &play::AddEntity {
+                            id: 10,
+                            uuid: 10,
+                            kind: 0,
+                            position: [0.5, 65.0, 2.5],
+                            velocity: [0.0; 3],
+                            pitch: 0,
+                            yaw: 0,
+                            head_yaw: 0,
+                            data: 0,
+                        },
+                        (40.0, 20.0),
+                    ));
+                    game.spawn_entity(
+                        lp,
+                        11,
+                        "minecraft:armor_stand",
+                        [0.5, 65.0, 2.5],
+                        [25.0, 15.0, 40.0],
+                    );
+                    assert!(game.spawn_remote_object(
+                        lp,
+                        11,
+                        "minecraft:armor_stand",
+                        [0.5, 65.0, 2.5],
+                        [25.0, 15.0, 40.0],
+                        0,
+                    ));
+                    distinct_mount_view(game, lp, 8);
+                    game.remote_set_passengers(lp, 8, vec![9, 10, 11]);
+                    let dragon = lp.common.lv.bodies.dragons.get(key_of(game, 9)).unwrap();
+                    assert_eq!(
+                        (dragon.yaw, dragon.previous_yaw, dragon.pitch),
+                        (-170.5, -170.5, 90.0)
+                    );
+                    let arrow = lp
+                        .common
+                        .lv
+                        .bodies
+                        .projectiles
+                        .get(key_of(game, 10))
+                        .unwrap();
+                    assert_eq!(
+                        (
+                            arrow.yaw,
+                            arrow.previous_yaw,
+                            arrow.pitch,
+                            arrow.previous_pitch
+                        ),
+                        (-170.5, -170.5, 90.0, 90.0)
+                    );
+                    let stand_key = key_of(game, 11);
+                    let view = game.client.replica_store.view();
+                    let stand_base = view.base(stand_key).unwrap();
+                    let stand = lp.common.lv.bodies.armor_stands.get(stand_key).unwrap();
+                    assert_eq!(
+                        (
+                            stand_base.yaw,
+                            stand.previous_yaw,
+                            stand_base.pitch,
+                            stand.previous_pitch
+                        ),
+                        (-170.5, -170.5, 90.0, 90.0)
+                    );
+                    // Living riders (dragon and armor stand) keep head yaw in Camera.getViewYRot; arrow uses entity yaw.
+                    for id in [9, 11] {
+                        game.remote_set_camera(lp, id);
+                        let camera = game.camera_subject(lp).unwrap().camera;
+                        assert_eq!(
+                            (camera.y_rot, camera.y_rot_o, camera.x_rot, camera.x_rot_o),
+                            (40.0, 40.0, 90.0, 90.0),
+                            "{id}"
+                        );
+                    }
+                    game.remote_set_camera(lp, 10);
+                    let camera = game.camera_subject(lp).unwrap().camera;
+                    assert_eq!(
+                        (camera.y_rot, camera.y_rot_o, camera.x_rot, camera.x_rot_o),
+                        (-170.5, -170.5, 90.0, 90.0)
+                    );
+                });
+            });
+        });
+    }
+
+    /// `AbstractHorse::addPassenger` turns hanging riders' tracked rotation without changing their facing.
+    #[test]
+    #[ignore = "daily"]
+    fn a_hanging_rider_turns_with_its_horse() {
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "FrameRider").unwrap();
+                    game.handle_packet(lp, login(7)).unwrap();
+                    game.spawn_entity(lp, 8, "minecraft:horse", [0.5, 64.0, 2.5], [0.0; 3]);
+                    for (id, kind) in [(9, "minecraft:item_frame"), (10, "minecraft:painting")] {
+                        game.spawn_entity(lp, id, kind, [0.5, 65.0, 2.5], [40.0, 20.0, 0.0]);
+                        // Direction 4: west, 90 degrees.
+                        assert!(game.spawn_remote_object(
+                            lp,
+                            id,
+                            kind,
+                            [0.5, 65.0, 2.5],
+                            [40.0, 20.0, 0.0],
+                            4
+                        ));
+                    }
+                    game.remote_set_camera(lp, 9);
+                    let camera = game.camera_subject(lp).unwrap().camera;
+                    assert_eq!((camera.y_rot, camera.x_rot), (90.0, 0.0));
+                    distinct_mount_view(game, lp, 8);
+                    game.remote_set_passengers(lp, 8, vec![9, 10]);
+                    for id in [9, 10] {
+                        game.remote_set_camera(lp, id);
+                        let camera = game.camera_subject(lp).unwrap().camera;
+                        assert_eq!(
+                            (camera.y_rot, camera.y_rot_o, camera.x_rot, camera.x_rot_o),
+                            (-170.5, -170.5, 90.0, 90.0),
+                            "{id}"
+                        );
+                    }
+                });
+            });
+        });
+    }
+
+    /// `Entity.setXRot` discards a non-finite mount pitch so the rider keeps a finite angle.
+    #[test]
+    #[ignore = "daily"]
+    fn a_non_finite_mount_pitch_is_not_passed_to_the_rider() {
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "NaNRider").unwrap();
+                    game.handle_packet(lp, login(7)).unwrap();
+                    game.spawn_entity(lp, 8, "minecraft:horse", [0.5, 64.0, 2.5], [0.0; 3]);
+                    game.spawn_entity(lp, 9, "minecraft:zombie", [0.5, 65.0, 2.5], [0.0; 3]);
+                    distinct_mount_view(game, lp, 8);
+                    game.handle_packet(
+                        lp,
+                        play::Clientbound::EntityPositionSync(play::EntityPositionSync {
+                            id: 8,
+                            path: play::PositionPath::Linear([0.5, 64.0, 2.5]),
+                            yaw: 60.0,
+                            pitch: f32::NAN,
+                            on_ground: false,
+                        }),
+                    )
+                    .unwrap();
+                    let mount_key = key_of(game, 8);
+                    let mount = lp.common.lv.bodies.mobs.get_mut(mount_key).unwrap();
+                    assert_eq!((mount.yaw, mount.head_pitch), (60.0, 5.0));
+                    (mount.head_yaw, mount.previous_head_yaw) = (60.0, 60.0);
+                    (lp.common.pl.yaw, lp.common.pl.pitch) = (0.0, 25.0);
+                    game.remote_set_passengers(lp, 8, vec![7, 9]);
+                    assert_eq!((lp.common.pl.yaw, lp.common.pl.pitch), (60.0, 5.0));
+                    // `setOldRot` keeps a non-finite old pitch, so `absSnapRotationTo` keeps each rider's pitch.
+                    let mount = lp.common.lv.bodies.mobs.get_mut(mount_key).unwrap();
+                    mount.previous_head_pitch = f32::NAN;
+                    lp.common.pl.pitch = 25.0;
+                    game.remote_set_passengers(lp, 8, vec![7, 9]);
+                    assert_eq!((lp.common.pl.yaw, lp.common.pl.pitch), (60.0, 25.0));
+                    assert_eq!(game.client.rope_rot_old, (60.0, 25.0));
+                    let rider = lp.common.lv.bodies.mobs.get(key_of(game, 9)).unwrap();
+                    assert_eq!(
+                        (
+                            rider.yaw,
+                            rider.previous_yaw,
+                            rider.head_pitch,
+                            rider.previous_head_pitch
+                        ),
+                        (60.0, 60.0, 5.0, 5.0)
+                    );
+                });
+            });
+        });
+    }
+
+    /// First boat boarding copies finite live boat yaw into local look once; repeats keep player look.
+    #[test]
+    #[ignore = "daily"]
+    fn boarding_a_boat_faces_its_way_once() {
+        mod_platform::testing::with_mods(Vec::new().into(), || {
+            sunrise_client_gameplay::game::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, client, "BoatRider").unwrap();
+                    game.handle_packet(lp, login(7)).unwrap();
+                    game.spawn_entity(lp, 8, "minecraft:oak_boat", [0.5, 64.0, 2.5], [200.0; 3]);
+                    let boat = key_of(game, 8);
+                    // The headless client has no boat models, so seed the boat body itself.
+                    lp.common.lv.bodies.boats.insert(
+                        boat,
+                        sunrise_gameplay_common::game::boats_common::Boat::new(
+                            "oak".into(),
+                            Vec3::new(0.5, 64.0, 2.5),
+                            200.0,
+                        ),
+                    );
+                    (lp.common.pl.yaw, lp.common.pl.pitch) = (40.0, 25.0);
+                    game.remote_set_passengers(lp, 8, vec![7]);
+                    // Yaw only, raw: the pitch is not the boat's.
+                    assert_eq!(
+                        (lp.common.pl.yaw, game.client.rope_rot_old.0),
+                        (200.0, 200.0)
+                    );
+                    assert_eq!(lp.common.pl.pitch, 25.0);
+                    lp.common.pl.yaw = 40.0;
+                    game.remote_set_passengers(lp, 8, vec![7]);
+                    assert_eq!(lp.common.pl.yaw, 40.0);
+                    // A rider already on the boat through another vehicle keeps its yaw.
+                    game.spawn_entity(lp, 9, "minecraft:zombie", [0.5, 65.0, 2.5], [0.0; 3]);
+                    game.remote_set_passengers(lp, 8, vec![9]);
+                    game.remote_set_passengers(lp, 9, vec![7]);
+                    lp.common.pl.yaw = 40.0;
+                    game.remote_set_passengers(lp, 8, vec![7]);
+                    assert_eq!(lp.common.pl.yaw, 40.0);
+                    // A chain longer than any fixed depth is still indirect.
+                    for id in 100..=120 {
+                        game.spawn_entity(lp, id, "minecraft:zombie", [0.5, 65.0, 2.5], [0.0; 3]);
+                    }
+                    for hop in 0..20 {
+                        game.remote_set_passengers(lp, 101 + hop, vec![100 + hop]);
+                    }
+                    game.remote_set_passengers(lp, 8, vec![120]);
+                    game.remote_set_passengers(lp, 100, vec![7]);
+                    lp.common.pl.yaw = 40.0;
+                    game.remote_set_passengers(lp, 8, vec![7]);
+                    assert_eq!(lp.common.pl.yaw, 40.0);
+                    game.unseat_local();
+                    // A non-finite boat position sync cannot poison the live boat or first-boarding local yaw.
+                    game.handle_packet(
+                        lp,
+                        play::Clientbound::EntityPositionSync(play::EntityPositionSync {
+                            id: 8,
+                            path: play::PositionPath::Linear([0.5, 64.0, 2.5]),
+                            yaw: f32::NAN,
+                            pitch: 0.0,
+                            on_ground: true,
+                        }),
+                    )
+                    .unwrap();
+                    for _ in 0..3 {
+                        game.tick_remote_entities(lp, true);
+                    }
+                    assert_eq!(lp.common.lv.bodies.boats.get(boat).unwrap().yaw, 200.0);
+                    lp.common.lv.bodies.boats.get_mut(boat).unwrap().yaw = f32::NAN;
+                    lp.common.pl.yaw = 40.0;
+                    game.client.rope_rot_old.0 = 40.0;
+                    game.remote_set_passengers(lp, 8, vec![7]);
+                    assert_eq!((lp.common.pl.yaw, game.client.rope_rot_old.0), (40.0, 40.0));
+                    game.unseat_local();
+                });
+            });
+        });
+    }
+
     #[test]
     #[ignore = "requires prepared resources and the vanilla mount-control reference"]
     fn steering_mount_control_matches_vanilla() {

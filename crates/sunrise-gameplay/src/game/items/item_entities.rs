@@ -577,6 +577,45 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::entities::ObstacleGrid::new(self.entity_collisions(lp, Mover::Passive));
         obstacles.near(reach, &mut nearby);
         let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lava", false);
+        // Asked only on a burn tick: `hurtServer` refuses an invulnerable orb.
+        let burn_tick = server && state.fire > 0 && state.fire % 20 == 0;
+        // In lava `move_before_fall` skips the burn: the scan only spares mods the ask.
+        let asks_mods = burn_tick
+            && mod_api::__private::listened(mod_api::HookId::EntityInvulnerabilityCheck)
+            && !lp.common.lv.bodies.orbs.get(key).is_some_and(|orb| {
+                orb.in_lava_for_base_tick(
+                    state.pos,
+                    state.vel,
+                    state.ticks.saturating_sub(1),
+                    &lp.common.lv.world,
+                    &self.common.res.motion().fluids,
+                    &self.common.loop_context,
+                )
+            });
+        let refuses_burn = burn_tick && {
+            let vanilla = self.saved_refuses_damage(lp, id, "minecraft:on_fire", false);
+            if asks_mods {
+                let source = sunrise_sim::health::HurtSource {
+                    damage_type: "minecraft:on_fire",
+                    causing: 0,
+                    direct: 0,
+                    position: None,
+                    direct_type: None,
+                };
+                self.native_nonliving_invulnerable(
+                    lp,
+                    id,
+                    "minecraft:experience_orb",
+                    source,
+                    vanilla,
+                )
+            } else {
+                vanilla
+            }
+        };
+        if asks_mods && !body_live(lp, key) {
+            return Ok(());
+        }
         let tick = {
             let side = server_game_side!(lp; self);
             let motion = sunrise_sim::motion::BodyMotion {
@@ -607,6 +646,7 @@ impl crate::game::ServerGame<'_> {
                 &mut orb_base,
                 target,
                 server,
+                refuses_burn,
                 &mut next_float,
                 Some(lp.common.lv.border.geometry()),
                 &self.common.res.motion().fluids,
@@ -699,6 +739,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         state.vel = velocity;
+        let silent = self.entity_silent(lp, id);
         let registry = self.common.pack.assets.registry;
         let game_time = self.common.level_data.game_time;
         let tags = server_world_items!(self);
@@ -780,6 +821,7 @@ impl crate::game::ServerGame<'_> {
                         vanilla,
                     )
                 },
+                silent: &mut || silent,
             },
         );
         state.on_ground = orb.ground.on_ground;
@@ -1290,7 +1332,7 @@ impl crate::game::ServerGame<'_> {
                 return false;
             }
         }
-        // A callback may have committed a discard: the row stays until removals flush.
+        // Callbacks can discard (mark) or kill (remove row), so check both slot and marks.
         let live = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             !game.server.held_out.contains(&orb_id)
                 && body_live(lp, key)

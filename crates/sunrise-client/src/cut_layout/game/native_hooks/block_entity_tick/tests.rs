@@ -165,7 +165,7 @@ fn retaking_the_view_checks_the_instance_and_state() {
                 Some((23, unlit_api))
             );
             let host = scope.host();
-            let level = subject.level(host).unwrap();
+            let level = subject.level();
             let pos = subject.position(host).unwrap();
             access
                 .at
@@ -1209,7 +1209,7 @@ impl BlockEntityPart for Effects {
                 .with_view(|view| (view.handle(), view.data_slots()[0]))
                 .unwrap();
             let host = event.subject.host();
-            let level = handle.level(host).unwrap();
+            let level = handle.level();
             let pos = handle.position(host).unwrap();
             let glass = host.block_state_id("minecraft:glass").unwrap();
             assert_eq!(

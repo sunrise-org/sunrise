@@ -746,10 +746,12 @@ pub(crate) mod combat_query_tests {
     use sunrise_core::random::RandomSource;
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
     use sunrise_gameplay_common::game::api_values::test_snapshot;
+    use sunrise_gameplay_common::game::resident_state::LevelBodies;
     use sunrise_sim::motion::PlayerMotion;
     use sunrise_sim::store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         cold::ColdBase,
+        entity_store::FamilyBody,
         key::EntityKey,
     };
     use {
@@ -862,6 +864,50 @@ pub(crate) mod combat_query_tests {
         lp.common.lv.bodies.mobs.get_mut(key).unwrap()
     }
 
+    /// Entity `id` of `kind` in the level in place at the origin, its body filed by `insert`.
+    fn knockback_body(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+        insert: impl FnOnce(&mut LevelBodies, EntityKey),
+    ) -> mod_api::EntityRef {
+        lp.common.lv.world.chunks.insert(
+            (0, 0),
+            std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+        );
+        let kind = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+        let base = EntityBase::new(
+            EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        sunrise_gameplay::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            Aabb::new(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0)),
+            FamilyBody::for_kind(kind),
+            &[],
+            true,
+            insert,
+        )
+        .unwrap();
+        game.entity(lp, id).unwrap()
+    }
+
+    /// The stored `Entity.random` of entity `id` in the level in place.
+    fn knockback_random(
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> &mut sunrise_core::random::EntityRandom {
+        let key = entity_key(lp, id).unwrap();
+        lp.common.lv.store.random_mut(key).unwrap()
+    }
+
     /// Pack enchantments whose `minecraft:knockback` effects have requirements on the damage
     /// type's tag, the attacker, the direct attacker and `is_direct`, on the fall distance of
     /// the three entities, and on the level's random with a random-value effect, staged as
@@ -915,6 +961,11 @@ pub(crate) mod combat_query_tests {
                         "requirements": {"type": "minecraft:random_chance", "chance": 1.0},
                         "effect": {"type": "minecraft:remove_binomial", "chance": 0.5}
                     }]));
+                    // Requirement draws from level RNG; value effect draws from victim RNG.
+                    let gated = definition(json!([{
+                        "requirements": {"type": "minecraft:random_chance", "chance": 0.5},
+                        "effect": {"type": "minecraft:remove_binomial", "chance": 0.5}
+                    }]));
                     stage_knockback_table(
                         game,
                         lp,
@@ -923,6 +974,7 @@ pub(crate) mod combat_query_tests {
                             ("test:same", &same),
                             ("test:falling", &falling),
                             ("test:random", &random),
+                            ("test:gated", &gated),
                         ],
                     );
                 });
@@ -1175,6 +1227,263 @@ pub(crate) mod combat_query_tests {
                             None,
                             "a causing entity elsewhere"
                         );
+                        assert!(read(game, lp, here, None, None).is_some());
+                    });
+                });
+            },
+        );
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn modify_knockback_gates_on_the_level_stream_and_applies_on_the_victims_own_random() {
+        use sunrise_core::random::LegacyRandom;
+        use sunrise_gameplay_common::game::{fangs_common::Fangs, lightning_common::Bolt};
+        use sunrise_sim::entities::{ExperienceOrb, ItemEntity};
+        sunrise_gameplay_common::game::in_own_process(
+            "cut_layout::game::native_components::combat_query_tests::modify_knockback_gates_on_the_level_stream_and_applies_on_the_victims_own_random",
+            || {
+                with_knockback_table(|game| {
+                    game.with_turn(|game, lp| {
+                        let player = actor(game, lp).entity();
+                        let victim = knockback_zombie(game, lp, 5000);
+                        let other = knockback_zombie(game, lp, 5001);
+                        let hit = "minecraft:player_attack";
+                        let (o, p) = (Some(other), Some(player));
+                        let read = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                                    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                                    stack: &mod_api::ItemResource,
+                                    victim: mod_api::EntityRef| {
+                            stack.modify_knockback(
+                                &sunrise_gameplay::game::server_side::ServerAtRef {
+                                    g: game,
+                                    lp: &*lp,
+                                },
+                                victim,
+                                hit,
+                                o,
+                                p,
+                                3.0,
+                            )
+                        };
+                        // `test:gated` checks 0.5 on level RNG (seed 0 fails, 4096 passes), then 3 victim draws.
+                        let mut gated_stack = ItemStack::new("minecraft:stick", 1);
+                        gated_stack.enchant("test:gated", 1);
+                        let gated = resource(&gated_stack);
+                        for (level_seed, passes) in [(0i64, false), (4096i64, true)] {
+                            let victim_seed = 1234i64;
+                            knockback_random(lp, 5000).set_seed(victim_seed);
+                            lp.common.lv.world.random.get_mut().set_seed(level_seed);
+                            assert_eq!(
+                                LegacyRandom::new(level_seed).next_float() < 0.5,
+                                passes,
+                                "level seed {level_seed} must sit on its side of the chance"
+                            );
+                            let mut value = LegacyRandom::new(victim_seed);
+                            let removed = if passes {
+                                (0..3).filter(|_| value.next_float() < 0.5).count()
+                            } else {
+                                0
+                            };
+                            assert_eq!(
+                                read(game, lp, &gated, victim),
+                                Some(3.0 - removed as f32),
+                                "level seed {level_seed}"
+                            );
+                            // Both live streams stay where they were: the read runs on copies.
+                            let mut victim_after = knockback_random(lp, 5000).clone();
+                            assert_eq!(
+                                victim_after.next_long(),
+                                LegacyRandom::new(victim_seed).next_long()
+                            );
+                            let mut level_after = lp.common.lv.world.random.get().clone();
+                            assert_eq!(
+                                level_after.next_long(),
+                                LegacyRandom::new(level_seed).next_long()
+                            );
+                        }
+                        // A dropped item keeps its own `Entity.random` and stays untouched on read.
+                        let item =
+                            knockback_body(game, lp, 5002, "minecraft:item", |bodies, key| {
+                                bodies.items.insert(
+                                    key,
+                                    ItemEntity::new(
+                                        ItemStack::new("minecraft:stone", 1),
+                                        Vec3::ZERO,
+                                        0.0,
+                                    ),
+                                );
+                            });
+                        let mut random_stack = ItemStack::new("minecraft:stick", 1);
+                        random_stack.enchant("test:random", 1);
+                        let random = resource(&random_stack);
+                        lp.common.lv.world.random.get_mut().set_seed(0);
+                        for seed in 0..8 {
+                            knockback_random(lp, 5002).set_seed(seed);
+                            let mut value = LegacyRandom::new(seed);
+                            let removed = (0..3).filter(|_| value.next_float() < 0.5).count();
+                            assert_eq!(
+                                read(game, lp, &random, item),
+                                Some(3.0 - removed as f32),
+                                "dropped item seed {seed}"
+                            );
+                            let mut after = knockback_random(lp, 5002).clone();
+                            assert_eq!(after.next_long(), LegacyRandom::new(seed).next_long());
+                        }
+                        // Lightning bolts and evoker fangs also keep stored `Entity.random` streams.
+                        let (bolt, _, _) = Bolt::new(true);
+                        let bolt_ref = knockback_body(
+                            game,
+                            lp,
+                            5007,
+                            "minecraft:lightning_bolt",
+                            |bodies, key| {
+                                bodies.bolts.insert(key, bolt);
+                            },
+                        );
+                        knockback_random(lp, 5007).set_seed(77);
+                        let mut bolt_val = LegacyRandom::new(77);
+                        let bolt_removed = (0..3).filter(|_| bolt_val.next_float() < 0.5).count();
+                        assert_eq!(
+                            read(game, lp, &random, bolt_ref),
+                            Some(3.0 - bolt_removed as f32),
+                            "lightning bolt victim RNG"
+                        );
+                        let mut bolt_after = knockback_random(lp, 5007).clone();
+                        assert_eq!(bolt_after.next_long(), LegacyRandom::new(77).next_long());
+                        let fang_ref = knockback_body(
+                            game,
+                            lp,
+                            5008,
+                            "minecraft:evoker_fangs",
+                            |bodies, key| {
+                                bodies.fangs.insert(key, Fangs::new(0, 0));
+                            },
+                        );
+                        knockback_random(lp, 5008).set_seed(88);
+                        let mut fang_val = LegacyRandom::new(88);
+                        let fang_removed = (0..3).filter(|_| fang_val.next_float() < 0.5).count();
+                        assert_eq!(
+                            read(game, lp, &random, fang_ref),
+                            Some(3.0 - fang_removed as f32),
+                            "evoker fangs victim RNG"
+                        );
+                        let mut fang_after = knockback_random(lp, 5008).clone();
+                        assert_eq!(fang_after.next_long(), LegacyRandom::new(88).next_long());
+                        // Refuse victims without a stored `Entity.random`, even when the level RNG passes.
+                        let orb = knockback_body(
+                            game,
+                            lp,
+                            5003,
+                            "minecraft:experience_orb",
+                            |bodies, key| {
+                                bodies.orbs.insert(key, ExperienceOrb::new(Vec3::ZERO, 1));
+                            },
+                        );
+                        lp.common.lv.world.random.get_mut().set_seed(4096);
+                        assert_eq!(read(game, lp, &random, orb), None);
+                        // The stock Knockback enchantment adds its value through the same query.
+                        let plain = resource(&ItemStack::new("minecraft:stick", 1));
+                        let mut knockback_stack = ItemStack::new("minecraft:stick", 1);
+                        knockback_stack.enchant("minecraft:knockback", 1);
+                        let knockback = resource(&knockback_stack);
+                        assert_eq!(read(game, lp, &plain, victim), Some(3.0));
+                        assert_eq!(read(game, lp, &knockback, victim), Some(4.0));
+                    });
+                });
+            },
+        );
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn modify_knockback_refuses_a_parked_source_rather_than_dropping_it() {
+        use sunrise_sim::projectiles::{Projectile, ProjectileKind};
+        sunrise_gameplay_common::game::in_own_process(
+            "cut_layout::game::native_components::combat_query_tests::modify_knockback_refuses_a_parked_source_rather_than_dropping_it",
+            || {
+                with_knockback_table(|game| {
+                    game.with_turn(|game, lp| {
+                        let player = actor(game, lp).entity();
+                        let mut stack = ItemStack::new("minecraft:stick", 1);
+                        stack.enchant("test:random", 1);
+                        let random = resource(&stack);
+                        let hit = "minecraft:player_attack";
+                        // The arrow and local player are in the overworld; entering nether parks them.
+                        let arrow =
+                            knockback_body(game, lp, 5004, "minecraft:arrow", |bodies, key| {
+                                bodies.projectiles.insert(
+                                    key,
+                                    Projectile::new(
+                                        ProjectileKind::Arrow {
+                                            base_damage: 2.0,
+                                            critical: false,
+                                            effect: None,
+                                        },
+                                        Vec3::ZERO,
+                                        None,
+                                    ),
+                                );
+                            });
+                        let nether = sunrise_gameplay_common::game::Dim::Nether;
+                        assert!(
+                            (lp.common.lv.dim() != nether
+                                && !game.common.options.execution_role.is_client())
+                            .then_some(lp.common.lv.dim())
+                            .filter(|_| game.set_root_dim(lp, nether).is_ok())
+                            .is_some()
+                        );
+                        let here = knockback_zombie(game, lp, 5005);
+                        let read =
+                            |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                             lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                             victim: mod_api::EntityRef,
+                             direct: Option<mod_api::EntityRef>,
+                             causing: Option<mod_api::EntityRef>| {
+                                random.modify_knockback(
+                                    &sunrise_gameplay::game::server_side::ServerAtRef {
+                                        g: game,
+                                        lp: &*lp,
+                                    },
+                                    victim,
+                                    hit,
+                                    direct,
+                                    causing,
+                                    3.0,
+                                )
+                            };
+                        assert_eq!(
+                            read(game, lp, here, Some(arrow), None),
+                            None,
+                            "a parked non-mob direct source"
+                        );
+                        assert_eq!(
+                            read(game, lp, here, None, Some(arrow)),
+                            None,
+                            "a parked non-mob causing source"
+                        );
+                        assert_eq!(
+                            read(game, lp, player, None, None),
+                            None,
+                            "an overworld local player victim during temporary nether entry"
+                        );
+                        assert_eq!(
+                            read(game, lp, here, Some(player), None),
+                            None,
+                            "an overworld local player direct source during temporary nether entry"
+                        );
+                        assert_eq!(
+                            read(game, lp, here, None, Some(player)),
+                            None,
+                            "an overworld local player causing source during temporary nether entry"
+                        );
+                        // A stale handle is still an absent source, and a closed source still reads.
+                        let stale = mod_api::EntityRef::new(
+                            mod_api::WorldEpoch::new(999),
+                            EntityId::new(5006).unwrap(),
+                            Incarnation::ENTITY,
+                        );
+                        assert!(read(game, lp, here, Some(stale), None).is_some());
                         assert!(read(game, lp, here, None, None).is_some());
                     });
                 });

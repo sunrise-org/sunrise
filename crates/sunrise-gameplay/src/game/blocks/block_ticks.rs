@@ -62,7 +62,7 @@ impl crate::game::ServerGame<'_> {
         // Entity.checkInsideBlocks for the players, minecarts and arrows; `with_level` below adds the mobs and other entities.
         scratch.inside.clear();
         scratch.guest_boxes.clear();
-        self.lan_block_trigger_boxes_into(lp, &mut scratch.guest_boxes);
+        self.lan_alive_block_contact_boxes_into(lp, &mut scratch.guest_boxes);
         let store = lp.common.lv.store.view();
         let is_family = |base: &sunrise_sim::store::base::EntityBase, family: Family| {
             store_family(base.kind) == Some(family)

@@ -351,6 +351,12 @@ pub(in crate::game::client_side) fn interaction_camera_entity(
     }
 }
 
+/// Applies the hanging entity's replica rotation (`setDirection`, rotation packets, or `absSnapRotationTo`).
+fn turn_as_replica(camera: &mut CameraEntity, base: &EntityBase, pose: &LivePose) {
+    (camera.y_rot, camera.x_rot) = (base.yaw, base.pitch);
+    (camera.y_rot_o, camera.x_rot_o) = (pose.old_yaw, pose.old_pitch);
+}
+
 /// `GameRenderer.checkEntityPostEffect`: the chain a spectated creeper, spider or
 /// enderman puts on the screen, or one a mod registered for its own entity type
 /// (`Hooks::register_entity_spectator_shaders`).
@@ -1064,8 +1070,6 @@ impl ClientGame<'_> {
                         dead,
                     }),
                 );
-                camera.x_rot = 0.0;
-                camera.x_rot_o = 0.0;
                 camera.mount = mount;
                 Some(ResolvedCameraEntity {
                     entity_id: uid,
@@ -1173,6 +1177,7 @@ impl ClientGame<'_> {
             Family::ItemFrame => {
                 let mut camera = frame_camera_entity(bodies.item_frames.get(key)?);
                 camera.mount = mount;
+                turn_as_replica(&mut camera, base, pose);
                 Some(non_living_subject(
                     camera,
                     EntityContextKind::Other,
@@ -1182,6 +1187,7 @@ impl ClientGame<'_> {
             Family::Painting => {
                 let mut camera = painting_camera_entity(bodies.paintings.get(key)?);
                 camera.mount = mount;
+                turn_as_replica(&mut camera, base, pose);
                 Some(non_living_subject(
                     camera,
                     EntityContextKind::Other,

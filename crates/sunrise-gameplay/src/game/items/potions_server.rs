@@ -2690,14 +2690,22 @@ pub(in crate::game) fn splash_distance_sqr(at: Vec3, age: u32, bounds: Aabb) -> 
 /// `level.addFreshEntity` makes a level entity like a summoned one, so
 /// selectors and `/data` find it (#13201).
 pub fn thrown_projectile(stack: ItemStack, position: Vec3, by_player: bool) -> Projectile {
-    let kind = match &*stack.item {
-        "minecraft:experience_bottle" => ProjectileKind::ExperienceBottle,
+    let owner = by_player.then_some(Who::Player);
+    match &*stack.item {
+        "minecraft:experience_bottle" => {
+            let mut proj = Projectile::new(ProjectileKind::ExperienceBottle, position, owner);
+            proj.set_thrown_item(Some(stack));
+            proj
+        }
         item => {
             let lingering = item == "minecraft:lingering_potion";
-            ProjectileKind::Potion(Box::new(stack), lingering)
+            Projectile::new(
+                ProjectileKind::Potion(Box::new(stack), lingering),
+                position,
+                owner,
+            )
         }
-    };
-    Projectile::new(kind, position, by_player.then_some(Who::Player))
+    }
 }
 
 /// `AreaEffectCloud.readAdditionalSaveData`: load the cloud's simulation state and decode

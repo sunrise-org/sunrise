@@ -1,7 +1,4 @@
-//! Structure blocks on the server: `StructureBlockEntity`'s save, load and
-//! scan, the `StructureTemplateManager` they go through (templates kept in
-//! memory, written to `<world>/generated/<namespace>/structures/<path>.nbt`),
-//! `StructureBlock.neighborChanged` and `handleSetStructureBlock`.
+//! Server structure blocks: save/load/scan, `<world>/generated/<namespace>/structure/<path>.nbt` cache, and packets.
 use crate::game::ServerGame;
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::text::Text;
@@ -648,8 +645,11 @@ use sunrise_gameplay_common::game::native_hooks::block_entity_save_additional::B
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::native_entity_refs::tests::{prepare_entity_ticking_neighborhood, with_game};
+    use crate::game::native_entity_refs::tests::{
+        prepare_entity_ticking_neighborhood, with_game, with_game_at,
+    };
     use sunrise_core::position::ChunkPos;
+    use sunrise_core::prepared_test_support::{SERVER_INPUTS, WORLDGEN_INPUTS};
     use sunrise_gameplay_common::game::commands_common::entity_uuid_of;
     use sunrise_level::random_source;
     use sunrise_sim::save::insecure_uuid;
@@ -746,6 +746,132 @@ mod tests {
                         "{label}"
                     );
                 }
+            });
+        });
+    }
+
+    /// A structure block saves under `generated/<ns>/structure/`, where the template reader looks.
+    #[test]
+    #[ignore = "daily"]
+    fn a_saved_template_is_placed_from_the_worlds_structure_folder() {
+        let root = crate::prepared_test_root::prepared_root(&[SERVER_INPUTS, WORLDGEN_INPUTS]);
+        with_game_at(root, |game| {
+            let scratch = tempfile::tempdir().unwrap();
+            game.server.session.install_fixture_root(scratch.path());
+            game.with_turn(|game, lp| {
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                let registry = game.pack.assets.registry;
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                lp.common.lv.world.set(2, 2, 2, stone).unwrap();
+                assert!(game.save_structure_area(
+                    lp,
+                    "test:saved",
+                    [2, 2, 2],
+                    [1, 1, 1],
+                    true,
+                    "",
+                    true,
+                    false,
+                ));
+                let file = scratch.path().join("generated/test/structure/saved.nbt");
+                assert!(file.is_file(), "{}", file.display());
+                game.server.structure_templates.clear();
+                let entry = game.template_entry("test:saved").unwrap();
+                game.install_live_features();
+                let (mirror, rotation) = (Mirror::None, Rotation::None);
+                let settings = load_settings(mirror, rotation, 1.0, 0, false);
+                let at = BlockPos::new(5, 2, 2);
+                let placed = game.place_template_entry(lp, &entry, at, settings, mirror, rotation);
+                assert!(placed);
+                assert_eq!(lp.common.lv.world.block(5, 2, 2), stone);
+            });
+        });
+    }
+
+    /// Reopening a current-version Sunrise world migrates `generated/<ns>/structures/*.nbt` while keeping canonical collisions.
+    #[test]
+    #[ignore = "daily"]
+    fn a_sunrise_worlds_legacy_structures_folder_migrates_on_open() {
+        let root = crate::prepared_test_root::prepared_root(&[SERVER_INPUTS, WORLDGEN_INPUTS]);
+        with_game_at(root, |game| {
+            let scratch = tempfile::tempdir().unwrap();
+            let world = scratch.path();
+            game.server.session.install_fixture_root(world);
+            game.with_turn(|game, lp| {
+                prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                sunrise_sim::save::Level::default()
+                    .write(world, game.res.items())
+                    .unwrap();
+                let registry = game.pack.assets.registry;
+                let stone = registry.default_state("minecraft:stone").unwrap();
+                let dirt = registry.default_state("minecraft:dirt").unwrap();
+                lp.common.lv.world.set(2, 2, 2, stone).unwrap();
+                assert!(game.save_structure_area(
+                    lp,
+                    "test:legacy",
+                    [2, 2, 2],
+                    [1, 1, 1],
+                    true,
+                    "",
+                    true,
+                    false,
+                ));
+                let canonical_legacy = world.join("generated/test/structure/legacy.nbt");
+                let plural_legacy = world.join("generated/test/structures/legacy.nbt");
+                std::fs::create_dir_all(plural_legacy.parent().unwrap()).unwrap();
+                std::fs::rename(&canonical_legacy, &plural_legacy).unwrap();
+                assert!(game.save_structure_area(
+                    lp,
+                    "test:shared",
+                    [2, 2, 2],
+                    [1, 1, 1],
+                    true,
+                    "",
+                    true,
+                    false,
+                ));
+                let canonical_shared = world.join("generated/test/structure/shared.nbt");
+                let plural_shared = world.join("generated/test/structures/shared.nbt");
+                std::fs::copy(&canonical_shared, &plural_shared).unwrap();
+                lp.common.lv.world.set(2, 2, 2, dirt).unwrap();
+                assert!(game.save_structure_area(
+                    lp,
+                    "test:shared",
+                    [2, 2, 2],
+                    [1, 1, 1],
+                    true,
+                    "",
+                    true,
+                    false,
+                ));
+
+                sunrise_sim::save::migrate_sunrise_generated_structures(world).unwrap();
+                assert!(!plural_legacy.exists());
+                assert!(canonical_legacy.is_file());
+                assert!(plural_shared.is_file());
+                game.server.structure_templates.clear();
+                game.install_live_features();
+                let settings = load_settings(Mirror::None, Rotation::None, 1.0, 0, false);
+                let legacy_entry = game.template_entry("test:legacy").unwrap();
+                assert!(game.place_template_entry(
+                    lp,
+                    &legacy_entry,
+                    BlockPos::new(5, 2, 2),
+                    settings,
+                    Mirror::None,
+                    Rotation::None,
+                ));
+                assert_eq!(lp.common.lv.world.block(5, 2, 2), stone);
+                let shared_entry = game.template_entry("test:shared").unwrap();
+                assert!(game.place_template_entry(
+                    lp,
+                    &shared_entry,
+                    BlockPos::new(6, 2, 2),
+                    settings,
+                    Mirror::None,
+                    Rotation::None,
+                ));
+                assert_eq!(lp.common.lv.world.block(6, 2, 2), dirt);
             });
         });
     }

@@ -340,8 +340,9 @@ impl ServerGame<'_> {
             }
             Target::Cart(id) => {
                 let c = body_by_id(&lv.store, &lv.bodies.carts, id)?;
+                base.fire_ticks = c.fire_ticks;
                 base.no_gravity = c.no_gravity;
-                (NO_GRAVITY, false)
+                (FIRE | NO_GRAVITY, false)
             }
             Target::Projectile(id) => {
                 let p = body_by_id(&lv.store, &lv.bodies.projectiles, id)?;
@@ -522,6 +523,7 @@ impl ServerGame<'_> {
                 let Some(c) = body_by_id_mut(&lv.store, &mut lv.bodies.carts, id) else {
                     return false;
                 };
+                c.fire_ticks = new.fire_ticks;
                 c.no_gravity = new.no_gravity;
             }
             Target::Projectile(id) => {

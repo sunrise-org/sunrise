@@ -9,6 +9,7 @@ use crate::game::ServerGame;
 use crate::game::loot_facts::loot_operands_with;
 use crate::game::server_side::ServerTurn;
 use mod_api::EntityId;
+use sunrise_core::nbt::Tag;
 use sunrise_core::{
     fast_hash::FxHashMap,
     geometry::Vec3,
@@ -16,6 +17,10 @@ use sunrise_core::{
     random::{LegacyRandom, LevelRandom, RandomSource, SeededLootRandom},
 };
 use sunrise_game_data::Result;
+use sunrise_gameplay_common::game::commands_common::{
+    CommandsCommonGameExt2 as _, Target, entity_key_of,
+};
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_items::random_sequences::RandomSequences;
 use sunrise_level::containers::BlockEntity;
@@ -89,12 +94,28 @@ impl TrialSpawnerLevel for GameLevel<'_, '_> {
         self.w.visual_hit(v(from), v(to))
     }
     fn entity_block(&self, uuid: Uuid) -> Option<[i32; 3]> {
-        let (_, base) = self.live_mob(uuid)?;
-        let at = base.position();
-        Some([at.x, at.y, at.z].map(|v| v.floor() as i32))
+        if let Some((_, base)) = self.live_mob(uuid) {
+            let at = base.position();
+            return Some([at.x, at.y, at.z].map(|v| v.floor() as i32));
+        }
+        // Any other entity of the level (`ServerLevel.getEntity`): alive while it is in place.
+        let t = trial_entity_target(self.game, self.lp, uuid)?;
+        Some(
+            self.game
+                .target_position(self.lp, t)?
+                .map(|v| v.floor() as i32),
+        )
     }
     fn entity_box(&self, uuid: Uuid) -> Option<([f64; 3], f32)> {
-        let (key, base) = self.live_mob(uuid)?;
+        let Some((key, base)) = self.live_mob(uuid) else {
+            let t = trial_entity_target(self.game, self.lp, uuid)?;
+            let kind = self.game.target_type(self.lp, t);
+            let b = self.game.spawner_count_box(self.lp, t, &kind)?;
+            return Some((
+                self.game.target_position(self.lp, t)?,
+                (b.max_position().y - b.min_position().y) as f32,
+            ));
+        };
         let at = base.position();
         let b = self.lp.common.lv.store.bounds(key)?;
         Some((
@@ -306,12 +327,19 @@ impl crate::game::ServerGame<'_> {
             let mut events = Vec::new();
             let mut planned: Vec<Planned> = Vec::new();
             let mut uuids: Vec<(u32, Uuid)> = Vec::new();
+            // The entities outside the mob table it spawned, added after the tick as the mobs are.
+            let mut entities: Vec<(Uuid, crate::game::persist::StagedEntityTree)> = Vec::new();
             let mut ejected: Vec<(ItemStack, [f64; 3])> = Vec::new();
             let (next, (created, rides)) = {
                 let game = &*game;
                 let view = crate::game::server_side::ServerAtRef { g: game, lp };
                 view.with_natural_level(|level| {
                     let mut spawn = |l: &GameLevel, rng: &mut LevelRandom, r: &SpawnerSpawn| {
+                        if l.game.common.res.mob_types().get(r.id).is_none() {
+                            let (uuid, tree) = l.game.trial_spawner_entity(lp, r, rng)?;
+                            entities.push((uuid, tree));
+                            return Some(uuid);
+                        }
                         let mut sequences = sequences.borrow_mut();
                         let added = l.game.plan_spawner_mob(
                             lp,
@@ -365,15 +393,25 @@ impl crate::game::ServerGame<'_> {
                 })
             };
             game.server.rand_sequences = sequences.into_inner();
-            (next, created, rides, planned, uuids, ejected, events)
+            (
+                next, created, rides, planned, uuids, entities, ejected, events,
+            )
         });
-        let (next, created, rides, planned, uuids, ejected, events) =
+        let (next, created, rides, planned, uuids, entities, ejected, events) =
             settle_level_random(scope, ran)?;
         let ids = self.add_planned(lp, planned, created, rides);
         let mut by_uuid = FxHashMap::default(); // LOOKUP
         for (provisional, uuid) in uuids {
             if let Some(id) = EntityId::new(provisional).and_then(|key| ids.get(&key)) {
                 by_uuid.insert(uuid, *id);
+            }
+        }
+        let mut placed: FxHashMap<Uuid, Target> = FxHashMap::default(); // LOOKUP
+        for (uuid, tree) in entities {
+            if let Some(t) =
+                self.spawn_staged_entity_from(lp, tree, crate::game::persist::FreshTree::Spawner)
+            {
+                placed.insert(uuid, t);
             }
         }
         let center = pos.map(|v| f64::from(v) + 0.5);
@@ -396,6 +434,12 @@ impl crate::game::ServerGame<'_> {
                 }
                 // Written with the state above.
                 TrialEvent::OminousSet(_) => {}
+                // `gameEvent(entity, ENTITY_PLACE, pos)`: `Context.of` the entity, a mob or not.
+                TrialEvent::EntityPlace(uuid, at) if placed.contains_key(&uuid) => {
+                    let center = at.map(|c| f64::from(c) + 0.5);
+                    let source = placed.get(&uuid).copied();
+                    self.entity_event_by(lp, "minecraft:entity_place", center, source);
+                }
                 TrialEvent::EntityPlace(uuid, at) => {
                     let who = by_uuid.get(&uuid).map(|id| Who::Mob(id.get()));
                     self.post_block_game_event(lp, "minecraft:entity_place", at, who, None);
@@ -419,6 +463,13 @@ impl crate::game::ServerGame<'_> {
                             self.spawn_at_location(lp, at, 0.0, stack);
                         }
                         self.remove_mob_now(lp, id, false);
+                    } else if let Some(t) = trial_entity_target(self, lp, uuid)
+                        && let Some(id) =
+                            sunrise_gameplay_common::game::commands_common::target_id(t)
+                        && let Some(entity) = self.entity(lp, id)
+                    {
+                        // `entity.remove(DISCARDED)` of an entity that is no mob.
+                        self.entity_discard(lp, entity);
                     }
                 }
                 TrialEvent::SoundAt(name, at, pitch) => self.server_play_sound(
@@ -531,6 +582,63 @@ fn transform_bad_omen(effects: &mut sunrise_level::effects::PlayerEffects) -> bo
 }
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+
+/// Any entity other than a mob or a player a trial spawner tracks by `uuid` (`ServerLevel.getEntity`), while it is alive.
+fn trial_entity_target(game: &ServerGame<'_>, lp: &ServerTurn, uuid: Uuid) -> Option<Target> {
+    let lv = &lp.common.lv;
+    game.target_with_uuid(lp, uuid).filter(|t| match *t {
+        Target::Mob(_) | Target::Player | Target::Guest(_) => false,
+        Target::Stand(id) => entity_key_of(&lv.store, id)
+            .and_then(|key| lv.bodies.armor_stands.get(key))
+            .is_some_and(|stand| stand.health > 0.0),
+        Target::Dragon(id) => entity_key_of(&lv.store, id)
+            .and_then(|key| lv.bodies.dragons.get(key))
+            .is_some_and(|dragon| dragon.health > 0.0),
+        _ => true,
+    })
+}
+
+fn snap_tree_yaw(tag: &mut Tag, rng: &mut LevelRandom) {
+    let Tag::Compound(map) = tag else {
+        return;
+    };
+    let yaw = RandomSource::next_float(rng) * 360.0;
+    map.insert(
+        "Rotation".into(),
+        Tag::List(vec![Tag::Float(yaw.to_bits()), Tag::Float(0f32.to_bits())]),
+    );
+    if let Some(Tag::List(passengers)) = map.get_mut(&"Passengers".into()) {
+        for passenger in passengers {
+            snap_tree_yaw(passenger, rng);
+        }
+    }
+}
+
+impl crate::game::ServerGame<'_> {
+    /// The tree of a trial spawner's entity outside the mob table with the UUID it will have; None when it cannot exist or a UUID of its tree is loaded.
+    fn trial_spawner_entity(
+        &self,
+        lp: &ServerTurn,
+        r: &SpawnerSpawn,
+        rng: &mut LevelRandom,
+    ) -> Option<(Uuid, crate::game::persist::StagedEntityTree)> {
+        let mut tree = self.load_spawner_entity_tree(lp, r.entity, r.id, r.position)?;
+        let uuid = sunrise_sim::entity_nbt::entity_uuid(tree.tag())
+            .unwrap_or_else(sunrise_sim::save::random_uuid);
+        snap_tree_yaw(tree.tag_mut(), rng);
+        if let Tag::Compound(root) = tree.tag_mut() {
+            root.insert("UUID".into(), Tag::IntArray(uuid.to_vec()));
+        }
+        if self
+            .summon_tree_uuids(tree.tag())
+            .into_iter()
+            .any(|uuid| lp.common.lv.store.by_uuid(uuid_to_u128(uuid)).is_some())
+        {
+            return None;
+        }
+        Some((uuid, tree))
+    }
+}
 
 #[cfg(test)]
 mod omen_tests {

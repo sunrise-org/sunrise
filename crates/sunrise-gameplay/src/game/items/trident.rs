@@ -27,7 +27,7 @@ use sunrise_sim::{
     },
 };
 
-use super::deflect::{ARROW_FLAG_NO_PHYSICS, with_flag};
+use super::deflect::{ARROW_FLAG_CRIT, ARROW_FLAG_NO_PHYSICS, with_flag};
 use crate::game::server_side::creatures_server::borrowed_tick::{
     drain_effect_latches, lend_mob_synced, mob_read, mob_synced_ref,
 };
@@ -39,6 +39,7 @@ use sunrise_sim::thrown_trident::ThrownTrident;
 pub(in crate::game) struct TridentSlots {
     loyalty: i8,
     foil: bool,
+    critical: bool,
     no_physics: bool,
     in_ground: bool,
     no_gravity: bool,
@@ -49,10 +50,51 @@ impl TridentSlots {
         Self {
             loyalty: t.loyalty as i8,
             foil: t.stack.has_foil(None),
+            critical: t.critical,
             no_physics: t.no_physics,
             in_ground: t.in_ground,
             no_gravity: t.no_gravity,
         }
+    }
+
+    /// `flags` with the crit and no-physics bits set from these slots.
+    fn arrow_flags(self, flags: i8) -> i8 {
+        let flags = with_flag(flags, ARROW_FLAG_CRIT, self.critical);
+        with_flag(flags, ARROW_FLAG_NO_PHYSICS, self.no_physics)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slots(critical: bool, no_physics: bool) -> TridentSlots {
+        TridentSlots {
+            loyalty: 0,
+            foil: false,
+            critical,
+            no_physics,
+            in_ground: false,
+            no_gravity: false,
+        }
+    }
+
+    #[test]
+    fn critical_sets_only_the_crit_arrow_flag() {
+        assert_eq!(slots(true, false).arrow_flags(0), ARROW_FLAG_CRIT);
+        assert_eq!(
+            slots(true, true).arrow_flags(0),
+            ARROW_FLAG_CRIT | ARROW_FLAG_NO_PHYSICS
+        );
+    }
+
+    #[test]
+    fn cleared_critical_drops_the_crit_flag_and_keeps_others() {
+        let flags = ARROW_FLAG_CRIT | ARROW_FLAG_NO_PHYSICS | 4;
+        assert_eq!(
+            slots(false, true).arrow_flags(flags),
+            ARROW_FLAG_NO_PHYSICS | 4
+        );
     }
 }
 
@@ -71,7 +113,7 @@ pub(in crate::game) struct Catcher {
     pub(in crate::game) uuid: Option<[i32; 4]>,
 }
 
-/// The live trident's own random (`Entity.random`).
+/// The live trident's own random (`Entity::random`).
 fn trident_random(
     lp: &mut crate::game::server_side::ServerTurn,
     key: EntityKey,
@@ -341,11 +383,8 @@ impl crate::game::ServerGame<'_> {
             {
                 let _ = view.set(ThrownTridentC::ID_LOYALTY, slots.loyalty);
                 let _ = view.set(ThrownTridentC::ID_FOIL, slots.foil);
-                let flags = view.get(AbstractArrowC::ID_FLAGS);
-                let _ = view.set(
-                    AbstractArrowC::ID_FLAGS,
-                    with_flag(flags, ARROW_FLAG_NO_PHYSICS, slots.no_physics),
-                );
+                let flags = slots.arrow_flags(view.get(AbstractArrowC::ID_FLAGS));
+                let _ = view.set(AbstractArrowC::ID_FLAGS, flags);
                 let _ = view.set(AbstractArrowC::IN_GROUND, slots.in_ground);
                 let _ = view.set(EntityC::DATA_NO_GRAVITY, slots.no_gravity);
             }
@@ -1150,6 +1189,8 @@ impl crate::game::ServerGame<'_> {
                         [block.x, block.y, block.z],
                     );
                     t.stick_in_block(&mut pos, &mut vel, at, flight);
+                    // AbstractArrow.onHitBlock: setCritArrow(false).
+                    t.critical = false;
                     let stop = pos;
                     // Projectile.onHit on a block: PROJECTILE_LAND at block center with post-callback state.
                     self.projectile_block_landed_event(

@@ -2,7 +2,7 @@ use super::*;
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
-    /// `C::AddEntity`: admit the entity before replacing an old ID.
+    /// `C::AddEntity`: discard the id's previous occupant, then insert this replica.
     pub(in crate::game::client_side) fn apply_add_entity_packet(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -33,16 +33,17 @@ impl crate::game::ClientGame<'_> {
             );
             return;
         }
-        self.client.audio.0.remove_sound_entity(p.id as u32);
         let rotation = [p.yaw, p.pitch, p.head_yaw].map(sunrise_protocol::buf::unpack_degrees);
-        // ClientLevel.addEntity discards the old entity before inserting the new one.
-        if self
-            .client
-            .remote
-            .as_ref()
-            .is_some_and(|r| r.general.rows.contains_key(&p.id))
-        {
+        // ClientLevel.addEntity: discard any existing occupant before inserting the new replica (#6871).
+        let occupied = self.client.replicas.key_by_wire_i32(p.id).is_some()
+            || self.client.remote.as_ref().is_some_and(|r| {
+                r.level_entity_uuids.contains_key(&p.id) || r.general.rows.contains_key(&p.id)
+            });
+        if occupied {
             self.apply_remove_entities_packet(lp, play::RemoveEntities { ids: vec![p.id] });
+        } else {
+            self.detach_camera_if_matching(lp, |cam_id| cam_id == p.id);
+            self.client.audio.0.remove_sound_entity(p.id as u32);
         }
         // EntityLookup.add: an entity whose UUID another live entity holds is dropped.
         if self.client.remote.as_ref().is_some_and(|r| {

@@ -67,7 +67,7 @@ pub(crate) fn burn_in(
                 sunrise_gameplay_common::game::Side::levels_generation(state, id),
             ))
         });
-        let side = sunrise_gameplay_common::game_side!(lp.common;
+        let side = sunrise_gameplay_common::game_side!(lp;
                     common,
         sunrise_gameplay_common::game::native_surface::SideMeta::without_actor(
                         sunrise_gameplay_common::game::Side::actor_uuid(state),

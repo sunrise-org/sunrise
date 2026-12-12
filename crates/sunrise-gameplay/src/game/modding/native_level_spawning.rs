@@ -203,6 +203,9 @@ impl crate::game::ServerGame<'_> {
             }
             None => shot.update_rotation(velocity),
         }
+        if shot.kind.is_throwable_item() {
+            shot.set_thrown_item(Some(carried.clone()));
+        }
         shot.item = Some(carried);
         let random = sunrise_level::random_source::fresh_entity_random();
         self.spawn_owned_projectile(

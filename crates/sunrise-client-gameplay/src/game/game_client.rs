@@ -1958,6 +1958,16 @@ impl crate::game::ClientGame<'_> {
                     if self.context_menu_mouse(lp, mouse_source, button, pressed) {
                         return Ok(());
                     }
+                    // Vanilla `MouseHandler.onButton`: take mouse-bound screenshot before screens when no overlay is active.
+                    if !synthetic
+                        && pressed
+                        && self.client.reload_overlay.is_none()
+                        && sunrise_client::keybinds::mouse_name(button)
+                            == self.client.settings.keys.get("key.screenshot")
+                        && self.screenshot_action()
+                    {
+                        return Ok(());
+                    }
                     let owned_release = std::mem::take(&mut self.client.container_owned_up);
                     let had_screen = self.mod_mappings_screen_open() || self.remote_loading(lp);
                     let receiver = (!synthetic)
@@ -3397,9 +3407,7 @@ impl crate::game::ClientGame<'_> {
             }
             return true;
         }
-        // A screenshot is a window shortcut too: vanilla takes it before a
-        // screen or a text box consumes the key (`handleGlobalKeyPress`), so
-        // it works with chat, a sign or a book open.
+        // Vanilla `KeyboardHandler.keyPress`: take screenshot before debug keys and screens.
         if let WindowEvent::KeyboardInput { event, .. } = event
             && event.state == ElementState::Pressed
             && let PhysicalKey::Code(key) = event.physical_key

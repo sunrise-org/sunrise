@@ -32,6 +32,8 @@ pub struct LevelLocation<'a> {
     pub registry: &'a BlockRegistry,
     pub facts: &'a BlockFacts,
     pub biomes: &'a Biomes,
+    /// `BiomeManager`'s zoom of this level, for `LevelReader.getBiome`.
+    pub biome_zoom: sunrise_core::biome::BiomeZoom,
     pub items: &'a Items,
     pub collision: &'a BlockCollisionRegistry<'a>,
     pub hoppers: &'a HashMap<Pos, HopperState>,
@@ -77,9 +79,8 @@ impl World for LevelLocation<'_> {
     }
     fn biome(&self, p: [i32; 3]) -> String {
         self.world
-            .chunks
-            .get(&(p[0] >> 4, p[2] >> 4))
-            .map(|c| self.biomes.get(c.biome(p[0], p[1], p[2])).name.clone())
+            .biome_name_at_loaded_or(self.biome_zoom, self.biomes, p[0], p[1], p[2], false)
+            .map(str::to_owned)
             .unwrap_or_default()
     }
     fn structures(&self, p: [i32; 3]) -> Vec<String> {

@@ -88,15 +88,15 @@ impl ClientGame<'_> {
         if y < lp.common.lv.world.bottom_y() || y >= lp.common.lv.world.top_y() {
             return;
         }
-        if let Some(chunk) = lp.common.lv.world.chunks.get(&(x >> 4, z >> 4))
-            && let Some(biome) = self
-                .common
-                .res
-                .biomes()
-                .list
-                .get(chunk.biome(x, y, z) as usize)
-        {
-            d.line(format!("Biome: {}", biome.name));
+        if let Some(biome) = lp.common.lv.world.biome_name_at_loaded_or(
+            self.client.streaming.biome_zoom,
+            sunrise_gameplay_common::world_biomes!(self.common),
+            x,
+            y,
+            z,
+            true,
+        ) {
+            d.line(format!("Biome: {biome}"));
         }
     }
     /// `Entity.pick(20, 0, false)` from the camera: the block outline hit.

@@ -62,7 +62,7 @@ pub(crate) mod player_status_tests {
                     .unwrap();
                 assert!(lp2.common.lv.world.set_stored(0, 64, 0, lava));
                 let meta = game.client_side_meta(&lp2.common, &lp2.pl);
-                let side = game_side!(lp2.common;
+                let side = game_side!(lp2;
                     game.common,
                     meta,
                     sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(

@@ -238,6 +238,32 @@ impl ExperienceOrb {
         }
         (eye, water > 0.0, lava > 0.0)
     }
+    /// `isInLava` as this tick's `Entity.baseTick` will see it, before the orb is touched: [`Self::update_fluids`]'s scan on a copy of its velocity, false on the orb's first tick (`Entity.firstTick`).
+    pub fn in_lava_for_base_tick(
+        &self,
+        pos: Vec3,
+        vel: Vec3,
+        ticks: u32,
+        world: &World,
+        fluids: &FluidResources,
+        context: &LoopContext,
+    ) -> bool {
+        // `move_before_fall` counts the tick first: `ticks > 1` there.
+        if ticks < 1 {
+            return false;
+        }
+        let mut velocity = vel;
+        let (_, lava, _) = update_entity_fluids(
+            self.bounds_at(pos),
+            pos,
+            pos.y + f64::from(0.425f32),
+            &mut velocity,
+            world,
+            fluids,
+            context,
+        );
+        lava > 0.0
+    }
 }
 impl ArmorStand {
     /// `Entity.getEyeY` of a stand: its eye height by size.

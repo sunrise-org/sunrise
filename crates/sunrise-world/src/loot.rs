@@ -8,6 +8,7 @@ pub mod functions;
 pub mod global_modifiers;
 pub mod kinds;
 mod location;
+mod luck;
 pub mod pool;
 pub mod providers;
 pub mod roll_random;
@@ -18,6 +19,7 @@ pub use location::{
     LootLocation, block_entity_matches, components_match, location_offset, location_offset_tag,
     reads_block_entity,
 };
+pub use luck::{MAX_BONUS_ROLLS, MAX_LUCK, bounded_luck, entry_weight, pool_rolls, weight_draw};
 pub mod number;
 pub mod query;
 use component_validation::{refuse, refused_entries};

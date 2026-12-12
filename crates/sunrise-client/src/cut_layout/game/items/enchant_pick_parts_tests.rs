@@ -631,7 +631,7 @@ fn short_enchantment_item_holders_bind_for_both_selectors() {
             *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(1));
             let level = game.level(lp, "minecraft:overworld").unwrap();
             let stacks = game
-                .level_roll_loot(lp, level, "test:sword", [0.0; 3], None, None)
+                .level_roll_loot(lp, level, "test:sword", [0.0; 3], None, None, 0.0)
                 .unwrap();
             assert_eq!(&*stacks[0].item, "minecraft:diamond_sword");
             stacks[0].enchantments().to_vec()

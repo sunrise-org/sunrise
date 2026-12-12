@@ -123,6 +123,16 @@ pub fn menu_title(tag: &Tag) -> sunrise_game_data::text::Text {
     remote_text(tag).resolve_legacy()
 }
 
+/// Applies `Entity::setRot` to a mob with continuous yaw, clamped pitch, and non-finite axes discarded.
+pub fn set_mob_rotation(m: &mut Mob, yaw: f32, pitch: f32) {
+    if yaw.is_finite() {
+        m.yaw += wrap_degrees(yaw - m.yaw);
+    }
+    if pitch.is_finite() {
+        m.head_pitch = (pitch % 360.0).clamp(-90.0, 90.0);
+    }
+}
+
 /// The open menu name of a server's horse inventory, then its chest's
 /// columns (the packet names no `MenuType`).
 pub const MOUNT_MENU: &str = "sunrise:mount";

@@ -319,6 +319,14 @@ pub(crate) mod tests {
             // a subsequent successful reload of the same live worker registry.
             game.reload_datapacks(lp, true, &[]).unwrap();
             assert!(game.items().block_tags["reload_test:candidate"].contains("minecraft:stone"));
+            let initial_stone = mod_platform::__private::part_tests::block_key("minecraft:stone");
+            assert_eq!(
+                sunrise_gameplay_common::game::native_worldgen_parts::block_in_tag_for_test(
+                    initial_stone,
+                    "reload_test:candidate"
+                ),
+                Some(true)
+            );
             let first = game
                 .reload_resources()
                 .listener(&mod_api::GlobalLootModifierManager::key())
@@ -374,6 +382,13 @@ pub(crate) mod tests {
                     Some(game.items()),
                     live_stone,
                     candidate
+                ),
+                Some(true)
+            );
+            assert_eq!(
+                sunrise_gameplay_common::game::native_worldgen_parts::block_in_tag_for_test(
+                    live_stone,
+                    "reload_test:candidate"
                 ),
                 Some(true)
             );
@@ -438,6 +453,13 @@ pub(crate) mod tests {
                 ),
                 old_tag
             );
+            assert_eq!(
+                sunrise_gameplay_common::game::native_worldgen_parts::block_in_tag_for_test(
+                    live_stone,
+                    "reload_test:candidate"
+                ),
+                old_tag
+            );
             game.save_datapack_settings();
             let settings = std::fs::read(root.join("datapacks.json")).unwrap();
             let enabled = game.server.fns.0.enabled.clone();
@@ -452,6 +474,13 @@ pub(crate) mod tests {
             assert!(Arc::ptr_eq(&game.loop_context, &context));
             assert_eq!(game.damage_tag_generation, generation);
             assert!(game.items().block_tags["reload_test:candidate"].contains("minecraft:stone"));
+            assert_eq!(
+                sunrise_gameplay_common::game::native_worldgen_parts::block_in_tag_for_test(
+                    live_stone,
+                    "reload_test:candidate"
+                ),
+                Some(true)
+            );
             let _ = std::fs::remove_dir_all(root);
         });
         });
@@ -635,7 +664,7 @@ pub(crate) mod tests {
                     assert_eq!(marker(game), None);
                     let saved = scratch
                         .0
-                        .join("generated/generation_test/structures/probe.nbt");
+                        .join("generated/generation_test/structure/probe.nbt");
                     std::fs::create_dir_all(saved.parent().unwrap()).unwrap();
                     std::fs::write(&saved, template("saved")).unwrap();
                     assert_eq!(marker(game), Some(Tag::String("saved".into())));

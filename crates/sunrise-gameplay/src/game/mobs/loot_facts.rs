@@ -1547,6 +1547,7 @@ fn live_operands<'a>(
         registry: common.pack.assets.registry,
         facts: common.res.facts(),
         biomes: sources.biomes,
+        biome_zoom: lp.lv.streaming.biome_zoom,
         items,
         collision: common.collision,
         hoppers: &lp.lv.hoppers,

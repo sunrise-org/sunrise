@@ -135,12 +135,12 @@ def ops_json():
     return json.dumps(entries, indent=2)
 
 
-def server_dir(directory, world=None):
+def server_dir(directory, world=None, *, properties=None):
     if directory.exists():
         shutil.rmtree(directory)
     directory.mkdir(parents=True)
     port = free_port()
-    props = dict(PROPERTIES, **{'server-port': str(port)})
+    props = {**PROPERTIES, **(properties or {}), 'server-port': str(port)}
     (directory / 'server.properties').write_text(''.join(f'{k}={v}\n' for k, v in props.items()),
                                                  encoding='iso-8859-1')
     (directory / 'eula.txt').write_text('eula=true\n')
@@ -211,9 +211,9 @@ def _classpath_entries(server_command):
     return values, [entry for value in values for entry in value.split(os.pathsep) if entry]
 
 
-def _world_cache_key(server_command):
-    """What the generated world depends on: the server's jars, its command line, the properties and console commands
-    that generate_world uses (read now: harnesses change PROPERTIES), and the JDK. None when the JDK has no identity."""
+def _world_cache_key(server_command, properties):
+    """What the generated world depends on: the server's jars, its command line, the properties (PROPERTIES and the
+    caller's) and console commands that generate_world uses, and the JDK. None when the JDK has no identity."""
     try:
         jdk = datafix_seeds.default_java_identity()
     except RuntimeError as error:
@@ -224,7 +224,7 @@ def _world_cache_key(server_command):
                  else [Path(entry).name] for entry in entries]
     command = [str(part) for part in server_command[1:] if str(part) not in values]
     identity = {'format': WORLD_CACHE_FORMAT, 'classpath': classpath, 'command': command,
-                'properties': {k: v for k, v in sorted(PROPERTIES.items()) if k != 'server-port'},
+                'properties': {k: v for k, v in sorted({**PROPERTIES, **(properties or {})}.items()) if k != 'server-port'},
                 'commands': [list(pair) for pair in GENERATE_COMMANDS] + [GENERATE_FINAL],
                 'jdk': json.dumps(jdk, sort_keys=True, default=str)}
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
@@ -235,8 +235,8 @@ def _copy_world(source, destination):
                     ignore=shutil.ignore_patterns('session.lock'))
 
 
-def _generate_world(server_command, directory):
-    server_dir(directory)
+def _generate_world(server_command, directory, properties):
+    server_dir(directory, properties=properties)
     server = Server(server_command, directory, 'generate')
     try:
         server.wait_for(r'Done \(')
@@ -249,15 +249,15 @@ def _generate_world(server_command, directory):
     return directory / 'world'
 
 
-def generate_world(server_command, build):
+def generate_world(server_command, build, *, properties=None):
     """The flat world both servers load, made once by vanilla: players appear at its spawn itself
     (respawn_radius 0), on the ground at 0 -60 0, and the chunks around it are saved. With a world cache
     (_world_cache_dir) each caller gets a private copy of the world kept for the same inputs."""
     directory = build / 'generate'
     root = _world_cache_dir()
-    key = root and _world_cache_key(server_command)
+    key = root and _world_cache_key(server_command, properties)
     if not key:
-        return _generate_world(server_command, directory)
+        return _generate_world(server_command, directory, properties)
     root.mkdir(parents=True, exist_ok=True)
     with (root / f'{key}.lock').open('a+') as handle:
         file_lock.lock(handle)
@@ -269,7 +269,7 @@ def generate_world(server_command, build):
             _copy_world(cached, directory / 'world')
             parity_shim.note_replay('world-cache')
             return directory / 'world'
-        world = _generate_world(server_command, directory)
+        world = _generate_world(server_command, directory, properties)
         staging = root / f'.{key}.{os.getpid()}.tmp'
         try:
             _copy_world(world, staging)
@@ -348,7 +348,7 @@ def sides(name, binary=None):
 VANILLA_ATTEMPTS = 5
 
 
-def one_player(name, script, shown, check, scope, step_seconds=4.0):
+def one_player(name, script, shown, check, scope, step_seconds=4.0, *, properties=None):
     """A harness of one player, Alice: on each server she joins, then runs `script`, a list of (step, client
     actions) that each last `step_seconds` of the server's time (20 ticks a second). The lines `shown(transcript)` keeps must match vanilla's exactly, and
     `check(vanilla's shown lines, vanilla's transcript)` returns why vanilla's run is no proof (the script did
@@ -358,7 +358,7 @@ def one_player(name, script, shown, check, scope, step_seconds=4.0):
 
     def run(label, server_command, world):
         directory = build / label
-        port = server_dir(directory, world)
+        port = server_dir(directory, world, properties=properties)
         out = build / f'{label}.txt'
         out.unlink(missing_ok=True)
         server = Server(server_command, directory, label)
@@ -385,7 +385,7 @@ def one_player(name, script, shown, check, scope, step_seconds=4.0):
             raise AssertionError(f'{label}: the client wrote no transcript (see {build}/{label}-client.log)')
         return out.read_text(encoding='utf-8').splitlines()
 
-    world = generate_world(vanilla_server, build)
+    world = generate_world(vanilla_server, build, properties=properties)
     # Vanilla's run is the specification only when `check` accepts it. On a loaded machine a real-time step can
     # miss its moment (a bobber that lands before the armor stand is there), so a run it rejects is made again,
     # up to VANILLA_ATTEMPTS times, before Sunrise's is compared with it; Sunrise's run is never retried.

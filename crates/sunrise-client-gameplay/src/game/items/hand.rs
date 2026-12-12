@@ -7,6 +7,7 @@
 use super::held_items::in_attack_range;
 use super::held_items::{attack_range_contains, attack_reach};
 use super::minecarts::CartKind;
+use sunrise_core::equipment_slot::EquipmentSlot;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::attack_strength::HeldStack;
@@ -389,20 +390,37 @@ impl crate::game::ClientGame<'_> {
             (lp.common.pl.selected, main),
             (OFFHAND, lp.common.pl.offhand.clone()),
         ];
-        let mut changed = [false; 2];
+        // FirstPersonHandsAndItems.tick: apply vanilla's immediate replacements before hands_busy or ItemParts.
+        let mut vanilla_same = [false; 2];
         for h in 0..2 {
             let replaced = self.client.hands_replaced[h];
-            let mut same = shows_held_stack(&self.client.visible_hands[h], &next[h], replaced);
-            self.reequip_part(lp, h, &next[h], &mut same);
+            let same = shows_held_stack(&self.client.visible_hands[h], &next[h], replaced);
             if same {
                 self.client.visible_hands[h] = next[h].clone();
                 self.client.hands_replaced[h] = false;
             }
-            changed[h] = !same;
+            vanilla_same[h] = same;
+        }
+        let hands_busy = self.hands_busy();
+        let mut changed = [false; 2];
+        if !hands_busy {
+            let has_hook =
+                mod_api::__private::has_part_hook(mod_api::HookId::ShouldCauseReequipAnimation);
+            for h in 0..2 {
+                let mut reequip = !vanilla_same[h];
+                if has_hook {
+                    self.reequip_part(lp, h, &next[h], &mut reequip);
+                }
+                if !reequip && !vanilla_same[h] {
+                    self.client.visible_hands[h] = next[h].clone();
+                    self.client.hands_replaced[h] = false;
+                }
+                changed[h] = reequip;
+            }
         }
         let speed = self.main_hand_attack_speed(lp);
         let replace = self.client.heights.tick(
-            self.hands_busy(),
+            hands_busy,
             self.client.hand_strength.swap_scale(1.0, speed),
             changed,
         );
@@ -414,42 +432,47 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    /// `IItemExtension.shouldCauseReequipAnimation` for hand `h` (0 main, 1
-    /// off), asked while the stack it shows differs from `held` by slot or
-    /// by value and `held` isn't empty: `same` (shown at once) is vanilla's
-    /// answer, and the parts of the held item may turn it either way.
+    /// Asks the shown item's `should_cause_reequip_animation` parts for hand `h` (0 main, 1 off) on non-busy ticks when both stacks are nonempty.
     pub(in crate::game::client_side) fn reequip_part(
-        &self,
+        &mut self,
         lp: &crate::game::ClientTurn,
         h: usize,
         held: &(usize, Option<ItemStack>),
-        same: &mut bool,
+        reequip: &mut bool,
     ) {
-        let Some(stack) = &held.1 else {
-            return;
-        };
-        let visible = &self.client.visible_hands[h];
-        if visible.0 == held.0 && visible.1.as_ref() == Some(stack) {
+        if self.client.visible_hands[h].1.is_none() || held.1.is_none() {
             return;
         }
+        let slot_changed = if h == 0 {
+            let changed = held.0 != self.client.reequip_main_slot;
+            self.client.reequip_main_slot = held.0;
+            changed
+        } else {
+            false
+        };
+        let (Some(shown), Some(next)) = (&self.client.visible_hands[h].1, &held.1) else {
+            return;
+        };
         if !mod_api::__private::item_listens(
             mod_api::HookId::ShouldCauseReequipAnimation,
-            &stack.item,
+            &shown.item,
         ) {
             return;
         }
-        let hand = if h == 0 { Hand::Main } else { Hand::Off };
-        let slot_changed = h == 0 && visible.0 != held.0;
-        let mut reequip = !*same;
+        let (hand, slot) = if h == 0 {
+            (Hand::Main, EquipmentSlot::MainHand)
+        } else {
+            (Hand::Off, EquipmentSlot::OffHand)
+        };
         self.native_should_cause_reequip_animation(
             lp,
-            stack,
-            visible.1.as_ref(),
+            next,
+            shown,
             hand,
+            slot,
             slot_changed,
-            &mut reequip,
+            reequip,
         );
-        *same = !reequip;
     }
 
     /// `Minecraft.crosshairPickEntity` when it is a `LivingEntity`: whether

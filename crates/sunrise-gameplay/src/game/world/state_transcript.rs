@@ -898,6 +898,7 @@ fn collect_members(
         ground: Some(e.ground.on_ground),
         tick_count: Some(e.tick_count),
         fall_distance: Some(e.fall_distance),
+        fire: Some(e.fire_ticks),
         no_gravity: Some(e.no_gravity),
         random: w.random(base),
         ..w.member(id, e.kind.id(), base.position())

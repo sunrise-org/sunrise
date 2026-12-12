@@ -2033,7 +2033,11 @@ fn login_and_configure(
             packs: vec![core.clone()],
         }),
     )?;
-    let mut info = ClientInformation::new(10);
+    // Vanilla `CommonListenerCookie` seeds `ClientInformation.createDefault()`, whose skin mask is 0.
+    let mut info = ClientInformation {
+        model_customisation: 0,
+        ..ClientInformation::new(10)
+    };
     let mut brand = String::from("vanilla");
     let known_pack = loop {
         let (id, payload) = c.recv().map_err(e)?;
@@ -3496,7 +3500,11 @@ mod tests {
         let mut negotiation = sunrise_protocol::payload_negotiation::Negotiation::new(
             transport.local.manifest.clone(),
         );
-        let mut info = ClientInformation::new(10);
+        // Vanilla `CommonListenerCookie` seeds `ClientInformation.createDefault()`, whose skin mask is 0.
+        let mut info = ClientInformation {
+            model_customisation: 0,
+            ..ClientInformation::new(10)
+        };
         accept_code_of_conduct(&mut io, "Be kind.", &mut info, &transport, &mut negotiation)
             .unwrap();
         let announced = io.channels.announced.as_ref().map(|list| list.list());

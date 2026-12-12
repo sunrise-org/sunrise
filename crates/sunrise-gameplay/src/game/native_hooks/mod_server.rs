@@ -704,7 +704,7 @@ impl crate::game::ServerGame<'_> {
         if placed.matches_candidate {
             let pos = placed.context.pos;
             let target = [pos.x, pos.y, pos.z];
-            self.apply_block_item_data(lp, target, placed.state, stack, game_master);
+            self.apply_block_item_data(lp, target, placed.initial_state, stack, game_master);
             self.with_level(lp, |b, level, ticks| {
                 b.placement_set_placed_by(level, ticks, &placed)
             });

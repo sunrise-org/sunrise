@@ -1072,9 +1072,9 @@ impl crate::game::ServerGame<'_> {
                         let empty = sunrise_core::nbt::Tag::Compound(Default::default());
                         cart.spawner = Some(Box::new(Spawner::load(&empty)));
                     }
-                    let uuid = sunrise_sim::save::insecure_uuid(
-                        &mut sunrise_level::random_source::entity(),
-                    );
+                    // `Entity.<init>` draws the UUID from the cart's own random.
+                    let mut random = sunrise_level::random_source::fresh_entity_random();
+                    let uuid = sunrise_sim::save::insecure_uuid(&mut random);
                     let base = sunrise_sim::store::base::EntityBase::new(
                         mod_api::EntityId::new(id)
                             .ok_or_else(|| err("commands.summon.failed.uuid", &[]))?,
@@ -1083,7 +1083,8 @@ impl crate::game::ServerGame<'_> {
                         at,
                         sunrise_sim::store::base::DEFAULT_MAX_AIR,
                     );
-                    self.admit_new_cart(lp, base, sunrise_sim::store::cold::ColdBase::new(), cart);
+                    let cold = sunrise_sim::store::cold::ColdBase::with_random(random);
+                    self.admit_new_cart(lp, base, cold, cart);
                     if !self.native_joins_flush(lp, false, id) {
                         return Err(err("commands.summon.failed.uuid", &[]));
                     }
@@ -1968,7 +1969,7 @@ impl crate::game::ServerGame<'_> {
         candidates.retain(|t| !self.target_removed(lp, t));
         candidates
     }
-    /// `ServerLevel.getEntity`: whether the level in place still holds the
+    /// `ServerLevel::getEntity`: whether the level in place still holds the
     /// entity a target names. Discard removes mobs from lookup immediately.
     pub(in crate::game) fn level_holds(
         &self,

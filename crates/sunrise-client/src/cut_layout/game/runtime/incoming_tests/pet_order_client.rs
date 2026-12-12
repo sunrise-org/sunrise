@@ -1,4 +1,4 @@
-use crate::game::core_tests::pet_order_tests::WOLF;
+use crate::game::core_tests::pet_order_tests::{CAT, WOLF};
 use crate::game::load_resources;
 use crate::settings::Settings;
 use mod_api::EntityId;
@@ -18,10 +18,7 @@ use sunrise_sim::store::{
 pub(crate) fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
 ) -> sunrise_gameplay::game::ServerGame<'a> {
-    let root = std::path::PathBuf::from(
-        std::env::var_os("SUNRISE_TEST_RESOURCES")
-            .expect("set SUNRISE_TEST_RESOURCES to prepared resources"),
-    );
+    let root = crate::prepared_test_root::prepared_root(&[]);
     let settings = Settings::default();
     let loaded = load_resources(
         sunrise_assets::resource_source::ResourceRoot::directory(root.clone()),
@@ -84,6 +81,20 @@ pub(crate) fn game<'a>(
             DEFAULT_MAX_AIR,
         );
         game.admit_new_mob_with_synced(lp, base, ColdBase::new(), wolf, &synced);
+        let kind = game.res.mob_types().get("minecraft:cat").unwrap().clone();
+        let mut cat = Mob::new(kind, 0.0);
+        let mut synced = MobSyncedWork::for_mob(&cat, None);
+        sunrise_sim::mobs::tame::set_tame(&mut cat, &mut synced, true);
+        cat.extra.owner = Some(game.acting_player_uuid(lp));
+        cat.ground.on_ground = true;
+        let base = EntityBase::new(
+            EntityId::new(CAT).unwrap(),
+            cat.kind.type_key,
+            [0, 0, 0, CAT as i32],
+            Vec3::new(2.0, 64.0, 2.0),
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), cat, &synced);
     });
     game
 }

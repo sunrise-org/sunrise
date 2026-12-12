@@ -218,7 +218,7 @@ fn apply_body_rows(
     if let Some(kept) = rows.effects
         && let Some(mob) = mob_mut(level, id, false)
     {
-        mob.extra.effects = kept.active;
+        mob.restore_effects_snapshot(kept.active);
         mob.extra.effect_chains = kept.chains;
         mob.extra.ambient_effects = kept.ambient;
         mob.extra.hidden_effects = kept.hidden;

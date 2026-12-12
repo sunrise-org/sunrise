@@ -740,6 +740,7 @@ impl crate::game::ClientGame<'_> {
                     &game.client.gui.atlas.sprites,
                     &game.client.gui.atlas.translucent,
                 );
+                game.client.pickups.0.clear();
             }
             // Villager hats come from the pack's texture metadata (shared data, swapped in place).
             *game
@@ -794,6 +795,8 @@ impl crate::game::ClientGame<'_> {
             // Packs that replace a leaf resource fall back to `Off` before the
             // reload marks every section dirty.
             game.client.streaming.leaf_culling = game.effective_leaf_culling();
+            // The new catalog's block model properties, before the sections mesh with it.
+            game.sync_block_model_properties(lp);
             let context = game.worker_context();
             game.client
                 .streaming

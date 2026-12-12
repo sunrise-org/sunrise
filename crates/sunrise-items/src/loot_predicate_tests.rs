@@ -19,6 +19,7 @@ use sunrise_world::loot::access::{
 use sunrise_world::loot::kinds::RegistryKind;
 use sunrise_world::loot::roll_random::RollRandom;
 use sunrise_world::loot::{LootAbilityTool, LootToolAccess};
+use sunrise_world::loot::{MAX_BONUS_ROLLS, bounded_luck};
 use sunrise_world::loot::{bind, eval};
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 use sunrise_world::rows::{BlockRow, RegistryRows, RowRegistry};
@@ -420,4 +421,219 @@ fn the_games_own_silk_touch_predicate_still_drops_stone() {
         block_drops(&items, &registry, stone, Some(&pick)),
         ["minecraft:stone"]
     );
+}
+
+const LUCK_ITEMS: &str = r#"{"minecraft:coal":{},"minecraft:diamond":{},"minecraft:stick":{}}"#;
+
+fn luck_items(nested: Option<&str>) -> (Items, Rows, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!(
+        "sunrise-loot-luck-{}-{}",
+        std::process::id(),
+        nested.map_or(0, str::len)
+    ));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("data/test/loot_table")).unwrap();
+    fs::write(root.join("items.json"), LUCK_ITEMS).unwrap();
+    if let Some(table) = nested {
+        fs::write(root.join("data/test/loot_table/nested.json"), table).unwrap();
+    }
+    let defaults = sunrise_world::item_defaults::shared(&root).unwrap();
+    let items = Items::catalog(&root, &PackOverlay::NONE, &defaults).unwrap();
+    let rows = Rows::of_items(&items);
+    (items, rows, root)
+}
+
+type Rolled = (Vec<String>, (u64, Option<f64>));
+
+fn roll_with_luck(items: &Items, rows: &Rows, table: &Value, luck: f32, seed: i64) -> Rolled {
+    let facts = LootFacts {
+        luck: bounded_luck(luck),
+        ..blank_facts()
+    };
+    let mut random = LegacyRandom::new(seed);
+    let stacks = roll_inline(items, rows, &StubReads::new(), &facts, table, &mut random).unwrap();
+    (
+        stacks.iter().map(|s| s.item.to_string()).collect(),
+        <(u64, Option<f64>)>::from(&random),
+    )
+}
+
+fn state_after_draws(seed: i64, draws: &[i32]) -> (u64, Option<f64>) {
+    let mut random = LegacyRandom::new(seed);
+    for bound in draws {
+        random.next_int_bound(*bound).unwrap();
+    }
+    <(u64, Option<f64>)>::from(&random)
+}
+
+/// `LootPool.addRandomItems`: `rolls + Mth.floor(bonusRolls * luck)` rolls, so 1 + 1.5 * luck.
+#[test]
+fn bonus_rolls_scale_with_luck_as_vanilla() {
+    let (items, rows, root) = luck_items(None);
+    let table = serde_json::json!({"pools":[{"rolls":1,"bonus_rolls":1.5,
+        "entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]});
+    for (luck, rolls) in [
+        (0.0, 1),
+        (1.0, 2),
+        (2.0, 4),
+        (0.5, 1),
+        (1.4, 3),
+        (-1.0, 0),
+        (-0.5, 0),
+    ] {
+        for seed in [0, 1, 7] {
+            let (got, _) = roll_with_luck(&items, &rows, &table, luck, seed);
+            assert_eq!(got.len(), rolls, "luck {luck} seed {seed}");
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Luck 0 takes the same rule: a random `bonus_rolls` is still drawn, and an entry weighing 0 or less is out of the pick.
+#[test]
+fn luck_zero_follows_the_same_vanilla_rule() {
+    let (items, rows, root) = luck_items(None);
+    let entry = serde_json::json!({"type":"minecraft:item","name":"minecraft:diamond"});
+    let fixed = serde_json::json!({"pools":[{"rolls":2,"bonus_rolls":7.5,"entries":[entry]}]});
+    let random_bonus = serde_json::json!({"pools":[{"rolls":2,"bonus_rolls":{"min":0.0,"max":3.0},
+        "entries":[entry]}]});
+    let zero_weight = serde_json::json!({"pools":[{"rolls":1,"entries":[
+        {"type":"minecraft:item","name":"minecraft:coal","weight":0,"quality":9},
+        {"type":"minecraft:item","name":"minecraft:stick","weight":-4},
+        entry]}]});
+    for seed in 0..32 {
+        let (got, after) = roll_with_luck(&items, &rows, &fixed, 0.0, seed);
+        assert_eq!(got.len(), 2, "seed {seed}");
+        assert_eq!(after, state_after_draws(seed, &[]), "seed {seed}");
+        let (got, after) = roll_with_luck(&items, &rows, &random_bonus, 0.0, seed);
+        assert_eq!(got.len(), 2, "seed {seed}");
+        let mut reference = LegacyRandom::new(seed);
+        reference.next_float();
+        assert_eq!(after, <(u64, Option<f64>)>::from(&reference), "seed {seed}");
+        let (got, after) = roll_with_luck(&items, &rows, &zero_weight, 0.0, seed);
+        assert_eq!(got, ["minecraft:diamond"], "seed {seed}");
+        assert_eq!(after, state_after_draws(seed, &[]), "seed {seed}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// NaN is no luck; infinities and huge values roll as the bound does.
+#[test]
+fn non_finite_and_extreme_luck_are_bounded() {
+    let (items, rows, root) = luck_items(None);
+    let table = serde_json::json!({"pools":[{"rolls":1,"bonus_rolls":1,"entries":[
+        {"type":"minecraft:item","name":"minecraft:coal","weight":3},
+        {"type":"minecraft:item","name":"minecraft:diamond","weight":1,"quality":2}]}]});
+    for (luck, as_luck, rolls) in [
+        (f32::NAN, 0.0, 1),
+        (f32::INFINITY, 1024.0, 1025),
+        (f32::MAX, 1024.0, 1025),
+        (f32::NEG_INFINITY, -1024.0, 0),
+        (f32::MIN, -1024.0, 0),
+    ] {
+        let got = roll_with_luck(&items, &rows, &table, luck, 5);
+        assert_eq!(got.0.len(), rolls, "luck {luck}");
+        assert_eq!(
+            got,
+            roll_with_luck(&items, &rows, &table, as_luck, 5),
+            "luck {luck}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Luck adds at most `MAX_BONUS_ROLLS` rolls, and weights whose sum passes `i32` still pick.
+#[test]
+fn large_luck_neither_runs_away_nor_overflows() {
+    let (items, rows, root) = luck_items(None);
+    let rolls = serde_json::json!({"pools":[{"rolls":1,"bonus_rolls":1.0e9,
+        "entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]});
+    let (got, _) = roll_with_luck(&items, &rows, &rolls, 1024.0, 0);
+    assert_eq!(got.len(), 1 + MAX_BONUS_ROLLS as usize);
+    let heavy = serde_json::json!({"type":"minecraft:item","name":"minecraft:diamond",
+        "weight":i32::MAX,"quality":i32::MAX});
+    let weights = serde_json::json!({"pools":[{"rolls":1,"entries":[heavy, heavy, heavy]}]});
+    for seed in 0..16 {
+        let (got, _) = roll_with_luck(&items, &rows, &weights, 1024.0, seed);
+        assert_eq!(got, ["minecraft:diamond"], "seed {seed}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// `EntryBase.getWeight`: `max(floor(weight + quality * luck), 0)`, the pick `nextInt(total)` walked down the weights.
+#[test]
+fn entry_quality_shifts_weights_with_luck_as_vanilla() {
+    let (items, rows, root) = luck_items(None);
+    let table = serde_json::json!({"pools":[{"rolls":1,"entries":[
+        {"type":"minecraft:item","name":"minecraft:coal","weight":1},
+        {"type":"minecraft:item","name":"minecraft:diamond","weight":1,"quality":3}]}]});
+    for (luck, coal, diamond) in [
+        (0.0, 1, 1),
+        (1.0, 1, 4),
+        (2.0, 1, 7),
+        (0.5, 1, 2),
+        (-0.25, 1, 0),
+        (-1.0, 1, 0),
+    ] {
+        for seed in 0..64 {
+            let (got, after) = roll_with_luck(&items, &rows, &table, luck, seed);
+            if diamond == 0 {
+                assert_eq!(got, ["minecraft:coal"], "luck {luck} seed {seed}");
+                assert_eq!(
+                    after,
+                    state_after_draws(seed, &[]),
+                    "luck {luck} seed {seed}"
+                );
+                continue;
+            }
+            let mut reference = LegacyRandom::new(seed);
+            let pick = reference.next_int_bound(coal + diamond).unwrap();
+            let expected = if pick < coal {
+                "minecraft:coal"
+            } else {
+                "minecraft:diamond"
+            };
+            assert_eq!(got, [expected], "luck {luck} seed {seed}");
+            assert_eq!(
+                after,
+                state_after_draws(seed, &[coal + diamond]),
+                "luck {luck} seed {seed}"
+            );
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// An entry whose weight luck drives to 0 or less leaves the pick: weights 5 and 1, quality -3 on the first, luck 2 gives 0 and 1.
+#[test]
+fn negative_weights_clamp_to_zero_and_leave_the_pick() {
+    let (items, rows, root) = luck_items(None);
+    let table = serde_json::json!({"pools":[{"rolls":1,"entries":[
+        {"type":"minecraft:item","name":"minecraft:coal","weight":5,"quality":-3},
+        {"type":"minecraft:item","name":"minecraft:diamond","weight":1}]}]});
+    for seed in 0..32 {
+        let (got, after) = roll_with_luck(&items, &rows, &table, 2.0, seed);
+        assert_eq!(got, ["minecraft:diamond"], "seed {seed}");
+        assert_eq!(after, state_after_draws(seed, &[]), "seed {seed}");
+        let (_, after) = roll_with_luck(&items, &rows, &table, 1.0, seed);
+        assert_eq!(after, state_after_draws(seed, &[3]), "seed {seed}");
+        let (_, after) = roll_with_luck(&items, &rows, &table, 0.0, seed);
+        assert_eq!(after, state_after_draws(seed, &[6]), "seed {seed}");
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// A nested table's pools roll with the same luck, as `LootContext.getLuck` is the roll's.
+#[test]
+fn luck_reaches_a_nested_tables_pools() {
+    let nested = r#"{"pools":[{"rolls":0,"bonus_rolls":2,
+        "entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]}"#;
+    let (items, rows, root) = luck_items(Some(nested));
+    let table = serde_json::json!({"pools":[{"rolls":1,"entries":[
+        {"type":"minecraft:loot_table","value":"test:nested"}]}]});
+    for (luck, count) in [(0.0, 0), (1.0, 2), (3.0, 6)] {
+        let (got, _) = roll_with_luck(&items, &rows, &table, luck, 3);
+        assert_eq!(got.len(), count, "luck {luck}");
+    }
+    fs::remove_dir_all(root).unwrap();
 }

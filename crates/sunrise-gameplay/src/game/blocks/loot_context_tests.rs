@@ -154,7 +154,7 @@ fn location_check_reads_the_level_at_the_roll_origin() {
         let mut roll = |origin| {
             names(
                 &game
-                    .roll_table_at(lp, "test:where", origin, None, None)
+                    .roll_table_at(lp, "test:where", origin, None, None, 0.0)
                     .unwrap(),
             )
             .join(",")
@@ -224,13 +224,13 @@ fn location_check_reads_the_offset_block_entitys_full_data() {
             let both = ["minecraft:diamond", "minecraft:gold_ingot"];
             for (z, expected) in [(4, &both[..]), (8, &[][..])] {
                 let origin = [5.5, 100.5, f64::from(z) + 0.5];
-                let rolled = game.roll_table_at(lp, "test:near", Some(origin), None, None);
+                let rolled = game.roll_table_at(lp, "test:near", Some(origin), None, None, 0.0);
                 assert_eq!(
                     names(&rolled.unwrap()),
                     expected,
                     "the game's roll at z {z}"
                 );
-                let rolled = game.level_roll_loot(lp, level, "test:near", origin, None, None);
+                let rolled = game.level_roll_loot(lp, level, "test:near", origin, None, None, 0.0);
                 assert_eq!(
                     names(&rolled.unwrap()),
                     expected,
@@ -426,7 +426,7 @@ fn weather_check_through_the_game_roll_picks_the_vanilla_drop() {
     with_tables("weather", &[("test/weather", WEATHER_TABLE)], |game, lp| {
         lp.common.lv.world.weather.rain_level = (0.2_f32, 0.2_f32);
         let drops = game
-            .roll_table_at(lp, "test:weather", Some([2.5, 100.5, 2.5]), None, None)
+            .roll_table_at(lp, "test:weather", Some([2.5, 100.5, 2.5]), None, None, 0.0)
             .unwrap();
         assert_eq!(names(&drops), ["minecraft:diamond"]);
     });

@@ -438,6 +438,7 @@ pub fn start_client_game<'a>(
         let startup_fixture = [
             "SUNRISE_NATIVE_CLIENT_PARTICLES_FIXTURE",
             "SUNRISE_BOAT_RIDER_FIXTURE",
+            "SUNRISE_PASSENGER_ROTATION_FIXTURE",
             "SUNRISE_BOAT_AUTHORITY_FIXTURE",
             "SUNRISE_SCREEN_BUILD_FIXTURE",
             "SUNRISE_DISPENSE_FIXTURE",
@@ -528,6 +529,10 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(directory) = std::env::var_os("SUNRISE_BOAT_RIDER_FIXTURE") {
             game.run_boat_rider_fixture(lp, std::path::Path::new(&directory))?;
+            return Ok(false);
+        }
+        if let Some(directory) = std::env::var_os("SUNRISE_PASSENGER_ROTATION_FIXTURE") {
+            game.run_passenger_rotation_fixture(lp, std::path::Path::new(&directory))?;
             return Ok(false);
         }
         if let Some(directory) = std::env::var_os("SUNRISE_BOAT_AUTHORITY_FIXTURE") {

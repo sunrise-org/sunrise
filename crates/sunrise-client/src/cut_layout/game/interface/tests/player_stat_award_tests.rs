@@ -22,7 +22,7 @@ fn a_ground_jump_awards_the_jump_statistic() {
         player.ground.on_ground = true;
         {
             let meta = game.server_game_side_meta(&lp2.common);
-            let side = game_side!(lp2.common;
+            let side = game_side!(lp2;
                 game.common,
                 meta,
                 sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(

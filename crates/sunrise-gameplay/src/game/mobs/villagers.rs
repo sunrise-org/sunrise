@@ -310,6 +310,7 @@ impl ServerGame<'_> {
         let variant = variant.unwrap_or_else(|| {
             let facts = self.common.biome_facts(
                 &lp.common,
+                lp.lv.streaming.biome_zoom,
                 from.x.floor() as i32,
                 from.y.floor() as i32,
                 from.z.floor() as i32,

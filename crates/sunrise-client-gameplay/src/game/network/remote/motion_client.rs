@@ -1,6 +1,7 @@
 pub(in crate::game::client_side) use super::movement::stepped_move;
 use super::*;
 use sunrise_gameplay_common::game::entity::Entity;
+use sunrise_gameplay_common::game::remote::set_mob_rotation;
 #[cfg(feature = "client")]
 use {
     super::super::replica_facts::ReplicaFacts,
@@ -16,7 +17,7 @@ use {
     sunrise_world::linear_interpolation::LinearInterpolation,
 };
 
-/// `Entity.setXRot`: `Math.clamp(xRot % 360.0F, -90.0F, 90.0F)`.
+/// `Entity::setXRot`: `Math.clamp(xRot % 360.0F, -90.0F, 90.0F)`.
 #[cfg(feature = "client")]
 pub(super) fn clamp_pitch(pitch: f32) -> f32 {
     (pitch % 360.0).clamp(-90.0, 90.0) // fallback: Entity.setXRot clamps a pitch, it is not a wire id
@@ -95,8 +96,7 @@ impl crate::game::ClientGame<'_> {
     }
     /// `SteppedInterpolationHandler.doInterpolate`'s `setPos` and `setRot` on a mob, its yaw kept continuous and its pitch clamped.
     fn place_mob(&mut self, key: EntityKey, m: &mut Mob, at: PosRot) -> PosRot {
-        m.yaw += wrap_degrees(at.yaw - m.yaw);
-        m.head_pitch = clamp_pitch(at.pitch);
+        set_mob_rotation(m, at.yaw, at.pitch);
         let placed = PosRot {
             position: at.position,
             yaw: m.yaw,
@@ -472,8 +472,7 @@ impl crate::game::ClientGame<'_> {
                         }
                     }
                     if let Some((yaw, pitch)) = rotation {
-                        m.yaw += wrap_degrees(yaw - m.yaw);
-                        m.head_pitch = clamp_pitch(pitch);
+                        set_mob_rotation(m, yaw, pitch);
                         self.write_replica_motion(
                             key,
                             Motion {

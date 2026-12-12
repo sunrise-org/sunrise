@@ -748,7 +748,7 @@ impl crate::game::ClientGame<'_> {
                 | u8::from(packet_keys.sprint) << 6,
         ))
     }
-    /// `LocalPlayer.aiStep` (877-883): water vision reads the local body's `Entity.baseTick`
+    /// `LocalPlayer.aiStep` (877-883): water vision reads the local body's `Entity::baseTick`
     /// `isEyeInFluid(FluidTags.WATER)` sample and `this.isSpectator()`.
     pub(in crate::game::client_side) fn tick_local_water_vision(
         &mut self,
@@ -1283,6 +1283,7 @@ impl crate::game::ClientGame<'_> {
                 // AvatarRenderer.extractRenderState: isSpectator, from the player list.
                 m.extra.spectator = spectator_player;
             }
+            m.previous = previous_position;
             // `Entity.deltaMovementOnPreviousTick`: the elytra's flight yaw lerps from it.
             m.extra.previous_velocity = base.velocity;
             m.previous_yaw = m.yaw;
@@ -2214,3 +2215,151 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 use crate::game::client_side::remote_client::minecarts::CartLerpClientExt as _;
 
 use sunrise_gameplay_common::game::native_hooks::can_start_swimming::SprintGameExt as _;
+
+#[cfg(all(test, feature = "client"))]
+mod previous_tests {
+    use crate::game::client_side::native_client_session::tests::logged_client;
+    use crate::game::client_side::native_entity_refs::tests::with_client_game;
+    use crate::game::{ClientGame, ClientTurn};
+    use sunrise_core::geometry::Vec3;
+    use sunrise_level::chunk::Chunk;
+    use sunrise_protocol::packets::play::{self, Clientbound as C};
+    use sunrise_sim::store::key::EntityKey;
+    use sunrise_sim::store::occupant::ClientOccupant;
+
+    fn add_entity(
+        game: &mut ClientGame<'_>,
+        lp: &mut ClientTurn,
+        id: i32,
+        kind: &str,
+    ) -> EntityKey {
+        let uuid = 0x5a17_0000 + id as u128;
+        if kind == "minecraft:player" {
+            game.handle_packet(
+                lp,
+                C::PlayerInfoUpdate(play::PlayerInfoUpdate {
+                    actions: 1,
+                    entries: vec![play::PlayerInfo {
+                        uuid,
+                        name: Some("RemotePlayer".to_owned()),
+                        ..play::PlayerInfo::default()
+                    }],
+                }),
+            )
+            .unwrap();
+        }
+        let kind = game
+            .client
+            .remote
+            .as_ref()
+            .unwrap()
+            .builtin
+            .get("minecraft:entity_type")
+            .unwrap()
+            .id(kind)
+            .unwrap();
+        game.handle_packet(
+            lp,
+            C::AddEntity(play::AddEntity {
+                id,
+                uuid,
+                kind,
+                position: [2.5, 64.0, 2.5],
+                velocity: [0.0; 3],
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            }),
+        )
+        .unwrap();
+        game.client
+            .replicas
+            .key_by_wire_i32(id)
+            .expect("the spawned replica")
+    }
+
+    fn move_to(game: &mut ClientGame<'_>, key: EntityKey, at: Vec3) {
+        let mut edit = game.client.replica_store.edit();
+        let _ = edit.set_position(ClientOccupant(key), at);
+        edit.flush();
+    }
+
+    fn previous(lp: &ClientTurn, key: EntityKey) -> Vec3 {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .expect("the mob body")
+            .previous
+    }
+
+    fn step(i: u32) -> Vec3 {
+        Vec3::new(3.0 + 0.25 * f64::from(i), 64.0, 2.5)
+    }
+
+    /// A remote mob and a remote player each carry `Mob::previous` to where their tick began, every tick.
+    #[test]
+    #[ignore = "daily"]
+    fn a_remote_mob_and_player_advance_their_previous_position_every_tick() {
+        mod_platform::testing::with_mods(Default::default(), || {
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let _server = logged_client(game, lp);
+                    game.client
+                        .streaming
+                        .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
+                    let mob = add_entity(game, lp, 501, "minecraft:zombie");
+                    let player = add_entity(game, lp, 502, "minecraft:player");
+                    for i in 0..4 {
+                        for key in [mob, player] {
+                            move_to(game, key, step(i));
+                        }
+                        game.tick_remote_entities(lp, true);
+                        for key in [mob, player] {
+                            assert_eq!(previous(lp, key), step(i), "tick {i}");
+                        }
+                    }
+                })
+            });
+        });
+    }
+
+    /// A mob riding a moving horse carries `Mob::previous` along with the seat it left, every tick.
+    #[test]
+    #[ignore = "daily"]
+    fn a_mounted_mob_advances_its_previous_position_every_tick() {
+        mod_platform::testing::with_mods(Default::default(), || {
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let _server = logged_client(game, lp);
+                    game.client
+                        .streaming
+                        .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
+                    let horse = add_entity(game, lp, 511, "minecraft:horse");
+                    let rider = add_entity(game, lp, 512, "minecraft:zombie");
+                    game.remote_set_passengers(lp, 511, vec![512]);
+                    let mut last = None;
+                    for i in 0..4 {
+                        move_to(game, horse, step(i));
+                        game.tick_remote_entities(lp, true);
+                        game.client_position_riders(lp);
+                        let old = game
+                            .client
+                            .replicas
+                            .live_pose(rider)
+                            .expect("the rider's pose")
+                            .old_pos;
+                        let now = previous(lp, rider);
+                        assert_eq!(now, old, "tick {i}");
+                        if let Some(before) = last {
+                            assert_eq!(now.x - before, 0.25, "tick {i}");
+                        }
+                        last = Some(now.x);
+                    }
+                })
+            });
+        });
+    }
+}

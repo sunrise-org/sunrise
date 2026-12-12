@@ -323,6 +323,7 @@ macro_rules! level_location {
             registry: $level.registry,
             facts: $level.facts,
             biomes: $level.biomes,
+            biome_zoom: $level.biome_zoom,
             items: $level.items,
             collision: $level.collision,
             hoppers: &*$level.positions.hoppers,

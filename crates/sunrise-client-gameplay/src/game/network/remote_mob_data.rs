@@ -71,6 +71,7 @@ mod slot {
         STRIDER_BOOST_TIME = StriderC::DATA_BOOST_TIME;
         PIGLIN_DANCING = PiglinC::DATA_IS_DANCING;
         TAMABLE_FLAGS = TamableAnimalC::DATA_FLAGS_ID;
+        TAMABLE_OWNER = TamableAnimalC::DATA_OWNERUUID_ID;
         CAT_LYING = CatC::IS_LYING;
         CAT_COLLAR = CatC::DATA_COLLAR_COLOR;
         WOLF_INTERESTED = WolfC::DATA_INTERESTED_ID;
@@ -262,6 +263,15 @@ pub(in crate::game) fn apply(
                 m.extra.sitting_pose = flags & 1 != 0;
                 m.extra.tame = flags & 4 != 0;
             }
+            // TamableAnimal.DATA_OWNERUUID_ID.
+            (
+                Species::Wolf | Species::Cat | Species::Parrot,
+                slot::TAMABLE_OWNER,
+                Value::OptUuid(owner),
+            ) => {
+                m.extra.owner = owner.map(sunrise_sim::lan::playerdata::uuid_ints);
+            }
+            // Cat.IS_LYING.
             (Species::Cat, slot::CAT_LYING, Value::Bool(lying)) => m.extra.flag = *lying,
             // Wolf.DATA_INTERESTED_ID: begging, which tilts the head.
             (Species::Wolf, slot::WOLF_INTERESTED, Value::Bool(begging)) => m.extra.flag = *begging,

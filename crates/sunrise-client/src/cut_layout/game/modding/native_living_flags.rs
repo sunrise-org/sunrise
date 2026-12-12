@@ -1289,7 +1289,7 @@ pub(crate) mod tests {
         player.shift_key_down = true;
         use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
         let meta = game.side_game_side_meta(&lp.common, &lp.pl);
-        let side = game_side!(lp.common;
+        let side = game_side!(lp;
             game.common,
             meta,
             game.common.level.enabled_features.as_arc(),
@@ -1330,7 +1330,7 @@ pub(crate) mod tests {
         player.entity_id = id;
         use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
         let meta = game.side_game_side_meta(&lp.common, &lp.pl);
-        let side = game_side!(lp.common;
+        let side = game_side!(lp;
             game.common,
             meta,
             game.common.level.enabled_features.as_arc(),

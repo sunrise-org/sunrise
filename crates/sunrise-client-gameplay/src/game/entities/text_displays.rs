@@ -1028,23 +1028,13 @@ impl ClientGame<'_> {
         _lp: &crate::game::ClientTurn,
         id: u32,
     ) -> bool {
-        let Some(first) = self.local_vehicle() else {
+        let (Some((local, _)), Some(vehicle)) = (
+            self.client.replicas.local(),
+            self.client.replicas.key_by_wire_i32(id as i32),
+        ) else {
             return false;
         };
-        if first == id {
-            return true;
-        }
-        let mut cur = first;
-        for _ in 0..16 {
-            let Some(next) = self.client_entity_vehicle(cur) else {
-                return false;
-            };
-            if next == id {
-                return true;
-            }
-            cur = next;
-        }
-        false
+        self.has_indirect_passenger(vehicle, local)
     }
 
     /// `Entity.countPlayerPassengers() > 0`.

@@ -338,6 +338,42 @@ impl crate::game::ServerGame<'_> {
         self.award_stat(lp, "used", &stack.item, 1);
         true
     }
+    /// Asks the mods whether the acting player may change the frame `key` by `action`: false when one cancelled it, or when the listener removed the frame or left it in a state `still_fits` refuses.
+    pub(in crate::game) fn frame_change_allowed(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        action: &str,
+        item: &str,
+        rotation: i32,
+        still_fits: impl Fn(&ItemFrame) -> bool,
+    ) -> bool {
+        if !mod_api::__private::listened(mod_api::HookId::PlayerItemFrameChange) {
+            return true;
+        }
+        let (Some(player), Some(name)) = (
+            self.server.players.actor_uuid(),
+            self.server.players.actor_name().map(str::to_owned),
+        ) else {
+            return true;
+        };
+        let Some((entity_id, _)) = frame_row(lp, key) else {
+            return false;
+        };
+        let mut cancel = false;
+        self.native_player_item_frame_change(
+            lp,
+            player,
+            &name,
+            entity_id,
+            action,
+            item,
+            rotation.rem_euclid(8) as u8,
+            &mut cancel,
+        );
+        // The listener had the game in its hands: find the frame again and check what the change was decided on.
+        !cancel && frame_row(lp, key).is_some_and(|(_, f)| still_fits(f))
+    }
     /// `ItemFrame.interact` for the frame under the crosshair, or the one a
     /// guest's interact packet named.
     pub fn interact_frame(
@@ -354,20 +390,19 @@ impl crate::game::ServerGame<'_> {
         }) else {
             return false;
         };
-        let Some((entity_id, fixed)) = frame_row(lp, key).map(|(id, f)| (id, f.fixed)) else {
+        let Some(fixed) = frame_row(lp, key).map(|(_, f)| f.fixed) else {
             return false;
         };
         // Only a client's own pick is stopped by a block: the range check passed.
         if (target.is_none() && !self.before_block(lp, d)) || fixed {
             return false;
         }
-        let Some((at, p, filled)) =
-            frame_row(lp, key).map(|(_, f)| (center(f), f.pos, f.item.is_some()))
+        let Some((rotation, filled)) =
+            frame_row(lp, key).map(|(_, f)| (i32::from(f.rotation), f.item.is_some()))
         else {
             return false;
         };
-        let action;
-        if !filled {
+        let (action, at, p) = if !filled {
             let Some(held) = self.common.held(&lp.common).cloned() else {
                 return false;
             };
@@ -378,24 +413,41 @@ impl crate::game::ServerGame<'_> {
             {
                 return true;
             }
-            if let Some(f) = lp.common.lv.bodies.item_frames.get_mut(key) {
-                f.set_item(Some(held));
+            // A listener that cancels, or changes the frame or the hand, spends the click.
+            if !self.frame_change_allowed(lp, key, "put", &held.item, rotation, |f| {
+                !f.fixed && f.item.is_none()
+            }) || self.common.held(&lp.common) != Some(&held)
+            {
+                return true;
             }
-            action = "put";
-            if let Some((_, f)) = frame_row(lp, key) {
-                let name = sound(f, "add_item");
-                self.server_play_sound(&name, at, 1.0, 1.0);
-            }
+            let Some(f) = lp.common.lv.bodies.item_frames.get_mut(key) else {
+                return true;
+            };
+            f.set_item(Some(held));
+            let (at, p) = (center(f), f.pos);
+            let name = sound(f, "add_item");
+            self.server_play_sound(&name, at, 1.0, 1.0);
+            ("put", at, p)
         } else {
-            if let Some((_, f)) = frame_row(lp, key) {
-                let name = sound(f, "rotate_item");
-                self.server_play_sound(&name, at, 1.0, 1.0);
+            let framed = frame_row(lp, key)
+                .and_then(|(_, f)| f.item.as_ref().map(|s| s.item.to_string()))
+                .unwrap_or_default();
+            if !self.frame_change_allowed(lp, key, "rotate", &framed, (rotation + 1) % 8, |f| {
+                !f.fixed
+                    && i32::from(f.rotation) == rotation
+                    && f.item.as_ref().is_some_and(|s| *s.item == *framed)
+            }) {
+                return true;
             }
-            if let Some(f) = lp.common.lv.bodies.item_frames.get_mut(key) {
-                f.rotation = (f.rotation + 1) % 8;
-            }
-            action = "rotate";
-        }
+            let Some(f) = lp.common.lv.bodies.item_frames.get_mut(key) else {
+                return true;
+            };
+            let (at, p) = (center(f), f.pos);
+            let name = sound(f, "rotate_item");
+            self.server_play_sound(&name, at, 1.0, 1.0);
+            f.rotation = (f.rotation + 1) % 8;
+            ("rotate", at, p)
+        };
         self.sync_frame_slots(lp, key);
         lp.common.lv.world.modified.insert((p[0] >> 4, p[2] >> 4));
         self.frame_output_changed(lp, p);
@@ -405,25 +457,6 @@ impl crate::game::ServerGame<'_> {
         self.post_game_event(lp, "minecraft:block_change", at, ctx);
         if action == "put" && !lp.common.pl.creative {
             self.consume_held(lp);
-        }
-        if let (Some(player), Some(name)) = (
-            self.server.players.actor_uuid(),
-            self.server.players.actor_name().map(str::to_owned),
-        ) {
-            let frame = frame_row(lp, key).map(|(_, f)| f);
-            let item = frame
-                .and_then(|f| f.item.as_ref())
-                .map_or_else(String::new, |s| s.item.to_string());
-            let rotation = frame.map_or(0, |f| f.rotation);
-            self.native_player_item_frame_change(
-                lp,
-                player,
-                &name,
-                entity_id,
-                action,
-                &item,
-                rotation.rem_euclid(8) as u8,
-            );
         }
         self.swing_arm(lp);
         true
@@ -538,6 +571,29 @@ impl crate::game::ServerGame<'_> {
         };
         let old_item = now.item.as_ref().map_or("", |s| &*s.item).to_owned();
         let rotation = now.rotation;
+        if by_player
+            && !self.frame_change_allowed(
+                lp,
+                key,
+                if with_frame { "break" } else { "remove_item" },
+                if with_frame { "" } else { &old_item },
+                i32::from(rotation),
+                |f| {
+                    // Only a forced break reaches a fixed frame.
+                    (force_break || !f.fixed)
+                        && if with_frame {
+                            force_break || f.item.is_none()
+                        } else {
+                            f.item.as_ref().is_some_and(|s| *s.item == *old_item)
+                        }
+                },
+            )
+        {
+            return;
+        }
+        let Some((_, now)) = frame_row(lp, key) else {
+            return;
+        };
         let at = center(now);
         let (f, mut random) = if with_frame {
             let Some((f, _, random)) = self.take_frame(lp, key, true) else {
@@ -608,22 +664,6 @@ impl crate::game::ServerGame<'_> {
             .world
             .modified
             .insert((f.pos[0] >> 4, f.pos[2] >> 4));
-        if by_player
-            && let (Some(player), Some(name)) = (
-                self.server.players.actor_uuid(),
-                self.server.players.actor_name().map(str::to_owned),
-            )
-        {
-            self.native_player_item_frame_change(
-                lp,
-                player,
-                &name,
-                entity_id,
-                if with_frame { "break" } else { "remove_item" },
-                if with_frame { "" } else { &old_item },
-                rotation.rem_euclid(8) as u8,
-            );
-        }
     }
     /// The frame `key` out of the store and its column, with its wire id and the random it drew from.
     fn take_frame(

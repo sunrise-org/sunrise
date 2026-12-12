@@ -97,6 +97,25 @@ class HarnessBuildTests(unittest.TestCase):
             "tools/test_qualified_parity.py:2: run_logged() runs Rust tests without checking that they ran",
         ])
 
+    def test_a_held_command_is_the_one_assigned_last_before_the_call(self):
+        def harness(nested, after):
+            return ("from tools import oracle_harness as h\ndef main(quick):\n    if quick:\n"
+                    f"        command = {nested}\n    command = {after}\n    h.run_logged(command, b, 'r')\n")
+        test, build = "['cargo', 'test', '-p', 'x']", "['cargo', 'build', '-p', 'x']"
+        status, lines = self.run_check({
+            "test_rebuilt_parity.py": harness(test, build),
+            "test_retested_parity.py": harness(build, test),
+            "test_same_line_parity.py": (
+                "from tools import oracle_harness as h\n"
+                f"command = {build}; command = {test}; h.run_logged(command, b, 'r')\n"
+            ),
+        })
+        self.assertEqual(status, 1)
+        self.assertEqual([line.split(";")[0] for line in lines], [
+            "tools/test_retested_parity.py:6: run_logged() runs Rust tests without checking that they ran",
+            "tools/test_same_line_parity.py:2: run_logged() runs Rust tests without checking that they ran",
+        ])
+
 
 class HarnessBuildsTests(unittest.TestCase):
     def builds(self, harnesses, script):

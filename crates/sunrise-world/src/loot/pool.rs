@@ -10,13 +10,14 @@ use super::eval::{self, Out};
 use super::functions::{contains_tag, filter_holds};
 use super::item_predicates::{self, ComponentStack};
 use super::kinds::{ContextArg, EntityTarget};
+use super::luck::{entry_weight, pool_rolls, weight_draw};
 use super::providers::{eval_float_in, eval_int_in};
 use super::schema::{EntryBody, SlotSourceBody};
 use super::tree::{EntryId, EntryNode, FunctionId, PoolId, PoolNode, SlotSourceId, TableId};
 use super::visit::VisitStack;
 use crate::rows::{ItemRow, RowRegistry};
 use std::borrow::Cow;
-use sunrise_core::{identifier::Identifier, mth, nbt::Compound};
+use sunrise_core::{identifier::Identifier, nbt::Compound};
 
 /// Where an expanded entry sends each offer, with the session it must keep using.
 pub(super) type Emit<'o, 'g, S> =
@@ -40,12 +41,7 @@ pub(super) struct Offered<'g> {
     modifiers: Box<[FunctionId]>,
 }
 
-/// `UniformContainerBase.EntryBase.getWeight`: `max(floor(weight + quality * luck), 0)` in f32.
-fn entry_weight(weight: i32, quality: i32, luck: f32) -> i32 {
-    mth::floor_f32(weight as f32 + quality as f32 * luck).max(0)
-}
-
-/// `LootPool.addRandomItems`: the pool condition, the pool modifier, then `rolls + floor(bonus_rolls * luck)` weighted picks.
+/// `LootPool::addRandomItems`: the pool condition, the pool modifier, then `rolls + floor(bonus_rolls * luck)` weighted picks.
 pub(super) fn roll_pool<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     id: PoolId,
@@ -61,7 +57,7 @@ pub(super) fn roll_pool<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
         let rolls = eval_int_in(gen_, node.rolls, session, visit)?;
         let bonus = eval_float_in(gen_, node.bonus_rolls, session, visit)?;
         let luck = session.with(|cx| Ok(cx.ops.facts.luck))?;
-        let count = rolls.wrapping_add(mth::floor_f32(bonus * luck));
+        let count = pool_rolls(rolls, bonus, luck);
         for _ in 0..count {
             add_random_item(gen_, node, session, visit, out)?;
         }
@@ -94,18 +90,16 @@ fn add_random_item<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
             },
         )?;
     }
-    let total = offered
-        .iter()
-        .fold(0_i32, |sum, offer| sum.wrapping_add(offer.weight));
-    if total == 0 || offered.is_empty() {
+    let total: i64 = offered.iter().map(|offer| i64::from(offer.weight)).sum();
+    if offered.is_empty() {
         return Ok(());
     }
     if let [only] = offered.as_slice() {
         return create(gen_, only, session, visit, out);
     }
-    let mut index = session.with(|cx| Ok(cx.stream.next_int_bound(total)?))?;
+    let mut index = session.with(|cx| Ok(weight_draw(&mut *cx.stream, total)))?;
     for offer in &offered {
-        index = index.wrapping_sub(offer.weight);
+        index -= i64::from(offer.weight);
         if index < 0 {
             return create(gen_, offer, session, visit, out);
         }
@@ -290,7 +284,7 @@ fn leaf<'g, 'i, I: LootItems + 'i, S: LootSession<'i, I>>(
 ) -> Result<bool, LootError> {
     let luck = session.with(|cx| Ok(cx.ops.facts.luck))?;
     let offer = Offered {
-        weight: entry_weight(weight, quality, luck),
+        weight: entry_weight(i64::from(weight), i64::from(quality), luck),
         source,
         modifiers: parents.iter().rev().copied().collect(),
     };

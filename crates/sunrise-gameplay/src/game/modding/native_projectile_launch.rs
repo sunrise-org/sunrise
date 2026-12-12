@@ -70,6 +70,9 @@ impl crate::game::ServerGame<'_> {
             motion,
             on_ground,
         );
+        if shot.kind.is_throwable_item() {
+            shot.set_thrown_item(Some(carried.clone()));
+        }
         shot.item = Some(carried);
         let id = self.spawn_owned_projectile(lp, Some(target), shot, velocity, random, stack)?;
         self.projectile(lp, self.entity(lp, id)?)

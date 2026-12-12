@@ -395,6 +395,13 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
         )
     }
     #[inline]
+    fn block_entity_part_holder(
+        &self,
+        entity: mod_api::BlockEntityRef,
+    ) -> Result<mod_api::Holder, mod_api::PartStateError> {
+        crate::game::native_block_entity_read::part_holder(self.world(), Some(self.level), entity)
+    }
+    #[inline]
     fn block_entity_data(&self, entity: mod_api::BlockEntityRef) -> Option<mod_api::Compound> {
         use mod_api::__private::game::Fields;
         (entity.fields().level == self.level)
@@ -489,14 +496,19 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
         if !self.world.is_loaded_at(pos[0], pos[1], pos[2]) {
             return false;
         }
-        crate::game::native_rain_read::rain_at(
+        let Some(zoom) = self.game.native_level_biome_zoom(self.lp, self.level) else {
+            return false;
+        };
+        crate::game::native_rain_read::rain_at_with_fallback(
             self.world,
             self.game.res.facts(),
             crate::world_biomes!(self.game),
+            zoom,
             self.game.res.behaviours(),
             self.dim,
             self.game.level_data.game_time,
             BlockPos::new(pos[0], pos[1], pos[2]),
+            !self.game.is_logical_server(),
         )
     }
 
@@ -513,6 +525,9 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for ReadLevel<'_, 'g, G> {
     fn dimension(&self) -> Option<mod_api::DimensionKey> {
         Some(self.level.dimension())
     }
+    fn game_time(&self) -> Option<i64> {
+        Some(self.game.level_data.game_time)
+    }
     #[inline]
     fn enabled_features(&self) -> mod_api::FeatureFlags {
         mod_api::FeatureFlags::new(self.game.enabled_feature_ids().clone())
@@ -525,4 +540,5 @@ use crate::game::native_rain_read::NativeRainReadGameExt1 as _;
 use crate::game::tables::GameItems as _;
 
 use crate::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+use crate::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 use crate::game::tables::WorldTablesExt as _;

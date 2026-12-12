@@ -97,7 +97,7 @@ impl From<mod_api::Pose> for Pose {
         }
     }
 }
-/// What `Player.getDesiredPose` reads of a player.
+/// What `Player::getDesiredPose` reads of a player.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PoseFlags {
     /// `LivingEntity.isSleeping`.
@@ -113,12 +113,12 @@ pub struct PoseFlags {
     /// `Abilities.flying`.
     pub flying: bool,
 }
-/// `Player.getDesiredPose` of the player `player` (entity id): sleeping, swimming, fall flying,
+/// `Player::getDesiredPose` of the player `player` (entity id): sleeping, swimming, fall flying,
 /// Riptide's spin, crouching (shift held, not flying), else standing. `updatePlayerPose` then
 /// keeps it only where it fits ([`crate::motion::MotionWorld::update_player_pose`]: the client's prediction
 /// and the server's copy of every player), and the server shows the others the pose that
 /// update took. NeoForge and Fabric have no event that decides the
-/// pose, so a Java mod mixes into `Player.getDesiredPose`; a native mod answers here through
+/// pose, so a Java mod mixes into `Player::getDesiredPose`; a native mod answers here through
 /// `[[native.mixin]]` (#4854).
 #[sunrise_mod_api_macros::replaceable]
 pub fn desired_pose(player: i32, flags: PoseFlags) -> Pose {

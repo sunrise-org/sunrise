@@ -5,9 +5,21 @@
 use super::commands::{Target, compute::ComputeContext};
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::composter_data::{Effects, is_composter};
+use sunrise_gameplay_common::game::machine_containers::View;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::villager;
 use sunrise_sim::store::key::EntityKey;
+
+/// What a player's use of an item on a composter came to (`ComposterBlock::useItemOn`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComposterUse {
+    /// Not the composter's: the use goes on to the next handler.
+    Pass,
+    /// The composter took the action: the arm swings.
+    Used,
+    /// A mod refused it, or changed what it was decided on: the click is spent with no swing.
+    Refused,
+}
 
 /// `ComposterBlock.addLayer`'s BLOCK_INTERACT loot context: no THIS_ENTITY, ORIGIN = `Vec3.atCenterOf(pos)`.
 fn add_layer_context(pos: [i32; 3], interacting: Option<Target>) -> ComputeContext {
@@ -89,35 +101,94 @@ impl crate::game::ServerGame<'_> {
         let _ = self.server_process_level_events(lp);
         after != before
     }
-    /// `ComposterBlock.useItemOn` with the main-hand stack: true when it
-    /// consumed the action (SUCCESS; a full composter falls through to
-    /// `useWithoutItem`, which empties it).
+    /// Asks the mods whether `item` may go into the composter at `pos` at `level`: true when one cancelled it, or the listener changed the composter or the player's hand from `held`.
+    fn compost_stopped(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        item: &str,
+        level: i32,
+        held: Option<&ItemStack>,
+    ) -> bool {
+        if !mod_api::__private::listened(mod_api::HookId::CompostItem) {
+            return false;
+        }
+        let mut cancel = false;
+        self.native_compost_item(lp, pos, item, &mut cancel);
+        cancel
+            || self.composter_level(lp, pos) != Some(level)
+            || held.is_some_and(|held| self.common.held(&lp.common) != Some(held))
+    }
+    /// `ComposterBlock::useItemOn` with the main-hand stack: `Used` when it consumed the action (SUCCESS; a full composter falls through to `useWithoutItem`).
     pub fn use_composter(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
         held: Option<&ItemStack>,
-    ) -> bool {
+    ) -> ComposterUse {
         let Some(level) = self.composter_level(lp, pos) else {
-            return false;
+            return ComposterUse::Pass;
         };
         let Some(stack) = held else {
-            return false;
+            return ComposterUse::Pass;
         };
         let Some(layers) = self.compostable(stack) else {
-            return false;
+            return ComposterUse::Pass;
         };
         if level >= 8 {
-            return false;
+            return ComposterUse::Pass;
         }
         if level < 7 {
+            // A refused item changes nothing: the click is spent, no trigger or stat follows.
+            if self.compost_stopped(lp, pos, &stack.item, level, Some(stack)) {
+                return ComposterUse::Refused;
+            }
             self.composter_add(lp, pos, &layers, Some(Target::Player));
-            self.native_compost_item(lp, pos, &stack.item);
             self.award_stat(lp, "used", &stack.item, 1);
             self.consume_held(lp);
         }
         // ServerPlayerGameMode.useItemOn: the action was consumed.
         self.trigger_block(lp, "minecraft:item_used_on_block", pos, stack);
+        ComposterUse::Used
+    }
+    /// The composter's level and the layers one of `stack` adds through the `InputContainer`, or `None` when it takes none.
+    fn composter_input(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        stack: &ItemStack,
+        from_above: bool,
+    ) -> Option<(i32, serde_json::Value)> {
+        let level = self.composter_level(lp, pos)?;
+        if !from_above || level >= 7 {
+            return None;
+        }
+        Some((level, self.compostable(stack)?))
+    }
+    /// Moves one item from `slot` of `source` into the composter's `InputContainer`, asking the mods before it leaves the slot: whether it went.
+    pub(in crate::game) fn composter_move_from(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        source: &View,
+        slot: usize,
+        pos: [i32; 3],
+        from_above: bool,
+    ) -> bool {
+        let Some(stack) = self.containers(lp).get(source, slot).cloned() else {
+            return false;
+        };
+        let Some((level, layers)) = self.composter_input(lp, pos, &stack, from_above) else {
+            return false;
+        };
+        let holder = lp.common.lv.world.block_entities.identity(source.first.0);
+        if self.compost_stopped(lp, pos, &stack.item, level, None)
+            || lp.common.lv.world.block_entities.identity(source.first.0) != holder
+            || self.containers(lp).get(source, slot) != Some(&stack)
+            || self.take_one(lp, source, slot).is_none()
+        {
+            return false;
+        }
+        self.composter_add(lp, pos, &layers, None);
         true
     }
     /// `HopperBlockEntity.addItem` into the composter's `InputContainer`
@@ -129,15 +200,13 @@ impl crate::game::ServerGame<'_> {
         mut stack: ItemStack,
         from_above: bool,
     ) -> Option<ItemStack> {
-        let Some(level) = self.composter_level(lp, pos) else {
+        let Some((level, layers)) = self.composter_input(lp, pos, &stack, from_above) else {
             return Some(stack);
         };
-        if !from_above || level >= 7 {
+        // A refused item stays with the caller, as a full composter's would.
+        if self.compost_stopped(lp, pos, &stack.item, level, None) {
             return Some(stack);
         }
-        let Some(layers) = self.compostable(&stack) else {
-            return Some(stack);
-        };
         // InputContainer.getMaxStackSize is 1: one item goes in, and its
         // setChanged composts it at once.
         stack.count -= 1;

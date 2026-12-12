@@ -1010,4 +1010,105 @@ pub(crate) mod tests {
             });
         });
     }
+
+    #[test]
+    #[ignore = "daily"]
+    fn remote_block_tags_exclude_generated_class_tags_and_follow_updates() {
+        use mod_api::Tags as _;
+
+        struct TagPresenceMod;
+        #[mod_api::__subscriptions]
+        impl Hooks for TagPresenceMod {}
+
+        let mods = vec![ModEntry::new("tag_presence", Box::new(TagPresenceMod))].into();
+        mod_platform::testing::with_mods(mods, || {
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    fn at<'a, 'g>(
+                        g: &'a sunrise_client_gameplay::game::ClientGame<'g>,
+                        lp: &'a sunrise_client_gameplay::game::ClientTurn,
+                    ) -> sunrise_client_gameplay::game::client_side::ClientAtRef<'a, 'g>
+                    {
+                        sunrise_client_gameplay::game::client_side::ClientAtRef { g, lp }
+                    }
+                    let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
+                    game.connect_local(lp, pipe, "Steve").unwrap();
+                    let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+                    game.handle_packet(lp, login()).unwrap();
+
+                    let oak_fence = block_key("minecraft:oak_fence");
+                    let water = mod_api::__private::fluid_key("minecraft:water").unwrap();
+                    assert_eq!(at(game, lp).block_tags(oak_fence), None);
+                    assert_eq!(at(game, lp).fluid_tags(water), None);
+
+                    game.handle_packet(
+                        lp,
+                        C::UpdateTags(UpdateTags {
+                            registries: vec![
+                                RegistryTags {
+                                    registry: "minecraft:block".into(),
+                                    tags: Vec::new(),
+                                },
+                                RegistryTags {
+                                    registry: "minecraft:fluid".into(),
+                                    tags: Vec::new(),
+                                },
+                            ],
+                        }),
+                    )
+                    .unwrap();
+                    let class_fence = at(game, lp)
+                        .key(&Identifier::parse("sunrise:class/fence").unwrap())
+                        .unwrap()
+                        .typed();
+                    assert_eq!(
+                        at(game, lp).block_in_tag(oak_fence, class_fence),
+                        Some(true)
+                    );
+                    assert_eq!(at(game, lp).block_tags(oak_fence), Some(Vec::new()));
+                    assert_eq!(at(game, lp).fluid_tags(water), Some(Vec::new()));
+
+                    game.handle_packet(
+                        lp,
+                        C::UpdateTags(update(
+                            &builtin,
+                            &[
+                                ("minecraft:block", "test:first", &["minecraft:oak_fence"]),
+                                ("minecraft:fluid", "test:first_fluid", &["minecraft:water"]),
+                            ],
+                        )),
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        at(game, lp).block_tags(oak_fence),
+                        Some(vec![Identifier::parse("test:first").unwrap()])
+                    );
+                    assert_eq!(
+                        at(game, lp).fluid_tags(water),
+                        Some(vec![Identifier::parse("test:first_fluid").unwrap()])
+                    );
+
+                    game.handle_packet(
+                        lp,
+                        C::UpdateTags(update(
+                            &builtin,
+                            &[
+                                ("minecraft:block", "test:second", &["minecraft:oak_fence"]),
+                                ("minecraft:fluid", "test:second_fluid", &["minecraft:water"]),
+                            ],
+                        )),
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        at(game, lp).block_tags(oak_fence),
+                        Some(vec![Identifier::parse("test:second").unwrap()])
+                    );
+                    assert_eq!(
+                        at(game, lp).fluid_tags(water),
+                        Some(vec![Identifier::parse("test:second_fluid").unwrap()])
+                    );
+                });
+            });
+        });
+    }
 }

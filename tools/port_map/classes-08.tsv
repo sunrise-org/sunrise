@@ -91,7 +91,7 @@ SequentialEntry.compose	port	crates/sunrise-world/src/loot/pool.rs::expand_body	
 SlotLoot.createItemStack	missing		minor: slot entries (copies of container slot items); no vanilla loot table uses one
 UniformContainerBase.uniformFields	skip:java		codec fields
 UniformContainerBase.DummyBuilder.build	skip:java		builder
-UniformContainerBase.EntryBase.getWeight	inline	crates/sunrise-world/src/loot/pool.rs::entry_weight	floor(weight + quality * luck) in f32, floored at zero
+UniformContainerBase.EntryBase.getWeight	inline	crates/sunrise-world/src/loot/luck.rs::entry_weight	floor(weight + quality * luck) in f32, floored at zero
 ApplyBonusCount.addBonusBinomialDistributionCount	skip:java		builder
 ApplyBonusCount.addUniformBonusCount	skip:java		builder
 ApplyBonusCount.run	port	crates/sunrise-world/src/loot/functions/count.rs::apply	apply_bonus arm

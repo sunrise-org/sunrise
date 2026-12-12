@@ -391,7 +391,7 @@ fn real_integrated_stone_break_updates_counter_score_and_dirty_award() {
                             state.levels_generation(id),
                         ))
                     });
-                    let side = sunrise_gameplay_common::game_side!(lp2.common;
+                    let side = sunrise_gameplay_common::game_side!(lp2;
                         common,
                         sunrise_gameplay_common::game::native_surface::SideMeta::without_actor(state.actor_uuid(), level, state.session_lock_active()),
                         state.side_level_features(common.level.enabled_features.as_arc()),

@@ -536,3 +536,132 @@ fn a_loot_function_lists_the_loot_datas_item_tags() {
     );
     assert_eq!(*seen.lock().unwrap(), [(None, None)]);
 }
+
+#[derive(Default)]
+struct BlockFluidTagReads {
+    tagged_block: Option<Vec<mod_api::Identifier>>,
+    untagged_block: Option<Vec<mod_api::Identifier>>,
+    class_member: Option<bool>,
+    tagged_fluid: Option<Vec<mod_api::Identifier>>,
+    untagged_fluid: Option<Vec<mod_api::Identifier>>,
+}
+
+struct BlockFluidTagReader(std::sync::Arc<std::sync::Mutex<Vec<BlockFluidTagReads>>>);
+#[mod_api::__subscriptions]
+impl Hooks for BlockFluidTagReader {
+    fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+        r.register_loot_function_type(
+            &mod_api::Identifier::parse("block_fluid_tag_reader:probe").unwrap(),
+            BlockFluidTagReader(self.0.clone()),
+        );
+    }
+}
+
+impl mod_api::ModLootFunctionCodec for BlockFluidTagReader {
+    fn decode(&self, _: &serde_json::Value) -> Result<std::sync::Arc<dyn ModLootFunction>, String> {
+        Ok(std::sync::Arc::new(BlockFluidTagReader(self.0.clone())))
+    }
+}
+
+impl ModLootFunction for BlockFluidTagReader {
+    fn apply(
+        &self,
+        _: &mut mod_api::LootStackEditor<'_>,
+        context: &mut dyn LootTypeContext,
+    ) -> Result<(), String> {
+        let tags = context.tags();
+        let tagged_block = mod_api::__private::block_key("test:custom_fence").unwrap();
+        let untagged_block = mod_api::__private::block_key("test:plain_block").unwrap();
+        let tagged_fluid = mod_api::__private::fluid_key("test:custom_water").unwrap();
+        let untagged_fluid = mod_api::__private::fluid_key("test:plain_fluid").unwrap();
+        let class_fence = tags
+            .key(&mod_api::Identifier::parse("sunrise:class/fence").unwrap())
+            .unwrap()
+            .typed();
+        self.0.lock().unwrap().push(BlockFluidTagReads {
+            tagged_block: tags.block_tags(tagged_block),
+            untagged_block: tags.block_tags(untagged_block),
+            class_member: tags.block_in_tag(tagged_block, class_fence),
+            tagged_fluid: tags.fluid_tags(tagged_fluid),
+            untagged_fluid: tags.fluid_tags(untagged_fluid),
+        });
+        Ok(())
+    }
+}
+
+/// Item row `minecraft:stick` and block rows `test:custom_fence`, `test:plain_block`, with the fence in `test:fences` and `sunrise:class/fence`.
+fn block_class_generation() -> sunrise_game_data::tags::TagGeneration {
+    use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
+    let id = |text: &str| mod_api::Identifier::parse(text).unwrap();
+    let fence = vec![id("test:custom_fence")];
+    let blocks = ["test:custom_fence", "test:plain_block"];
+    let rows = std::iter::once((RowRegistry::ITEM, "minecraft:stick", 0)).chain(
+        blocks
+            .iter()
+            .enumerate()
+            .map(|(row, name)| (RowRegistry::BLOCK, *name, row as u32)),
+    );
+    TagGeneration::bind_with_rows(
+        rows,
+        &TagSources {
+            item: RegistrySource {
+                ids: vec![id("minecraft:stick")],
+                tags: Vec::new(),
+            },
+            block: RegistrySource {
+                ids: blocks.iter().map(|name| id(name)).collect(),
+                tags: vec![
+                    (id("test:fences"), fence.clone()),
+                    (id("sunrise:class/fence"), fence),
+                ],
+            },
+            ..TagSources::default()
+        },
+    )
+}
+
+/// The generation's rows answer membership only, so block and fluid tag listings are `None` while class membership reads through.
+#[test]
+fn loot_function_reads_block_class_membership_and_gets_no_tag_listings() {
+    let generation = block_class_generation();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    with_mods(
+        vec![ModEntry::new(
+            "block_fluid_tag_reader",
+            Box::new(BlockFluidTagReader(seen.clone())),
+        )]
+        .into(),
+        || {
+            mod_platform::__private::part_tests::install_parts_fixture(mod_api::__private::mods())
+                .unwrap();
+            mod_api::__private::resolve_items(["minecraft:stick"]).unwrap();
+            mod_api::__private::resolve_block_keys(
+                ["test:custom_fence", "test:plain_block"],
+                |_| {
+                    let properties = std::collections::BTreeMap::new();
+                    sunrise_mod_runtime::block_definitions::BlockDefinition::new(&[&properties], 0)
+                        .map_err(|error| format!("{error:?}"))
+                },
+            )
+            .unwrap();
+            mod_api::__private::resolve_fluids(
+                &["test:custom_water", "test:plain_fluid"],
+                &sunrise_world::fluid::FluidKind::ALL.map(|kind| kind.name()),
+            )
+            .unwrap();
+            let drops = roll_tag_table(
+                &generation,
+                stick_table(serde_json::json!({"type": "block_fluid_tag_reader:probe"})),
+            )
+            .unwrap();
+            assert_eq!(drops.len(), 1, "the function ran and kept the stick");
+        },
+    );
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "the function ran once");
+    assert_eq!(seen[0].tagged_block, None);
+    assert_eq!(seen[0].untagged_block, None);
+    assert_eq!(seen[0].class_member, Some(true));
+    assert_eq!(seen[0].tagged_fluid, None);
+    assert_eq!(seen[0].untagged_fluid, None);
+}

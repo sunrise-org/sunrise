@@ -229,7 +229,7 @@ impl ClientGame<'_> {
             m.seated(wire, offset, boat_box);
             m.fluids.boat = Some((wire, ridden));
             m.extra.passenger = true;
-            self.place_replica(key, at, previous);
+            self.place_mob_replica(m, key, at, previous);
             self.unground_replica(key);
             m.ai.nav.stop();
             let Some((body, previous_body)) = facing else {
@@ -267,7 +267,8 @@ impl ClientGame<'_> {
             let offset = cart_seat_offset(m.species(), attachment);
             m.seated(base.id.get(), attachment, cart_box);
             m.extra.passenger = true;
-            self.place_replica(
+            self.place_mob_replica(
+                m,
                 key,
                 cart_seat(base.position(), offset),
                 cart_seat(old, offset),
@@ -296,7 +297,8 @@ impl ClientGame<'_> {
             let offset = riders::vehicle_attachment(m, width);
             m.seated(base.id.get(), offset, tnt_box);
             m.extra.passenger = true;
-            self.place_replica(
+            self.place_mob_replica(
+                m,
                 key,
                 seat_position_on_tnt(base.position(), offset),
                 seat_position_on_tnt(old, offset),
@@ -319,7 +321,7 @@ impl ClientGame<'_> {
             };
             let at = seat_position_on_cushion(cushion, riders::vehicle_attachment(m, width));
             m.extra.passenger = true;
-            self.place_replica(key, at, at);
+            self.place_mob_replica(m, key, at, at);
             self.unground_replica(key);
             m.ai.nav.stop();
         }
@@ -363,7 +365,7 @@ impl ClientGame<'_> {
                     None => seat.passenger_position(riders::vehicle_attachment(mob, seat.width)),
                 };
                 mob.extra.passenger = true;
-                self.place_replica(key, at, at);
+                self.place_mob_replica(mob, key, at, at);
                 self.unground_replica(key);
                 mob.ai.nav.stop();
             }
@@ -625,7 +627,8 @@ impl ClientGame<'_> {
             let seat = Vec3::new(at.x, at.y, at.z);
             m.seated(v, offset, Aabb::new(seat, seat));
             m.extra.passenger = true;
-            self.place_replica(
+            self.place_mob_replica(
+                m,
                 key,
                 Vec3::new(at.x, at.y - offset, at.z),
                 Vec3::new(before.x, before.y - offset, before.z),
@@ -692,7 +695,8 @@ impl ClientGame<'_> {
         };
         m.seated(v, offset, vehicle_box);
         m.extra.passenger = true;
-        self.place_replica(
+        self.place_mob_replica(
+            m,
             key,
             riders::seat(attach, offset, pos, yaw),
             riders::seat(attach, offset, prev, prev_yaw),
@@ -986,6 +990,18 @@ impl ClientGame<'_> {
             live.set_velocity(Vec3::ZERO);
         }
         edit.commit();
+    }
+
+    /// Places a mob's replica as `place_replica` does and keeps its previous position at `old`.
+    fn place_mob_replica(
+        &mut self,
+        m: &mut sunrise_sim::mobs::Mob,
+        key: EntityKey,
+        at: Vec3,
+        old: Vec3,
+    ) {
+        m.previous = old;
+        self.place_replica(key, at, old);
     }
 
     /// Turns a replica to `yaw`, its old pose at `old_yaw`, keeping its pitch.

@@ -58,13 +58,32 @@ static PROGRESS: AttachmentType<i32> = AttachmentType {
     sync_codec: None,
 };
 
-/// Counts its block entity's ticks in its state.
+/// Counts its block entity's ticks and records neighbor-change signals in its state.
 #[derive(Clone)]
 struct Press {
     progress: AttachmentKey<i32>,
+    neighbor_log: Arc<Mutex<Vec<([i32; 3], i32, i32)>>>,
 }
 #[mod_api::sunrise_part]
-impl BlockPart for Press {}
+impl BlockPart for Press {
+    fn neighbor_changed(
+        &self,
+        level: &mut dyn mod_api::LevelWriteHost,
+        event: &mut mod_api::NeighborChangedEvent,
+    ) {
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        let Some(entity) = level.block_entity(pos) else {
+            return;
+        };
+        let signal = level.best_neighbor_signal(pos).unwrap_or(0);
+        self.edit_state_in(level, entity, |n| *n = signal).unwrap();
+        let readback = self.state_in(level, entity, Clone::clone).unwrap();
+        self.neighbor_log
+            .lock()
+            .unwrap()
+            .push((pos, signal, readback));
+    }
+}
 #[mod_api::sunrise_part]
 impl BlockEntityPart for Press {
     fn block_entity_tick(&self, event: &mut BlockEntityTickEvent<'_>) {
@@ -111,7 +130,10 @@ impl Hooks for StateMod {
         let scratch = r
             .register_attachment_type(AttachmentDescriptor::new("part_state:scratch", || 0_i32))
             .unwrap();
-        let press = Press { progress };
+        let press = Press {
+            progress,
+            neighbor_log: Arc::new(Mutex::new(Vec::new())),
+        };
         *self.keys.lock().unwrap() = Some(StateKeys {
             press: press.clone(),
             scratch,
@@ -158,7 +180,7 @@ fn with_state_mod(
     mod_platform::testing::with_mods(mods.clone(), || {
         sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
         mod_api::__private::mark_game_thread();
-        let base = std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
+        let base = crate::prepared_test_root::prepared_root(&[]);
         let root =
             sunrise_gameplay_common::game::mods::content_root(&base, &Default::default()).unwrap();
         super::native_entity_refs::tests::with_game_at(root.prepared().to_owned(), |game| {
@@ -647,6 +669,224 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
                 Err(PartStateError::Stale)
             );
             assert_eq!(stored(press_part, game, lp, replacement), None);
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_neighbour_changes_state_books_with_its_level_write() {
+    const NAME: &str = "cut_layout::game::server_side::block_entity_part_state_tests::a_neighbour_changes_state_books_with_its_level_write";
+    with_state_mod(NAME, |game, keys| {
+        game.with_turn(|game, lp| {
+            use sunrise_gameplay_common::game::api_values::TryIntoApi;
+
+            let press_part = &keys.press;
+            let entity = press(game, lp, (1, 64, 1));
+            assert_eq!(
+                press_part.edit_state(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    entity,
+                    |_, _tx, n| *n = 7
+                ),
+                Ok(())
+            );
+            let redstone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:redstone_block")
+                .unwrap();
+            lp.common.lv.world.set(2, 64, 1, redstone).unwrap();
+            lp.common.lv.world.modified.clear();
+            assert!(!lp.common.lv.world.modified.contains(&(0, 0)));
+
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
+            game.storage_scope(lp, |game, lp, _| {
+                assert_eq!(
+                    level.update_neighbors(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [2, 64, 1],
+                        redstone.try_into_api().unwrap(),
+                        mod_api::NeighbourUpdate::Neighbours,
+                    ),
+                    Ok(true)
+                );
+                assert_eq!(
+                    *press_part.neighbor_log.lock().unwrap(),
+                    vec![([1, 64, 1], 15, 15)],
+                    "real neighbor_changed writes the signal and reads it back via state_in"
+                );
+                assert_eq!(stored(press_part, game, lp, entity), Some(15));
+                assert!(lp.common.lv.world.modified.contains(&(0, 0)));
+                ((), false)
+            });
+
+            // Aborting the transaction rolls back both the attachment value and the chunk dirty mark.
+            assert_eq!(stored(press_part, game, lp, entity), Some(7));
+            assert!(
+                !lp.common.lv.world.modified.contains(&(0, 0)),
+                "aborting the neighbor_changed transaction must clear the chunk dirty mark"
+            );
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_neighbour_changes_state_before_and_after_its_level_write_ends() {
+    const NAME: &str = "cut_layout::game::server_side::block_entity_part_state_tests::a_neighbour_changes_state_before_and_after_its_level_write_ends";
+    with_state_mod(NAME, |game, keys| {
+        game.with_turn(|game, lp| {
+            use sunrise_gameplay_common::game::api_values::TryIntoApi;
+
+            let press_part = &keys.press;
+            let key = (80, 80);
+            let pos = (1283, 100, 1283);
+            lp.lv.streaming.paused = false;
+            assert!(lp.lv.streaming.set_forced(key.0, key.1, true));
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
+            game.side_update_world(lp);
+
+            let entity = press(game, lp, pos);
+            assert_eq!(
+                press_part.edit_state(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    entity,
+                    |_, _tx, n| *n = 7
+                ),
+                Ok(())
+            );
+            let redstone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:redstone_block")
+                .unwrap();
+            lp.common
+                .lv
+                .world
+                .set(pos.0 + 1, pos.1, pos.2, redstone)
+                .unwrap();
+            lp.common.lv.world.modified.clear();
+            assert!(!lp.common.lv.world.modified.contains(&key));
+
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
+            game.storage_scope(lp, |game, lp, _| {
+                assert_eq!(
+                    level.update_neighbors(
+                        &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                        [pos.0 + 1, pos.1, pos.2],
+                        redstone.try_into_api().unwrap(),
+                        mod_api::NeighbourUpdate::Neighbours,
+                    ),
+                    Ok(true)
+                );
+                assert_eq!(
+                    *press_part.neighbor_log.lock().unwrap(),
+                    vec![([pos.0, pos.1, pos.2], 15, 15)]
+                );
+                ((), true)
+            });
+            assert_eq!(stored(press_part, game, lp, entity), Some(15));
+            assert!(lp.common.lv.world.modified.contains(&key));
+
+            // Unload, save, and reload from disk to verify the committed state persists.
+            assert!(lp.lv.streaming.set_forced(key.0, key.1, false));
+            for _ in 0..9 {
+                game.side_update_world(lp);
+            }
+            assert!(!lp.common.lv.world.chunks.contains_key(&key), "unloaded");
+            game.save_level(lp, true).unwrap();
+            let mut chunk = lp
+                .lv
+                .save
+                .0
+                .load(key.0, key.1, game.pack.assets.registry, world_biomes!(game))
+                .unwrap();
+            lp.common.lv.world.install_chunk_block_entities(&mut chunk);
+            lp.common.lv.world.chunks.insert(key, Arc::new(chunk));
+            let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
+            let reloaded = game.block_entity(lp, level, [pos.0, pos.1, pos.2]).unwrap();
+            assert_ne!(reloaded, entity);
+            assert_eq!(
+                stored(press_part, game, lp, reloaded),
+                Some(15),
+                "the committed neighbor_changed edit saves and reloads"
+            );
+        });
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_level_writer_validates_level_identity_and_loaned_block_entities() {
+    const NAME: &str = "cut_layout::game::server_side::block_entity_part_state_tests::a_level_writer_validates_level_identity_and_loaned_block_entities";
+    with_state_mod(NAME, |game, keys| {
+        game.with_turn(|game, lp| {
+            let press_part = &keys.press;
+            let entity = press(game, lp, (1, 64, 1));
+            assert_eq!(
+                press_part.edit_state(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    entity,
+                    |_, _tx, n| *n = 7
+                ),
+                Ok(())
+            );
+
+            // Loan the block entity out of the resident map; `edit_state_in` still accepts its live identity and journals the edit.
+            let (lease, taken) = lp
+                .common
+                .lv
+                .world
+                .block_entities
+                .take(&(1, 64, 1))
+                .unwrap();
+            game.storage_scope(lp, |game, lp, _| {
+                game.with_level(lp, |_, level, ticks| {
+                    let mut writer =
+                        sunrise_gameplay_common::game::mod_api_host::LevelTicks::new(level, ticks);
+                    assert_eq!(mod_api::LevelHost::block_entity(&writer, [1, 64, 1]), None);
+                    assert_eq!(
+                        press_part.edit_state_in(&mut writer, entity, |n| *n = 11),
+                        Ok(())
+                    );
+                    assert_eq!(press_part.state_in(&writer, entity, Clone::clone), Ok(11));
+                });
+                ((), true)
+            });
+            assert!(lp.common.lv.world.block_entities.put(lease, taken));
+            assert_eq!(stored(press_part, game, lp, entity), Some(11));
+
+            // Reopen the world with a fresh epoch; handles from the prior open report `OtherLevel` on both occupied and empty cells.
+            use mod_api::__private::game::Fields as _;
+            use sunrise_gameplay_common::game::native_lifecycle_common::NativeLifecycleCommonGameExt1 as _;
+            let stale_occupied = entity;
+            let stale_empty = press(game, lp, (2, 64, 1));
+            lp.common.lv.world.block_entities.remove(&(2, 64, 1));
+            game.native_level_closed(lp, Dim::Overworld);
+            game.native_lifecycle_world_closed(lp);
+            game.native_lifecycle_open_started(lp);
+            game.native_level_opened(lp, Dim::Overworld);
+            let fresh = press(game, lp, (1, 64, 1));
+            assert_ne!(stale_occupied.fields().level, fresh.fields().level);
+            game.with_level(lp, |_, level, ticks| {
+                let mut writer =
+                    sunrise_gameplay_common::game::mod_api_host::LevelTicks::new(level, ticks);
+                assert_eq!(
+                    press_part.edit_state_in(&mut writer, stale_occupied, |n| *n = 99),
+                    Err(PartStateError::OtherLevel)
+                );
+                assert_eq!(
+                    press_part.edit_state_in(&mut writer, stale_empty, |n| *n = 99),
+                    Err(PartStateError::OtherLevel)
+                );
+            });
         });
     });
 }

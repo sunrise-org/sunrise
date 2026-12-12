@@ -503,7 +503,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             (*vel, *fall),
             self.body_motion(
                 &lp.common,
-                &game_side!(lp.common; self, self.side_game_side_fields(&lp.common, &lp.pl)),
+                &game_side!(lp; self, self.side_game_side_fields(&lp.common, &lp.pl)),
             ),
             step,
         ) {
@@ -546,7 +546,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 vel,
                 self.body_motion(
                     &lp.common,
-                    &game_side!(lp.common; self, self.side_game_side_fields(&lp.common, &lp.pl)),
+                    &game_side!(lp; self, self.side_game_side_fields(&lp.common, &lp.pl)),
                 ),
                 step,
             );
@@ -576,7 +576,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             vel,
             |_| {},
         );
-        let side = game_side!(lp.common; self, self.side_game_side_fields(&lp.common, &lp.pl));
+        let side = game_side!(lp; self, self.side_game_side_fields(&lp.common, &lp.pl));
         let alive = item.tick_settle(
             id,
             *pos,

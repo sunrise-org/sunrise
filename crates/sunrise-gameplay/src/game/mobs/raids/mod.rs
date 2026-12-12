@@ -493,21 +493,13 @@ impl crate::game::ServerGame<'_> {
             .common
             .lv
             .world
-            .chunks
-            .get(&(at[0] >> 4, at[2] >> 4))
-            .map(|c| {
-                self.common
-                    .res
-                    .biomes()
-                    .get(c.biome(at[0], at[1], at[2]))
-                    .name
-                    .clone()
-            })
+            .noise_biome(at[0], at[1], at[2])
+            .map(|id| self.common.res.biomes().get(id).name.as_str())
             .unwrap_or_default();
         attributes.value(
             key,
             &self.dimension_type(lp).id,
-            &biome,
+            biome,
             self.day_time(&lp.common.lv),
         )
     }
@@ -1638,7 +1630,7 @@ impl crate::game::ServerGame<'_> {
         to: [f64; 3],
     ) {
         let drops = self
-            .roll_table_at(lp, table, None, None, None)
+            .roll_table_at(lp, table, None, None, None, 0.0)
             .unwrap_or_default();
         let d = Vec3::new(to[0] - from[0], to[1] - from[1], to[2] - from[2]).normalize();
         for stack in drops {
@@ -1708,20 +1700,13 @@ impl crate::game::ServerGame<'_> {
                             .common
                             .lv
                             .world
-                            .chunks
-                            .get(&(at[0] >> 4, at[2] >> 4))
-                            .map(|c| {
-                                game.res
-                                    .biomes()
-                                    .get(c.biome(at[0], at[1], at[2]))
-                                    .name
-                                    .clone()
-                            })
+                            .noise_biome(at[0], at[1], at[2])
+                            .map(|id| game.res.biomes().get(id).name.as_str())
                             .unwrap_or_default();
                         attributes.value(
                             sunrise_sim::patrol::CAN_PILLAGER_PATROL_SPAWN,
                             here.id(),
-                            &biome,
+                            biome,
                             day_time,
                         )
                     };

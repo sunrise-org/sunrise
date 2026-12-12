@@ -137,9 +137,12 @@ pub struct Minecart {
     pub damage: f32,
     /// `Entity.noGravity` (`NoGravity` in its save).
     pub no_gravity: bool,
-    /// `Entity.ticksFrozen` (`TicksFrozen` in its save): powder snow builds
-    /// it up (`InsideBlockEffectType.FREEZE`), a cart never melts it.
+    /// `Entity.ticksFrozen` (`TicksFrozen` in its save): powder snow builds it up (`InsideBlockEffectType.FREEZE`), fire blocks and lava clear it (`CLEAR_FREEZE`); a cart never thaws on its own.
     pub ticks_frozen: i32,
+    /// `Entity::remainingFireTicks`, persisted as the signed-short `Fire` tag. Fire blocks and lava light a cart; water, powder snow and rain put it out; a cart runs no `Entity.baseTick`, so its fire never burns down or hurts it.
+    pub fire_ticks: i32,
+    /// `Entity::movementThisTick`: the moves `Entity::move` recorded since the cart's last `applyEffectsFromBlocks`, which sweeps them.
+    pub recorded_moves: Vec<sunrise_sim::entities::Movement>,
     pub items: Vec<Option<ItemStack>>,
     /// Furnace minecarts: fuel ticks and `MinecartFurnace.push`. Its y part
     /// stays between ticks (it sets the push's length), only saving drops it.
@@ -158,7 +161,7 @@ pub struct Minecart {
     pub loot: Option<sunrise_sim::save::PendingContainerLoot>,
     /// `Entity.firstTick`: not ticked yet (saved as `HasTicked`).
     pub first_tick: bool,
-    /// `Entity.isInWater` (`wasTouchingWater`): `AbstractMinecart.tick`
+    /// `Entity.isInWater` (`wasTouchingWater`): `AbstractMinecart::tick`
     /// updates it after the move (`updateFluidInteraction`), so the move
     /// goes by where the cart was a tick before, and a new cart's first
     /// move is a dry one.
@@ -302,7 +305,7 @@ pub fn pickup_instead_of_push(species: Species, is_passenger: bool, cart_is_vehi
     !cart_is_vehicle && !is_passenger && species != Species::IronGolem
 }
 
-/// `EntitySelector.pushableBy` asks `isPushable`: `Shulker` takes no push
+/// `EntitySelector::pushableBy` asks `isPushable`: `Shulker` takes no push
 /// (`Mob::pushable` leaves it out) but still counts, so a cart offers it
 /// `startRiding` like any other living entity.
 pub fn offered_pickup(pushable: bool, species: Species, alive: bool) -> bool {
@@ -438,6 +441,8 @@ impl Minecart {
             damage: 0.0,
             no_gravity: false,
             ticks_frozen: 0,
+            fire_ticks: 0,
+            recorded_moves: Vec::new(),
             items: vec![None; kind.slots()],
             fuel: 0,
             push: Vec3::ZERO,
@@ -470,6 +475,12 @@ impl Minecart {
             Vec3::new(p.x + w, p.y + HEIGHT, p.z + w),
         );
         sunrise_sim::pose::SizeAnswer::sized_box(self.size_answer, Self::DIMENSIONS, p, vanilla)
+    }
+    /// `Entity::applyEffectsFromBlocks`: resets unlit fire to 0 unless it grew during the pass.
+    pub fn settle_fire(&mut self, before: i32) {
+        if self.fire_ticks <= 0 && self.fire_ticks <= before {
+            self.fire_ticks = 0;
+        }
     }
 }
 /// `AbstractMinecartContainer.applyNaturalSlowdown`'s keep factor, in the
@@ -609,10 +620,9 @@ impl Minecart {
                 map.insert(JavaString::from(k), v);
             };
             put("FlippedRotation", Tag::Byte(i8::from(self.flipped)));
-            // AbstractMinecart saves firstTick as HasTicked. A cart never burns:
-            // Entity.move sets -getFireImmuneTicks(), 0 for all but players.
+            // `AbstractMinecart` saves `firstTick` as `HasTicked`; `Fire` is narrowing short.
             put("HasTicked", Tag::Byte(i8::from(self.first_tick)));
-            put("Fire", Tag::Short(0));
+            put("Fire", Tag::Short(self.fire_ticks as i16));
             // addAdditionalSaveData: the offset only off its default, the state only when set.
             if let Some(offset) = self.custom_offset
                 && f64::from(offset) != default_display_offset(self.kind)
@@ -722,6 +732,7 @@ impl Minecart {
         // Entity.load: OnGround and fall_distance, as saved.
         (c.ground.on_ground, c.fall_distance) = sunrise_sim::entity_nbt::ground_from_nbt(tag);
         c.ticks_frozen = crate::game::boats_common::saved_ticks_frozen(tag);
+        c.fire_ticks = sunrise_sim::entity_nbt::fire_ticks_from_nbt(tag);
         c.flipped = flag("FlippedRotation", false);
         c.first_tick = flag("HasTicked", false);
         if kind.slots() > 0 {
@@ -778,7 +789,7 @@ pub fn cart_is_destroyed(creative: bool, damage: f32, ignites_tnt: bool) -> bool
     creative || damage > 40.0 || ignites_tnt
 }
 
-/// `MinecartTNT.tick`'s collision detonation: a cart still moving at a tenth
+/// `MinecartTNT::tick`'s collision detonation: a cart still moving at a tenth
 /// of a block a tick or more when a block stops it blows up.
 pub fn tnt_ignites_by_collision(horizontal_collision: bool, speed_sqr: f64) -> bool {
     horizontal_collision && speed_sqr >= 0.009_999_999_776_482_582
@@ -874,6 +885,57 @@ mod tests {
         for kind in kinds {
             let expected = mod_api::__private::entity_types::vanilla_key(kind.id());
             assert_eq!(Some(cart_key(kind)), expected);
+        }
+    }
+}
+
+#[cfg(test)]
+pub(in crate::game) mod cart_fire_tests {
+    use super::*;
+
+    #[test]
+    fn a_cart_saves_the_fire_it_loaded() {
+        use sunrise_core::nbt::{Tag, parse_snbt};
+        let at = Vec3::new(7.5, 0.0, 7.5);
+        let cart =
+            |snbt: &str| Minecart::from_nbt(&parse_snbt(snbt).unwrap().0, CartKind::Tnt).unwrap();
+        // The #7488 summon: `Fire:32767s` reads back as it was given.
+        assert_eq!(cart("{Pos:[7.5d,0d,7.5d],Fire:32767s}").0.fire_ticks, 32767);
+        // `getShortOr`'s default, a negative cooldown, and its short narrowing.
+        assert_eq!(cart("{Pos:[7.5d,0d,7.5d]}").0.fire_ticks, 0);
+        assert_eq!(cart("{Pos:[7.5d,0d,7.5d],Fire:-20s}").0.fire_ticks, -20);
+        assert_eq!(cart("{Pos:[7.5d,0d,7.5d],Fire:40000}").0.fire_ticks, -25536);
+        // `(short) remainingFireTicks` on the way out, and a reload keeps it.
+        for (ticks, saved) in [(32767, 32767), (0, 0), (-20, -20), (40_000, -25_536)] {
+            let mut minecart = cart("{Pos:[7.5d,0d,7.5d]}").0;
+            minecart.fire_ticks = ticks;
+            let tag = minecart.to_nbt((at, Vec3::ZERO), [0; 4], None, &Default::default());
+            assert_eq!(tag.get("Fire"), Some(&Tag::Short(saved)), "saved {ticks}");
+            assert_eq!(
+                Minecart::from_nbt(&tag, CartKind::Tnt)
+                    .unwrap()
+                    .0
+                    .fire_ticks,
+                i32::from(saved)
+            );
+        }
+    }
+
+    #[test]
+    fn a_block_effects_pass_settles_a_non_positive_fire() {
+        for (before, current, after) in [
+            (-1, -1, 0),
+            (-20, -20, 0),
+            (-5, -4, -4),
+            (0, 0, 0),
+            (1, 1, 1),
+            (32767, 32767, 32767),
+            (32767, 0, 0),
+        ] {
+            let mut cart = Minecart::new(CartKind::Tnt, Vec3::new(7.5, 0.0, 7.5));
+            cart.fire_ticks = current;
+            cart.settle_fire(before);
+            assert_eq!(cart.fire_ticks, after, "fire {before} -> {current}");
         }
     }
 }

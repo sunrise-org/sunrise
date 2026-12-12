@@ -350,6 +350,7 @@ impl ClientGame<'_> {
         } else if let Some((wood, chest)) =
             sunrise_gameplay_common::game::boats_common::any_boat_wood(kind)
         {
+            let yaw = if yaw.is_finite() { yaw } else { 0.0 };
             let mut b =
                 sunrise_gameplay_common::game::boats_common::Boat::new(Arc::from(wood), at, yaw);
             if chest {
@@ -416,7 +417,7 @@ impl ClientGame<'_> {
                 uuid,
                 kind_key,
                 at,
-                [yaw, pitch],
+                frame.entity_rotation(),
                 aabb_of(frame.bounds()),
             );
             lp.common.lv.bodies.item_frames.insert(key, frame);
@@ -474,7 +475,7 @@ impl ClientGame<'_> {
                 uuid,
                 vt::PAINTING,
                 at,
-                [yaw, pitch],
+                [f32::from(facing) * 90.0, pitch],
                 aabb_of(painting.bounds()),
             );
             lp.common.lv.bodies.paintings.insert(key, painting);
@@ -482,6 +483,26 @@ impl ClientGame<'_> {
             return false;
         }
         true
+    }
+
+    /// Writes `HangingEntity.setDirection` (and `ItemFrame`'s pitch) into the tracked entity pose.
+    fn face_hanging(&mut self, id: i32, yaw: f32, pitch: Option<f32>) {
+        let Some(key) = self.object_key(id as u32) else {
+            return;
+        };
+        let Some((_, _, current)) = self.object_pose(key) else {
+            return;
+        };
+        let mut edit = self.client.replica_store.edit();
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_rotation(yaw, pitch.unwrap_or(current));
+        }
+        if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+            pose.old_yaw = yaw;
+            if let Some(pitch) = pitch {
+                pose.old_pitch = pitch;
+            }
+        }
     }
 
     /// A `painting_variant` by its network id, preferring the synced registry entry over local resources.
@@ -534,12 +555,14 @@ impl ClientGame<'_> {
                 let Some(f) = lp.common.lv.bodies.item_frames.get_mut(key) else {
                     continue;
                 };
+                let mut faced = None;
                 match value {
                     Value::Byte(flags) if *index == EntityC::DATA_SHARED_FLAGS_ID.index() => {
                         f.invisible = (*flags as u8 & 0x20) != 0;
                     }
                     Value::Id(d) if *index == HangingEntityC::DATA_DIRECTION.index() => {
                         f.facing = direction_id(*d);
+                        faced = Some(f.entity_rotation());
                     }
                     Value::Int(r) if *index == ItemFrameC::DATA_ROTATION.index() => {
                         f.rotation = r.rem_euclid(8) as i8;
@@ -549,12 +572,17 @@ impl ClientGame<'_> {
                 if let Some(item) = item {
                     f.item = item;
                 }
+                // `HangingEntity.onSyncedDataUpdated` runs `setDirection` again.
+                if let Some([yaw, pitch]) = faced {
+                    self.face_hanging(id, yaw, Some(pitch));
+                }
             } else if let Some(p) = lp.common.lv.bodies.paintings.get_mut(key) {
                 match value {
                     // HangingEntity.DATA_DIRECTION, kept as the painting's 2D value.
                     Value::Id(direction) if *index == HangingEntityC::DATA_DIRECTION.index() => {
                         if let Some(facing) = painting_facing(*direction) {
                             p.facing = facing;
+                            self.face_hanging(id, f32::from(facing) * 90.0, None);
                         }
                     }
                     // Painting.DATA_PAINTING_VARIANT_ID: the packet decoder resolved the holder.
@@ -829,8 +857,11 @@ impl ClientGame<'_> {
             let Some((from, yaw)) = self.begin_object_tick(key) else {
                 continue;
             };
-            // `LinearInterpolationHandler.interpolate`: the rotation moves a step toward the server's with the position.
-            self.turn_object(key, turn(id, yaw));
+            // `LinearInterpolationHandler.interpolate` retains the last valid yaw when non-finite.
+            let next_yaw = turn(id, yaw);
+            if next_yaw.is_finite() {
+                self.turn_object(key, next_yaw);
+            }
             let to = step(id, from);
             self.move_object(key, to);
             if from != to {

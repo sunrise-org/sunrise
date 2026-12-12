@@ -74,6 +74,12 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for SurvivalReadLevel<'_, 'g, G
     ) -> Result<mod_api::AttachmentBatch, mod_api::PartStateError> {
         LevelHost::block_entity_part_snapshot(&self.read, entity, namespace, name)
     }
+    fn block_entity_part_holder(
+        &self,
+        entity: mod_api::BlockEntityRef,
+    ) -> Result<mod_api::Holder, mod_api::PartStateError> {
+        LevelHost::block_entity_part_holder(&self.read, entity)
+    }
     fn block_entity_data(&self, entity: mod_api::BlockEntityRef) -> Option<mod_api::Compound> {
         LevelHost::block_entity_data(&self.read, entity)
     }
@@ -134,6 +140,9 @@ impl<'g, G: crate::game::SideGame<'g>> LevelHost for SurvivalReadLevel<'_, 'g, G
     }
     fn dimension(&self) -> Option<mod_api::DimensionKey> {
         LevelHost::dimension(&self.read)
+    }
+    fn game_time(&self) -> Option<i64> {
+        LevelHost::game_time(&self.read)
     }
     fn enabled_features(&self) -> mod_api::FeatureFlags {
         LevelHost::enabled_features(&self.read)

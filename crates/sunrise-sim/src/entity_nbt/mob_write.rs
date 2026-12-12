@@ -632,6 +632,18 @@ pub fn write_mob(
     ] {
         map.remove(&sunrise_core::nbt::JavaString::from(key));
     }
+    // A kind's own old keys, which its 26.3 save writes under another name or not at all.
+    let renamed = match m.species() {
+        S::Vex => Some("LifeTicks"),
+        S::Phantom => Some("Size"),
+        S::Pig | S::Strider => Some("Saddle"),
+        S::Frog => Some("Variant"),
+        species if persistent_anger(species) || species == S::Bee => Some("AngerTime"),
+        _ => None,
+    };
+    if let Some(key) = renamed {
+        map.remove(&key.into());
+    }
     // `Mannequin.addAdditionalSaveData`: the profile whose skin it wears, whether it
     // is `immovable`, and its description (the default is not written; none is `hide_description`).
     if m.species() == crate::mobs::Species::Mannequin {

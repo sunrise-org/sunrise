@@ -613,6 +613,8 @@ impl crate::game::ServerGame<'_> {
         let wanted = gate.delta();
         // A listener's decision that is not the request (#2414, ruling 5): the driver is put back whatever the distance.
         let overridden = gate.overridden();
+        // A cancelled move skips `vehicle.move`, so it records nothing and rolls nothing back.
+        let skipped = gate.skipped();
         let resolved = sunrise_sim::move_gate::scene_resolve(
             &mut gate, &mut scene, bounds, wanted, step, on_ground,
         )
@@ -646,6 +648,14 @@ impl crate::game::ServerGame<'_> {
         // An overridden decision is put back from wherever the vehicle starts: the free-old-box exemption is the distance test's.
         if overridden || (free_before && (wrongly || !free_after)) {
             log::warn!("vehicle {id} moved wrongly");
+            if boat
+                && !skipped
+                && let Some(b) = lp.common.lv.bodies.boats.get_mut(root_key)
+            {
+                // Recorded by `vehicle.move` unless blocked, then `removeLatestMovementRecording`.
+                b.record_move(old, wanted, resolved);
+                b.remove_latest_move();
+            }
             back(self.server.lan.as_mut().unwrap(), old, yaw);
             return;
         }
@@ -684,6 +694,10 @@ impl crate::game::ServerGame<'_> {
         if !boat {
             self.client_moved_mount(lp, id, old, target, p);
             return;
+        }
+        if let Some(b) = lp.common.lv.bodies.boats.get_mut(root_key) {
+            // `vehicle.move` records the accepted move for the boat's next pass.
+            b.record_move(old, wanted, resolved);
         }
         self.server_boat_after_client_move(lp, root_key, old, yaw, resolved.y);
         self.server_position_riders(lp, root);

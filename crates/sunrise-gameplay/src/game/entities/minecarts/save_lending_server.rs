@@ -45,8 +45,8 @@ impl crate::game::ServerGame<'_> {
             0.0
         };
         let at = [position.x, position.y, position.z];
-        // Publish the tick state and random draw before dismount hooks; the attachment lifetime moves to the replacement.
-        if lp.common.lv.persist.removals.contains(&target) {
+        // Publish the tick state and random draw before dismount hooks; a hurt-broken cart (`MinecartTNT.tick` still explodes it) keeps its removed row, which takes them too, and the attachment lifetime moves to the replacement.
+        if !self.hurt_broke(id) && lp.common.lv.persist.removals.contains(&target) {
             return true;
         }
         if let Some(resident) = lp.common.lv.bodies.carts.get_mut(key) {
