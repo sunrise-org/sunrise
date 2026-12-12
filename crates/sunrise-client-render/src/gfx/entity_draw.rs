@@ -305,7 +305,7 @@ impl Renderer {
         let mut custom = false;
         for (kind, range) in entity_batch::item_runs(&hand[..quads as usize * 4], true) {
             use entity_batch::ItemKind;
-            if custom {
+            if custom && !matches!(kind, ItemKind::Custom(_)) {
                 pass.set_bind_group(0, &self.hand_group, &[]);
             }
             custom = false;

@@ -1647,3 +1647,194 @@ fn special_model_extract_argument_receives_context_and_optional_holder() {
     assert_eq!(recorded[2].0, ItemDisplayContext::Gui);
     assert_eq!(recorded[2].1, None);
 }
+
+#[test]
+fn nested_submit_stack_uses_root_display_for_gui_render_type_check() {
+    use mod_api::{
+        RenderTypeError, RenderTypeRef, SpecialModelRenderType, SpecialModelSubmitOptions,
+    };
+    use std::sync::Mutex;
+
+    struct Outer(ItemDisplayContext);
+    impl SpecialModelRenderer for Outer {
+        type Argument = ();
+        fn extract_argument(
+            &self,
+            _: &dyn ClientHost,
+            _: &SpecialModelStack<'_>,
+            _: &SpecialModelContext,
+        ) {
+        }
+        fn submit(
+            &self,
+            _: &(),
+            _: &SpecialModelContext,
+            collector: &mut SpecialModelCollector<'_>,
+        ) -> Result<(), String> {
+            collector.submit_stack(&ItemStack::new(item_key(1), 1).unwrap(), self.0)
+        }
+    }
+
+    struct Inner(SpecialModelGeometry, RenderTypeRef);
+    impl SpecialModelRenderer for Inner {
+        type Argument = ();
+        fn extract_argument(
+            &self,
+            _: &dyn ClientHost,
+            _: &SpecialModelStack<'_>,
+            _: &SpecialModelContext,
+        ) {
+        }
+        fn submit(
+            &self,
+            _: &(),
+            _: &SpecialModelContext,
+            collector: &mut SpecialModelCollector<'_>,
+        ) -> Result<(), String> {
+            collector.submit_model(
+                &self.0,
+                SpecialModelTints::Untinted,
+                SpecialModelSubmitOptions::default()
+                    .with_render_type(SpecialModelRenderType::Custom(self.1)),
+            )
+        }
+    }
+
+    struct GuiRecordingEnv {
+        host: FakeHost,
+        seen_gui: Mutex<Vec<bool>>,
+    }
+    impl ItemEnv for GuiRecordingEnv {}
+    impl ItemDrawEnv for GuiRecordingEnv {
+        fn special_model_input(
+            &self,
+            stack: &StackView,
+            context: &Context<'_>,
+        ) -> Option<SpecialModelInput<'_>> {
+            let key = if stack.item == "spt:outer_ground" || stack.item == "spt:outer_gui" {
+                item_key(0)
+            } else {
+                item_key(1)
+            };
+            let display = ItemDisplayContext::ALL
+                .into_iter()
+                .find(|value| value.name() == context.display.name())?;
+            Some(SpecialModelInput {
+                host: &self.host,
+                item: key,
+                count: NonZeroU32::new(stack.count.try_into().ok()?)?,
+                context: SpecialModelContext::new(display, None, 0.25, None),
+            })
+        }
+
+        fn special_model_stack(
+            &self,
+            stack: &ItemStack,
+            display: ItemDisplayContext,
+        ) -> Option<(StackView, DisplayContext)> {
+            let display = DisplayContext::ALL
+                .into_iter()
+                .find(|value| value.name() == display.name())?;
+            (stack.item() == item_key(1)).then(|| (self::stack("spt:inner", 1), display))
+        }
+
+        fn render_type(
+            &self,
+            _: RenderTypeRef,
+            gui: bool,
+        ) -> Result<
+            sunrise_client_render::mod_pipelines::ResolvedRenderType<'static>,
+            RenderTypeError,
+        > {
+            self.seen_gui.lock().unwrap().push(gui);
+            Err(RenderTypeError::Invalid)
+        }
+    }
+
+    let handle = mod_api::__private::built::render_type_ref(1, 0);
+    let root = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "assets/spt/items/outer_ground.json",
+        r#"{"model":{"type":"minecraft:special","base":"spt:item/base","model":{"type":"spt:outer_ground"}}}"#,
+    );
+    write(
+        root.path(),
+        "assets/spt/items/outer_gui.json",
+        r#"{"model":{"type":"minecraft:special","base":"spt:item/base","model":{"type":"spt:outer_gui"}}}"#,
+    );
+    write(
+        root.path(),
+        "assets/spt/items/inner.json",
+        r#"{"model":{"type":"minecraft:special","base":"spt:item/base","model":{"type":"spt:inner"}}}"#,
+    );
+    write(
+        root.path(),
+        "assets/spt/models/item/base.json",
+        r##"{"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#t"}}}],"textures":{"t":"spt:item/glass"}}"##,
+    );
+    let factories = BTreeMap::from([
+        (
+            mod_api::Identifier::parse("spt:outer_ground").unwrap(),
+            OwnedSpecialModelFactory::new(
+                "spt",
+                SpecialModelFactory::new(|_| Ok(()), |(), _| Ok(Outer(ItemDisplayContext::Ground))),
+            ),
+        ),
+        (
+            mod_api::Identifier::parse("spt:outer_gui").unwrap(),
+            OwnedSpecialModelFactory::new(
+                "spt",
+                SpecialModelFactory::new(|_| Ok(()), |(), _| Ok(Outer(ItemDisplayContext::Gui))),
+            ),
+        ),
+        (
+            mod_api::Identifier::parse("spt:inner").unwrap(),
+            OwnedSpecialModelFactory::new(
+                "spt",
+                SpecialModelFactory::new(
+                    |_| Ok(()),
+                    move |(), bake| {
+                        let quad = SpecialModelQuad::new(
+                            [
+                                [0.0, 0.0, 0.0],
+                                [0.0, 1.0, 0.0],
+                                [1.0, 1.0, 0.0],
+                                [1.0, 0.0, 0.0],
+                            ],
+                            [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]],
+                            "spt:item/glass",
+                        );
+                        Ok(Inner(bake.bake_geometry(&[quad])?, handle))
+                    },
+                ),
+            ),
+        ),
+    ]);
+    let renderer = renderer(root.path(), 2, 2, &factories);
+    let env = GuiRecordingEnv {
+        host: FakeHost::new(),
+        seen_gui: Mutex::new(Vec::new()),
+    };
+
+    // GUI root nesting a Ground child must still report gui = true.
+    let _ = renderer.resolve(
+        &stack("spt:outer_ground", 1),
+        DisplayContext::Gui,
+        None,
+        None,
+        0,
+        &env,
+    );
+    // Ground root nesting a Gui child must report gui = false.
+    let _ = renderer.resolve(
+        &stack("spt:outer_gui", 1),
+        DisplayContext::Ground,
+        None,
+        None,
+        0,
+        &env,
+    );
+
+    assert_eq!(*env.seen_gui.lock().unwrap(), vec![true, false]);
+}
