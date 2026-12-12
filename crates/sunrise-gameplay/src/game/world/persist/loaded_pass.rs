@@ -193,6 +193,14 @@ impl crate::game::ServerGame<'_> {
                         stale_dropped += 1;
                         return entity_io::RootLoad::Dropped;
                     }
+                    // A legacy portal tree stays put while the legacy file still lists its landing, or a reopen could land it twice.
+                    if game
+                        .server
+                        .portals
+                        .holds_legacy_root(lp.common.lv.dim(), &tag)
+                    {
+                        return entity_io::RootLoad::Opaque(tag);
+                    }
                     let Some(tree) = game.stage_entity_tree(tag) else {
                         return entity_io::RootLoad::Dropped;
                     };

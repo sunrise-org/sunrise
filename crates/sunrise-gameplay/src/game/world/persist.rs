@@ -129,6 +129,8 @@ pub(in crate::game::server_side) fn write_static_entity_fields(tag: &mut Tag) {
 #[derive(Clone, Copy)]
 pub enum EntitySnapshot {
     Save,
+    /// One chunk's record written beside a legacy portal landing, as it stands: a mob seated on a player stays seated and out of it.
+    Landing,
     Unload,
     Structure,
 }
@@ -2340,14 +2342,16 @@ impl crate::game::ServerGame<'_> {
         self.snapshot_entity_chunks(lp, keys, purpose).0
     }
 
-    /// The entity NBT in `keys` plus the unknown records kept for them; a mob seated on a player gets off first.
+    /// The entity NBT in `keys` plus the unknown records kept for them; a mob seated on a player gets off first, except beside a legacy landing.
     pub fn snapshot_entity_chunks(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         keys: &HashSet<ChunkKey>,
         purpose: EntitySnapshot,
     ) -> (Vec<(ChunkKey, Vec<Tag>)>, HashSet<ChunkKey>) {
-        self.eject_player_riders(lp, None);
+        if !matches!(purpose, EntitySnapshot::Landing) {
+            self.eject_player_riders(lp, None);
+        }
         let structure = matches!(purpose, EntitySnapshot::Structure);
         // LOOKUP: a native discard takes effect before the physical removal sweep.
         let removed: FxHashSet<u32> = lp

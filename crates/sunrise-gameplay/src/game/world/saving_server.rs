@@ -157,8 +157,8 @@ impl ServerGame<'_> {
         self.save_raids(lp);
         if wait {
             lp.lv.save.0.flush()?;
-            self.retry_legacy_portal_file();
         }
+        self.retry_legacy_portal_file();
         if mod_api::__private::listened(mod_api::HookId::LevelSave) {
             self.native_level_save(lp, lp.common.lv.dim().id());
         }
