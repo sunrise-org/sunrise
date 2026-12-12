@@ -34,6 +34,7 @@ use std::sync::Arc;
 
 mod bindings;
 mod build;
+mod items;
 mod oit;
 mod pack;
 mod prepare;
@@ -187,6 +188,7 @@ type DrawVariants = HashMap<VariantKey, Result<Compiled, PipelineDrawError>>;
 
 /// The pipelines and the buffer that draw a [`Batch`].
 pub struct ModPipelines {
+    items: std::sync::OnceLock<std::sync::Mutex<items::Items>>,
     color_format: wgpu::TextureFormat,
     linear_light: bool,
     /// Shared nearest/default sampler for `Sampler0`.
@@ -283,6 +285,7 @@ impl ModPipelines {
         };
         let vanilla = buffer("Mod pipeline vanilla uniforms");
         Self {
+            items: Default::default(),
             color_format,
             linear_light,
             sampler,

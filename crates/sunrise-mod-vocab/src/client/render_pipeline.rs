@@ -2103,7 +2103,7 @@ pub const MAX_PUSH_CONSTANT_SIZE: u32 = 128;
 /// Built-in vanilla set-0 uniform block, texel buffer, and sampler names declared in vanilla
 /// 26.3's `net.minecraft.client.renderer.BindGroupLayouts` (including `Coeff0`..`Coeff1` for
 /// `LevelRenderer.OIT_TRANSMITTANCE_TARGET_COUNT = OIT_COEFFICIENT_COUNT / 4 = 2`).
-/// Mod-declared set-1 bindings may not reuse any of these names.
+/// Set 1 may use Sampler0..2 for image samplers unless a pipeline sprite owns Sampler0.
 pub const VANILLA_BIND_GROUP_LAYOUT_NAMES: &[&str] = &[
     "DynamicTransforms",
     "Projection",
@@ -2451,7 +2451,10 @@ impl BindGroupLayout {
             if !is_valid_glsl_identifier(&entry.name) {
                 return Err(BindGroupLayoutError::InvalidName(entry.name.clone()));
             }
-            if VANILLA_BIND_GROUP_LAYOUT_NAMES.contains(&entry.name.as_str())
+            let image = matches!(entry.kind, BindingKind::CombinedImageSampler { .. })
+                && (matches!(entry.name.as_str(), "Sampler1" | "Sampler2")
+                    || (!textured && entry.name == "Sampler0"));
+            if (!image && VANILLA_BIND_GROUP_LAYOUT_NAMES.contains(&entry.name.as_str()))
                 || (textured && entry.name == "SpriteRect")
             {
                 return Err(BindGroupLayoutError::ReservedName(entry.name.clone()));
@@ -4431,14 +4434,22 @@ pub struct RenderSetup {
     owner: String,
     /// Unique namespaced identifier for this render type (for example `mymod:glowing_cutout`).
     pub id: Identifier,
-    /// Registered mod or built-in vanilla [`RenderPipeline`] identifier.
+    /// Registered mod or built-in vanilla [`RenderPipeline`] identifier. World items and
+    /// hands draw mod pipelines in place with PositionTexColor quads, one colour target
+    /// and a depth state. GUI items, shader-pack passes and translucent items under
+    /// Improved Transparency refuse mod pipelines with [`RenderTypeError::Invalid`].
+    /// A built-in pipeline keeps the engine item shader.
     pub pipeline: Identifier,
-    /// Named texture bindings (`RenderSetup.textures`), e.g. `"Sampler0"`.
+    /// Named textures for the mod pipeline's set-1 image samplers, with their own
+    /// filtering and addressing. Item draws require every sampler exactly once and
+    /// reject unknown names, missing textures, world depth and non-texture inputs.
+    /// Use the engine toggles for `Sampler1` and `Sampler2`.
     pub textures: Vec<RenderTypeTexture>,
     /// Bind the engine lightmap texture to `Sampler2` (`RenderSetup.useLightmap`). Item quads
     /// of a render type without it are not lit by the lightmap at all.
     pub use_lightmap: bool,
     /// Bind the hurt/white-flash overlay texture to `Sampler1` (`RenderSetup.useOverlay`).
+    /// An item mod pipeline must declare that sampler exactly when this is enabled.
     pub use_overlay: bool,
     /// Whether geometry drawn with this render type participates in mining-crack crumbling
     /// (`RenderSetup.affectsCrumbling`).

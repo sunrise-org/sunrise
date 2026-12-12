@@ -408,3 +408,140 @@
         assert_eq!(scrolled.w_axis.x, 0.0);
         assert_eq!(scrolled.w_axis.y, f32::from_bits(0x3f2aaaab));
     }
+
+    #[test]
+    fn item_bindings_follow_sampler_names_and_reject_incompatible_passes() {
+        use mod_api::{
+            BindGroupLayout, BindingValue, Sampler, SamplerAddress, SamplerFilter, TextureSource,
+        };
+        let sampler = Sampler::new(SamplerFilter::Linear, SamplerAddress::ClampToEdge);
+        let pipe = RenderPipeline::new(
+            id("example:glow"),
+            id("example:core/tri"),
+            PipelineBlend::Translucent,
+            WorldDepth::Tested,
+        )
+        .sampler("Sampler2", sampler)
+        .sampler("Detail", sampler)
+        .sampler("Sampler1", sampler)
+        .sampler("Sampler0", sampler);
+        let set = Pipelines::build(&[pipe], 1, |file| match file {
+            "assets/example/shaders/core/tri.vsh" => Ok(Some(VSH.to_owned())),
+            "assets/example/shaders/core/tri.fsh" => Ok(Some(
+                "#version 330
+uniform sampler2D Sampler0;
+uniform sampler2D Sampler1;
+uniform sampler2D Sampler2;
+uniform sampler2D Detail;
+in vec2 texCoord0;
+in vec4 vertexColor;
+out vec4 fragColor;
+void main() {
+    fragColor = vertexColor * texture(Sampler0, texCoord0) * texture(Sampler1, texCoord0)
+        * texture(Sampler2, texCoord0) * texture(Detail, texCoord0);
+}"
+                .into(),
+            )),
+            other => Ok(stub_asset(other)),
+        })
+        .unwrap();
+        let built = set.built()[0].as_deref().unwrap();
+        let setup = RenderSetup::new(id("example:draw"), id("example:glow"))
+            .with_texture(
+                "Sampler0",
+                RenderTypeTextureSource::AtlasSprite(id("example:stone")),
+                SamplerFilter::Nearest,
+                SamplerAddress::Repeat,
+            )
+            .with_texture(
+                "Detail",
+                RenderTypeTextureSource::StandaloneTexture(id("example:detail")),
+                SamplerFilter::Linear,
+                SamplerAddress::ClampToEdge,
+            )
+            .use_lightmap(true)
+            .use_overlay(true)
+            .sort_on_upload(true);
+        built
+            .item_bindings(&setup, false, false, false, |bindings, overlay| {
+                assert!(overlay);
+                assert!(matches!(bindings.entries.as_slice(), [
+                ("Sampler2", BindingValue::Texture(TextureSource::Lightmap)),
+                ("Detail", BindingValue::Texture(TextureSource::StandaloneTexture(detail))),
+                ("Sampler0", BindingValue::Texture(TextureSource::AtlasSprite(stone))),
+            ] if **detail == id("example:detail") && **stone == id("example:stone")));
+                Ok(())
+            })
+            .unwrap();
+        let invalid = Err(RenderTypeError::Invalid);
+        let check = |b: &Built, s: &RenderSetup, gui, oit, pack| {
+            b.item_bindings(s, gui, oit, pack, |_, _| Ok(()))
+        };
+        assert_eq!(check(built, &setup, true, false, false), invalid);
+        assert_eq!(check(built, &setup, false, true, false), invalid);
+        assert_eq!(check(built, &setup, false, false, true), invalid);
+        assert_eq!(
+            check(
+                built,
+                &setup.clone().force_solid_model_phase(true),
+                false,
+                true,
+                false
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            built.item_bindings(&setup, false, false, false, |_, _| Err(
+                mod_api::PipelineDrawError::InvalidBinding
+            )),
+            invalid
+        );
+        let refuse =
+            |b: &Built, s: &RenderSetup| assert_eq!(check(b, s, false, false, false), invalid);
+        refuse(built, &setup.clone().use_lightmap(false));
+        refuse(built, &setup.clone().use_overlay(false));
+        let mut bad = setup.clone();
+        bad.textures[0].name = "Unknown".into();
+        refuse(built, &bad);
+        bad.textures.pop();
+        refuse(built, &bad);
+        let mut depth = setup.clone();
+        depth.textures[0].source = RenderTypeTextureSource::WorldDepth;
+        refuse(built, &depth);
+        let mut bad = built.clone();
+        bad.bind_group_layout = BindGroupLayout::builder()
+            .sampler("Sampler2", sampler)
+            .uniform_buffer("Detail", 16)
+            .sampler("Sampler1", sampler)
+            .sampler("Sampler0", sampler)
+            .build()
+            .unwrap();
+        refuse(&bad, &setup);
+        let mut bad = built.clone();
+        bad.push_constant_size = 16;
+        refuse(&bad, &setup);
+        let mut bad = built.clone();
+        bad.uses_default_vertex_format = false;
+        refuse(&bad, &setup);
+        let mut bad = built.clone();
+        bad.state.topology = PrimitiveTopology::Triangles;
+        refuse(&bad, &setup);
+        let mut bad = built.clone();
+        bad.state.depth_stencil = None;
+        refuse(&bad, &setup);
+        let mut bad = built.clone();
+        bad.color_targets.push(Some(ColorTargetState::DEFAULT));
+        refuse(&bad, &setup);
+        bad.color_targets = vec![None];
+        refuse(&bad, &setup);
+        let mut plain = built.clone();
+        plain.bind_group_layout = BindGroupLayout::default();
+        let plain_setup = RenderSetup::new(id("example:plain"), id("example:glow"));
+        plain
+            .item_bindings(&plain_setup, false, false, false, |bindings, overlay| {
+                assert!(!overlay);
+                assert!(bindings.entries.is_empty());
+                Ok(())
+            })
+            .unwrap();
+    }

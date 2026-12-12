@@ -69,16 +69,64 @@ impl item_render::ItemDrawEnv for Env<'_, '_> {
     fn render_type(
         &self,
         handle: mod_api::RenderTypeRef,
+        gui: bool,
     ) -> Result<
         sunrise_client_render::mod_pipelines::ResolvedRenderType<'static>,
         mod_api::RenderTypeError,
     > {
-        self.game
-            .client
-            .client_pack
-            .render
-            .mod_pipelines
-            .render_type_slot(handle)
+        use sunrise_client_render::mod_pipelines::ResolvedRenderType;
+        let pipelines = &self.game.client.client_pack.render.mod_pipelines;
+        let resolved = pipelines.render_type_slot(handle)?;
+        if let ResolvedRenderType::Custom {
+            setup,
+            slot: render_type,
+            mod_pipeline_slot: Some(slot),
+        } = resolved
+        {
+            let gpu = self
+                .game
+                .mod_gpu()
+                .ok_or(mod_api::RenderTypeError::Invalid)?;
+            let pipeline = pipelines.built()[slot as usize]
+                .as_ref()
+                .ok_or(mod_api::RenderTypeError::Invalid)?;
+            let bindings = pipeline.item_bindings(
+                setup,
+                gui,
+                self.game.client.settings.improved_transparency && gpu.supports_oit(),
+                self.game.shader_pack_active(),
+                |bindings, overlay| {
+                    self.game.resolve_bindings_against(
+                        &pipeline.bind_group_layout,
+                        0,
+                        pipelines.writes_depth(slot),
+                        overlay,
+                        bindings,
+                        None,
+                        &[],
+                        "",
+                        &[],
+                        false,
+                        &mut |_| unreachable!("item uniforms refused"),
+                        &mut |_| unreachable!("item texel buffers refused"),
+                    )
+                },
+            )?;
+            self.game
+                .client
+                .renderer
+                .0
+                .as_ref()
+                .ok_or(mod_api::RenderTypeError::Invalid)?
+                .resolve_item_pipeline(
+                    pipelines.generation(),
+                    render_type,
+                    slot,
+                    setup,
+                    bindings.as_ref(),
+                )?;
+        }
+        Ok(resolved)
     }
 
     fn special_model_stack(

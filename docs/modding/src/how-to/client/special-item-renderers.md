@@ -156,8 +156,14 @@ the same `SpecialModelContext`. The game does not cache the renderer's draw outp
   an `OutlineProperty::IsOutline` layer only into its outline, never as colour. It outlines an
   `OutlineProperty::AffectsOutline` layer when the setup binds the named outline texture
   (`Sampler0` unless named) to an atlas sprite, and an `OutlineProperty::None` layer (the
-  `RenderSetup::new` default) not at all. The setup's other texture bindings and its `pipeline`
-  are not used by item draws yet: the quads sample the item atlas with the item shaders.
+  `RenderSetup::new` default) not at all. Built-in pipelines keep the item shaders.
+- For a mod pipeline on a dropped, framed, displayed or held item, use `PositionTexColor`
+  quads, one colour target and a depth state. Bind each set-1 sampler by name with
+  `with_texture`. Use `use_overlay(true)` for `Sampler1` and `use_lightmap(true)` for
+  `Sampler2`. The pipeline draws in the item's normal order, including translucent sorting.
+  Submission returns `RenderTypeError::Invalid` for incompatible layouts, missing textures,
+  world depth, per-draw uniforms, GUI slots, active shader packs and translucent layers
+  under Improved Transparency.
 - `with_pose(transform, |child| ...)` lends a collector at a child pose. The transform is a
   row-major 3×4 affine; the current pose multiplies it on the left, and the composed pose must
   be finite. Model space is in blocks from the model's corner (element coordinates divided by

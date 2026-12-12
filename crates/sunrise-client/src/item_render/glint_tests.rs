@@ -2799,6 +2799,43 @@ fn a_render_type_without_a_lightmap_draws_its_quads_unlit() {
     );
 }
 
+#[test]
+fn mod_item_layers_keep_the_render_type_slot_on_world_quads() {
+    use sunrise_client_render::mod_pipelines::ResolvedRenderType;
+    let (renderer, sprites) = render_setup_fixture("render-setup-pipeline");
+    let mut state = state("item/book", FoilType::None, DisplayContext::Ground);
+    let plain = state.layers[0].clone();
+    let mut layer = custom_layer(&plain, Some(render_setup()), 1.);
+    let Some(ResolvedRenderType::Custom {
+        slot,
+        mod_pipeline_slot,
+        ..
+    }) = &mut layer.render_type
+    else {
+        unreachable!()
+    };
+    *slot = 37;
+    *mod_pipeline_slot = Some(4);
+    state.layers = vec![plain.clone(), layer, plain];
+    let mut vertices = Vec::new();
+    let mut sink = WorldSink {
+        out: &mut vertices,
+        light: 0,
+        lights: None,
+        glint: None,
+        tier: 0,
+    };
+    state.submit(&renderer, &sprites, &NoHost, Mat4::IDENTITY, &mut sink);
+    assert_eq!(vertices.len(), 12);
+    assert_eq!(
+        vertices.iter().map(|v| v.layer).collect::<Vec<_>>(),
+        [[0; 4], [1 << 26; 4], [0; 4]].concat()
+    );
+    for v in &vertices[4..8] {
+        assert_eq!(v.glint_uv.map(f32::to_bits), [37, 0]);
+    }
+}
+
 /// A glowing item's outline follows `RenderType.isOutline` and `RenderType.outline()` (#5786):
 /// a `NONE` layer, an `AFFECTS_OUTLINE` layer without its named texture bound, and one masked by
 /// a texture that is not the atlas add nothing; an `IS_OUTLINE` layer is drawn only into the

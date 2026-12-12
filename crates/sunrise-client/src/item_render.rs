@@ -112,6 +112,8 @@ pub struct ItemQuad {
     /// 8, `ENTITY_GLINT_TEXTURING` 0.5, `ARMOR_ENTITY_GLINT_TEXTURING` 0.16), which replaces
     /// [`Self::entity_glint`]'s choice for its glint-only pass.
     pub glint_scale: Option<f32>,
+    /// Registered render type of this world colour quad, including its named bindings.
+    pub pipeline_type: Option<u32>,
 }
 /// The world vertex light of a quad whose render type binds no lightmap
 /// ([`ItemQuad::no_lightmap`]): `light.z = 2`, which `entity.wgsl`'s `entity_vertex` reads as
@@ -282,6 +284,7 @@ pub trait ItemDrawEnv: ItemEnv {
     fn render_type(
         &self,
         _handle: mod_api::RenderTypeRef,
+        _gui: bool,
     ) -> Result<
         sunrise_client_render::mod_pipelines::ResolvedRenderType<'static>,
         mod_api::RenderTypeError,
@@ -1364,6 +1367,14 @@ fn submit_quads_with(
             explicit_alpha_cutoff,
             no_lightmap,
             glint_scale,
+            pipeline_type: match layer.render_type {
+                Some(sunrise_client_render::mod_pipelines::ResolvedRenderType::Custom {
+                    slot,
+                    mod_pipeline_slot: Some(_),
+                    ..
+                }) if !outline_pass => Some(slot),
+                _ => None,
+            },
         });
     }
 }
@@ -2344,7 +2355,7 @@ impl ItemSink for WorldSink<'_> {
             .then_some(self.glint)
             .flatten()
             .map(|g| g.for_item_quad(&q));
-        if q.foil == Foil::GlintOnly {
+        if q.foil == Foil::GlintOnly && q.pipeline_type.is_none() {
             let Some(glint) = glint else {
                 return;
             };
@@ -2381,7 +2392,7 @@ impl ItemSink for WorldSink<'_> {
         let src_uv = q.gui_glint_uv.unwrap_or(q.foil_uv);
         for (i, (p, uv)) in q.pos.iter().zip(q.uv).enumerate() {
             let glint_uv = glint.map_or([0.0, 0.0], |glint| glint.uv(src_uv[i]));
-            self.out.push(Vertex {
+            let mut vertex = Vertex {
                 normal: if q.cull_back { CULL_BACK } else { [0; 4] },
                 pos: p.to_array(),
                 uv,
@@ -2389,7 +2400,14 @@ impl ItemSink for WorldSink<'_> {
                 color,
                 light,
                 glint_uv,
-            });
+            };
+            if let Some(slot) = q.pipeline_type {
+                if q.foil == Foil::GlintOnly && glint.is_some() {
+                    vertex.uv = glint_uv;
+                }
+                crate::gfx::tag_item(&mut vertex, slot);
+            }
+            self.out.push(vertex);
         }
     }
 }

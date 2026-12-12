@@ -184,6 +184,21 @@ void main() {
         last: usize,
         pack: bool,
     ) -> impl Fn(u32, u32) -> [f32; 4] + use<> {
+        render_with((device, queue), primitives, format, batch, pack, move |primitives, pass, drawn| {
+            if drawn && !pack {
+                primitives.draw_through(pass, &mut 0, last);
+            }
+        })
+    }
+
+    fn render_with<F: FnOnce(&WorldPrimitives, &mut wgpu::RenderPass<'_>, bool)>(
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        primitives: &mut WorldPrimitives,
+        format: wgpu::TextureFormat,
+        batch: Batch<'_>,
+        pack: bool,
+        draw: F,
+    ) -> impl Fn(u32, u32) -> [f32; 4] + use<F> {
         let texture = |size: u32, format, usage| {
             device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
@@ -265,9 +280,7 @@ void main() {
                 }),
                 ..Default::default()
             });
-            if drawn && !pack {
-                primitives.draw_through(&mut pass, &mut 0, last);
-            }
+            draw(primitives, &mut pass, drawn);
         }
         if pack {
             primitives.prepare_pack_pass(device, format, false, false);
