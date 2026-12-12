@@ -136,12 +136,15 @@ impl ModPipelines {
         let overlay = if overlay == self.color_format && !self.linear_light {
             world.pipeline.clone()
         } else {
-            let fragment = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("Item overlay fragment"),
-                source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(
-                    source.recipe.program.fragment.clone(),
-                )),
-            });
+            let fragment = gpu_scoped(device, || {
+                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("Item overlay fragment"),
+                    source: wgpu::ShaderSource::Naga(std::borrow::Cow::Owned(
+                        source.recipe.program.fragment.clone(),
+                    )),
+                })
+            })
+            .map_err(|_| invalid)?;
             Self::build_render_pipeline(
                 device,
                 "Mod item overlay",

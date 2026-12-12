@@ -911,7 +911,9 @@ mod tests {
         );
         assert_eq!(
             batch.combined[20..44]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|q| q[0].pos[0])
                 .collect::<Vec<_>>(),
             [6., 5., 5., 2., 1., 10.]
@@ -929,8 +931,10 @@ mod tests {
             ]
         );
         let mut order = super::super::entity_skin::OrdinaryOrder::default();
-        let mut skin = super::super::entity_skin::SkinFrame::default();
-        skin.vertices = 8;
+        let mut skin = super::super::entity_skin::SkinFrame {
+            vertices: 8,
+            ..Default::default()
+        };
         skin.insert_cpu_before(4, 12..16);
         order.prepare(&ordinary, Some(&skin), false);
         batch.place_items(&order, 44);
