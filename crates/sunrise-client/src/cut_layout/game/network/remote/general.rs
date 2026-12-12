@@ -240,7 +240,7 @@ pub(crate) mod tests {
         });
     }
 
-    /// A mod vehicle carrying a general seat carrying the local player asks `rider_position` once per tick and keeps that pose.
+    /// A mod vehicle carrying a general seat carrying the local player asks `rider_position` once per tick and keeps that pose, a mob riding the player included.
     #[test]
     #[ignore = "daily"]
     fn the_local_chain_asks_rider_position_once_per_tick() {
@@ -355,6 +355,74 @@ pub(crate) mod tests {
                                 }
                             ),
                             Some([0.5, 71.0, 0.5])
+                        );
+
+                        // A zombie the server seats on the local player makes the tick seat riders again after the player moves.
+                        let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
+                        let kind = builtin
+                            .get("minecraft:entity_type")
+                            .unwrap()
+                            .id("minecraft:zombie")
+                            .unwrap();
+                        game.handle_packet(
+                            lp,
+                            C::AddEntity(play::AddEntity {
+                                id: 30,
+                                uuid: 30,
+                                kind,
+                                position: [0.5, 72.0, 0.5],
+                                velocity: [0.0; 3],
+                                pitch: 0,
+                                yaw: 0,
+                                head_yaw: 0,
+                                data: 0,
+                            }),
+                        )
+                        .unwrap();
+                        game.handle_packet(
+                            lp,
+                            C::SetPassengers(play::SetPassengers {
+                                vehicle: 7,
+                                passengers: vec![30],
+                            }),
+                        )
+                        .unwrap();
+                        let local = game.client.replicas.local().unwrap().0;
+                        assert!(
+                            game.client.replica_store.view().riding().has_passengers(
+                                sunrise_sim::store::occupant::ClientOccupant(local)
+                            )
+                        );
+                        std::sync::Arc::make_mut(
+                            &mut game.client.remote.as_mut().unwrap().registries,
+                        )
+                        .add(sunrise_client_gameplay::game::client_side::remote_tags::built_in_damage_types());
+                        game.install_remote_tags(lp);
+                        let mut player = sunrise_sim::motion::PlayerMotion::new(
+                            game.motion,
+                            sunrise_core::geometry::Vec3::new(0.5, 72.0, 0.5),
+                        );
+                        player.client_side = true;
+                        lp.common.pl.player.set_live(player);
+                        asked.0.lock().unwrap().clear();
+                        game.tick_local_player(lp, Vec::new(), 7, None).unwrap();
+                        let seat_calls: Vec<Call> = asked
+                            .0
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .copied()
+                            .filter(|&(vehicle, passenger, _)| (vehicle, passenger) == (9, 12))
+                            .collect();
+                        assert_eq!(seat_calls, [(9, 12, [0.5, 71.0, 0.5])]);
+                        assert_eq!(
+                            row.position(
+                                &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                    g: game,
+                                    lp: &*lp
+                                }
+                            ),
+                            Some([0.5, 72.0, 0.5])
                         );
                     });
                 },

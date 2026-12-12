@@ -350,6 +350,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             self.remote_charge_jump(lp, keys);
         }
+        // The chain seated above keeps that seat for the whole player tick, through every later pass.
+        let chain_seated = self.client.local_chain_seated.clone();
         // The server sends no passenger's position: they sit where their vehicles are now.
         self.client_position_riders(lp);
         // A boat afloat shelters its passenger's eyes (AbstractBoat.modifyPassengerFluidInteractionBox).
@@ -697,6 +699,7 @@ impl crate::game::ClientGame<'_> {
                 .riding()
                 .has_passengers(ClientOccupant(key))
         }) {
+            self.client.local_chain_seated = chain_seated;
             self.client_position_riders(lp);
         }
         // The server owns health and hunger.
