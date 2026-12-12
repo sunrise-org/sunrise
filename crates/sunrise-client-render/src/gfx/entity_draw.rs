@@ -285,34 +285,90 @@ impl Renderer {
         pass: &mut wgpu::RenderPass<'_>,
         hand: &[Vertex],
         quads: u32,
-        first: u32,
+        first_vertex: i32,
+        overlay: bool,
     ) {
+        fn choose<'a>(
+            overlay: bool,
+            alternate: &'a Option<wgpu::RenderPipeline>,
+            base: &'a wgpu::RenderPipeline,
+        ) -> &'a wgpu::RenderPipeline {
+            if overlay {
+                alternate.as_ref().unwrap_or(base)
+            } else {
+                base
+            }
+        }
         pass.set_bind_group(0, &self.hand_group, &[]);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
-        let hand_kind = |layer: u32| match layer & 0xffff {
-            BANNER_PATTERN_OVERLAY => 1u8,
-            GLINT_ONLY_OVERLAY => 2u8,
-            _ => 0u8,
-        };
-        let mut at = 0;
-        for run in hand.as_chunks::<4>().0[..quads as usize]
-            .chunk_by(|a, b| hand_kind(a[0].layer) == hand_kind(b[0].layer))
-        {
-            let end = at + run.len() as u32;
-            pass.set_pipeline(match hand_kind(run[0][0].layer) {
-                1 => &self.banner_pattern_pipeline,
-                2 => &self.glint_only_pipeline,
-                _ => &self.entity_pipeline,
-            });
-            pass.draw_indexed(at * 6..end * 6, (first * 4) as i32, 0..1);
-            at = end;
+        let mut custom = false;
+        for (kind, range) in entity_batch::item_runs(&hand[..quads as usize * 4], true) {
+            use entity_batch::ItemKind;
+            if custom {
+                pass.set_bind_group(0, &self.hand_group, &[]);
+            }
+            custom = false;
+            match kind {
+                ItemKind::Custom(slot) => {
+                    self.world_primitives
+                        .as_ref()
+                        .expect("world primitives")
+                        .pipelines
+                        .bind_item(pass, slot, true, overlay);
+                    custom = true;
+                }
+                ItemKind::Base => {
+                    pass.set_pipeline(choose(overlay, &self.overlay_hand, &self.entity_pipeline))
+                }
+                ItemKind::Banner => pass.set_pipeline(choose(
+                    overlay,
+                    &self.overlay_hand_banner_pattern,
+                    &self.banner_pattern_pipeline,
+                )),
+                ItemKind::Glint => pass.set_pipeline(choose(
+                    overlay,
+                    &self.overlay_hand_glint,
+                    &self.glint_only_pipeline,
+                )),
+            }
+            pass.draw_indexed(range.start * 6..range.end * 6, first_vertex, 0..1);
         }
-        if light_marks(self.output.frame.format, self.hdr.is_some()) {
-            // Drawn into the world: the light sources it holds are marked as the world's are.
+        if !overlay && light_marks(self.output.frame.format, self.hdr.is_some()) {
+            if custom {
+                pass.set_bind_group(0, &self.hand_group, &[]);
+            }
             pass.set_pipeline(&self.hdr_entity_mark_pipeline);
-            pass.draw_indexed(0..quads * 6, (first * 4) as i32, 0..1);
+            pass.draw_indexed(0..quads * 6, first_vertex, 0..1);
         }
+    }
+
+    /// Draw one ordinary entity range or sorted item sheet, restoring the entity
+    /// bindings before any following prepared model or HDR marking draw.
+    pub(super) fn draw_item_range(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        range: std::ops::Range<u32>,
+        pipeline: &wgpu::RenderPipeline,
+    ) {
+        if self.entity_batch.item_ranges.is_empty() {
+            pass.draw_indexed(0..range.len() as u32 * 6, (range.start * 4) as i32, 0..1);
+            return;
+        }
+        self.entity_batch.draw_items(range, |slot, run| {
+            if let Some(slot) = slot {
+                self.world_primitives
+                    .as_ref()
+                    .expect("world primitives")
+                    .pipelines
+                    .bind_item(pass, slot, false, false);
+            }
+            pass.draw_indexed(0..run.len() as u32 * 6, (run.start * 4) as i32, 0..1);
+            if slot.is_some() {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &self.entity_group, &[]);
+            }
+        });
     }
     /// LevelRenderer.submitBlockOutline: the buffer holds `edges` per stroke, the black
     /// secondary stroke first when high contrast is on.

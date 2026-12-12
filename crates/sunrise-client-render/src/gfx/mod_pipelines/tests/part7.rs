@@ -130,3 +130,127 @@
             "submitted OIT run 2 must draw slot 2 instead of clamping past self.oit_runs.len()"
         );
     }
+
+    #[test]
+    fn item_pipeline_reads_entity_vertices_and_named_samplers_in_world_and_hand() {
+        use crate::gfx::Vertex;
+        use wgpu::util::DeviceExt;
+        let _guard = crate::gfx::test_gpu::lock();
+        let Some((device, queue)) = device() else {
+            return;
+        };
+        let id = |name| Identifier::parse(name).unwrap();
+        let sampler = Sampler::new(SamplerFilter::Nearest, SamplerAddress::Repeat);
+        let pipe = RenderPipeline::new(
+            id("test:item"),
+            id("test:core/item"),
+            PipelineBlend::Opaque,
+            WorldDepth::Tested,
+        )
+        .sampler("Sampler2", sampler)
+        .sampler("Sampler0", sampler)
+        .sampler("Sampler1", sampler);
+        let set = Pipelines::build(&[pipe], 1, |file| match file {
+            "assets/test/shaders/core/item.vsh" => Ok(Some(VSH.to_owned())),
+            "assets/test/shaders/core/item.fsh" => Ok(Some(
+                "#version 330
+in vec2 texCoord0;
+in vec4 vertexColor;
+uniform sampler2D Sampler1;
+uniform sampler2D Sampler2;
+uniform sampler2D Sampler0;
+out vec4 fragColor;
+void main() {
+    fragColor = vec4(texture(Sampler0, texCoord0).r, texture(Sampler1, texCoord0).g,
+        texture(Sampler2, texCoord0).b, vertexColor.a);
+}"
+                .into(),
+            )),
+            other => Ok(stub_asset(other)),
+        })
+        .unwrap();
+        let setup = mod_api::RenderSetup::new(id("test:draw"), id("test:item"))
+            .with_texture(
+                "Sampler0",
+                mod_api::RenderTypeTextureSource::AtlasSprite(id("test:stone")),
+                SamplerFilter::Nearest,
+                SamplerAddress::ClampToEdge,
+            )
+            .use_lightmap(true)
+            .use_overlay(true);
+        let texture = |view_id, rgba: [u8; 4]| {
+            let (_, view) = crate::gfx::mod_uniforms::create_rgba_texture(
+                &device,
+                &queue,
+                "test",
+                [1, 1],
+                &rgba,
+            );
+            ResolvedSet1Entry::Texture {
+                view_id,
+                view,
+                mips: None,
+            }
+        };
+        let bindings = ResolvedDrawBindings {
+            entries: vec![
+                texture(2, [0, 0, 255, 255]),
+                texture(1, [255, 0, 0, 255]),
+                texture(3, [0, 255, 0, 255]),
+            ],
+            sampler_layout: SamplerLayout::default(),
+            push_constants: None,
+        };
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut primitives = WorldPrimitives::new(&device, (format, false));
+        primitives.pipelines.build(&device, &set, None).unwrap();
+        primitives
+            .pipelines
+            .resolve_item(&device, format, 4, 0, &setup, Some(&bindings))
+            .unwrap();
+        primitives.pipelines.upload_items(
+            &mut |b, data| queue.write_buffer(b, 0, data),
+            || fallback_vanilla_blocks(view_proj(), [SIZE, SIZE], 0.),
+            view_proj(),
+        );
+        let vertices = [
+            quad([0., 0., 32., 64.], 2., [255; 4]),
+            quad([32., 0., 64., 64.], 2., [255; 4]),
+        ]
+        .concat()
+        .into_iter()
+        .map(|v| Vertex {
+            pos: v.pos,
+            uv: v.uv,
+            color: v.color,
+            ..bytemuck::Zeroable::zeroed()
+        })
+        .collect::<Vec<_>>();
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: bytemuck::cast_slice(&[0u32, 1, 2, 2, 3, 0]),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let pixel = render_with(
+            (&device, &queue),
+            &mut primitives,
+            format,
+            Batch::default(),
+            false,
+            |p, pass, _| {
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                p.pipelines.bind_item(pass, 4, false, false);
+                pass.draw_indexed(0..6, 0, 0..1);
+                p.pipelines.bind_item(pass, 4, true, true);
+                pass.draw_indexed(0..6, 4, 0..1);
+            },
+        );
+        assert_eq!(pixel(16, 32), [255.; 4]);
+        assert_eq!(pixel(48, 32), [255.; 4]);
+    }

@@ -52,7 +52,8 @@ impl Built {
                     // The entity pass always attaches world depth. Sampling it in that
                     // same pass would alias the attachment, even for a read-only pipeline.
                     match &binding.source {
-                        RenderTypeTextureSource::WorldDepth | RenderTypeTextureSource::Lightmap => {
+                        RenderTypeTextureSource::WorldDepth => return Err(invalid),
+                        RenderTypeTextureSource::Lightmap if !setup.use_lightmap => {
                             return Err(invalid);
                         }
                         source => source.as_borrowed(),

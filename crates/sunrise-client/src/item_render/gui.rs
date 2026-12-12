@@ -1637,6 +1637,7 @@ mod tests {
             explicit_alpha_cutoff: false,
             no_lightmap: false,
             glint_scale: None,
+            pipeline_type: None,
         }
     }
 

@@ -79,8 +79,8 @@ impl item_render::ItemDrawEnv for Env<'_, '_> {
         let resolved = pipelines.render_type_slot(handle)?;
         if let ResolvedRenderType::Custom {
             setup,
+            slot: render_type,
             mod_pipeline_slot: Some(slot),
-            ..
         } = resolved
         {
             let gpu = self
@@ -90,7 +90,7 @@ impl item_render::ItemDrawEnv for Env<'_, '_> {
             let pipeline = pipelines.built()[slot as usize]
                 .as_ref()
                 .ok_or(mod_api::RenderTypeError::Invalid)?;
-            pipeline.item_bindings(
+            let bindings = pipeline.item_bindings(
                 setup,
                 gui,
                 self.game.client.settings.improved_transparency && gpu.supports_oit(),
@@ -112,6 +112,19 @@ impl item_render::ItemDrawEnv for Env<'_, '_> {
                     )
                 },
             )?;
+            self.game
+                .client
+                .renderer
+                .0
+                .as_ref()
+                .ok_or(mod_api::RenderTypeError::Invalid)?
+                .resolve_item_pipeline(
+                    pipelines.generation(),
+                    render_type,
+                    slot,
+                    setup,
+                    bindings.as_ref(),
+                )?;
         }
         Ok(resolved)
     }

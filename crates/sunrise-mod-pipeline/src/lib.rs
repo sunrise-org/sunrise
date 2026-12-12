@@ -326,8 +326,8 @@ pub fn assign_set1_bindings<'a>(
 /// deviceless static checking (`cargo sunrise-mod check`), which has no `BindGroupLayout` to ask.
 /// They are the declarations the translator binds, found by the same code
 /// ([`sunrise_glsl::resources`]), each name once in the order the vertex stage then the fragment
-/// stage first declares it. Reserved vanilla `BindGroupLayouts.java` names (plus `SpriteRect` when
-/// `textured`) are never mod bindings, so undeclared vanilla names are still refused. The stages
+/// stage first declares it. Reserved vanilla names stay in set 0 except for
+/// `sampler2D` declarations of `Sampler1`, `Sampler2` and, without a sprite, `Sampler0`. The stages
 /// are read as the translator reads them: with comments gone and includes inlined
 /// ([`extract_program_bindings`]).
 pub fn extract_mod_bindings(

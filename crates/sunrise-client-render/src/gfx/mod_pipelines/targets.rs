@@ -268,7 +268,7 @@ impl ModPipelines {
                         continue;
                     };
                     let Some(group) =
-                        offscreen_set1_group(device, layout, compiled, bindings, spans, staging)
+                        set1_group(device, layout, compiled, bindings, spans, staging)
                     else {
                         continue;
                     };
@@ -391,6 +391,7 @@ fn shifted_range(range: &std::ops::Range<u64>, base: u64) -> std::ops::Range<u64
 }
 
 /// Where one offscreen pass's data landed in the frame's persistent buffers.
+#[derive(Default)]
 struct OffscreenStaging {
     vertex_base: u64,
     index_base: u64,
@@ -404,6 +405,7 @@ struct OffscreenStaging {
 }
 
 /// The staged spans of one draw's inline uniforms and texel data.
+#[derive(Default)]
 struct OffscreenSpans {
     inline: Vec<(u32, u64)>,
     texel: Vec<(u64, u64)>,
@@ -487,7 +489,7 @@ impl<'a> Set1Stager<'a> {
 
 /// The set-1 bind group of one offscreen draw and the dynamic offsets of its inline uniforms and
 /// push constant; `None` when wgpu refuses the bindings.
-fn offscreen_set1_group(
+fn set1_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     compiled: &Compiled,
@@ -505,15 +507,33 @@ fn offscreen_set1_group(
     )?;
     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("Mod offscreen set-1"),
+        label: Some("Mod draw set-1"),
         layout,
         entries: &entries,
     });
     if let Some(error) = pollster::block_on(validation.pop()) {
-        log::warn!("Sunrise: a mod offscreen draw's set-1 bindings were refused: {error}");
+        log::warn!("Sunrise: a mod draw's set-1 bindings were refused: {error}");
         return None;
     }
     Some((bg, offsets))
+}
+
+/// An item uses only the texture part of the same set-1 layout, with no staged bytes.
+pub(super) fn texture_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    compiled: &Compiled,
+    bindings: &ResolvedDrawBindings,
+) -> Option<wgpu::BindGroup> {
+    set1_group(
+        device,
+        layout,
+        compiled,
+        bindings,
+        &OffscreenSpans::default(),
+        &OffscreenStaging::default(),
+    )
+    .map(|(group, _)| group)
 }
 
 /// The bind-group entries and dynamic offsets of one draw's set-1 resources, in declaration

@@ -1528,6 +1528,25 @@ impl Renderer {
         let shadow_only_quads = batch_counts.shadow_only;
         let ordinary_skin = skin.filter(|_| !pack_skin);
         self.entity_order.prepare(entities, ordinary_skin, oit_on);
+        self.entity_batch.place_items(
+            &self.entity_order,
+            batch_counts.admitted_entity_vertices as u32,
+        );
+        let item_pipelines = &self
+            .world_primitives
+            .as_ref()
+            .expect("world primitives")
+            .pipelines;
+        if item_pipelines.has_item_types()
+            && (!self.entity_batch.item_ranges.is_empty()
+                || entity_batch::has_item(&frame.hand[..hand_quads as usize * 4]))
+        {
+            item_pipelines.upload_items(
+                &mut |buffer, bytes| self.uploads.buffer(&mut encoder, buffer, 0, bytes),
+                vanilla_blocks,
+                hand_projection * frame.posed_bob(),
+            );
+        }
         let entity_quads = entity_quads + posed / 4;
         let weather_quads = frame.weather.len() as u32 / 4;
         let text_solid_quads = text_offset_solid_quads + text_normal_solid_quads;
@@ -2847,7 +2866,7 @@ impl Renderer {
                 pass.set_bind_group(0, &self.entity_group, &[]);
                 pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
                 if self.prepared_draws.is_empty() {
-                    pass.draw_indexed(0..entity_quads * 6, 0, 0..1);
+                    self.draw_item_range(&mut pass, 0..entity_quads, &self.entity_pipeline);
                     if light_marks(self.output.frame.format, self.hdr.is_some()) {
                         pass.set_pipeline(&self.hdr_entity_mark_pipeline);
                         pass.draw_indexed(0..entity_quads * 6, 0, 0..1);
@@ -2866,6 +2885,7 @@ impl Renderer {
                         &self.prepared_instance_buffer,
                         &self.prepared_draws,
                         &self.prepared_ranges,
+                        |pass, range| self.draw_item_range(pass, range, &self.entity_pipeline),
                     );
                 }
                 pass.set_bind_group(0, &self.group, &[]);
@@ -3098,10 +3118,10 @@ impl Renderer {
                 pass.set_pipeline(&self.translucent_item_pipeline);
                 pass.set_bind_group(0, &self.entity_group, &[]);
                 pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
-                pass.draw_indexed(
-                    0..translucent_item_quads * 6,
-                    ((base_quads - translucent_item_quads) * 4) as i32,
-                    0..1,
+                self.draw_item_range(
+                    &mut pass,
+                    base_quads - translucent_item_quads..base_quads,
+                    &self.translucent_item_pipeline,
                 );
                 if light_marks(self.output.frame.format, self.hdr.is_some()) {
                     // A glowing item in the world (Item sheet quads), as entities are.
@@ -4027,7 +4047,8 @@ impl Renderer {
                     &mut pass,
                     frame.hand,
                     hand_quads,
-                    world_quads + additive_quads,
+                    ((world_quads + additive_quads) * 4) as i32,
+                    false,
                 );
             }
         }
