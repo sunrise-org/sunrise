@@ -447,7 +447,7 @@ impl SpecialModelSubmission for PoseWriter<'_, '_, '_> {
         let mut matrix = self.matrix();
         let render_type = match options.render_type {
             mod_api::SpecialModelRenderType::Custom(handle) => {
-                match self.layer.env.render_type(handle) {
+                match self.layer.env.render_type(handle, self.layer.ctx.display == DisplayContext::Gui) {
                     Ok(resolved)
                         if super::item_texture_transform(resolved.texture_transform())
                             .is_none() =>

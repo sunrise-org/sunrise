@@ -282,6 +282,7 @@ pub trait ItemDrawEnv: ItemEnv {
     fn render_type(
         &self,
         _handle: mod_api::RenderTypeRef,
+        _gui: bool,
     ) -> Result<
         sunrise_client_render::mod_pipelines::ResolvedRenderType<'static>,
         mod_api::RenderTypeError,

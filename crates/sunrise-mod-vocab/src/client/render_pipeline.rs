@@ -2103,7 +2103,7 @@ pub const MAX_PUSH_CONSTANT_SIZE: u32 = 128;
 /// Built-in vanilla set-0 uniform block, texel buffer, and sampler names declared in vanilla
 /// 26.3's `net.minecraft.client.renderer.BindGroupLayouts` (including `Coeff0`..`Coeff1` for
 /// `LevelRenderer.OIT_TRANSMITTANCE_TARGET_COUNT = OIT_COEFFICIENT_COUNT / 4 = 2`).
-/// Mod-declared set-1 bindings may not reuse any of these names.
+/// Set 1 may use Sampler0..2 for image samplers unless a pipeline sprite owns Sampler0.
 pub const VANILLA_BIND_GROUP_LAYOUT_NAMES: &[&str] = &[
     "DynamicTransforms",
     "Projection",
@@ -2451,7 +2451,10 @@ impl BindGroupLayout {
             if !is_valid_glsl_identifier(&entry.name) {
                 return Err(BindGroupLayoutError::InvalidName(entry.name.clone()));
             }
-            if VANILLA_BIND_GROUP_LAYOUT_NAMES.contains(&entry.name.as_str())
+            let image = matches!(entry.kind, BindingKind::CombinedImageSampler { .. })
+                && (matches!(entry.name.as_str(), "Sampler1" | "Sampler2")
+                    || (!textured && entry.name == "Sampler0"));
+            if (!image && VANILLA_BIND_GROUP_LAYOUT_NAMES.contains(&entry.name.as_str()))
                 || (textured && entry.name == "SpriteRect")
             {
                 return Err(BindGroupLayoutError::ReservedName(entry.name.clone()));

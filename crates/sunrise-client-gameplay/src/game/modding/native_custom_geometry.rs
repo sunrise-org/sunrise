@@ -708,6 +708,7 @@ impl ClientGame<'_> {
             layout,
             pc_size,
             writes_depth,
+            false,
             bindings,
             active_target,
             transients,
@@ -729,6 +730,7 @@ impl ClientGame<'_> {
         layout: &mod_api::BindGroupLayout,
         pc_size: u32,
         writes_depth: bool,
+        item_overlay: bool,
         bindings: &mod_api::DrawBindings<'_>,
         active_target: Option<(mod_api::FrameTarget, u32)>,
         transients: &[mod_api::RenderTargetDescriptor],
@@ -749,7 +751,7 @@ impl ClientGame<'_> {
             return Ok(None);
         }
         // Reject duplicate or unknown entry names in `bindings`.
-        if bindings.entries.len() != layout.entries.len() {
+        if bindings.entries.len() + usize::from(item_overlay) != layout.entries.len() {
             return Err(PipelineDrawError::InvalidBinding);
         }
         let gpu = self
@@ -829,6 +831,16 @@ impl ClientGame<'_> {
         let mut sampled = 0;
         let mut staged = Vec::with_capacity(layout.entries.len());
         for decl in &layout.entries {
+            if item_overlay && decl.name == "Sampler1" {
+                let (view_id, view) = gpu.mod_overlay_texture_view();
+                staged.push(StagedEntry::Texture {
+                    view_id,
+                    view,
+                    mips: None,
+                });
+                sampled += 1;
+                continue;
+            }
             let mut matches = bindings
                 .entries
                 .iter()
@@ -1480,6 +1492,7 @@ impl ClientGame<'_> {
             .resolve_bindings_against(
                 &built.bind_group_layout,
                 0,
+                false,
                 false,
                 bindings,
                 None,

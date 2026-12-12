@@ -357,7 +357,12 @@ pub fn extract_mod_bindings(
             }
             ResourceKind::StorageImage { access } => ModBindingKind::StorageImage { access },
         };
-        if !is_reserved(resource.name) && !out.iter().any(|(name, _)| name == resource.name) {
+        let image = matches!(kind, ModBindingKind::CombinedImageSampler)
+            && (matches!(resource.name, "Sampler1" | "Sampler2")
+                || (!textured && resource.name == "Sampler0"));
+        if (image || !is_reserved(resource.name))
+            && !out.iter().any(|(name, _)| name == resource.name)
+        {
             out.push((resource.name.to_owned(), kind));
         }
     }
