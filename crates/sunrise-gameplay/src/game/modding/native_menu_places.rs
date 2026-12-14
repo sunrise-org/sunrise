@@ -20,7 +20,7 @@ use sunrise_gameplay_common::game::native_menu_values::MenuSlotPlaces;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::{
     guest::Guest,
-    menu::{NativeMenuEvent, Slots},
+    menu::{Menu, NativeMenuEvent, Slots},
 };
 use sunrise_sim::menu::{SlotContext, SlotRules, apply_menu_slot_rules, item_max_stack};
 
@@ -36,6 +36,14 @@ fn held_identity(stack: &ItemStack) -> ItemStack {
     }
     stack.tidy();
     stack
+}
+
+/// The player slot a backed menu shows, including equipment when declared.
+fn player_index(open: &Menu, slot: usize) -> Option<usize> {
+    match open.mod_type {
+        Some(kind) => kind.player_index(slot),
+        None => native_menu_inventory_slot(open.size, i32::try_from(slot).ok()?),
+    }
 }
 
 impl ServerGame<'_> {
@@ -93,7 +101,6 @@ impl ServerGame<'_> {
                 held[usize::from(hand == Hand::Off)] = stack.map(|s| (index, held_identity(s)));
             }
         }
-        let selected = self.held_by(guest, Hand::Main).0;
         let conn = guest.conn;
         let size = open.size;
         let acting = self.server.lan_acting == Some(conn);
@@ -107,18 +114,6 @@ impl ServerGame<'_> {
         {
             return Err(MenuSlotBackRefusal::PlaceUnresolved { index });
         }
-        let locked = places
-            .iter()
-            .any(|place| {
-                matches!(
-                    place,
-                    MenuSlotPlace::HeldItem {
-                        hand: Hand::Main,
-                        ..
-                    }
-                )
-            })
-            .then_some(selected);
         let transactional = !self.common.transactions.is_empty();
         if transactional {
             self.journal_menus(player);
@@ -137,7 +132,6 @@ impl ServerGame<'_> {
         *entry = (count > 0).then(|| MenuSlotPlaces {
             window,
             places,
-            locked,
             held,
             // A notice belongs to the window, not the backing that happened to queue it.
             noticed: lan.hub.native_menu_events.iter().any(|event| {
@@ -192,10 +186,10 @@ impl ServerGame<'_> {
         backed.places.get(n).copied()
     }
 
-    /// The backing of `conn`'s menu: its window, how many slots and the locked hotbar slot.
-    pub fn menu_places_of(&self, conn: u32) -> Option<(i32, usize, Option<usize>)> {
+    /// The window and number of backed slots in `conn`'s menu.
+    pub fn menu_places_of(&self, conn: u32) -> Option<(i32, usize)> {
         let backed = self.active_menu_places(conn)?;
-        Some((backed.window, backed.places.len(), backed.locked))
+        Some((backed.window, backed.places.len()))
     }
 
     fn active_menu_places(&self, conn: u32) -> Option<&MenuSlotPlaces> {
@@ -250,7 +244,7 @@ impl ServerGame<'_> {
     /// resolving or a held place's stack is no longer the bound one. False when it closed or was
     /// not open.
     fn refresh_menu_places(&mut self, conn: u32, menu: MenuRef) -> bool {
-        let Some((window, count, _)) = self.menu_places_of(conn) else {
+        let Some((window, count)) = self.menu_places_of(conn) else {
             return false;
         };
         let player = menu.fields().player;
@@ -386,18 +380,15 @@ impl ServerGame<'_> {
         let Some(open) = &guest.menu else {
             return true;
         };
-        let locked = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.menus.get(&guest.conn)?.slot_places.as_ref())
-            .filter(|backed| backed.window == open.window && open.slots == Slots::Native)
-            .and_then(|backed| backed.locked);
-        !locked.is_some_and(|locked| {
-            i32::try_from(slot)
-                .ok()
-                .and_then(|slot| native_menu_inventory_slot(open.size, slot))
-                == Some(locked)
+        let Some(index) = player_index(open, slot) else {
+            return true;
+        };
+        !self.active_menu_places(guest.conn).is_some_and(|backed| {
+            backed
+                .held
+                .iter()
+                .flatten()
+                .any(|(bound, _)| *bound == index)
         })
     }
 
@@ -408,21 +399,19 @@ impl ServerGame<'_> {
     pub(super) fn place_menu_rules(
         &self,
         conn: u32,
-        size: usize,
-        locked: Option<usize>,
         slot: usize,
         resource: &ItemResource,
         amount: u32,
     ) -> (bool, bool, u32) {
-        if locked.is_some() && native_menu_inventory_slot(size, slot as i32) == locked {
-            return (false, false, 0);
-        }
         let Some(guest) = self.server.lan.as_ref().and_then(|lan| lan.hub.guest(conn)) else {
             return (false, false, 0);
         };
         let Some(open) = guest.menu.as_ref() else {
             return (false, false, 0);
         };
+        if !self.backed_menu_slot_enabled(guest, slot) {
+            return (false, false, 0);
+        }
         if !self.listens(&open.registry_id) {
             return (true, true, u32::MAX);
         }
@@ -435,12 +424,12 @@ impl ServerGame<'_> {
         apply_menu_slot_rules(
             Some(self),
             &open.registry_id,
-            native_menu_inventory_slot(size, slot as i32).unwrap_or(slot),
+            player_index(open, slot).unwrap_or(slot),
             &stack,
             SlotContext::blockless(
                 guest,
                 open.pos.map(|(x, y, z)| [x, y, z]),
-                if slot < size {
+                if slot < open.size {
                     MenuContainer::Main
                 } else {
                     MenuContainer::Player
@@ -466,7 +455,7 @@ impl ServerGame<'_> {
     ) -> Option<bool> {
         use sunrise_gameplay_common::game::lan_menu_data::ClickReply;
         let conn = self.native_conn(uuid)?;
-        let (backed_window, count, locked) = self.menu_places_of(conn)?;
+        let (backed_window, count) = self.menu_places_of(conn)?;
         if backed_window != window {
             return None;
         }
@@ -478,30 +467,40 @@ impl ServerGame<'_> {
         let at = usize::try_from(slot).ok()?;
         let guest = self.native_menu_guest(menu)?;
         let open = guest.menu.as_ref()?;
-        let (size, total) = (open.size, open.slot_count());
+        let (size, player_slots, total) = (open.size, open.player_slots(), open.slot_count());
+        let has_equipment = open.equipment_slots() > 0;
         let pickup = mode == 0 && matches!(button, 0 | 1);
         if !(pickup || mode == 1) || (count..size).contains(&at) || at >= total {
             return None;
         }
-        let inventory = native_menu_inventory_slot(size, slot);
         // The held backpack's own slot takes no click, so it can't go into itself.
-        let applied = if at < count
-            && (ItemPlace::MenuSlot { menu, slot: at }).amount(self) > 0
-            && menu.probe_slot_gives(self, at) != Ok(Some(true))
+        let applied = if !self.backed_menu_slot_enabled(guest, at)
+            || (at < count
+                && (ItemPlace::MenuSlot { menu, slot: at }).amount(self) > 0
+                && menu.probe_slot_gives(self, at) != Ok(Some(true)))
         {
             true
-        } else if inventory.is_none() || inventory != locked {
+        } else {
             let accepts =
                 |game: &crate::game::ServerGame<'_>, slot, resource: &ItemResource, amount| {
-                    game.place_menu_rules(conn, size, locked, slot, resource, amount)
+                    game.place_menu_rules(conn, slot, resource, amount)
                 };
             if pickup {
                 click_pickup(self, menu, at, button == 1, accepts)
             } else {
-                click_quick_move(self, menu, at, size, total - size, count, accepts)
+                click_quick_move(
+                    self,
+                    menu,
+                    at,
+                    BackedLayout {
+                        size,
+                        player_slots,
+                        has_equipment,
+                        count,
+                    },
+                    accepts,
+                )
             }
-        } else {
-            true
         };
         if applied {
             self.after_commit(
@@ -597,18 +596,36 @@ fn click_pickup(
     .is_ok()
 }
 
-/// `QUICK_MOVE` on menu slot `at` of a menu of `size` container slots, `count` of them backed
-/// (`ChestMenu.quickMoveStack`): a container slot's stack goes to the inventory, hotbar end
-/// first; an inventory slot's into the backed slots in order, as allowed by the menu's slot rules.
-/// Onto matching stacks first, then into empty slots (`moveItemStackTo`), all or
-/// nothing.
+/// Slot counts of a backed menu for `QUICK_MOVE` routing (`Kind::Mod` / `InventoryMenu`).
+#[derive(Clone, Copy)]
+struct BackedLayout {
+    size: usize,
+    player_slots: usize,
+    has_equipment: bool,
+    count: usize,
+}
+
+/// Equipment menu slot `resource` equips into after the 36 inventory slots, if any.
+fn equip_target(game: &ServerGame<'_>, resource: &ItemResource, inventory: usize) -> Option<usize> {
+    let stack = resource
+        .to_stack(1)
+        .and_then(|stack| stack.try_into_engine(game.items()).ok())?;
+    match sunrise_sim::mobs::equip::equippable(game.items(), &stack).map(|e| e.slot) {
+        Some("head") => Some(inventory),
+        Some("chest") => Some(inventory + 1),
+        Some("legs") => Some(inventory + 2),
+        Some("feet") => Some(inventory + 3),
+        Some("offhand") => Some(inventory + 4),
+        _ => None,
+    }
+}
+
+/// `QUICK_MOVE` on backed menu slot `at`, matching `Kind::Mod` and `InventoryMenu.quickMoveStack`.
 fn click_quick_move(
     game: &mut crate::game::ServerGame<'_>,
     menu: MenuRef,
     at: usize,
-    size: usize,
-    player_slots: usize,
-    count: usize,
+    layout: BackedLayout,
     accepts: impl Fn(&crate::game::ServerGame<'_>, usize, &ItemResource, u32) -> (bool, bool, u32),
 ) -> bool {
     let from = ItemPlace::MenuSlot { menu, slot: at };
@@ -616,18 +633,25 @@ fn click_quick_move(
         return true;
     };
     let amount = from.amount(game);
-    if !accepts(game, at, &resource, amount).1 {
+    if !accepts(game, at, &resource, amount).1
+        || (at >= layout.size && menu.slot_gives(game, at) == Some(false))
+    {
         return true;
     }
-    let (first, len, reverse) = match at < size {
-        true => (size, player_slots, true),
-        false => (0, count, false),
-    };
-    game.storage_transaction(|host, tx| {
-        let mut left = amount;
+    let inventory = layout.size + layout.player_slots;
+    let equip_slot = (layout.has_equipment && (layout.size..inventory).contains(&at))
+        .then(|| equip_target(game, &resource, inventory))
+        .flatten();
+    let move_range = |host: &mut ServerGame<'_>,
+                      tx: &mod_api::TransactionContext,
+                      left: &mut u32,
+                      first: usize,
+                      len: usize,
+                      reverse: bool|
+     -> Result<(), ()> {
         for merge in [true, false] {
             for i in 0..len {
-                if left == 0 {
+                if *left == 0 {
                     return Ok(());
                 }
                 let slot = if reverse {
@@ -641,23 +665,42 @@ fn click_quick_move(
                     None if !merge => {}
                     _ => continue,
                 }
-                let (place, _, max) = accepts(host, slot, &resource, left);
+                let (place, _, max) = accepts(host, slot, &resource, *left);
                 if !place {
                     continue;
                 }
                 let room = max.saturating_sub(to.amount(host));
                 let moved = to
-                    .insert(host, tx, &resource, left.min(room))
+                    .insert(host, tx, &resource, (*left).min(room))
                     .map_err(|_| ())?;
                 if moved > 0 {
                     if from.extract(host, tx, &resource, moved) != Ok(moved) {
                         return Err(());
                     }
-                    left -= moved;
+                    *left -= moved;
                 }
             }
         }
         Ok(())
+    };
+    game.storage_transaction(|host, tx| {
+        let mut left = amount;
+        if at < layout.size {
+            move_range(host, tx, &mut left, layout.size, layout.player_slots, true)?;
+        } else if at >= inventory {
+            move_range(host, tx, &mut left, layout.size, layout.player_slots, false)?;
+        } else {
+            move_range(host, tx, &mut left, 0, layout.count, false)?;
+            if left == amount
+                && let Some(slot) = equip_slot
+                && (ItemPlace::MenuSlot { menu, slot })
+                    .resource(host)
+                    .is_none()
+            {
+                move_range(host, tx, &mut left, slot, 1, false)?;
+            }
+        }
+        Ok::<(), ()>(())
     })
     .is_ok()
 }
