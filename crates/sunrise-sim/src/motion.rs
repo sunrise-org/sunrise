@@ -1733,9 +1733,24 @@ pub struct PlayerBlockWalk {
 
 impl PlayerBlockWalk {
     fn run(&mut self, world: &mut MotionWorld<'_, '_, '_>, pause: bool) -> Result<bool> {
+        // Skip early ServerStuck and replayed client ticks, which revisit already-dispatched contacts.
+        let fluid_part = crate::block_contact::HOOKS.get().and_then(|hooks| {
+            if !(hooks.any_fluid_inside)() {
+                return None;
+            }
+            let dimension = match self.pass {
+                BlockPass::ServerDamage => crate::block_contact::current_level(),
+                BlockPass::Client if world.player.client_side && !world.player.replaying => {
+                    world.side.dimension_id()
+                }
+                _ => None,
+            }?;
+            Some((hooks, dimension))
+        });
         let mut inside = PlayerInside {
             m: world,
             pass: self.pass,
+            fluid_part,
         };
         self.sweep.run(
             &mut inside,
@@ -1750,6 +1765,7 @@ impl PlayerBlockWalk {
 struct PlayerInside<'a, 'p, 'w, 'r> {
     m: &'a mut MotionWorld<'p, 'w, 'r>,
     pass: BlockPass,
+    fluid_part: Option<(&'static crate::block_contact::Hooks, &'static str)>,
 }
 
 impl PlayerInside<'_, '_, '_, '_> {
@@ -2092,6 +2108,62 @@ impl crate::block_contact::InsideWalk for PlayerInside<'_, '_, '_, '_> {
             ));
         }
         InsideShape::Boxes(boxes)
+    }
+    fn collided_with_fluid(&self, at: BlockPos, from: Vec3, to: Vec3) -> bool {
+        let Some((hooks, _)) = self.fluid_part else {
+            return false;
+        };
+        let Some(fluid) = self
+            .m
+            .resources
+            .fluids
+            .fluid(self.block(at))
+            .kind()
+            .declared_mod_fluid()
+        else {
+            return false;
+        };
+        (hooks.fluid_inside_listens)(fluid)
+            && crate::entities::swept_fluid_contact(
+                self.m.scene,
+                &self.m.resources.fluids,
+                at,
+                self.bounds_at(from),
+                to.subtract(from),
+            )
+    }
+    fn fluid_inside(
+        &mut self,
+        at: BlockPos,
+        _: i32,
+        effects: &mut mod_api::InsideEffects,
+    ) -> std::result::Result<(), Self::Error> {
+        if let Some((hooks, dimension)) = self.fluid_part
+            && let Some(fluid) = self
+                .m
+                .resources
+                .fluids
+                .fluid(self.block(at))
+                .kind()
+                .declared_mod_fluid()
+            && (hooks.fluid_inside_listens)(fluid)
+        {
+            self.m
+                .with_contact_level(self.m.side.hit_reads(), |level, player| {
+                    (hooks.fluid_inside_fire)(
+                        level,
+                        dimension,
+                        crate::block_contact::FluidInside {
+                            entity: player.entity_id,
+                            kind: "minecraft:player",
+                            fluid,
+                            position: at,
+                        },
+                        effects,
+                    );
+                });
+        }
+        Ok(())
     }
     fn entity_inside(
         &mut self,

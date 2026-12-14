@@ -783,7 +783,8 @@ impl Ticker<'_, '_, '_, '_> {
         // ProjectileDeflection.REVERSE.
         let rotation = 170.0 + self.p.entity_random().next_float() * 20.0;
         let v = self.p.core.velocity;
-        self.p.core.velocity = Vec3::new(v.x * (-0.02 * 0.5), v.y * (-0.2 * 0.5), v.z * (-0.02 * 0.5));
+        self.p.core.velocity =
+            Vec3::new(v.x * (-0.02 * 0.5), v.y * (-0.2 * 0.5), v.z * (-0.02 * 0.5));
         self.p.yaw += rotation;
     }
     /// `onHitEntity` when the entity took no damage: `deflect(REVERSE, 0.2)`,
@@ -1117,7 +1118,7 @@ impl<F: FnMut(BlockStateId, BlockPos, bool)> crate::block_contact::InsideWalk
                 effects.apply(Effect::ClearFreeze);
                 effects.apply(Effect::LavaIgnite);
             }
-            // A mod's fluid does nothing to an entity inside it.
+            // Mod fluid parts run on the shared batch sweep (`Game::sweep_projectile_inside`).
             FluidKind::Empty | FluidKind::Mod(_) | FluidKind::ModFlowing(_) => {}
         }
         Ok(())

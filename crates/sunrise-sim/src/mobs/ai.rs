@@ -128,13 +128,21 @@ mod inside_walk_tests {
             // The production binding's own shape: each part's callback staged
             // into its own collector and absorbed only on normal return.
             inside_fire: |_level, _dimension, _entity, _kind, _state, at, _precise, effects| {
-                effects.stage("mob-inside-walk-test", |staged| {
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        fire_like_a_part(at, staged);
-                    }))
-                    .is_ok()
-                });
+                effects.stage(
+                    mod_api::HookId::EntityInside,
+                    "entity_inside",
+                    "mob-inside-walk-test",
+                    |staged| {
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            fire_like_a_part(at, staged);
+                        }))
+                        .is_ok()
+                    },
+                );
             },
+            any_fluid_inside: || false,
+            fluid_inside_listens: |_| false,
+            fluid_inside_fire: |_, _, _, _| {},
             state_to_api: |_| None,
             state_to_engine: |_| None,
         });
@@ -2822,13 +2830,21 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
         from: Vec3,
         to: Vec3,
     ) -> bool {
-        crate::entities::swept_fluid_contact(
-            self.w.world,
-            self.w.fluid_tables,
-            at,
-            self.bounds_at(from),
-            to.subtract(from),
-        )
+        let kind = self.w.fluid_tables.fluid(self.block(at)).kind();
+        let listens = match kind.declared_mod_fluid() {
+            Some(fluid) => crate::block_contact::HOOKS
+                .get()
+                .is_some_and(|hooks| (hooks.fluid_inside_listens)(fluid)),
+            None => kind != sunrise_world::fluid::FluidKind::Empty,
+        };
+        listens
+            && crate::entities::swept_fluid_contact(
+                self.w.world,
+                self.w.fluid_tables,
+                at,
+                self.bounds_at(from),
+                to.subtract(from),
+            )
     }
     fn fluid_inside(
         &mut self,
@@ -2836,10 +2852,26 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
         _: i32,
         effects: &mut mod_api::InsideEffects,
     ) -> Result<(), ()> {
-        crate::block_contact::queue_fluid_effects(
-            effects,
-            self.w.fluid_tables.fluid(self.block(at)).kind(),
-        );
+        let kind = self.w.fluid_tables.fluid(self.block(at)).kind();
+        // Dispatch mod fluid parts where vanilla runs `FluidState.entityInside`, in the cell's shared collector.
+        if let Some(fluid) = kind.declared_mod_fluid()
+            && let Some(hooks) = crate::block_contact::HOOKS.get()
+            && (hooks.fluid_inside_listens)(fluid)
+            && let Some(dimension) = crate::block_contact::current_level()
+        {
+            (hooks.fluid_inside_fire)(
+                crate::block_contact::StepLevel::Server(self.level),
+                dimension,
+                crate::block_contact::FluidInside {
+                    entity: self.m.core.id as i32,
+                    kind: &self.m.kind.id,
+                    fluid,
+                    position: at,
+                },
+                effects,
+            );
+        }
+        crate::block_contact::queue_fluid_effects(effects, kind);
         Ok(())
     }
     fn entity_inside(
