@@ -118,6 +118,59 @@ struct LiveTicker {
     warned_generation: Option<u64>,
 }
 
+/// A live mod block entity instance retired by removal or displacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RetiredModBlockEntity {
+    pub pos: Pos,
+    pub kind: mod_api::BlockEntityTypeKey,
+    pub generation: u64,
+}
+
+/// Nested transactions share one ordered log. Restoring an identity leaves a hole so later removals keep their order.
+#[derive(Default)]
+struct DeferredRetirements {
+    starts: Vec<usize>,
+    entries: Vec<Option<RetiredModBlockEntity>>,
+    slots: FxHashMap<(Pos, u64), usize>,
+}
+
+impl DeferredRetirements {
+    fn push(&mut self, entry: RetiredModBlockEntity) {
+        let previous = self
+            .slots
+            .insert((entry.pos, entry.generation), self.entries.len());
+        debug_assert!(previous.is_none());
+        self.entries.push(Some(entry));
+    }
+
+    fn cancel(&mut self, pos: Pos, generation: u64) {
+        if let Some(slot) = self.slots.remove(&(pos, generation)) {
+            self.entries[slot] = None;
+        }
+    }
+
+    fn close(&mut self, commit: bool, mut publish: impl FnMut(RetiredModBlockEntity)) {
+        let Some(start) = self.starts.pop() else {
+            return;
+        };
+        if commit && !self.starts.is_empty() {
+            return;
+        }
+        for entry in self.entries.drain(start..).flatten() {
+            self.slots.remove(&(entry.pos, entry.generation));
+            if commit {
+                publish(entry);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.starts.clear();
+        self.entries.clear();
+        self.slots.clear();
+    }
+}
+
 #[derive(Default)]
 pub struct BlockEntities {
     map: FxHashMap<Pos, BlockEntity>,
@@ -128,6 +181,12 @@ pub struct BlockEntities {
     data_load_enabled: bool,
     data_loads: std::collections::VecDeque<(Pos, u64)>,
     on_load_enabled: bool,
+    /// Per-type gate installed by authoritative server worlds for `set_removed` capture.
+    set_removed_filter: Option<fn(mod_api::BlockEntityTypeKey) -> bool>,
+    /// Committed live mod retirements awaiting `set_removed` dispatch.
+    retired_mods: std::collections::VecDeque<RetiredModBlockEntity>,
+    /// Per-transaction-frame tentative mod retirements, promoted on root commit and dropped on abort.
+    deferred_retired_mods: DeferredRetirements,
     attachments: FxHashMap<Pos, Attachments>,
     attachment_observer: Option<Arc<dyn AttachmentObserver<BlockEntityIdentity>>>,
     /// While a transaction is open (`defer_retirement`): the maps of block entities it
@@ -366,6 +425,72 @@ impl BlockEntities {
             self.on_load.clear();
         }
     }
+    /// Install a per-type predicate selecting departing mod block entities for `set_removed`.
+    pub fn set_removed_filter(&mut self, filter: Option<fn(mod_api::BlockEntityTypeKey) -> bool>) {
+        self.set_removed_filter = filter;
+        if filter.is_none() {
+            self.retired_mods.clear();
+            self.deferred_retired_mods.clear();
+        }
+    }
+    /// Whether any committed live mod block entity retirements await `set_removed` dispatch.
+    pub fn has_retired_mods(&self) -> bool {
+        !self.retired_mods.is_empty()
+    }
+    /// Take the next committed live mod block entity retirement for `set_removed` dispatch.
+    pub fn next_retired_mod(&mut self) -> Option<RetiredModBlockEntity> {
+        self.retired_mods.pop_front()
+    }
+    /// Open a transaction retirement scope so tentative removals wait for root commit.
+    pub fn push_retirement_frame(&mut self) {
+        if self.set_removed_filter.is_some() {
+            let pending = &mut self.deferred_retired_mods;
+            pending.starts.push(pending.entries.len());
+        }
+    }
+    /// Settle the innermost transaction retirement scope: merge or publish on commit, drop on abort.
+    pub fn close_retirement_frame(&mut self, commit: bool) {
+        self.deferred_retired_mods.close(commit, |entry| {
+            if self.generations.get(&entry.pos) != Some(&entry.generation) {
+                self.retired_mods.push_back(entry);
+            }
+        });
+    }
+    fn capture_retired_mod(&mut self, pos: Pos) {
+        let Some(listens) = self.set_removed_filter else {
+            return;
+        };
+        let Some(&generation) = self.generations.get(&pos) else {
+            return;
+        };
+        let kind = match self.map.get(&pos) {
+            Some(BlockEntity::Mod(row)) => row
+                .kind()
+                .or_else(|| mod_api::__private::block_entity_type_key(row.id())),
+            None => match self.out.get(&pos) {
+                Some(Taken {
+                    kind: TakenType::Mod(kind),
+                    ..
+                }) => *kind,
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(kind) = kind.filter(|&kind| listens(kind)) else {
+            return;
+        };
+        let entry = RetiredModBlockEntity {
+            pos,
+            kind,
+            generation,
+        };
+        // Removal consumes the generation. Restoring it cancels the pending notice before it can leave again.
+        if self.deferred_retired_mods.starts.is_empty() {
+            self.retired_mods.push_back(entry);
+        } else {
+            self.deferred_retired_mods.push(entry);
+        }
+    }
     /// Queue chunk-payload notices only when gameplay has a subscriber.
     pub fn set_data_load_enabled(&mut self, enabled: bool) {
         self.data_load_enabled = enabled;
@@ -433,6 +558,7 @@ impl BlockEntities {
             );
             self.generations.insert(pos, generation);
         }
+        self.deferred_retired_mods.cancel(pos, generation);
     }
     fn new_generation(&mut self, pos: Pos) {
         self.generations.insert(pos, next_token());
@@ -637,6 +763,7 @@ impl BlockEntities {
     /// transaction closed. What an abort did not put back goes: those of block entities a
     /// committed transaction removed, and those of block entities an aborted one made.
     pub fn publish_retirement(&mut self) {
+        self.deferred_retired_mods.clear();
         for (pos, generation, map) in self.retiring.take().into_iter().flatten() {
             if let Some(observer) = &self.attachment_observer {
                 observer.unload(BlockEntityIdentity {
@@ -988,6 +1115,7 @@ impl BlockEntities {
         };
         let new_identity = replace_identity || !self.map.get(&pos).is_some_and(same_type);
         if new_identity {
+            self.capture_retired_mod(pos);
             self.retire(pos);
             self.new_generation(pos);
         }
@@ -1036,6 +1164,7 @@ impl BlockEntities {
     ) -> &mut BlockEntity {
         let absent = !self.map.contains_key(&pos);
         if absent {
+            self.capture_retired_mod(pos);
             self.replace_taken(pos);
             self.retire(pos);
             self.new_generation(pos);
@@ -1062,6 +1191,14 @@ impl BlockEntities {
     }
     /// `LevelChunk.removeBlockEntity`: the block entity and its slot.
     pub fn remove(&mut self, pos: &Pos) -> Option<BlockEntity> {
+        self.capture_retired_mod(*pos);
+        self.remove_impl(pos)
+    }
+    /// Removes `pos` without queuing a `set_removed` notice (for transaction rollback and rewind).
+    pub fn remove_without_retirement(&mut self, pos: &Pos) -> Option<BlockEntity> {
+        self.remove_impl(pos)
+    }
+    fn remove_impl(&mut self, pos: &Pos) -> Option<BlockEntity> {
         self.out.remove(pos);
         self.retire(*pos);
         self.generations.remove(pos);
@@ -1087,7 +1224,11 @@ impl BlockEntities {
         self.active_sculk.remove(pos);
         let token = next_token();
         let kind = match &entity {
-            BlockEntity::Mod(entity) => TakenType::Mod(entity.kind()),
+            BlockEntity::Mod(entity) => TakenType::Mod(
+                entity
+                    .kind()
+                    .or_else(|| mod_api::__private::block_entity_type_key(entity.id())),
+            ),
             BlockEntity::Chest(_) => TakenType::Container(entity.vanilla_id().unwrap_or_default()),
             other => TakenType::Vanilla(other.vanilla_id().unwrap_or_default()),
         };
@@ -1139,6 +1280,7 @@ impl BlockEntities {
         assert!(!self.map.contains_key(&pos));
         self.replaced.remove(&pos);
         self.generations.insert(pos, snapshot.generation);
+        self.deferred_retired_mods.cancel(pos, snapshot.generation);
         self.capability_listeners.invalidate_pos(pos);
         self.out.insert(pos, snapshot.taken);
         if snapshot.is_mod {
@@ -1177,7 +1319,7 @@ impl BlockEntities {
         let mut out = std::mem::take(&mut self.out);
         out.retain(|pos, _| {
             if gone(pos) {
-                self.remove(pos);
+                self.unloaded(*pos);
                 false
             } else {
                 true
@@ -1232,8 +1374,9 @@ impl BlockEntities {
                 }
                 self.unloaded(pos);
             } else {
-                // Taken out: its lease goes, as `retire_taken` drops it.
-                self.remove(&pos);
+                // Taken out: its lease goes on chunk unload without firing `set_removed`.
+                self.out.remove(&pos);
+                self.unloaded(pos);
             }
         }
     }
@@ -1295,6 +1438,8 @@ impl BlockEntities {
         self.generations.clear();
         self.on_load.clear();
         self.data_loads.clear();
+        self.retired_mods.clear();
+        self.deferred_retired_mods.clear();
         self.attachments.clear();
         self.map.clear();
         self.mods.clear();
@@ -1418,7 +1563,11 @@ impl BlockEntities {
         if !std::mem::take(&mut self.freed) && self.out.is_empty() {
             return Arc::clone(&self.tickers);
         }
-        self.retire_taken(|_| true);
+        // Expired leases are live removals. Keep the taken type available until removal captures it.
+        let expired: smallvec::SmallVec<[Pos; 4]> = self.out.keys().copied().collect();
+        for pos in expired {
+            self.remove(&pos);
+        }
         self.freed = false;
         let (live, map) = (&mut self.live, &self.map);
         Arc::make_mut(&mut self.tickers).retain(|(p, slot)| {
@@ -2205,3 +2354,6 @@ mod tests {
 #[cfg(test)]
 #[path = "block_entities/on_load_tests.rs"]
 mod on_load_tests;
+#[cfg(test)]
+#[path = "block_entities/set_removed_tests.rs"]
+mod set_removed_tests;
