@@ -210,6 +210,14 @@ impl crate::game::ServerGame<'_> {
             });
         }
         self.guest_sleep_tick(gi, body);
+        let gi = if body {
+            match self.guest_running_effects(gi, conn) {
+                Some(current) => current,
+                None => return,
+            }
+        } else {
+            gi
+        };
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };

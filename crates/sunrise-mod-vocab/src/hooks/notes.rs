@@ -834,8 +834,8 @@ handle, an entity the client doesn't track and a level it doesn't show:
   `broadcast_event(host, id)` (`Level.broadcastEntityEvent`: entity event `id` to the players tracking it and to
   itself, for `handleEntityEvent` to act on), `sound_source(host)` (`Entity.getSoundSource`, a `SoundSource`) and
   `spectator(host)` (`Entity.isSpectator`) work for every kind. `game_event` and `broadcast_event` act on the level in
-  place and return false for a player in a parked level. There is no `sprint_particles`: vanilla spawns those on the
-  client only.
+  place and return false for a player in a parked level. On the client, `entity.sprint_particles(host)` asks the block's
+  `add_running_effects` parts before drawing dust. The server asks before drawing random offsets during the base tick.
 - `player.stop_sound(host, sound, source)` sends `StopSoundCommand`'s packet to that player (`None` for any sound or
   source), `player.play_sound(host, sound, source, volume, pitch)` plays a sound for them only at their position, and
   `entity.play_bound_sound(host, sound, source, volume, pitch)` plays one that follows the entity for the players in
