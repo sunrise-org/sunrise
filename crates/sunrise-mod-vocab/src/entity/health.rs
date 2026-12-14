@@ -57,6 +57,8 @@ pub trait DamageContainerBackend: DamageContainerRead {
     fn set_new_damage(&mut self, value: f32);
     /// Change `post_attack_invulnerability_ticks` on the live hit container.
     fn set_post_attack_invulnerability_ticks(&mut self, value: i32);
+    /// Change `should_cause_side_effects` on the live hit container.
+    fn set_should_cause_side_effects(&mut self, value: bool);
     /// Append an engine-owned reduction callback for `reduction`, attributed to `owner`.
     fn add_reduction_modifier(
         &mut self,
@@ -322,6 +324,11 @@ impl<'a> DamageContainer<'a> {
         }
         self.backend.set_post_attack_invulnerability_ticks(value);
         Ok(())
+    }
+
+    /// Set `DamageContainer.setShouldCauseSideEffects` (gates `onBlocked`/`broadcastDamageEvent`, `markHurt`, knockback, and hurt/death sounds; starts `true`, cleared on cooldown hits before `living_damage_pre`, and does not suppress a client player's own `SetHealth` flash).
+    pub fn set_should_cause_side_effects(&mut self, value: bool) {
+        self.backend.set_should_cause_side_effects(value);
     }
 
     /// Append a per-hit reduction modifier callback, applied by the engine in registration order
@@ -690,6 +697,9 @@ mod tests {
         fn set_post_attack_invulnerability_ticks(&mut self, value: i32) {
             self.post_attack_invulnerability_ticks = value;
         }
+        fn set_should_cause_side_effects(&mut self, value: bool) {
+            self.should_cause_side_effects = value;
+        }
         fn add_reduction_modifier(
             &mut self,
             reduction: Reduction,
@@ -736,6 +746,12 @@ mod tests {
 
             assert_eq!(container.set_new_damage(10.0), Ok(()));
             assert_eq!(container.set_post_attack_invulnerability_ticks(15), Ok(()));
+            container.set_should_cause_side_effects(true);
+            assert!(container.should_cause_side_effects());
+            assert!(container.as_view().should_cause_side_effects());
+            container.set_should_cause_side_effects(false);
+            assert!(!container.should_cause_side_effects());
+            assert!(!container.as_view().should_cause_side_effects());
             for invalid in [-1.0, f32::NAN] {
                 assert_eq!(
                     container.set_new_damage(invalid),
