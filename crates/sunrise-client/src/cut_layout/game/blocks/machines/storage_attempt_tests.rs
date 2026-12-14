@@ -29,6 +29,7 @@ type Trace = Arc<Mutex<Vec<String>>>;
 struct Rules {
     slots: Option<usize>,
     zero_capacity_slot: Option<usize>,
+    negative_stock_slot: Option<usize>,
     accept: Option<&'static str>,
     notify: bool,
     release_first: bool,
@@ -40,7 +41,7 @@ struct Rules {
     replace_source_on_notice: bool,
     forward_to_vanilla: bool,
     external: Vec<Option<mod_api::ItemStack>>,
-    source_seen: Vec<(u32, u32)>,
+    source_seen: Vec<(i64, i64)>,
 }
 
 #[derive(Clone)]
@@ -75,10 +76,13 @@ impl ResourceHandler<ItemResource> for Storage {
     fn resource(&self, host: &mut dyn ServerHost, slot: usize) -> Option<ItemResource> {
         self.stack(host, slot).as_ref().map(ItemResource::of)
     }
-    fn amount(&self, host: &mut dyn ServerHost, slot: usize) -> u32 {
-        self.stack(host, slot).map_or(0, |stack| stack.count())
+    fn amount(&self, host: &mut dyn ServerHost, slot: usize) -> i64 {
+        if self.probe.rules.lock().unwrap().negative_stock_slot == Some(slot) {
+            return i64::MIN;
+        }
+        i64::from(self.stack(host, slot).map_or(0, |stack| stack.count()))
     }
-    fn capacity(&self, _: &mut dyn ServerHost, slot: usize, _: Option<&ItemResource>) -> u32 {
+    fn capacity(&self, _: &mut dyn ServerHost, slot: usize, _: Option<&ItemResource>) -> i64 {
         if self.probe.rules.lock().unwrap().zero_capacity_slot == Some(slot) {
             0
         } else {
@@ -1646,6 +1650,28 @@ fn extract_notifications_cross_signal_each_tick_and_comparator_ticks_every_secon
                 );
             }
             assert_eq!(comparator_ticks, [3, 5]);
+        },
+    );
+}
+
+#[test]
+#[ignore = "daily"]
+fn hopper_skips_negative_stock_and_pulls_from_the_next_slot() {
+    fixture(
+        "cut_layout::game::server_side::machines::native_items::storage_attempt_tests::hopper_skips_negative_stock_and_pulls_from_the_next_slot",
+        |game, _, probe| {
+            storage(
+                game,
+                ABOVE,
+                vec![
+                    Some(ItemStack::new("minecraft:diamond", 1)),
+                    Some(ItemStack::new("minecraft:stone", 1)),
+                ],
+            );
+            probe.rules.lock().unwrap().negative_stock_slot = Some(0);
+            game.tick_hopper(HOPPER);
+            assert_eq!((count(game, ABOVE, 0), count(game, ABOVE, 1)), (1, 0));
+            assert_eq!(count(game, HOPPER, 0), 1);
         },
     );
 }
