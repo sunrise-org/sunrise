@@ -83,6 +83,72 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
+    /// Record a `key_pre`-vetoed release as a cleanup-only trace: a replay retires the hold without delivering the key, retiring the dispatch names in `key` and `retired`, never the raw name in `raw_key` (record only).
+    pub(in crate::game::client_side) fn trace_vetoed_key_release(
+        &mut self,
+        origin: InputOrigin,
+        key: &str,
+        raw_key: Option<&str>,
+        retired: &[String],
+    ) {
+        if origin == InputOrigin::Agent || !self.tracing_input() {
+            return;
+        }
+        let raw_key = raw_key.filter(|raw| *raw != key).map(str::to_owned);
+        self.note_input(
+            origin,
+            TraceKind::Key {
+                key: key.to_owned(),
+                action: "up".to_owned(),
+                cleanup: true,
+                raw_key,
+                retired: retired.to_vec(),
+            },
+        );
+    }
+
+    /// Record one ordinary window key in the trace, from its parts rather than a winit event: the window-key seam traces the key it drives, never a cleanup-only one (see `trace_vetoed_key_release`). `raw_name` is the raw key's name before the keymap remap; it is recorded when it differs from the dispatch name, so a replay takes the same raw hold the live press took.
+    pub(in crate::game::client_side) fn trace_window_key(
+        &mut self,
+        origin: InputOrigin,
+        physical: PhysicalKey,
+        state: ElementState,
+        repeat: bool,
+        is_synthetic: bool,
+        raw_name: Option<&str>,
+    ) {
+        if origin == InputOrigin::Agent || !self.tracing_input() {
+            return;
+        }
+        let PhysicalKey::Code(code) = physical else {
+            return;
+        };
+        let Some(name) = keybinds::key_name(code) else {
+            return;
+        };
+        let action = match (state, repeat) {
+            (ElementState::Released, _) => "up",
+            (_, true) => "repeat",
+            (ElementState::Pressed, false) => "down",
+        };
+        // The platform made this one up (an IME's dead key): not a person.
+        let origin = if is_synthetic {
+            InputOrigin::Game
+        } else {
+            origin
+        };
+        self.note_input(
+            origin,
+            TraceKind::Key {
+                key: name.to_owned(),
+                action: action.to_owned(),
+                cleanup: false,
+                raw_key: raw_name.filter(|raw| *raw != name).map(str::to_owned),
+                retired: Vec::new(),
+            },
+        );
+    }
+
     /// Keep the window events that are input. Agent-made window events are left
     /// out: the control-socket line that caused them is recorded instead.
     pub(in crate::game::client_side) fn trace_window_event(
@@ -100,29 +166,17 @@ impl crate::game::ClientGame<'_> {
                 is_synthetic,
                 ..
             } => {
-                let PhysicalKey::Code(code) = event.physical_key else {
-                    return;
+                let raw_name = match event.physical_key {
+                    PhysicalKey::Code(code) => keybinds::key_name(code),
+                    PhysicalKey::Unidentified(_) => None,
                 };
-                let Some(name) = keybinds::key_name(code) else {
-                    return;
-                };
-                let action = match (event.state, event.repeat) {
-                    (ElementState::Released, _) => "up",
-                    (_, true) => "repeat",
-                    (ElementState::Pressed, false) => "down",
-                };
-                // The platform made this one up (an IME's dead key): not a person.
-                let origin = if *is_synthetic {
-                    InputOrigin::Game
-                } else {
-                    origin
-                };
-                self.note_input(
+                self.trace_window_key(
                     origin,
-                    TraceKind::Key {
-                        key: name.to_owned(),
-                        action: action.to_owned(),
-                    },
+                    event.physical_key,
+                    event.state,
+                    event.repeat,
+                    *is_synthetic,
+                    raw_name,
                 );
             }
             WindowEvent::MouseInput { state, button, .. } => self.note_input(
