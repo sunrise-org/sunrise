@@ -48,6 +48,9 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A thrown splash or lingering potion's own frame ([`PotionRenderState`]); none for any
+    /// other entity.
+    pub potion: Option<PotionRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +206,19 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a thrown splash or lingering potion's frame adds to [`EntityRenderState`]: the stack it
+/// flies as, whose `potion_contents` carries the colour. Replacement only: a renderer redraws
+/// the stack with `draw.item(stack, ItemDisplayContext::Ground, ..)` under its own pose, facing
+/// the camera as vanilla's thrown item draw does.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PotionRenderState {
+    /// The stack it flies as (`ThrowableItemProjectile.getItem`, honouring a custom thrown
+    /// item); none when empty or unconvertible (renderer still asked).
+    pub stack: Option<crate::ItemStack>,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +449,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            potion: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),

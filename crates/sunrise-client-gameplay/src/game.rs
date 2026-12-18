@@ -598,6 +598,9 @@ pub(in crate::game) use client_side::native_panel_recipes;
 #[cfg(test)]
 #[path = "game/modding/native_panel_wheel_tests.rs"]
 mod native_panel_wheel_tests;
+#[cfg(test)]
+#[path = "game/modding/native_potion_renderers_tests.rs"]
+mod native_potion_renderers_tests;
 #[allow(unused_imports)]
 use crate::frame_autotune;
 #[allow(unused_imports)]

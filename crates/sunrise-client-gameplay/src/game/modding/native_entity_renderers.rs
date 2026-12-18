@@ -8,8 +8,9 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
-//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), item frames
+//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), splash and lingering potions
+//! (`minecraft:splash_potion`, `minecraft:lingering_potion`), and a mod's general entity types (by
 //! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
 //! of its own; until then a registration for one of its types is kept and the type keeps its
 //! drawing.
@@ -76,6 +77,9 @@ static ANY_EXPERIENCE_ORB: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for a painting: a frame checks only this when none
 /// was registered, so the vanilla painting route stays off the table lock.
 static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for a splash or lingering potion: a frame checks
+/// only this when none was registered, so the vanilla thrown potion route stays off the table lock.
+static ANY_POTION: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
@@ -98,6 +102,10 @@ const ITEM_FRAME: &str = "minecraft:item_frame";
 
 /// A glow item frame's entity type.
 const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
+/// A thrown splash potion's entity type.
+const SPLASH_POTION: &str = "minecraft:splash_potion";
+/// A thrown lingering potion's entity type.
+const LINGERING_POTION: &str = "minecraft:lingering_potion";
 
 /// Keeps the mods' registrations, once per process (false when they already were).
 pub(in crate::game) fn register(
@@ -131,6 +139,10 @@ pub struct EntityRendererTable {
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
     glow_item_frame: Option<RegisteredEntityRenderer>,
+    /// A thrown splash potion (`minecraft:splash_potion`).
+    splash_potion: Option<RegisteredEntityRenderer>,
+    /// A thrown lingering potion (`minecraft:lingering_potion`).
+    lingering_potion: Option<RegisteredEntityRenderer>,
     /// By the general type's slot in the frozen catalog (`GeneralTypeCatalog::slot`).
     general: Vec<Option<RegisteredEntityRenderer>>,
 }
@@ -156,6 +168,8 @@ impl EntityRendererTable {
             painting: None,
             item_frame: None,
             glow_item_frame: None,
+            splash_potion: None,
+            lingering_potion: None,
             general: vec![None; general.len()],
         };
         let mut unknown = Vec::new();
@@ -177,6 +191,10 @@ impl EntityRendererTable {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
                 table.glow_item_frame = Some(renderer.clone());
+            } else if id == SPLASH_POTION {
+                table.splash_potion = Some(renderer.clone());
+            } else if id == LINGERING_POTION {
+                table.lingering_potion = Some(renderer.clone());
             } else if let Some(slot) = general.slot(id) {
                 table.general[slot] = Some(renderer.clone());
             } else if !known(id) {
@@ -230,6 +248,15 @@ impl EntityRendererTable {
             self.glow_item_frame.as_ref()
         } else {
             self.item_frame.as_ref()
+        }
+    }
+
+    /// The renderer of a thrown potion, when a mod registered one for that type.
+    pub(in crate::game) fn potion(&self, lingering: bool) -> Option<&RegisteredEntityRenderer> {
+        if lingering {
+            self.lingering_potion.as_ref()
+        } else {
+            self.splash_potion.as_ref()
         }
     }
 }
@@ -310,6 +337,20 @@ pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntit
         .cloned()
 }
 
+/// The renderer the last resource load resolved for a splash or lingering potion, when a mod
+/// registered one for that type: with none registered for either, one flag check, with no lock.
+pub(in crate::game) fn potion_renderer(lingering: bool) -> Option<RegisteredEntityRenderer> {
+    if !ANY_POTION.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .potion(lingering)
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// A frame's immutable renderer table. Capture it once, releasing the lock before calling mods.
 pub(in crate::game) fn general_renderers() -> Option<Arc<EntityRendererTable>> {
     if !ANY_GENERAL.load(Ordering::Relaxed) {
@@ -349,6 +390,7 @@ impl crate::game::ClientGame<'_> {
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
+        let any_potion = table.splash_potion.is_some() || table.lingering_potion.is_some();
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
         ANY_LIVING.store(any_living, Ordering::Relaxed);
@@ -356,6 +398,7 @@ impl crate::game::ClientGame<'_> {
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
+        ANY_POTION.store(any_potion, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
         self.resolve_render_state_modifiers(&rows);
@@ -623,6 +666,7 @@ mod tests {
                     orb_value: None,
                     painting: None,
                     item_frame: None,
+                    potion: None,
                     attachments: None,
                     equipment: None,
                 }
