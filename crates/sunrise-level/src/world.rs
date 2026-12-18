@@ -873,6 +873,24 @@ impl World {
             );
         }
     }
+    /// Mark every resident section of the 3x3 columns around `(x, y, z)` for remeshing,
+    /// without changing state: a mod block entity's model data changed, and a mesh job for
+    /// any of those columns snapshots model data from that whole neighbourhood at all
+    /// heights (`BlockAndTintGetter::model_data`). Columns not resident and sections past
+    /// the layout are not marked.
+    pub fn mark_model_data_dirty(&mut self, x: i32, y: i32, z: i32) {
+        let _ = y;
+        let sections = self.layout().sections();
+        let mask = crate::section_mask::SectionMask::below(sections);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let column = ((x >> 4) + dx, (z >> 4) + dz);
+                if self.chunks.contains_key(&column) {
+                    self.dirty_sections.insert_mesh_column_mask(column, mask);
+                }
+            }
+        }
+    }
     /// Read the mod-published connection cell at `(x, y, z)`: the empty cell if unset, unloaded
     /// or out of height.
     #[inline]
@@ -1819,6 +1837,36 @@ mod tests {
                 assert_eq!(world.dirty_sections.len(), 8);
             }
         }
+    }
+
+    /// A mod block entity's model data is read for the whole 3x3 column neighbourhood at
+    /// every height, so a change marks all sections of each resident column there and
+    /// leaves columns that are not resident alone.
+    #[test]
+    fn model_data_dirty_marks_resident_neighbour_columns_at_every_section() {
+        let mut world = World::new(BlockStateId(0), 0);
+        for key in [(0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)] {
+            world
+                .chunks
+                .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
+        }
+        world.mark_model_data_dirty(3, 70, 3);
+        let sections = world.layout().sections();
+        let all = crate::section_mask::SectionMask::below(sections);
+        let mut got: Vec<_> = world.dirty_sections.columns().collect();
+        got.sort_unstable_by_key(|&(column, _)| column);
+        let mut want: Vec<_> = [
+            ((0, 0), all),
+            ((1, 0), all),
+            ((0, 1), all),
+            ((-1, 0), all),
+            ((0, -1), all),
+        ]
+        .into();
+        want.sort_unstable_by_key(|&(column, _)| column);
+        assert_eq!(got, want);
+        assert_eq!(world.dirty_sections.len(), 5 * sections);
+        assert!(!world.dirty_sections.contains(&(1, sections as i32, 0)));
     }
 
     /// A connected texture's `above` test reads two cells up, so a write on the second layer of a

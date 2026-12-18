@@ -81,6 +81,22 @@ impl SectionGeometry for Translucent {
     }
 }
 
+/// A cable whose arms live in its block entity: one quad only where the model data
+/// snapshot says three arms.
+struct Arms;
+impl SectionGeometry for Arms {
+    fn add(&self, origin: [i32; 3], quads: &mut dyn SectionGeometryContext) {
+        let at = [origin[0] + 2, MIN_Y + 4, origin[2] + 2];
+        let arms = quads
+            .level()
+            .model_data(at)
+            .and_then(|data| data.get_str("arms"));
+        if arms == Some(&mod_api::Tag::Int(3)) {
+            assert!(quads.add(GOLD, quad(false)));
+        }
+    }
+}
+
 fn sprites() -> BTreeMap<String, u32> {
     BTreeMap::from([(GOLD.to_owned(), 7)])
 }
@@ -272,6 +288,7 @@ impl World {
             leaf_culling: LeafCullingMode::Off,
             hidden_states: &[],
             part_tables: Default::default(),
+            model_data: &[],
         }
     }
 
@@ -369,4 +386,28 @@ fn a_refused_contribution_adds_nothing_and_the_built_in_cube_keeps_six_faces() {
     assert_eq!(quads(&baseline.solid), 6);
     assert!(baseline.translucent.is_empty());
     assert!(world.mesher(&none).mesh(&region, 1).solid.is_empty());
+}
+
+#[test]
+fn section_geometry_reads_the_block_entity_data_snapshotted_for_the_job() {
+    let Some(world) = World::load() else {
+        return;
+    };
+    let tables = world.tables(vec![Arc::new(Arms)]);
+    let chunk = world.cube();
+    let mut region = [[None; 3]; 3];
+    region[1][1] = Some(&chunk);
+    // No snapshot: the cube's six faces only.
+    let mut mesher = world.mesher(&tables);
+    assert_eq!(quads(&mesher.mesh(&region, 0).solid), 6);
+    // The snapshot says three arms at the cube: one quad joins the mesh.
+    let mut data = mod_api::Compound::new();
+    data.insert("arms".into(), mod_api::Tag::Int(3));
+    let snapshot = [([2, MIN_Y + 4, 2], Arc::new(data))];
+    mesher.model_data = &snapshot;
+    assert_eq!(quads(&mesher.mesh(&region, 0).solid), 7);
+    // Another position's data does not answer for the cube.
+    let elsewhere = [([3, MIN_Y + 4, 2], snapshot[0].1.clone())];
+    mesher.model_data = &elsewhere;
+    assert_eq!(quads(&mesher.mesh(&region, 0).solid), 6);
 }

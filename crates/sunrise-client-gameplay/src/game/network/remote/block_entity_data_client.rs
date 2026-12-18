@@ -48,7 +48,8 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         // Only the declared type on one of its valid blocks accepts an update tag.
-        // Nothing is drawn from it yet, so its section stays as it is.
+        // A changed revision can change the model data a mesh job snapshots, so the
+        // resident columns around it are marked for remeshing.
         let block = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if let Some(BlockEntity::Mod(m)) = lp.common.lv.world.block_entities.get_mut(&key) {
             if m.id() == name
@@ -57,9 +58,17 @@ impl crate::game::ClientGame<'_> {
                     name,
                 ) == Some(true)
             {
+                let revision = m.revision();
                 m.merge_update_tag(fields);
+                let changed = m.revision() != revision;
                 if source == BlockEntityDataSource::UpdatePacket || !fields.is_empty() {
                     self.notify_block_entity_data_received(lp, pos, source, fields);
+                }
+                if changed {
+                    lp.common
+                        .lv
+                        .world
+                        .mark_model_data_dirty(pos[0], pos[1], pos[2]);
                 }
             }
             return;

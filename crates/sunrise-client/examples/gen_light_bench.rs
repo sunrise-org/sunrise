@@ -301,6 +301,7 @@ fn main() -> Result<(), Error> {
             render,
             hidden_states: Arc::from([]),
             part_tables: Default::default(),
+            model_data: &[],
         },
     });
     let item_data = test_resources::item_data(&root, DataLoadOrigin::ServerDataLoad)?;

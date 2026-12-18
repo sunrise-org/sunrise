@@ -72,6 +72,11 @@ pub struct MeshSettings {
     /// The colours mods' tint sources gave the section's extra models, asked when the job was
     /// scheduled (`Mesher::prepare_attached_tints`), with the resources used to prepare them.
     pub(super) attached_tints: Option<(Arc<WorkerContext>, Arc<crate::mesher::AttachedTints>)>,
+    /// The mod block entity model data snapshotted for this job's column and its eight
+    /// neighbours, at all heights: what the mesher's `model_data` answers. Empty when no
+    /// section geometry renderer or custom tint source is registered, or the world holds no
+    /// mod block entities there.
+    pub(super) model_data: crate::mesher::ModelData,
 }
 
 /// Opaque inline mesh-worker job payload stored directly in the shared priority queue.
@@ -521,6 +526,34 @@ impl MeshStreamer {
         }
         self.chunks.forget_columns(world, gone);
     }
+    /// The mod block entity model data of the 3x3 columns around `(x, z)`, at all heights,
+    /// snapshotted for a mesh job of that column: each mod block entity's saved fields
+    /// without `Items`, by world position. Empty, and no clone paid, when no section
+    /// geometry renderer or custom block tint source is registered or the world holds no
+    /// mod block entities.
+    pub(super) fn model_data_snapshot(world: &World, x: i32, z: i32) -> crate::mesher::ModelData {
+        if !(crate::mesher::has_section_geometry()
+            || crate::mesher::has_custom_block_tint_sources())
+            || !world.block_entities.has_mods()
+        {
+            return Arc::from([]);
+        }
+        let mut data = Vec::new();
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                for pos in world.block_entities.mods_in((x + dx, z + dz)) {
+                    if let Some(sunrise_level::chunk::block_entity::BlockEntity::Mod(entity)) =
+                        world.block_entities.get(pos)
+                    {
+                        let mut compound = entity.nbt.clone();
+                        compound.remove_str("Items");
+                        data.push(([pos.0, pos.1, pos.2], Arc::new(compound)));
+                    }
+                }
+            }
+        }
+        data.into()
+    }
     fn region(world: &World, x: i32, z: i32, allow_missing: bool) -> Option<Arc<Region>> {
         let mut region: Region = Default::default();
         for dz in 0..3 {
@@ -861,6 +894,7 @@ impl MeshStreamer {
                     .insert_mesh_column_mask((x, z), sections);
             }
             let mut taken = taken.iter().map(|sy| sy as i32);
+            let model_data = Self::model_data_snapshot(world, x, z);
             while let Some(sy) = taken.next() {
                 let key = (x, sy, z);
                 let air = air_meshes_empty
@@ -910,7 +944,7 @@ impl MeshStreamer {
                 self.mesh_jobs += 1;
                 let region = region
                     .get_or_insert_with(|| Self::region(world, x, z, true).expect("centre chunk"));
-                self.submit_mesh(key, region, first, visibility);
+                self.submit_mesh(key, region, first, visibility, model_data.clone());
             }
         }
         self.chunks.finish_update_cover();

@@ -1,0 +1,3 @@
+ids = ["trait:BlockAndTintGetter.model_data"]
+why = "BlockAndTintGetter gains model_data(pos), the mod block entity data the client snapshotted when the section's mesh job was made, so a section geometry renderer or tint source can read shapes and colours that live in block entity model data. Block entities themselves stay outside the region."
+migrate = "Implementations of BlockAndTintGetter can keep the default None, which keeps the old behaviour. Callers that read block entity model data during meshing move from block entity lookups to model_data(pos), and mod block entities whose model data changes should send an update tag so the neighbourhood remeshes."

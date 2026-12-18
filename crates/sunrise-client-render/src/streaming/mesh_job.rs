@@ -69,6 +69,7 @@ fn section_mesher<'a>(
         leaf_culling: settings.leaf_culling,
         hidden_states: &context.mesh.hidden_states,
         part_tables: &context.mesh.part_tables,
+        model_data: &settings.model_data,
         assets: &context.chunk.assets,
         render: &context.mesh.render,
         tables: &context.mesh.tables,
@@ -144,6 +145,7 @@ impl MeshStreamer {
             leaf_culling: self.leaf_culling,
             visibility: None,
             attached_tints: None,
+            model_data: Arc::from([]),
         }
     }
 }
