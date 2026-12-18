@@ -1,0 +1,2 @@
+# Client read of a tracked lectern block entity (#8365), from the prepared resources.
+sunrise-client-gameplay game::client_side::native_client_session::tests::lectern_read_follows_the_tracked_block_entity lib daily resources

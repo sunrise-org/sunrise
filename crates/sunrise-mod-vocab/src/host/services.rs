@@ -106,6 +106,16 @@ pub trait ClientSession {
         unimplemented!("ClientSession::client_fishing_hook")
     }
     /// Side: client.
+    /// The lectern at `pos` as this client tracks it: the book on it and the
+    /// page it is open at, read only. What this client has been sent; `None`
+    /// outside a logged-in client world or when no lectern block entity is
+    /// tracked at `pos`. A tracked book that cannot be carried to the API
+    /// reads as no book, and a negative tracked page reads as 0. Sends
+    /// nothing.
+    fn client_lectern(&self, pos: BlockPos) -> Option<ClientLectern> {
+        unimplemented!("ClientSession::client_lectern")
+    }
+    /// Side: client.
     /// Existing local frame counters; None outside a logged-in client world.
     /// This read collects no history and sends nothing anywhere.
     fn client_frame_stats(&self) -> Option<ClientFrameStats> {

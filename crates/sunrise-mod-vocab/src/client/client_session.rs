@@ -1,6 +1,6 @@
 //! Read-only client session and local-player status.
 
-use crate::{BlockPos, GameMode, Identifier, Text, TextFormError, Vec3};
+use crate::{BlockPos, GameMode, Identifier, ItemStack, Text, TextFormError, Vec3};
 use core::ops::ControlFlow;
 
 /// Why a client-session read could not run.
@@ -335,5 +335,28 @@ impl ClientFishingHook {
     /// A fishing hook from its parts.
     pub fn new(position: Vec3, biting: bool) -> Self {
         Self { position, biting }
+    }
+}
+
+/// A lectern the client tracks, read with `ClientSession::client_lectern`:
+/// the book on it and the page it is open at, as the client holds them.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct ClientLectern {
+    /// The lectern's block position.
+    pub pos: BlockPos,
+    /// The book on the lectern; `None` when it holds no book, or when the
+    /// tracked book cannot be carried to the API.
+    pub book: Option<ItemStack>,
+    /// The page the book is open at (`LecternBlockEntity.page`), never
+    /// below 0.
+    pub page: i32,
+}
+
+impl ClientLectern {
+    /// A lectern from its parts.
+    pub fn new(pos: BlockPos, book: Option<ItemStack>, page: i32) -> Self {
+        Self { pos, book, page }
     }
 }

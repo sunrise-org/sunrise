@@ -13,7 +13,7 @@ use sunrise_client::tab_list::{name_for_display, sorted_players};
 use sunrise_game_data::scoreboard::Scoreboard;
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1;
-use sunrise_level::profile_lookup::TabPlayer;
+use sunrise_level::{containers::BlockEntity, profile_lookup::TabPlayer};
 
 impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn native_session(&self) -> Option<&Remote> {
@@ -106,6 +106,36 @@ impl crate::game::ClientGame<'_> {
         Some(mod_api::ClientFishingHook::new(
             mod_api::Vec3::new(position.x, position.y, position.z),
             biting,
+        ))
+    }
+
+    /// The lectern at `pos` as this client tracks it: the book on it and the
+    /// page it is open at, read only. None outside a logged-in client world
+    /// or when no lectern block entity is tracked at `pos`. A book that
+    /// cannot be carried to the API reads as no book; a negative page reads
+    /// as 0.
+    pub(in crate::game) fn native_client_lectern(
+        &self,
+        lp: &crate::game::ClientTurn,
+        pos: BlockPos,
+    ) -> Option<mod_api::ClientLectern> {
+        self.native_session()?;
+        let Some(BlockEntity::Lectern(lectern)) = lp
+            .common
+            .lv
+            .world
+            .block_entities
+            .get(&(pos.x, pos.y, pos.z))
+        else {
+            return None;
+        };
+        Some(mod_api::ClientLectern::new(
+            pos,
+            lectern
+                .book
+                .as_ref()
+                .and_then(|book| book.try_into_api().ok()),
+            lectern.page.max(0),
         ))
     }
 
@@ -855,6 +885,69 @@ pub mod tests {
                     .client_fishing_hook()
                     .unwrap();
                 assert_eq!(hook.position, mod_api::Vec3::new(4.0, 5.0, 6.0));
+            });
+        });
+    }
+
+    /// The lectern a client reads is the block entity it tracks at the
+    /// position: its book and page, and nothing outside a logged-in world
+    /// or at an untracked position.
+    #[cfg(test)]
+    #[test]
+    #[ignore = "daily"]
+    fn lectern_read_follows_the_tracked_block_entity() {
+        use sunrise_items::items::ItemStack;
+        use sunrise_level::containers::Lectern;
+
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let pos = mod_api::BlockPos::new(4, 64, 8);
+                lp.common.lv.world.block_entities.insert(
+                    (pos.x, pos.y, pos.z),
+                    BlockEntity::Lectern(Lectern {
+                        book: Some(ItemStack::new("minecraft:written_book", 1)),
+                        page: 2,
+                    }),
+                );
+                // Outside a logged-in client world the tracked lectern does not read.
+                assert_eq!(game.at_ref(lp).client_session().client_lectern(pos), None);
+                let _server = logged_client(game, lp);
+                let lectern = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_lectern(pos)
+                    .unwrap();
+                assert_eq!(lectern.pos, pos);
+                assert_eq!(lectern.page, 2);
+                assert_eq!(
+                    lectern.book.as_ref().map(|book| book.count()),
+                    Some(1),
+                    "the tracked book reads"
+                );
+                // No lectern tracked there.
+                assert_eq!(
+                    game.at_ref(lp)
+                        .client_session()
+                        .client_lectern(mod_api::BlockPos::new(5, 64, 8)),
+                    None
+                );
+                // A negative tracked page reads as 0, and a book the API
+                // cannot carry reads as no book.
+                let odd = mod_api::BlockPos::new(6, 64, 8);
+                lp.common.lv.world.block_entities.insert(
+                    (odd.x, odd.y, odd.z),
+                    BlockEntity::Lectern(Lectern {
+                        book: Some(ItemStack::new("example:unknown_book", 1)),
+                        page: -3,
+                    }),
+                );
+                let lectern = game
+                    .at_ref(lp)
+                    .client_session()
+                    .client_lectern(odd)
+                    .unwrap();
+                assert_eq!(lectern.page, 0, "a negative page clamps to 0");
+                assert_eq!(lectern.book, None, "an unconvertible book is no book");
             });
         });
     }
