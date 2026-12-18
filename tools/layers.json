@@ -34,6 +34,7 @@
     "sunrise-core": "engine",
     "sunrise-gameplay-common": "engine",
     "sunrise-glsl": "engine",
+    "sunrise-glsl-front": "engine",
     "sunrise-gameplay": "engine",
     "sunrise-items": "engine",
     "sunrise-narrator": "engine",

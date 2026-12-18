@@ -1,0 +1,3 @@
+# sunrise-glsl-front's ignored tests that never run in the daily shards, and who runs them (README.md: `manual`).
+sunrise-glsl-front differential_execution by-hand manual # needs SUNRISE_GLSLANG and a Vulkan adapter: differential run against glslang
+sunrise-glsl-front real_shader_packs by-hand manual # needs SUNRISE_TEST_SHADER_PACKS: real packs are never committed

@@ -813,8 +813,9 @@ fn adjust_stmt(new_pos: &HandleVec<Expression, Handle<Expression>>, stmt: &mut S
             ref mut image,
             ref mut coordinate,
             ref mut array_index,
-            fun: _,
+            ref mut fun,
             ref mut value,
+            ref mut result,
         } => {
             adjust(image);
             adjust(coordinate);
@@ -822,6 +823,24 @@ fn adjust_stmt(new_pos: &HandleVec<Expression, Handle<Expression>>, stmt: &mut S
                 adjust(array_index);
             }
             adjust(value);
+            if let Some(ref mut result) = *result {
+                adjust(result);
+            }
+            match *fun {
+                crate::AtomicFunction::Exchange {
+                    compare: Some(ref mut compare),
+                } => {
+                    adjust(compare);
+                }
+                crate::AtomicFunction::Add
+                | crate::AtomicFunction::Subtract
+                | crate::AtomicFunction::And
+                | crate::AtomicFunction::ExclusiveOr
+                | crate::AtomicFunction::InclusiveOr
+                | crate::AtomicFunction::Min
+                | crate::AtomicFunction::Max
+                | crate::AtomicFunction::Exchange { compare: None } => {}
+            }
         }
         Statement::WorkGroupUniformLoad {
             ref mut pointer,
