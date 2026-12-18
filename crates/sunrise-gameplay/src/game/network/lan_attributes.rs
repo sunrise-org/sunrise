@@ -101,6 +101,13 @@ fn slot_in_group(group: &str, slot: &str) -> bool {
         || (group == "armor" && matches!(slot, "feet" | "legs" | "chest" | "head" | "body"))
 }
 
+fn row_covers_slot(row: &sunrise_items::item_data::ModifierRow, slot: &str) -> bool {
+    match &row.slots {
+        Some(slots) => slots.iter().any(|covered| covered == slot),
+        None => slot_in_group(&row.slot, slot) || row.slot.contains(':'),
+    }
+}
+
 /// The hand and armor slots, mainhand to head, with their names.
 const GEAR: [(usize, &str); 6] = {
     use sunrise_items::equipment::{CHEST, FEET, HEAD, LEGS, MAINHAND, OFFHAND};
@@ -123,7 +130,7 @@ fn gear_knockback(items: &Items, worn: &[Option<&ItemStack>; 6]) -> Vec<(f64, Op
             continue;
         };
         for row in sunrise_sim::item_attributes::attribute_modifiers(stack, items).iter() {
-            if row.attribute == "minecraft:knockback_resistance" && slot_in_group(&row.slot, slot) {
+            if row.attribute == "minecraft:knockback_resistance" && row_covers_slot(row, slot) {
                 let op = match operation_named(&row.operation) {
                     1 => Op::AddMultipliedBase,
                     2 => Op::AddMultipliedTotal,

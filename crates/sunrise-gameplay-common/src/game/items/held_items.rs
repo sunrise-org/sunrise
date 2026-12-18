@@ -592,7 +592,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         for (stack, slot) in equipped {
             let Some(stack) = stack else { continue };
             for row in sunrise_sim::item_attributes::attribute_modifiers(stack, items).iter() {
-                if sunrise_sim::living_attributes::modifier_applies(&row.slot, slot) {
+                if sunrise_sim::living_attributes::modifier_applies_row(row, slot) {
                     to_add.push((
                         row.attribute.clone(),
                         row.id.clone(),

@@ -28,8 +28,13 @@ pub struct ModifierRow {
     pub amount: f64,
     /// `add_value`, `add_multiplied_base` or `add_multiplied_total`.
     pub operation: String,
-    /// The `EquipmentSlotGroup` it applies in: `mainhand`, `armor`, `any`...
+    /// The `EquipmentSlotGroup` it applies in: `mainhand`, `armor`, `any`,
+    /// or a mod-named group (`curios:ring`).
     pub slot: String,
+    /// For a mod-named group, the equipment slot names it covers
+    /// (`offhand`...); `None` covers every slot and is the only form a
+    /// stored component reads back, since coverage is not persisted.
+    pub slots: Option<Vec<String>>,
 }
 impl ModifierRow {
     pub fn new(attribute: &str, id: &str, amount: f64, operation: &str, slot: &str) -> Self {
@@ -39,7 +44,13 @@ impl ModifierRow {
             amount,
             operation: operation.to_owned(),
             slot: slot.to_owned(),
+            slots: None,
         }
+    }
+    /// This row with named-group coverage `slots`.
+    pub fn with_slots(mut self, slots: Option<Vec<String>>) -> Self {
+        self.slots = slots;
+        self
     }
 }
 
@@ -60,6 +71,7 @@ pub fn modifier_rows(tag: &Tag) -> Vec<ModifierRow> {
                 amount: float(e.get("amount"))?,
                 operation: text(e.get("operation"))?,
                 slot: text(e.get("slot")).unwrap_or_else(|| "any".to_owned()),
+                slots: None,
             })
         })
         .collect()

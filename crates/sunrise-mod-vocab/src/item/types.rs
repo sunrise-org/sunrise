@@ -403,11 +403,53 @@ pub struct ItemFished {
     pub position: [f64; 3],
 }
 
-/// The slots an item's attribute modifier applies in (vanilla's
-/// `EquipmentSlotGroup`).
+/// A mod-named equipment slot group (a Curios-style ring or charm slot):
+/// a namespaced `name` plus the equipment slots it covers. `slots: None`
+/// covers every slot; `Some` covers exactly the listed slots. Only the
+/// name round-trips through a stack's `attribute_modifiers` component, so
+/// a stored named group reads back with `None` coverage.
 #[derive(sunrise_mod_api_macros::Wire)]
 #[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NamedSlotGroup {
+    /// The group's namespaced name (`curios:ring`).
+    pub name: Identifier,
+    /// The slots covered, or `None` for every slot.
+    pub slots: Option<Vec<EquipmentSlot>>,
+}
+
+impl NamedSlotGroup {
+    /// `name` covering exactly `slots`.
+    pub fn new(name: Identifier, slots: Vec<EquipmentSlot>) -> Self {
+        Self {
+            name,
+            slots: Some(slots),
+        }
+    }
+
+    /// `name` with no recorded coverage: every slot.
+    pub fn uncovered(name: Identifier) -> Self {
+        Self { name, slots: None }
+    }
+
+    /// `name` with recorded coverage `slots` (`None` covers every slot).
+    pub fn with_coverage(name: Identifier, slots: Option<Vec<EquipmentSlot>>) -> Self {
+        Self { name, slots }
+    }
+
+    /// Whether this group applies in `slot`.
+    pub fn covers(&self, slot: EquipmentSlot) -> bool {
+        self.slots
+            .as_ref()
+            .is_none_or(|slots| slots.contains(&slot))
+    }
+}
+
+/// The slots an item's attribute modifier applies in (vanilla's
+/// `EquipmentSlotGroup`, plus mod-named groups).
+#[derive(sunrise_mod_api_macros::Wire)]
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EquipmentSlotGroup {
     /// `any`: every slot.
     Any,
@@ -431,6 +473,36 @@ pub enum EquipmentSlotGroup {
     Body,
     /// `saddle`.
     Saddle,
+    /// A mod-named group; applies in the slots it covers.
+    Named(NamedSlotGroup),
+}
+
+impl EquipmentSlotGroup {
+    /// Whether a modifier in this group applies in `slot`
+    /// (`EquipmentSlotGroup.test`).
+    pub fn covers(&self, slot: EquipmentSlot) -> bool {
+        match self {
+            Self::Any => true,
+            Self::MainHand => slot == EquipmentSlot::MainHand,
+            Self::OffHand => slot == EquipmentSlot::OffHand,
+            Self::Hand => matches!(slot, EquipmentSlot::MainHand | EquipmentSlot::OffHand),
+            Self::Feet => slot == EquipmentSlot::Feet,
+            Self::Legs => slot == EquipmentSlot::Legs,
+            Self::Chest => slot == EquipmentSlot::Chest,
+            Self::Head => slot == EquipmentSlot::Head,
+            Self::Armor => matches!(
+                slot,
+                EquipmentSlot::Feet
+                    | EquipmentSlot::Legs
+                    | EquipmentSlot::Chest
+                    | EquipmentSlot::Head
+                    | EquipmentSlot::Body
+            ),
+            Self::Body => slot == EquipmentSlot::Body,
+            Self::Saddle => slot == EquipmentSlot::Saddle,
+            Self::Named(group) => group.covers(slot),
+        }
+    }
 }
 
 /// One attribute modifier an item stack grants (vanilla's

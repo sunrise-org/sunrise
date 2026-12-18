@@ -1,0 +1,3 @@
+ids = ["type:NamedSlotGroup", "type:EquipmentSlotGroup", "type:EquipmentSlotGroup.Named"]
+why = "EquipmentSlotGroup gains a Named variant carrying NamedSlotGroup (namespaced name plus optional slot coverage), so mods can name their own equipment slot group; evaluators apply a named modifier in covered slots. The enum loses Copy and Hash because the named group owns its coverage."
+migrate = "Clone EquipmentSlotGroup instead of copying it. Matches with a wildcard arm compile unchanged; exhaustive matches add the Named arm. Only the group name round-trips through a stack component, so a stored named group reads back with None coverage and applies in all slots."

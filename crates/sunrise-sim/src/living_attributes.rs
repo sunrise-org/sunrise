@@ -54,6 +54,17 @@ pub fn modifier_applies(group: &str, slot: &str) -> bool {
         || (group == "armor" && matches!(slot, "feet" | "legs" | "chest" | "head"))
 }
 
+/// Whether a modifier row applies in `slot`. A row with recorded named-group
+/// coverage (`row.slots` is `Some`) applies only in the slots it lists; with
+/// `None`, vanilla groups follow [`modifier_applies`] and a named group
+/// (`curios:ring`, anything containing `:`) applies everywhere.
+pub fn modifier_applies_row(row: &sunrise_items::item_data::ModifierRow, slot: &str) -> bool {
+    match &row.slots {
+        Some(slots) => slots.iter().any(|covered| covered == slot),
+        None => modifier_applies(&row.slot, slot) || row.slot.contains(':'),
+    }
+}
+
 fn operation_named(name: &str) -> Operation {
     match name {
         "add_multiplied_base" => Operation::AddMultipliedBase,
@@ -970,16 +981,16 @@ fn apply_item(
     present: bool,
 ) -> Result<()> {
     let slot_name = sunrise_items::equipment::SLOT_NAMES[slot];
-    for sunrise_items::item_data::ModifierRow {
-        attribute,
-        id,
-        amount,
-        operation,
-        slot: group,
-    } in crate::item_attributes::attribute_modifiers(stack, items).iter()
-    {
-        if modifier_applies(group, slot_name) {
-            set_modifier(map, attribute, id, *amount, operation, present)?;
+    for row in crate::item_attributes::attribute_modifiers(stack, items).iter() {
+        if modifier_applies_row(row, slot_name) {
+            set_modifier(
+                map,
+                &row.attribute,
+                &row.id,
+                row.amount,
+                &row.operation,
+                present,
+            )?;
         }
     }
     Ok(())
@@ -1073,5 +1084,19 @@ mod tests {
         assert!(modifier_applies("saddle", "saddle"));
         assert!(!modifier_applies("armor", "body"));
         assert!(modifier_applies("any", "saddle"));
+        let named = |slot: &str, slots: Option<Vec<String>>| {
+            sunrise_items::item_data::ModifierRow::new(
+                "minecraft:armor",
+                "minecraft:test",
+                1.0,
+                "add_value",
+                slot,
+            )
+            .with_slots(slots)
+        };
+        let covered = named("curios:ring", Some(vec!["offhand".to_owned()]));
+        assert!(modifier_applies_row(&covered, "offhand"));
+        assert!(!modifier_applies_row(&covered, "chest"));
+        assert!(modifier_applies_row(&named("curios:ring", None), "chest"));
     }
 }
