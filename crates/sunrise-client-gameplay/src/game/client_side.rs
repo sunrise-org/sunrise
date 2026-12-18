@@ -453,6 +453,9 @@ pub mod native_render_state_modifiers;
 #[cfg(feature = "client")]
 #[path = "modding/native_section_dirty.rs"]
 pub(in crate::game) mod native_section_dirty;
+#[cfg(feature = "client")]
+#[path = "modding/native_udp_socket.rs"]
+pub(in crate::game) mod native_udp_socket;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "../proof/p1_p9_client.rs"]
 mod p1_p9_client;
@@ -1328,6 +1331,8 @@ pub struct ClientState {
         nether_portal_client::respawn_attributes_state::RespawnAttributes,
     pub(in crate::game) packet_holds: std::cell::RefCell<native_net::packet_hold::Holds>,
     pub(in crate::game) native_leave: Option<native_disconnect::LeaveRequest>,
+    /// Client mods' open UDP sockets, closed on disconnect (modding/native_udp_socket.rs).
+    pub(in crate::game) native_udp_sockets: mod_api::UdpSocketRegistry,
     /// The running agent action from the control socket (game/runtime/agent/mod.rs).
     pub agent: agent::Agent,
     /// Connected to a server: the world comes from the network (game/network/remote/mod.rs).
@@ -2254,6 +2259,7 @@ impl ClientState {
             respawn_attributes: Default::default(),
             packet_holds: Default::default(),
             native_leave: None,
+            native_udp_sockets: mod_api::UdpSocketRegistry::new(),
             agent: agent::Agent::default(),
             remote: None,
             constructing_size_kind: None,

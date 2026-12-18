@@ -1,0 +1,25 @@
+ids = [
+    "method:prelude::NetworkClientHost::open_udp_socket",
+    "type:UdpDatagram",
+    "type:UdpDatagram.source",
+    "type:UdpDatagram.payload",
+    "type:UdpRefusal",
+    "type:UdpRefusal.OnServer",
+    "type:UdpRefusal.Unavailable",
+    "type:UdpRefusal.NotDeclared",
+    "type:UdpRefusal.Unidentified",
+    "type:UdpRefusal.TooMany",
+    "type:UdpRefusal.BindFailed",
+    "type:UdpRefusal.Closed",
+    "type:UdpRefusal.Oversized",
+    "type:UdpRefusal.Unresolvable",
+    "type:UdpRefusal.Io",
+    "type:UdpSocketRef",
+    "handle:UdpSocketRef::bound_addr",
+    "handle:UdpSocketRef::send_to",
+    "handle:UdpSocketRef::poll",
+    "handle:UdpSocketRef::is_open",
+    "handle:UdpSocketRef::close",
+]
+why = "A Simple Voice Chat client mod needs its own UDP transport: voice audio rides the mod's datagram socket to a voice server address handed out at runtime, and the payload route covers the handshake only. Microphone capture already exists; transport was the missing half. The socket is owner-scoped to the calling native mod, capped per mod, and closed on disconnect or unload so no socket outlives the session. A per-mod manifest declaration and the destination policy are open questions: no declaration mechanism is reachable from the client host yet, so opening is owner-scoped only and UdpRefusal::NotDeclared is reserved for that gate."
+migrate = "New in 1.0: from client setup onward, call `host.open_udp_socket()` for a `UdpSocketRef` bound to an ephemeral local port. Send one datagram with `send_to(host, port, payload)`, which resolves the host on each send, and collect waiting datagrams with `poll()` without blocking. Limits: `MAX_UDP_DATAGRAM` (2048) bytes per datagram, `MAX_UDP_POLL` (64) datagrams per poll, `MAX_UDP_SOCKETS_PER_MOD` (4) open sockets per mod. Sockets close on disconnect, mod unload, `close()`, or handle drop."

@@ -164,6 +164,8 @@ impl crate::game::ClientGame<'_> {
         key: Option<&str>,
         by: By,
     ) {
+        // No client mod UDP socket survives the connection ending.
+        self.client.native_udp_sockets.close_all();
         if !std::mem::take(&mut self.client.connection_open) {
             return;
         }
@@ -184,6 +186,8 @@ impl crate::game::ClientGame<'_> {
     /// The open network connection closes without being lost (`Hooks::left`). Nothing when
     /// none is open: it closed already, or the window plays its own world.
     pub(in crate::game) fn connection_left(&mut self, how: Left) {
+        // No client mod UDP socket survives leaving, integrated worlds included.
+        self.client.native_udp_sockets.close_all();
         if !std::mem::take(&mut self.client.connection_open) {
             return;
         }

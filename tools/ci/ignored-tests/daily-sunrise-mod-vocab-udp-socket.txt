@@ -1,0 +1,5 @@
+sunrise-mod-vocab client::udp_socket::tests::close_all_and_close_owner_release_sockets lib daily network
+sunrise-mod-vocab client::udp_socket::tests::close_refuses_later_sends_and_clears_address lib daily network
+sunrise-mod-vocab client::udp_socket::tests::loopback_sockets_exchange_datagrams_both_ways lib daily network
+sunrise-mod-vocab client::udp_socket::tests::oversized_and_unresolvable_sends_refuse lib daily network
+sunrise-mod-vocab client::udp_socket::tests::per_mod_cap_refuses_fifth_socket lib daily network

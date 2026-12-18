@@ -47,6 +47,7 @@ pub mod name_tag_line;
 #[doc(hidden)]
 pub mod mesher;
 pub(crate) mod microphone;
+pub(crate) mod udp_socket;
 pub(crate) mod model_instance;
 pub(crate) mod model_layers;
 pub(crate) mod model_loader;
