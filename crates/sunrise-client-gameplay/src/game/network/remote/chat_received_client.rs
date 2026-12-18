@@ -1,4 +1,3 @@
-use super::*;
 pub(in crate::game::client_side) use sunrise_gameplay_common::game::remote::chat_received::player_chat_info;
 
 #[cfg(feature = "client")]
@@ -19,14 +18,7 @@ impl crate::game::ClientGame<'_> {
         if !mod_api::__private::listened(mod_api::HookId::ClientChatReceived) {
             return true;
         }
-        let registries = self
-            .client
-            .remote
-            .as_ref()
-            .map(|r| Arc::clone(&r.registries));
-        let name = chat_type
-            .zip(registries.as_deref())
-            .and_then(|(id, registries)| registries.name("minecraft:chat_type", id));
+        let name = chat_type.and_then(|chat_type| self.chat_type_name(chat_type));
         // A line the API's text form cannot hold is not told, as before.
         let Ok(mut message) = sunrise_sim::api_text::to_api(line) else {
             return true;
@@ -38,7 +30,7 @@ impl crate::game::ClientGame<'_> {
                 system,
                 overlay,
                 sender,
-                chat_type: name,
+                chat_type: name.as_deref(),
                 player_message: player,
                 message: &mut message,
                 cancel: &mut cancel,
