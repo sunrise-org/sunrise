@@ -946,6 +946,15 @@ impl SaveReporting {
     }
 }
 
+/// The region writer's sync step under `sync-chunk-writes`: off, commits write
+/// through the page cache in the same order and skip `sync_data`.
+fn gated_sync(
+    sync: bool,
+    sync_data: impl Fn(&fs::File) -> std::io::Result<()> + Send + 'static,
+) -> impl Fn(&fs::File) -> std::io::Result<()> + Send + 'static {
+    move |file| if sync { sync_data(file) } else { Ok(()) }
+}
+
 impl SaveDir {
     pub(super) fn report_record_failure(
         &self,
@@ -1127,8 +1136,9 @@ impl SaveDir {
     ) -> Result<()> {
         if !records.is_empty() {
             let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
+            let sync = self.sync_chunk_writes;
             let writer = writer.get_or_insert_with(|| {
-                self.start_writer(fs::File::sync_data, RegionFile::sync_all)
+                self.start_writer(gated_sync(sync, fs::File::sync_data), RegionFile::sync_all)
             });
             let binding = self.outstanding.binding();
             if folder == Folder::Entities
@@ -1225,8 +1235,10 @@ impl SaveDir {
     pub fn flush_later(&self) -> Result<mpsc::Receiver<std::io::Result<()>>> {
         let _ticket = self.admit()?;
         let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
-        let writer = writer
-            .get_or_insert_with(|| self.start_writer(fs::File::sync_data, RegionFile::sync_all));
+        let sync = self.sync_chunk_writes;
+        let writer = writer.get_or_insert_with(|| {
+            self.start_writer(gated_sync(sync, fs::File::sync_data), RegionFile::sync_all)
+        });
         let (send, receive) = mpsc::channel();
         writer
             .send
@@ -2342,6 +2354,41 @@ mod tests {
             sync_data_calls.load(Ordering::Relaxed) - before_sync_data,
             1
         );
+    }
+
+    #[test]
+    fn sync_chunk_writes_off_skips_sync_data_and_still_writes() {
+        // The gate itself: off never reaches sync_data, on always does.
+        let dir = tempfile::tempdir().unwrap();
+        let file = fs::File::create(dir.path().join("probe")).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        let counting = move |file: &fs::File| {
+            counted.fetch_add(1, Ordering::Relaxed);
+            file.sync_data()
+        };
+        gated_sync(false, counting.clone())(&file).unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        gated_sync(true, counting)(&file).unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+
+        // The production path with the setting off still writes the record.
+        let mut save = SaveDir::new(
+            dir.path().to_path_buf(),
+            LevelShape::OVERWORLD,
+            Some(Default::default()),
+        );
+        save.set_sync_chunk_writes(false);
+        super::super::chunk_disk_tests::context(&save);
+        let record = NamedTag {
+            name: "".into(),
+            tag: Tag::compound([("marker", Tag::Int(7))]),
+        };
+        save.write_records("region", vec![((0, 0), Some(record))], false)
+            .unwrap();
+        save.wait_for_writes(&save.admit().unwrap()).unwrap();
+        let read = save.read_record("region", 0, 0).expect("record written");
+        assert_eq!(read.tag.get("marker"), Some(&Tag::Int(7)));
     }
 
     #[test]

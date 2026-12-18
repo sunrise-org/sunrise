@@ -25,6 +25,8 @@ pub struct SimSettings {
     pub mods: sunrise_mod_package::mod_list::ModList,
     pub no_ai: bool,
     pub agent_control: bool,
+    /// Whether region commits call `sync_data` (`sync-chunk-writes` in `server.properties`).
+    pub sync_chunk_writes: bool,
 }
 
 impl Default for SimSettings {
@@ -43,6 +45,7 @@ impl Default for SimSettings {
             mods: Default::default(),
             no_ai: false,
             agent_control: false,
+            sync_chunk_writes: true,
         }
     }
 }

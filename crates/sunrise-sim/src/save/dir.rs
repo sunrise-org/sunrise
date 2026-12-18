@@ -57,6 +57,8 @@ pub struct SaveDir {
         std::sync::RwLock<sunrise_mod_runtime::attachments::SharedCodecContext>,
     /// A server-owned world save, not a remote cache: chunk-disk hooks need its worker context.
     pub(super) server_owned: bool,
+    /// `sync-chunk-writes`: region writes sync their data to disk before completing.
+    pub(super) sync_chunk_writes: bool,
     /// The dimension's skylight and height, from its folder name.
     pub shape: LevelShape,
     /// What older chunks are upgraded with, found on the first one read.
@@ -378,6 +380,7 @@ impl SaveDir {
             professions: Default::default(),
             codec_context: Default::default(),
             server_owned: false,
+            sync_chunk_writes: true,
             shape,
             datafix_context: OnceLock::new(),
             blending_lookup: OnceLock::new(),
@@ -435,6 +438,11 @@ impl SaveDir {
     /// Mark this as a server-owned world save, not a remote cache.
     pub fn mark_server_owned(&mut self) {
         self.server_owned = true;
+    }
+    /// `sync-chunk-writes`: whether region writes sync their data to disk before completing.
+    /// Set before the folder writes; the default is on.
+    pub fn set_sync_chunk_writes(&mut self, sync: bool) {
+        self.sync_chunk_writes = sync;
     }
     /// Lets saves of this folder take an old chunk's calculated blending data
     /// (`lookup` must not calculate). Set once, before the folder saves.

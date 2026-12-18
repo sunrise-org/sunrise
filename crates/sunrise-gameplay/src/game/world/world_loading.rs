@@ -954,6 +954,7 @@ pub fn make_streaming(
     let key = sunrise_core::LevelKey::parse(dim.id()).map_err(|e| format!("{}: {e}", dim.id()))?;
     let mut save = SaveDir::new_bound(&root.level_storage(key)?, shape, Some(res.shared_items()));
     save.mark_server_owned();
+    save.set_sync_chunk_writes(settings.sync_chunk_writes);
     save.set_save_reporting(world.to_path_buf(), dim.id(), save_reporter, chunk_reports);
     let save = Arc::new(save);
     if dim == Dim::End {
