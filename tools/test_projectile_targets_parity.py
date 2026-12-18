@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Record vanilla 26.3 projectile witnesses into .local and run the Rust witness suites.
+"""Record the pinned vanilla projectile witnesses into .local and run the Rust witness suites.
 
-Compiles and runs the three real-server 26.3 oracles under
+Compiles and runs the three real-server oracles under
 mods/sunrise/src/test/java/dev/sunriselab/parity/:
   - VanillaProjectileTargetsOracle  -> witness.json (#119 non-mob pickable targets)
   - VanillaFishingTargetsOracle     -> fishing_witness.json (fishing bobber pickable + items)
-  - VanillaProjectilesParityOracle  -> projectiles_120_124_witness.json (#120-#124)
+  - VanillaProjectilesParityOracle  -> projectiles_120_124_witness.json (#120-#124 and Ice Ball)
 
 Outputs and a meta.json manifest are written to .local/witness/<version>/projectile_targets/
 (gitignored). Unless --record-only is given, builds the sunrise-client lib test binary once
 and runs the registered witness tests against that directory via SUNRISE_PROJECTILE_WITNESS_DIR.
 
-  test_projectile_targets_parity.py [--prepare] [--record-only] [--filter SUBSTRING] [--resources DIR]
+  test_projectile_targets_parity.py [--prepare] [--record-only] [--filter SUBSTRING ...] [--resources DIR]
 """
 import argparse
 import os
@@ -43,6 +43,13 @@ TESTS = [
     'cut_layout::game::creatures::projectiles_120_124_tests::witness_piercing_arrow_multihit_123',
     'cut_layout::game::creatures::projectiles_120_124_tests::witness_firework_rocket_targets_124',
     'cut_layout::game::creatures::projectiles_120_124_tests::witness_review_round1_regressions',
+    'cut_layout::game::creatures::projectiles_120_124_tests::witness_ice_ball_hit_matches_vanilla_26_4',
+    'cut_layout::game::creatures::projectiles_120_124_tests::witness_ice_ball_block_impact_matches_vanilla_26_4',
+    'cut_layout::game::creatures::projectiles_120_124_tests::witness_ice_ball_direct_impact_matches_vanilla_26_4',
+    'cut_layout::game::creatures::projectiles_120_124_tests::witness_ice_ball_player_use_matches_vanilla_26_4',
+    'cut_layout::game::creatures::projectiles_120_124_tests::witness_ice_ball_dispenser_matches_vanilla_26_4',
+    'cut_layout::game::creatures::projectiles_120_124_tests::witness_ice_ball_frostbite_kill_and_advancement_match_vanilla_26_4',
+    'cut_layout::game::creatures::projectiles_120_124_tests::witness_ice_ball_combat_edge_cases_match_vanilla_26_4',
 ]
 
 
@@ -55,7 +62,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--record-only', action='store_true')
-    parser.add_argument('--filter', default='')
+    parser.add_argument('--filter', action='append', default=[], help='run tests whose names contain this substring; repeat to select several')
     parser.add_argument('--resources', type=Path, default=Path(os.environ.get('SUNRISE_TEST_RESOURCES', lab.RESOURCES)))
     args = parser.parse_args()
 
@@ -121,7 +128,7 @@ def main():
         print(f'Recorded {len(ORACLES)} projectile witnesses into {witness_dir}')
         return
 
-    chosen = [name for name in TESTS if args.filter in name]
+    chosen = [name for name in TESTS if not args.filter or any(fragment in name for fragment in args.filter)]
     if not chosen:
         sys.exit(f'no projectile witness tests match --filter {args.filter!r}')
 

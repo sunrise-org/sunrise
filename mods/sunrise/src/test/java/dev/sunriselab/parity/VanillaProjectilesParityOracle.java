@@ -12,6 +12,7 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,17 +31,24 @@ import net.minecraft.SystemReport;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.dispenser.BlockSource;
+import net.minecraft.core.dispenser.DispenseBehavior;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
+import net.minecraft.network.protocol.game.ClientboundLevelEventPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.MinecraftServer;
@@ -65,7 +73,11 @@ import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.server.players.ProfileResolver;
 import net.minecraft.server.players.UserNameToIdResolver;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.util.Util;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.debugchart.LocalSampleLogger;
@@ -73,6 +85,7 @@ import net.minecraft.util.debugchart.SampleLogger;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -82,14 +95,20 @@ import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.entity.projectile.arrow.ThrownTrident;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.IceBall;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrowableBallProjectile;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.SculkSensorBlock;
+import net.minecraft.world.level.block.entity.DispenserBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.gameevent.BlockPositionSource;
@@ -105,11 +124,15 @@ import net.minecraft.world.level.storage.LevelDataAndDimensions;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.PrimaryLevelData;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
-// Witnesses projectile parity gaps #120-#124 in a real vanilla 26.3 ServerLevel.
+// Witnesses projectile parity gaps #120-#124 and Ice Ball behavior in a real vanilla 26.4 ServerLevel.
 public final class VanillaProjectilesParityOracle {
     static final long PROJ_SEED = 12345L;
     static final long LEVEL_SEED = 67890L;
+    static final long ICE_BALL_THORNS_SEED = 76478L;
 
     static final String STAR_FIREWORK_ITEM =
         "{id:\"minecraft:firework_rocket\",count:1,components:{\"minecraft:fireworks\":{flight_duration:1,explosions:[{shape:\"small_ball\",colors:[I;11743532]}]}}}";
@@ -134,6 +157,15 @@ public final class VanillaProjectilesParityOracle {
         return String.format("%08x", Float.floatToRawIntBits(v));
     }
 
+    static JsonObject soundDetails(String id, SoundSource source, float volume, float pitch) {
+        JsonObject sound = new JsonObject();
+        sound.addProperty("event", id);
+        sound.addProperty("source", source.getName());
+        sound.addProperty("volume_bits", fBits(volume));
+        sound.addProperty("pitch_bits", fBits(pitch));
+        return sound;
+    }
+
     static JsonArray vecBits(Vec3 v) {
         JsonArray a = new JsonArray();
         a.add(dBits(v.x));
@@ -156,9 +188,15 @@ public final class VanillaProjectilesParityOracle {
         EmbeddedChannel channel;
         final List<JsonObject> tickGameEvents = new ArrayList<>();
         final List<String> tickSounds = new ArrayList<>();
+        final List<JsonObject> tickSoundDetails = new ArrayList<>();
+        final List<JsonObject> tickEntityEvents = new ArrayList<>();
+        final List<JsonObject> tickLevelEvents = new ArrayList<>();
 
         Field fEntityRandom;
         Field fDealtDamage;
+        Field fLastHurt;
+        Method fThrowableBallOnHitEntity;
+        Method fThrowableBallOnHit;
 
         static Server create(Thread thread, LevelStorageSource.LevelStorageAccess access, PackRepository packs, Path output) throws Exception {
             packs.reload();
@@ -183,7 +221,7 @@ public final class VanillaProjectilesParityOracle {
         Server(Thread thread, LevelStorageSource.LevelStorageAccess access, PackRepository packs, WorldStem stem, Path output) {
             super(thread, access, packs, stem, Optional.of(new GameRules(WorldDataConfiguration.DEFAULT.enabledFeatures())), Proxy.NO_PROXY,
                 DataFixers.getDataFixer(), new Services(null, ServicesKeySet.EMPTY, null, new Resolver(), new Resolver()),
-                LoggingLevelLoadListener.forDedicatedServer(), false, new NotificationManager());
+                LoggingLevelLoadListener.forDedicatedServer(), false, new NotificationManager(), DEFAULT_MIN_REKEY_TIME_MS);
             this.output = output;
         }
 
@@ -287,6 +325,9 @@ public final class VanillaProjectilesParityOracle {
             drainChannel();
             tickGameEvents.clear();
             tickSounds.clear();
+            tickSoundDetails.clear();
+            tickEntityEvents.clear();
+            tickLevelEvents.clear();
         }
 
         void drainChannel() {
@@ -302,6 +343,12 @@ public final class VanillaProjectilesParityOracle {
             player.setInvulnerableTime(0);
         }
 
+        void clearDamageCooldown() throws Exception {
+            player.damageCooldownTime = 0;
+            player.hurtTime = 0;
+            fLastHurt.setFloat(player, 0.0f);
+        }
+
         JsonArray snapEvents() {
             JsonArray a = new JsonArray();
             for (JsonObject ev : tickGameEvents) a.add(ev);
@@ -311,6 +358,26 @@ public final class VanillaProjectilesParityOracle {
         JsonArray snapSounds() {
             JsonArray a = new JsonArray();
             for (String s : tickSounds) a.add(s);
+            return a;
+        }
+
+        JsonArray snapSoundDetails() {
+            JsonArray a = new JsonArray();
+            for (JsonObject sound : tickSoundDetails) a.add(sound);
+            return a;
+        }
+
+        JsonArray snapEntityEvents(int entityId) {
+            JsonArray a = new JsonArray();
+            for (JsonObject event : tickEntityEvents) {
+                if (event.get("entity_id").getAsInt() == entityId) a.add(event.get("event_id").getAsInt());
+            }
+            return a;
+        }
+
+        JsonArray snapLevelEvents() {
+            JsonArray a = new JsonArray();
+            for (JsonObject event : tickLevelEvents) a.add(event);
             return a;
         }
 
@@ -330,6 +397,11 @@ public final class VanillaProjectilesParityOracle {
         void runWitness() throws Exception {
             fEntityRandom = field(Entity.class, "random");
             fDealtDamage = field(ThrownTrident.class, "dealtDamage");
+            fLastHurt = field(LivingEntity.class, "lastHurt");
+            fThrowableBallOnHitEntity = ThrowableBallProjectile.class.getDeclaredMethod("onHitEntity", EntityHitResult.class);
+            fThrowableBallOnHitEntity.setAccessible(true);
+            fThrowableBallOnHit = ThrowableBallProjectile.class.getDeclaredMethod("onHit", HitResult.class);
+            fThrowableBallOnHit.setAccessible(true);
 
             ServerLevel level = this.overworld();
             GameProfile profile = new GameProfile(UUIDUtil.createOfflinePlayerUUID("Player"), "Player");
@@ -341,9 +413,24 @@ public final class VanillaProjectilesParityOracle {
                 @Override
                 public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
                     if (msg instanceof ClientboundSoundPacket p) {
-                        tickSounds.add(p.getSound().unwrapKey().map(k -> k.identifier().toString()).orElse("direct"));
+                        String sound = p.getSound().unwrapKey().map(k -> k.identifier().toString()).orElse("direct");
+                        tickSounds.add(sound);
+                        tickSoundDetails.add(soundDetails(sound, p.getSource(), p.getVolume(), p.getPitch()));
                     } else if (msg instanceof ClientboundSoundEntityPacket p) {
-                        tickSounds.add(p.getSound().unwrapKey().map(k -> k.identifier().toString()).orElse("direct"));
+                        String sound = p.getSound().unwrapKey().map(k -> k.identifier().toString()).orElse("direct");
+                        tickSounds.add(sound);
+                        tickSoundDetails.add(soundDetails(sound, p.getSource(), p.getVolume(), p.getPitch()));
+                    } else if (msg instanceof ClientboundEntityEventPacket p) {
+                        Entity eventEntity = p.getEntity(level);
+                        JsonObject event = new JsonObject();
+                        event.addProperty("entity_id", eventEntity == null ? -1 : eventEntity.getId());
+                        event.addProperty("event_id", p.getEventId());
+                        tickEntityEvents.add(event);
+                    } else if (msg instanceof ClientboundLevelEventPacket p) {
+                        JsonObject event = new JsonObject();
+                        event.addProperty("type", p.getType());
+                        event.addProperty("data", p.getData());
+                        tickLevelEvents.add(event);
                     }
                     super.write(ctx, msg, promise);
                 }
@@ -389,11 +476,386 @@ public final class VanillaProjectilesParityOracle {
             root.add("gap_123_piercing", run123(level));
             root.add("gap_124_fireworks", run124(level));
             root.add("review_round1", runReviewRound1(level));
+            root.add("ice_ball", runIceBall(level));
+            root.add("ice_ball_block", runIceBallBlock(level));
+            root.add("ice_ball_direct_impacts", runIceBallDirectImpacts(level));
+            root.add("ice_ball_player_use", runIceBallPlayerUse(level));
+            root.add("ice_ball_dispenser", runIceBallDispenser(level));
+            root.add("ice_ball_frostbite_kill", runIceBallFrostbiteKill(level));
+            root.add("ice_ball_edge_cases", runIceBallEdgeCases(level));
 
             Files.createDirectories(output.getParent());
             Gson gson = new GsonBuilder().serializeNulls().create();
             Files.writeString(output, gson.toJson(root) + "\n", StandardCharsets.UTF_8);
             System.out.println("Wrote #120-#124 witness to " + output);
+        }
+
+        JsonArray runIceBall(ServerLevel level) throws Exception {
+            JsonArray out = new JsonArray();
+            for (double speed : new double[] {0.5, 1.5, 3.0}) {
+                for (boolean silent : new boolean[] {false, true}) {
+                    clearArena(level, 10);
+                    cmd("gamerule randomTickSpeed 0");
+
+                    Set<Integer> beforePig = entityIds(level);
+                    cmd("summon minecraft:pig 3.5 64.5 4.5 {NoAI:1b,NoGravity:1b,Silent:1b}");
+                    Pig pig = findNew(level, beforePig, Pig.class);
+                    Set<Integer> beforeBall = entityIds(level);
+                    cmd("summon minecraft:ice_ball 1.5 65.0 4.5 {Motion:[" + Double.toString(speed) + "d,0.0d,0.0d],Silent:" + (silent ? "1b" : "0b") + "}");
+                    IceBall ball = findNew(level, beforeBall, IceBall.class);
+                    seedProj(ball);
+                    level.getRandom().setSeed(LEVEL_SEED);
+
+                    JsonArray events = new JsonArray();
+                    JsonArray sounds = new JsonArray();
+                    JsonArray soundDetails = new JsonArray();
+                    for (int tick = 1; tick <= 8 && !ball.isRemoved(); tick++) {
+                        tickGameEvents.clear();
+                        tickSounds.clear();
+                        tickSoundDetails.clear();
+                        tickEntityEvents.clear();
+                        tickLevelEvents.clear();
+                        stepTick();
+                        drainChannel();
+                        if (ball.isRemoved()) {
+                            events = snapEvents();
+                            sounds = snapSounds();
+                            soundDetails = snapSoundDetails();
+                        }
+                    }
+
+                    JsonObject rec = new JsonObject();
+                    rec.addProperty("speed", speed);
+                    rec.addProperty("silent", silent);
+                    rec.addProperty("projectile_removed", ball.isRemoved());
+                    rec.addProperty("target_health", pig.getHealth());
+                    rec.add("target_velocity_bits", vecBits(pig.getDeltaMovement()));
+                    rec.add("game_events", events);
+                    rec.add("sounds", sounds);
+                    rec.add("sound_details", soundDetails);
+                    rec.add("entity_events", snapEntityEvents(ball.getId()));
+                    out.add(rec);
+                    cmd("gamerule randomTickSpeed 3");
+                }
+            }
+            return out;
+        }
+
+        JsonArray runIceBallBlock(ServerLevel level) throws Exception {
+            JsonArray out = new JsonArray();
+            for (boolean silent : new boolean[] {false, true}) {
+                clearArena(level, 0);
+                cmd("gamerule randomTickSpeed 0");
+                level.setBlock(new BlockPos(4, 65, 4), Blocks.STONE.defaultBlockState(), 2);
+                Set<Integer> before = entityIds(level);
+                cmd("summon minecraft:ice_ball 1.5 65.0 4.5 {Motion:[1.5d,0.0d,0.0d],Silent:" + (silent ? "1b" : "0b") + "}");
+                IceBall ball = findNew(level, before, IceBall.class);
+                seedProj(ball);
+                level.getRandom().setSeed(LEVEL_SEED);
+
+                JsonArray events = new JsonArray();
+                JsonArray sounds = new JsonArray();
+                JsonArray soundDetails = new JsonArray();
+                for (int tick = 1; tick <= 8 && !ball.isRemoved(); tick++) {
+                    tickGameEvents.clear();
+                    tickSounds.clear();
+                    tickSoundDetails.clear();
+                    tickEntityEvents.clear();
+                    tickLevelEvents.clear();
+                    stepTick();
+                    drainChannel();
+                    if (ball.isRemoved()) {
+                        events = snapEvents();
+                        sounds = snapSounds();
+                        soundDetails = snapSoundDetails();
+                    }
+                }
+
+                JsonObject rec = new JsonObject();
+                rec.addProperty("silent", silent);
+                rec.addProperty("projectile_removed", ball.isRemoved());
+                rec.add("game_events", events);
+                rec.add("sounds", sounds);
+                rec.add("sound_details", soundDetails);
+                rec.add("entity_events", snapEntityEvents(ball.getId()));
+                out.add(rec);
+                cmd("gamerule randomTickSpeed 3");
+            }
+            return out;
+        }
+
+        JsonArray runIceBallDirectImpacts(ServerLevel level) throws Exception {
+            JsonArray out = new JsonArray();
+            for (String scenario : new String[] {"entity", "block"}) {
+                for (boolean silent : new boolean[] {false, true}) {
+                    clearArena(level, 10);
+                    cmd("gamerule randomTickSpeed 0");
+                    LivingEntity target = null;
+                    HitResult hit;
+                    if (scenario.equals("entity")) {
+                        Set<Integer> beforeTarget = entityIds(level);
+                        cmd("summon minecraft:pig 3.5 65.0 4.5 {NoAI:1b,NoGravity:1b,Silent:1b}");
+                        target = findNew(level, beforeTarget, Pig.class);
+                        if (target == null) throw new IllegalStateException("Ice Ball direct-hit fixture did not summon its pig");
+                        hit = new EntityHitResult(target, new Vec3(3.5, 65.0, 4.5));
+                    } else {
+                        level.setBlock(new BlockPos(4, 65, 4), Blocks.STONE.defaultBlockState(), 2);
+                        hit = new BlockHitResult(new Vec3(4.0, 65.0, 4.5), Direction.WEST, new BlockPos(4, 65, 4), false);
+                    }
+
+                    Set<Integer> beforeBall = entityIds(level);
+                    cmd("summon minecraft:ice_ball 1.5 65.0 4.5 {Motion:[1.5d,0.0d,0.0d],Silent:" + (silent ? "1b" : "0b") + "}");
+                    IceBall ball = findNew(level, beforeBall, IceBall.class);
+                    if (ball == null) throw new IllegalStateException("Ice Ball direct-impact fixture did not summon its projectile");
+                    seedProj(ball);
+                    level.getRandom().setSeed(LEVEL_SEED);
+                    tickGameEvents.clear();
+                    tickSounds.clear();
+                    tickSoundDetails.clear();
+                    tickEntityEvents.clear();
+                    tickLevelEvents.clear();
+                    fThrowableBallOnHit.invoke(ball, hit);
+                    drainChannel();
+
+                    JsonObject rec = new JsonObject();
+                    rec.addProperty("scenario", scenario);
+                    rec.addProperty("silent", silent);
+                    if (target == null) {
+                        rec.add("target_health_bits", null);
+                        rec.add("target_velocity_bits", null);
+                    } else {
+                        rec.addProperty("target_health_bits", fBits(target.getHealth()));
+                        rec.add("target_velocity_bits", vecBits(target.getDeltaMovement()));
+                    }
+                    rec.add("game_events", snapEvents());
+                    rec.add("sounds", snapSounds());
+                    rec.add("sound_details", snapSoundDetails());
+                    rec.add("entity_events", snapEntityEvents(ball.getId()));
+                    out.add(rec);
+                    cmd("gamerule randomTickSpeed 3");
+                }
+            }
+            return out;
+        }
+
+        JsonArray runIceBallPlayerUse(ServerLevel level) throws Exception {
+            JsonArray out = new JsonArray();
+            clearArena(level, 0);
+            level.getRandom().setSeed(LEVEL_SEED);
+            player.snapTo(0.5, 64.0, 4.5, -90.0f, 0.0f);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.ICE_BALL, 2));
+            tickSounds.clear();
+            tickSoundDetails.clear();
+            tickEntityEvents.clear();
+            tickLevelEvents.clear();
+            Set<Integer> before = entityIds(level);
+            boolean useSucceeded = Items.ICE_BALL.use(level, player, InteractionHand.MAIN_HAND).consumesAction();
+            channel.runPendingTasks();
+            drainChannel();
+            IceBall ball = findNew(level, before, IceBall.class);
+            if (ball == null) throw new IllegalStateException("Ice Ball item use spawned no projectile");
+
+            JsonObject rec = new JsonObject();
+            rec.addProperty("use_succeeded", useSucceeded);
+            rec.addProperty("held_count", player.getItemInHand(InteractionHand.MAIN_HAND).getCount());
+            rec.add("projectile_position_bits", vecBits(ball.position()));
+            rec.addProperty("projectile_moves_forward", ball.getDeltaMovement().x > 0.0);
+            rec.add("sounds", snapSoundDetails());
+            out.add(rec);
+            return out;
+        }
+
+        JsonArray runIceBallDispenser(ServerLevel level) throws Exception {
+            JsonArray out = new JsonArray();
+            clearArena(level, 0);
+            level.getRandom().setSeed(LEVEL_SEED);
+            BlockPos pos = new BlockPos(1, 64, 4);
+            var state = Blocks.DISPENSER.defaultBlockState().setValue(DispenserBlock.FACING, Direction.EAST);
+            level.setBlock(pos, state, 3);
+            DispenserBlockEntity dispenser = (DispenserBlockEntity)level.getBlockEntity(pos);
+            if (dispenser == null) throw new IllegalStateException("vanilla dispenser block entity missing");
+            BlockSource source = new BlockSource(level, pos, state, dispenser);
+            ItemStack stack = new ItemStack(Items.ICE_BALL, 2);
+            Holder<List<DispenseBehavior>> behavior = stack.get(DataComponents.DISPENSE_BEHAVIOR);
+            if (behavior == null) throw new IllegalStateException("Ice Ball has no dispense behavior component");
+            tickSounds.clear();
+            tickSoundDetails.clear();
+            tickEntityEvents.clear();
+            tickLevelEvents.clear();
+            Set<Integer> before = entityIds(level);
+            ItemStack remaining = DispenseBehavior.dispense(behavior.value(), source, stack);
+            channel.runPendingTasks();
+            drainChannel();
+            IceBall ball = findNew(level, before, IceBall.class);
+            if (ball == null) throw new IllegalStateException("Ice Ball dispenser behavior spawned no projectile");
+
+            JsonObject rec = new JsonObject();
+            rec.addProperty("remaining_count", remaining.getCount());
+            rec.add("projectile_position_bits", vecBits(ball.position()));
+            rec.addProperty("projectile_moves_forward", ball.getDeltaMovement().x > 0.0);
+            rec.add("sounds", snapSoundDetails());
+            rec.add("level_events", snapLevelEvents());
+            out.add(rec);
+            return out;
+        }
+
+        JsonArray runIceBallFrostbiteKill(ServerLevel level) throws Exception {
+            JsonArray out = new JsonArray();
+            clearArena(level, 0);
+            level.getRandom().setSeed(LEVEL_SEED);
+            player.snapTo(0.5, 64.0, 4.5, -90.0f, 0.0f);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.ICE_BALL, 1));
+            Set<Integer> before = entityIds(level);
+            cmd("summon minecraft:frostbite 3.5 64.0 4.5 {NoAI:1b,NoGravity:1b,Silent:1b,Health:1.0f}");
+            LivingEntity frostbite = findNew(level, before, LivingEntity.class);
+            if (frostbite == null) throw new IllegalStateException("Frostbite summon failed");
+            before = entityIds(level);
+            tickSounds.clear();
+            tickSoundDetails.clear();
+            tickEntityEvents.clear();
+            tickLevelEvents.clear();
+            Items.ICE_BALL.use(level, player, InteractionHand.MAIN_HAND);
+            IceBall ball = findNew(level, before, IceBall.class);
+            if (ball == null) throw new IllegalStateException("Frostbite kill witness spawned no Ice Ball");
+            for (int tick = 0; tick < 8 && !ball.isRemoved(); tick++) {
+                tickSounds.clear();
+                tickSoundDetails.clear();
+                tickEntityEvents.clear();
+                tickLevelEvents.clear();
+                stepTick();
+                drainChannel();
+            }
+            JsonObject rec = new JsonObject();
+            rec.addProperty("target_alive", frostbite.isAlive());
+            rec.addProperty("target_health", frostbite.getHealth());
+            rec.addProperty("projectile_removed", ball.isRemoved());
+            rec.addProperty("advancement_done", advDone("minecraft:adventure/what_goes_around_comes_around"));
+            rec.add("projectile_entity_events", snapEntityEvents(ball.getId()));
+            out.add(rec);
+            return out;
+        }
+
+        JsonArray runIceBallEdgeCases(ServerLevel level) throws Exception {
+            JsonArray out = new JsonArray();
+            for (String scenario : new String[] {"shield", "thorns", "armored_wither", "perched_dragon"}) {
+                clearArena(level, 0);
+                level.getRandom().setSeed(LEVEL_SEED);
+                player.setHealth(player.getMaxHealth());
+                clearInvuln();
+                clearDamageCooldown();
+                player.setDeltaMovement(Vec3.ZERO);
+
+                LivingEntity target;
+                IceBall ball;
+                if (scenario.equals("shield")) {
+                    player.snapTo(3.5, 64.0, 4.5, 90.0f, 0.0f);
+                    player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
+                    player.startUsingItem(InteractionHand.OFF_HAND);
+                    Set<Integer> before = entityIds(level);
+                    cmd("summon minecraft:ice_ball 1.5 65.0 4.5 {Motion:[1.5d,0.0d,0.0d]}");
+                    ball = findNew(level, before, IceBall.class);
+                    target = player;
+                } else {
+                    player.stopUsingItem();
+                    player.snapTo(0.5, 64.0, 4.5, -90.0f, 0.0f);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.ICE_BALL, 1));
+                    String targetCommand = switch (scenario) {
+                        case "thorns" -> "summon minecraft:pig 3.5 65.0 4.5 {NoAI:1b,NoGravity:1b,Silent:1b,equipment:{head:{id:\"minecraft:iron_helmet\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:thorns\":3}}},chest:{id:\"minecraft:iron_chestplate\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:thorns\":3}}},legs:{id:\"minecraft:iron_leggings\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:thorns\":3}}},feet:{id:\"minecraft:iron_boots\",count:1,components:{\"minecraft:enchantments\":{\"minecraft:thorns\":3}}}}}";
+                        case "armored_wither" -> "summon minecraft:wither 3.5 64.0 4.5 {NoAI:1b,NoGravity:1b,Silent:1b,equipment:{chest:{id:\"minecraft:netherite_chestplate\",count:1}}}";
+                        case "perched_dragon" -> "summon minecraft:ender_dragon 3.5 64.0 4.5 {NoAI:1b,NoGravity:1b,DragonPhase:7,Silent:1b}";
+                        default -> throw new IllegalArgumentException(scenario);
+                    };
+                    Set<Integer> beforeTarget = entityIds(level);
+                    cmd(targetCommand);
+                    target = findNew(level, beforeTarget, LivingEntity.class);
+                    if (target == null) throw new IllegalStateException("Ice Ball target summon failed: " + scenario);
+                    if (scenario.equals("thorns")) {
+                        int thornsLevels = 0;
+                        for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD}) {
+                            thornsLevels += EnchantmentHelper.getEnchantmentsForCrafting(target.getItemBySlot(slot))
+                                .entrySet().stream().filter(e -> e.getKey().is(Enchantments.THORNS)).mapToInt(e -> e.getIntValue()).sum();
+                        }
+                        if (thornsLevels != 12) throw new IllegalStateException("Ice Ball Thorns fixture did not equip four vanilla maximum Thorns III pieces");
+                    }
+                    Set<Integer> beforeBall = entityIds(level);
+                    Items.ICE_BALL.use(level, player, InteractionHand.MAIN_HAND);
+                    ball = findNew(level, beforeBall, IceBall.class);
+                }
+                if (ball == null) throw new IllegalStateException("Ice Ball scenario spawned no projectile: " + scenario);
+                // Keep combat edge witnesses independent of entity-specific
+                // spread streams; player-throw launch parity is tested separately.
+                ball.setDeltaMovement(1.5, 0.0, 0.0);
+                seedProj(ball);
+                if (scenario.equals("thorns")) {
+                    fEntityRandom.set(player, RandomSource.create(ICE_BALL_THORNS_SEED));
+                }
+                cmd("gamerule randomTickSpeed 0");
+                level.getRandom().setSeed(scenario.equals("thorns") ? ICE_BALL_THORNS_SEED : LEVEL_SEED);
+
+                JsonArray sounds = new JsonArray();
+                JsonArray soundDetails = new JsonArray();
+                if (scenario.equals("thorns")) {
+                    // Isolate the post-attack random condition from unrelated
+                    // entity ticking so Sunrise and vanilla start at one level RNG state.
+                    level.getRandom().setSeed(ICE_BALL_THORNS_SEED);
+                    tickGameEvents.clear();
+                    tickSounds.clear();
+                    tickSoundDetails.clear();
+                    tickEntityEvents.clear();
+                    tickLevelEvents.clear();
+                    // Exercise the entity-hit callback shared with Sunrise's direct impact
+                    // API; projectile removal is covered by the ordinary flight witnesses.
+                    fThrowableBallOnHitEntity.invoke(ball, new EntityHitResult(target, new Vec3(3.5, 65.0, 4.5)));
+                    drainChannel();
+                    if (ball.isRemoved()) {
+                        sounds = snapSounds();
+                        soundDetails = snapSoundDetails();
+                    }
+                } else {
+                    for (int tick = 1; tick <= 8 && !ball.isRemoved(); tick++) {
+                        tickGameEvents.clear();
+                        tickSounds.clear();
+                        tickSoundDetails.clear();
+                        tickEntityEvents.clear();
+                        tickLevelEvents.clear();
+                        stepTick();
+                        drainChannel();
+                        if (ball.isRemoved()) {
+                            sounds = snapSounds();
+                            soundDetails = snapSoundDetails();
+                        }
+                    }
+                }
+
+                JsonObject rec = new JsonObject();
+                rec.addProperty("scenario", scenario);
+                rec.addProperty("dragon_phase", target instanceof EnderDragon dragon
+                    ? dragon.getPhaseManager().getCurrentPhase().getPhase().getId() : -1);
+                rec.addProperty("target_health", target.getHealth());
+                rec.add("target_velocity_bits", vecBits(target.getDeltaMovement()));
+                rec.addProperty("player_health", player.getHealth());
+                rec.addProperty("shield_damage", scenario.equals("shield")
+                    ? player.getItemInHand(InteractionHand.OFF_HAND).getDamageValue() : 0);
+                JsonArray thornsArmorDamage = new JsonArray();
+                if (scenario.equals("thorns")) {
+                    for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD}) {
+                        thornsArmorDamage.add(target.getItemBySlot(slot).getDamageValue());
+                    }
+                }
+                rec.add("thorns_armor_damage", thornsArmorDamage);
+                rec.addProperty("projectile_removed", ball.isRemoved());
+                rec.add("sounds", sounds);
+                rec.add("sound_details", soundDetails);
+                rec.add("entity_events", snapEntityEvents(ball.getId()));
+                if (scenario.equals("thorns") && player.getHealth() >= player.getMaxHealth()) {
+                    throw new IllegalStateException("guaranteed Ice Ball Thorns hit did not damage the player"
+                        + " (owner=" + ball.getOwner() + ", targetHealth=" + target.getHealth()
+                        + ", removed=" + ball.isRemoved() + ")");
+                }
+                out.add(rec);
+                cmd("gamerule randomTickSpeed 3");
+            }
+            return out;
         }
 
         // #120: spectator vs survival host player as projectile target.

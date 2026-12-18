@@ -459,7 +459,7 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
         match effect {
             mod_api::InsideEffect::Freeze => {
                 self.m.in_powder_snow = true;
-                if can_freeze(self.m, self.w) {
+                if can_freeze(self.m, self.base, self.w) {
                     self.synced.set_ticks_frozen(
                         (self.synced.ticks_frozen() + 1)
                             .min(crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE),
@@ -687,7 +687,7 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
                     self.base.position().z.floor() as i32,
                 ) == "minecraft:powder_snow" =>
             {
-                if self.m.species() != Species::Wither {
+                if !matches!(self.m.species(), Species::Wither | Species::Frostbite) {
                     self.base.fall_distance = 0.0;
                     self.m.stuck_multiplier =
                         Vec3::new(f64::from(0.9_f32), 1.5, f64::from(0.9_f32));

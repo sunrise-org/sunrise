@@ -1,4 +1,4 @@
-//! Zombies (zombie, husk, drowned, zombie villager) and skeletons (skeleton,
+//! Zombies (zombie, husk, drowned, Frostbite, zombie villager) and skeletons (skeleton,
 //! stray, bogged, wither skeleton): goals, bow attacks, water conversion.
 use super::{
     Damage, Mob, MobEvent, MobSyncedRef, MobSyncedWork, Species, Who,
@@ -43,6 +43,53 @@ pub fn after_hurt(m: &mut Mob, base: &EntityBase, source: &Damage) {
 pub fn register(m: &mut Mob) {
     use Species as S;
     match m.species() {
+        S::Frostbite => {
+            // `Zombie.registerGoals` inserts these before the virtual call to
+            // Frostbite.addBehaviourGoals. Their order matters: canUse draws
+            // random numbers even when a later, higher-priority goal replaces
+            // the look goal during this same selector tick.
+            let g = &mut m.ai.goals;
+            g.add(4, AttackTurtleEgg::default());
+            g.add(8, LookAtPlayer::new(8.0));
+            g.add(8, RandomLookAround::default());
+
+            // `Frostbite.addBehaviourGoals`: it replaces Zombie's behaviour
+            // goals but retains the base goals above.
+            g.add(
+                1,
+                FrostbiteRangedAttack(
+                    super::witch::RangedAttack::new(1.0, 20, 40, 16.0, frostbite_throw)
+                        .stop_when_in_range(false)
+                        .intervals_by(frostbite_attack_intervals),
+                ),
+            );
+            g.add(
+                2,
+                FrostbiteMeleeAttack(MeleeAttack::new(1.0, false).interval(30).zombie()),
+            );
+            g.add(3, Stroll::new(1.0));
+
+            // `Zombie.setCanBreakDoors` adds this after spawn finalization.
+            // Keep the dormant goal at the tail so it has the same tie order
+            // when finalization enables door breaking.
+            g.add(1, BreakDoor::zombie());
+
+            let t = &mut m.ai.targets;
+            let mut hurt = HurtByTarget::new().alert();
+            hurt.alert_except = vec![S::ZombifiedPiglin];
+            t.add(1, hurt);
+            t.add(2, NearestTarget::player(true));
+            t.add(
+                3,
+                NearestTarget::species(&[S::Villager, S::WanderingTrader], false),
+            );
+            t.add(3, NearestTarget::species(&[S::IronGolem], true));
+            t.add(
+                5,
+                NearestTarget::new(super::goals::Prey::Filter(baby_turtle_on_land), true)
+                    .interval(10),
+            );
+        }
         S::Zombie | S::Husk | S::ZombieVillager => {
             let g = &mut m.ai.goals;
             g.add(1, BreakDoor::zombie());
@@ -69,11 +116,8 @@ pub fn register(m: &mut Mob) {
             t.add(3, NearestTarget::species(&[S::IronGolem], true));
             t.add(
                 5,
-                NearestTarget::new(
-                    super::goals::Prey::Filter(|s| s.species == Species::Turtle && s.baby),
-                    true,
-                )
-                .interval(10),
+                NearestTarget::new(super::goals::Prey::Filter(baby_turtle_on_land), true)
+                    .interval(10),
             );
         }
         S::ZombifiedPiglin => {
@@ -134,11 +178,8 @@ pub fn register(m: &mut Mob) {
             t.add(3, NearestTarget::species(&[S::Axolotl], true));
             t.add(
                 5,
-                NearestTarget::new(
-                    super::goals::Prey::Filter(|s| s.species == Species::Turtle && s.baby),
-                    true,
-                )
-                .interval(10),
+                NearestTarget::new(super::goals::Prey::Filter(baby_turtle_on_land), true)
+                    .interval(10),
             );
             // DrownedMoveControl, AmphibiousPathNavigation, no water malus.
             m.ai.mov.kind = super::control::MoveKind::Custom;
@@ -174,11 +215,8 @@ pub fn register(m: &mut Mob) {
             t.add(3, NearestTarget::species(&[S::IronGolem], true));
             t.add(
                 3,
-                NearestTarget::new(
-                    super::goals::Prey::Filter(|s| s.species == Species::Turtle && s.baby),
-                    true,
-                )
-                .interval(10),
+                NearestTarget::new(super::goals::Prey::Filter(baby_turtle_on_land), true)
+                    .interval(10),
             );
             // The AbstractSkeleton constructor's reassessWeaponGoal, after
             // registerGoals; the weapon itself comes with finalizeSpawn.
@@ -308,6 +346,220 @@ pub(super) fn drowned_travel(
 /// but nothing in the game sets that field, so the default always applies.
 fn ranged_attack_uncertainty(difficulty: u8) -> f32 {
     14.0 - 4.0 * f32::from(difficulty)
+}
+/// `Frostbite.getAttackInterval`: peaceful and normal use 20–40, easy 60,
+/// and hard 15–30 ticks.
+fn frostbite_attack_intervals(difficulty: u8) -> (i32, i32) {
+    match difficulty {
+        1 => (60, 60),
+        3 => (15, 30),
+        _ => (20, 40),
+    }
+}
+/// `Turtle.BABY_ON_LAND_SELECTOR`, shared by zombie, drowned, Frostbite and skeleton targets.
+fn baby_turtle_on_land(s: &super::Seen) -> bool {
+    s.species == Species::Turtle && s.baby && !s.in_water
+}
+#[cfg(test)]
+mod undead_target_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn turtle(baby: bool, in_water: bool) -> super::super::Seen {
+        let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        kind.id = "minecraft:turtle".into();
+        kind.species = Species::Turtle;
+        let mut turtle =
+            crate::mobs::TestMob::new(1, Arc::new(kind), Vec3::new(0.5, 64.0, 0.5), 0.0);
+        turtle.mob.extra.age = if baby { -24_000 } else { 0 };
+        turtle
+            .base
+            .flags
+            .set(crate::store::base::BaseFlags::IN_WATER, in_water);
+        turtle.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )
+    }
+
+    #[test]
+    fn undead_baby_turtle_target_matches_vanilla_land_selector() {
+        assert!(baby_turtle_on_land(&turtle(true, false)));
+        assert!(!baby_turtle_on_land(&turtle(false, false)));
+        assert!(!baby_turtle_on_land(&turtle(true, true)));
+    }
+
+    #[test]
+    fn frostbite_registers_its_dormant_door_breaking_goal() {
+        let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        kind.id = "minecraft:frostbite".into();
+        kind.species = Species::Frostbite;
+        let mob = Mob::new(Arc::new(kind), 0.0);
+
+        assert!(mob.ai.goals.has("BreakDoor"));
+        assert_eq!(
+            mob.ai.goals.entries().collect::<Vec<_>>(),
+            [
+                (4, "AttackTurtleEgg", false),
+                (8, "LookAtPlayer", false),
+                (8, "RandomLookAround", false),
+                (1, "RangedZombieRangedAttackGoal", false),
+                (2, "RangedZombieMeleeAttackGoal", false),
+                (3, "RandomStroll", false),
+                (1, "BreakDoor", false),
+            ]
+        );
+    }
+}
+/// `Frostbite.shouldDoRangedAttack`: choose the Ice Ball goal by held weapon,
+/// sight range, mode-specific threshold, melee reach and an unreachable path.
+fn frostbite_should_do_ranged(m: &mut Mob, cx: &mut Cx) -> bool {
+    if m.extra.main_hand_id() != Some("minecraft:ice_ball") {
+        return false;
+    }
+    let Some(who) = m.ai.target else {
+        return false;
+    };
+    let Some(t) = cx.w.target_info(who).filter(|t| t.alive) else {
+        return false;
+    };
+    let d2 = m.distance_sqr(cx.base, t.position);
+    if d2 > 256.0 {
+        return false;
+    }
+    let threshold = if m.ai.ranged_mode { 9.0 } else { 25.0 };
+    if d2 >= threshold {
+        return true;
+    }
+    if m.within_melee_range(cx.base, cx.synced.read(), cx.w, &t) {
+        return false;
+    }
+    let target_at = [t.position.x, t.position.y, t.position.z];
+    let target_block = [
+        t.position.x.floor() as i32,
+        t.position.y.floor() as i32,
+        t.position.z.floor() as i32,
+    ];
+    if let Some(path) = m.ai.nav.path.as_ref() {
+        return path.target == target_block && !path.reached;
+    }
+    m.create_path_to_entity(cx.base, cx.synced.read(), cx.w, target_at, 0)
+        .is_some_and(|path| path.target == target_block && !path.reached)
+}
+/// `RangedZombie.performRangedAttack` using the held Ice Ball and its exact
+/// ranged-projectile launch geometry.
+#[sunrise_mod_api_macros::replaceable]
+fn frostbite_throw(m: &mut Mob, who: Who, _power: f32, cx: &mut Cx) {
+    let Some(t) = cx.w.target_info(who) else {
+        return;
+    };
+    let position = cx.base.position();
+    let start = Vec3::new(position.x, m.eye_y(cx.base) - 0.1, position.z);
+    let xd = t.position.x - position.x;
+    let yd = t.position.y + (t.bounds.max_position().y - t.bounds.min_position().y) / 3.0 - start.y;
+    let zd = t.position.z - position.z;
+    let dist = (xd * xd + zd * zd).sqrt();
+    let stack = m
+        .extra
+        .main_hand_stack()
+        .cloned()
+        .unwrap_or_else(|| crate::items::ItemStack::new("minecraft:ice_ball", 1));
+    let mut projectile = Projectile::new(
+        ProjectileKind::IceBall,
+        start,
+        Some(Who::Mob(cx.base.id.get())),
+    );
+    projectile.set_thrown_item(Some(stack));
+    let mut velocity = Vec3::ZERO;
+    let mut own = crate::save::Constructed::fresh();
+    projectile.shoot(
+        &mut velocity,
+        &mut own.random,
+        [xd, yd + dist * f64::from(0.2_f32), zd],
+        1.6,
+        ranged_attack_uncertainty(cx.w.difficulty.id),
+    );
+    cx.events.push(MobEvent::Projectile {
+        projectile: Box::new(projectile),
+        velocity,
+        own,
+    });
+    let pitch = 0.4 / (m.random.next_float() * 0.4 + 0.8);
+    if !cx.synced.silent() {
+        cx.events.push(MobEvent::Sound(
+            "entity.frostbite.throw",
+            m.center(cx.base).components(),
+            1.0,
+            pitch,
+        ));
+    }
+    m.swing_hand(cx.synced.read(), false, 6);
+}
+/// Frostbite.RangedAttackGoal: the base ranged goal only while vanilla's
+/// weapon/distance/path test selects ranged combat.
+#[derive(Clone, Debug)]
+struct FrostbiteRangedAttack(super::witch::RangedAttack);
+impl Goal for FrostbiteRangedAttack {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        self.0.flags()
+    }
+    fn name(&self) -> &'static str {
+        "RangedZombieRangedAttackGoal"
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        self.0.can_use(m, cx) && frostbite_should_do_ranged(m, cx)
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        self.0.can_use(m, cx) && frostbite_should_do_ranged(m, cx)
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.0.start(m, cx);
+        m.ai.ranged_mode = true;
+        cx.synced.set_aggressive(true);
+    }
+    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.0.stop(m, cx);
+        m.ai.ranged_mode = false;
+        cx.synced.set_aggressive(false);
+    }
+    fn every_tick(&self) -> bool {
+        self.0.every_tick()
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.0.tick(m, cx)
+    }
+}
+/// Frostbite's melee goal yields whenever the ranged goal is eligible.
+#[derive(Clone, Debug)]
+struct FrostbiteMeleeAttack(MeleeAttack);
+impl Goal for FrostbiteMeleeAttack {
+    goal_clone!();
+    fn flags(&self) -> u8 {
+        self.0.flags()
+    }
+    fn name(&self) -> &'static str {
+        "RangedZombieMeleeAttackGoal"
+    }
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        self.0.can_use(m, cx) && !frostbite_should_do_ranged(m, cx)
+    }
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        self.0.can_continue(m, cx) && !frostbite_should_do_ranged(m, cx)
+    }
+    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.0.start(m, cx)
+    }
+    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.0.stop(m, cx)
+    }
+    fn every_tick(&self) -> bool {
+        self.0.every_tick()
+    }
+    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
+        self.0.tick(m, cx)
+    }
 }
 /// The trident throw of `Drowned.performRangedAttack`: a `ThrownTrident` of
 /// the held trident (a plain one when it holds none), owned by the drowned,
@@ -679,6 +931,54 @@ fn skeleton_freezing(m: &mut Mob, cx: &mut Cx) {
         }
     }
 }
+/// `Zombie.freezingTracker` (`ConversionTracker.tick`): 140 ticks in powder
+/// snow start a 300 tick conversion. Armor in `#freeze_immune_wearables`
+/// pauses and resets the tracker; Zombie becomes Frostbite, Husk and Drowned
+/// become Zombie. These timers are distinct from the water tracker.
+fn zombie_freezing(m: &mut Mob, cx: &mut Cx) {
+    let frozen = m.in_powder_snow
+        && !cx
+            .w
+            .items
+            .is_some_and(|items| m.wears_freeze_immune_armor(items));
+    if !frozen {
+        m.extra.freezing_time = -1;
+        m.extra.freezing_conversion_time = 0;
+    } else if m.extra.freezing_conversion_time > 0 {
+        m.extra.freezing_conversion_time -= 1;
+        if m.extra.freezing_conversion_time == 0 {
+            let (kind, sound, spread) = match m.species() {
+                Species::Zombie => (
+                    "minecraft:frostbite",
+                    "entity.zombie.converted_to_frostbite",
+                    0.1,
+                ),
+                Species::Husk => ("minecraft:zombie", "entity.husk.converted_to_zombie", 0.2),
+                Species::Drowned => (
+                    "minecraft:zombie",
+                    "entity.drowned.converted_to_zombie",
+                    0.2,
+                ),
+                _ => return,
+            };
+            convert(m, kind, cx, false);
+            if !cx.synced.silent() {
+                let p = cx.base.position();
+                cx.events.push(MobEvent::LevelEventSound {
+                    sound,
+                    at: [p.x.floor(), p.y.floor(), p.z.floor()],
+                    volume: 2.0,
+                    spread,
+                });
+            }
+        }
+    } else {
+        m.extra.freezing_time += 1;
+        if m.extra.freezing_time >= 140 {
+            m.extra.freezing_conversion_time = 301;
+        }
+    }
+}
 /// `Mob.convertTo(kind, ConversionParams.single(this, true, true))`: the
 /// mob is discarded and a new one of `kind` takes its place with its
 /// equipment, name, effects and flags (`MobEvent::Convert`). `before_travel`:
@@ -705,7 +1005,14 @@ pub fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
     if m.species() == Species::ZombifiedPiglin {
         return zombified_piglin_step(m, cx);
     }
-    if matches!(m.species(), Species::Zombie | Species::Husk) && cx.synced.alive() {
+    // These Zombie-class members of `#minecraft:zombies` enable water conversion.
+    // tag: minecraft:zombies
+    if matches!(
+        m.species(),
+        Species::Zombie | Species::Husk | Species::Frostbite
+    ) && cx.synced.alive()
+        && !cx.synced.no_ai()
+    {
         if m.extra.counter2 > 0 && !m.fluids.eye_in_water {
             // ConversionTracker.tick: leaving the water ends a started
             // conversion too.
@@ -714,22 +1021,38 @@ pub fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
         } else if m.extra.counter2 > 0 {
             m.extra.counter2 -= 1;
             if m.extra.counter2 == 0 {
-                let (kind, sound) = if m.species() == Species::Husk {
-                    ("minecraft:zombie", "entity.husk.converted_to_zombie")
-                } else {
-                    ("minecraft:drowned", "entity.zombie.converted_to_drowned")
+                let (kind, sound) = match m.species() {
+                    Species::Husk | Species::Frostbite => (
+                        "minecraft:zombie",
+                        if m.species() == Species::Husk {
+                            "entity.husk.converted_to_zombie"
+                        } else {
+                            "entity.frostbite.converted_to_zombie"
+                        },
+                    ),
+                    _ => ("minecraft:drowned", "entity.zombie.converted_to_drowned"),
                 };
                 // ConversionTracker.doConversion: convertTo(type,
-                // ConversionParams.single(this, true, true)); levelEvent
-                // 1040 or 1041 unless the new mob is silent.
+                // ConversionParams.single(this, true, true)); Frostbite's
+                // 1057 level event unless the new Frostbite is silent.
                 convert(m, kind, cx, false);
                 if !cx.synced.silent() {
-                    cx.events.push(MobEvent::Sound(
-                        sound,
-                        m.center(cx.base).components(),
-                        1.0,
-                        1.0,
-                    ));
+                    if m.species() == Species::Frostbite {
+                        let p = cx.base.position();
+                        cx.events.push(MobEvent::LevelEventSound {
+                            sound,
+                            at: [p.x.floor(), p.y.floor(), p.z.floor()],
+                            volume: 2.0,
+                            spread: 0.1,
+                        });
+                    } else {
+                        cx.events.push(MobEvent::Sound(
+                            sound,
+                            m.center(cx.base).components(),
+                            1.0,
+                            1.0,
+                        ));
+                    }
                 }
             }
         } else if m.fluids.eye_in_water {
@@ -740,6 +1063,18 @@ pub fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
         } else {
             m.extra.counter = -1;
         }
+    }
+    // Frostbite opts out; the other listed Zombie-class members of the tag convert when freezing.
+    // tag: minecraft:zombies
+    if matches!(
+        m.species(),
+        Species::Zombie | Species::Husk | Species::Drowned
+    ) && cx.synced.alive()
+        && !cx.synced.no_ai()
+        && !cx.base.is_removed()
+        && cx.synced.pending_removal().is_none()
+    {
+        zombie_freezing(m, cx);
     }
 }
 /// `AbstractSkeleton.reassessWeaponGoal`'s goal: the bow goal while holding a
@@ -1525,7 +1860,7 @@ impl Goal for AttackTurtleEgg {
 mod conversion_tests {
     use super::*;
     use crate::store::synced::types::SlotComponent;
-    use crate::{items::ItemStack, mobs::world::with_test_world};
+    use crate::{items::ItemStack, mobs::world::with_resource_test_world};
     use std::sync::Arc;
     use sunrise_core::nbt::Tag;
 
@@ -1573,42 +1908,122 @@ mod conversion_tests {
     /// under water turns the mob into `into`; what comes out (None only
     /// without the extracted vanilla data).
     fn drown(
+        root: &std::path::Path,
         kind: &str,
         dress: impl FnOnce(&mut crate::mobs::TestMob),
     ) -> Option<crate::mobs::TestMob> {
         let mut out = None;
-        with_test_world(&[], |w, types| {
-            let mut m = crate::mobs::TestMob::new(
-                1,
-                Arc::new(types.types[kind].clone()),
-                Vec3::new(0.5, 64.0, 0.5),
-                30.0,
-            );
-            dress(&mut m);
-            m.fluids.eye_in_water = true;
-            m.extra.counter2 = 1;
-            let mut test_level = crate::health::TestLevel::new(0);
-            let level = &mut test_level.level();
-            let mut events = Vec::new();
-            let mut cx = Cx {
-                base: &mut m.base,
-                synced: &mut m.synced,
-                w,
-                level,
-                events: &mut events,
-            };
-            custom_server_ai_step(&mut m.mob, &mut cx);
-            assert!(m.is_removed(), "the {kind} is discarded");
-            let new = events.iter().find_map(|e| resolve(e, types));
-            out = Some(new.expect("the conversion makes a new mob"));
-        });
+        with_resource_test_world(
+            root,
+            &[],
+            true,
+            true,
+            |_, _| {},
+            |w, types| {
+                let mut m = crate::mobs::TestMob::new(
+                    1,
+                    Arc::new(types.types[kind].clone()),
+                    Vec3::new(0.5, 64.0, 0.5),
+                    30.0,
+                );
+                dress(&mut m);
+                m.fluids.eye_in_water = true;
+                m.extra.counter2 = 1;
+                let mut test_level = crate::health::TestLevel::new(0);
+                let level = &mut test_level.level();
+                let mut events = Vec::new();
+                let mut cx = Cx {
+                    base: &mut m.base,
+                    synced: &mut m.synced,
+                    w,
+                    level,
+                    events: &mut events,
+                };
+                custom_server_ai_step(&mut m.mob, &mut cx);
+                assert!(m.is_removed(), "the {kind} is discarded");
+                if kind == "minecraft:frostbite" {
+                    assert_level_event_sound(&events, "entity.frostbite.converted_to_zombie", 0.1);
+                }
+                let new = events.iter().find_map(|e| resolve(e, types));
+                out = Some(new.expect("the conversion makes a new mob"));
+            },
+        );
         out
+    }
+
+    /// `Zombie.freezingTracker` at the conversion boundary.
+    fn freeze(root: &std::path::Path, kind: &str) -> Option<crate::mobs::TestMob> {
+        let mut out = None;
+        with_resource_test_world(
+            root,
+            &[],
+            true,
+            true,
+            |_, _| {},
+            |w, types| {
+                let mut m = crate::mobs::TestMob::new(
+                    1,
+                    Arc::new(types.types[kind].clone()),
+                    Vec3::new(0.5, 64.0, 0.5),
+                    30.0,
+                );
+                m.mob.in_powder_snow = true;
+                m.extra.freezing_time = 140;
+                m.extra.freezing_conversion_time = 1;
+                let mut test_level = crate::health::TestLevel::new(0);
+                let level = &mut test_level.level();
+                let mut events = Vec::new();
+                let mut cx = Cx {
+                    base: &mut m.base,
+                    synced: &mut m.synced,
+                    w,
+                    level,
+                    events: &mut events,
+                };
+                custom_server_ai_step(&mut m.mob, &mut cx);
+                assert!(m.is_removed(), "the frozen {kind} is discarded");
+                let (sound, spread) = match kind {
+                    "minecraft:zombie" => ("entity.zombie.converted_to_frostbite", 0.1),
+                    "minecraft:husk" => ("entity.husk.converted_to_zombie", 0.2),
+                    "minecraft:drowned" => ("entity.drowned.converted_to_zombie", 0.2),
+                    _ => panic!("unexpected freezing conversion source {kind}"),
+                };
+                assert_level_event_sound(&events, sound, spread);
+                out = Some(
+                    events
+                        .iter()
+                        .find_map(|event| resolve(event, types))
+                        .expect("conversion creates the vanilla target"),
+                );
+            },
+        );
+        out
+    }
+
+    fn assert_level_event_sound(events: &[MobEvent], expected: &'static str, spread: f32) {
+        let (sound, at, volume, actual_spread) = events
+            .iter()
+            .find_map(|event| match event {
+                MobEvent::LevelEventSound {
+                    sound,
+                    at,
+                    volume,
+                    spread,
+                } => Some((*sound, *at, *volume, *spread)),
+                _ => None,
+            })
+            .expect("conversion emits its vanilla level-event sound");
+        assert_eq!(sound, expected);
+        assert_eq!(at, [0.0, 64.0, 0.0]);
+        assert_eq!(volume, 2.0);
+        assert_eq!(actual_spread, spread);
     }
 
     #[test]
     #[ignore = "daily"]
     fn a_drowning_zombie_keeps_its_gear_and_name_tag() {
-        let Some(d) = drown("minecraft:zombie", |m| {
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        let Some(d) = drown(&root, "minecraft:zombie", |m| {
             m.synced
                 .set_custom_name(Some(SlotComponent(Tag::String("Bob".into()))));
             m.synced.set_name_visible(true);
@@ -1646,7 +2061,8 @@ mod conversion_tests {
     #[test]
     #[ignore = "daily"]
     fn a_husk_turns_into_a_zombie_with_its_flags() {
-        let Some(z) = drown("minecraft:husk", |m| {
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        let Some(z) = drown(&root, "minecraft:husk", |m| {
             m.synced
                 .set_custom_name(Some(SlotComponent(Tag::String("Dusty".into()))));
             m.synced.set_no_ai(false);
@@ -1667,6 +2083,192 @@ mod conversion_tests {
             z.extra.slot_id(sunrise_items::equipment::FEET),
             Some("minecraft:golden_boots")
         );
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn zombie_variants_convert_to_vanillas_freezing_targets_and_frostbite_drowns_to_zombie() {
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        for (kind, expected) in [
+            ("minecraft:zombie", Species::Frostbite),
+            ("minecraft:husk", Species::Zombie),
+            ("minecraft:drowned", Species::Zombie),
+        ] {
+            let Some(converted) = freeze(&root, kind) else {
+                return;
+            };
+            assert_eq!(converted.species(), expected, "{kind} freezing conversion");
+        }
+        let Some(converted) = drown(&root, "minecraft:frostbite", |_| {}) else {
+            return;
+        };
+        assert_eq!(converted.species(), Species::Zombie);
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn zombie_freezing_conversion_starts_at_140_ticks_and_converts_on_tick_301() {
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        let ran = with_resource_test_world(
+            &root,
+            &[],
+            true,
+            true,
+            |_, _| {},
+            |w, types| {
+                let mut zombie = crate::mobs::TestMob::new(
+                    1,
+                    Arc::new(types.types["minecraft:zombie"].clone()),
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                );
+                zombie.mob.in_powder_snow = true;
+                zombie.extra.freezing_time = 139;
+                let mut test_level = crate::health::TestLevel::new(0);
+                let mut events = Vec::new();
+                let mut cx = Cx {
+                    base: &mut zombie.base,
+                    synced: &mut zombie.synced,
+                    w,
+                    level: &mut test_level.level(),
+                    events: &mut events,
+                };
+                custom_server_ai_step(&mut zombie.mob, &mut cx);
+                assert_eq!(zombie.mob.extra.freezing_time, 140);
+                assert_eq!(zombie.mob.extra.freezing_conversion_time, 301);
+
+                for remaining in (2..=301).rev() {
+                    assert_eq!(zombie.mob.extra.freezing_conversion_time, remaining);
+                    cx.events.clear();
+                    custom_server_ai_step(&mut zombie.mob, &mut cx);
+                    assert!(
+                        cx.events.is_empty(),
+                        "tick {remaining} should not convert yet"
+                    );
+                }
+                assert_eq!(zombie.mob.extra.freezing_conversion_time, 1);
+                cx.events.clear();
+                custom_server_ai_step(&mut zombie.mob, &mut cx);
+                assert_eq!(zombie.mob.extra.freezing_conversion_time, 0);
+                assert!(cx.events.iter().any(|event| matches!(
+                    event,
+                    MobEvent::Convert {
+                        kind: "minecraft:frostbite",
+                        ..
+                    }
+                )));
+                assert_level_event_sound(cx.events, "entity.zombie.converted_to_frostbite", 0.1);
+            },
+        );
+        assert!(ran, "vanilla data is missing");
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn leather_armor_blocks_freezing_conversion_and_frostbite_does_not_self_convert() {
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        for (kind, slot, armor) in [
+            (
+                "minecraft:zombie",
+                sunrise_items::equipment::HEAD,
+                "minecraft:leather_helmet",
+            ),
+            (
+                "minecraft:zombie",
+                sunrise_items::equipment::CHEST,
+                "minecraft:leather_chestplate",
+            ),
+            (
+                "minecraft:zombie",
+                sunrise_items::equipment::LEGS,
+                "minecraft:leather_leggings",
+            ),
+            (
+                "minecraft:zombie",
+                sunrise_items::equipment::FEET,
+                "minecraft:leather_boots",
+            ),
+        ] {
+            let ran = with_resource_test_world(
+                &root,
+                &[],
+                true,
+                true,
+                |_, _| {},
+                |w, types| {
+                    let mut m = crate::mobs::TestMob::new(
+                        1,
+                        Arc::new(types.types[kind].clone()),
+                        Vec3::new(0.5, 64.0, 0.5),
+                        30.0,
+                    );
+                    m.mob.in_powder_snow = true;
+                    m.extra.freezing_time = 140;
+                    m.extra.freezing_conversion_time = 1;
+                    m.extra.set_slot_stack(slot, Some(ItemStack::new(armor, 1)));
+                    let mut test_level = crate::health::TestLevel::new(0);
+                    let level = &mut test_level.level();
+                    let mut events = Vec::new();
+                    let mut cx = Cx {
+                        base: &mut m.base,
+                        synced: &mut m.synced,
+                        w,
+                        level,
+                        events: &mut events,
+                    };
+                    custom_server_ai_step(&mut m.mob, &mut cx);
+                    assert!(!m.is_removed(), "{armor} on {kind} prevents conversion");
+                    assert!(
+                        events
+                            .iter()
+                            .all(|event| !matches!(event, MobEvent::Convert { .. }))
+                    );
+                    if kind == "minecraft:zombie" {
+                        assert_eq!(m.extra.freezing_time, -1);
+                        assert_eq!(m.extra.freezing_conversion_time, 0);
+                    }
+                },
+            );
+            assert!(ran, "vanilla data is missing");
+        }
+        let ran = with_resource_test_world(
+            &root,
+            &[],
+            true,
+            true,
+            |_, _| {},
+            |w, types| {
+                let mut m = crate::mobs::TestMob::new(
+                    1,
+                    Arc::new(types.types["minecraft:frostbite"].clone()),
+                    Vec3::new(0.5, 64.0, 0.5),
+                    30.0,
+                );
+                m.mob.in_powder_snow = true;
+                m.extra.freezing_time = 140;
+                m.extra.freezing_conversion_time = 1;
+                let mut test_level = crate::health::TestLevel::new(0);
+                let level = &mut test_level.level();
+                let mut events = Vec::new();
+                let mut cx = Cx {
+                    base: &mut m.base,
+                    synced: &mut m.synced,
+                    w,
+                    level,
+                    events: &mut events,
+                };
+                custom_server_ai_step(&mut m.mob, &mut cx);
+                assert!(!m.is_removed(), "Frostbite does not convert to itself");
+                assert_eq!(m.extra.freezing_time, 140);
+                assert_eq!(m.extra.freezing_conversion_time, 1);
+                assert!(
+                    events
+                        .iter()
+                        .all(|event| !matches!(event, MobEvent::Convert { .. }))
+                );
+            },
+        );
+        assert!(ran, "vanilla data is missing");
     }
 }
 
@@ -2084,6 +2686,80 @@ mod trident_continue_tests {
                 "conversion should trigger on tick 301"
             );
         });
+        assert!(ran, "vanilla data is missing");
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn frostbite_drowning_starts_at_600_ticks_and_converts_on_tick_301() {
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        let ran = crate::mobs::world::with_resource_test_world(
+            &root,
+            &[],
+            true,
+            true,
+            |_, _| {},
+            |w, types| {
+                let kind = Arc::new(types.types["minecraft:frostbite"].clone());
+                let mut t = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
+                t.fluids.eye_in_water = true;
+                t.extra.counter = 599;
+
+                let mut level = crate::health::TestLevel::new(0);
+                let mut events = Vec::new();
+                let mut cx = Cx {
+                    base: &mut t.base,
+                    synced: &mut t.synced,
+                    w,
+                    level: &mut level.level(),
+                    events: &mut events,
+                };
+
+                // Frostbite's inherited Zombie drowning tracker starts at 600.
+                custom_server_ai_step(&mut t.mob, &mut cx);
+                assert_eq!(t.mob.extra.counter, 600);
+                assert_eq!(t.mob.extra.counter2, 301);
+
+                for remaining in (2..=301).rev() {
+                    assert_eq!(t.mob.extra.counter2, remaining);
+                    cx.events.clear();
+                    custom_server_ai_step(&mut t.mob, &mut cx);
+                    assert!(
+                        cx.events.is_empty(),
+                        "tick {remaining} should not convert yet"
+                    );
+                }
+
+                assert_eq!(t.mob.extra.counter2, 1);
+                cx.events.clear();
+                custom_server_ai_step(&mut t.mob, &mut cx);
+                assert_eq!(t.mob.extra.counter2, 0);
+                assert!(cx.events.iter().any(|event| matches!(
+                    event,
+                    MobEvent::Convert {
+                        kind: "minecraft:zombie",
+                        ..
+                    }
+                )));
+                let (sound, at, volume, spread) = cx
+                    .events
+                    .iter()
+                    .find_map(|event| match event {
+                        MobEvent::LevelEventSound {
+                            sound,
+                            at,
+                            volume,
+                            spread,
+                        } => Some((*sound, *at, *volume, *spread)),
+                        _ => None,
+                    })
+                    .expect("conversion emits its vanilla level-event sound");
+                assert_eq!(sound, "entity.frostbite.converted_to_zombie");
+                assert_eq!(at, [0.0, 64.0, 0.0]);
+                assert_eq!(volume, 2.0);
+                assert_eq!(spread, 0.1);
+            },
+        );
         assert!(ran, "vanilla data is missing");
     }
 }

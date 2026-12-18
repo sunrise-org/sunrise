@@ -1117,10 +1117,10 @@ pub fn make_streaming(
             pack.chunk_context_with(biomes.clone()),
             res.threads(),
         )
-    } else if options.test_terrain && dim == Dim::Overworld {
-        // The test terrain stands in for the noise generator its stem names.
+    } else if options.test_terrain && matches!(dim, Dim::Overworld | Dim::Nether | Dim::End) {
+        // The test terrain stands in for the noise generator each vanilla stem names.
         generator_type = Identifier::parse("minecraft:noise").unwrap();
-        let inner = Arc::new(TestTerrain::new(pack.assets.registry, &biomes)?);
+        let inner = Arc::new(TestTerrain::new(pack.assets.registry, &biomes, shape)?);
         ChunkStreamer::new(
             Arc::new(Persistent {
                 inner,
@@ -2175,6 +2175,11 @@ mod tests {
             serde_json::to_vec(&block_tags).unwrap(),
         )
         .unwrap();
+        std::fs::write(
+            worldgen.join("fluid_tags.json"),
+            json!({"minecraft:water": r#"{"values":["minecraft:water"]}"#}).to_string(),
+        )
+        .unwrap();
         let (defaults, states): (BTreeMap<_, _>, Vec<_>) = block_ids
             .into_iter()
             .enumerate()
@@ -2316,7 +2321,11 @@ mod tests {
         let (root, base, blocks, stack) = biome_registry_fixture();
         std::fs::write(
             root.path().join("worldgen/fluid_tags.json"),
-            json!({"demo:wet": r#"{"values":["minecraft:water"]}"#}).to_string(),
+            json!({
+                "minecraft:water": r#"{"values":["minecraft:water"]}"#,
+                "demo:wet": r#"{"values":["minecraft:water"]}"#
+            })
+            .to_string(),
         )
         .unwrap();
         let feature = json!({"type":"minecraft:no_op", "config": {}});

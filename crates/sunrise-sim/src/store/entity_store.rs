@@ -8373,6 +8373,50 @@ mod family_body_coverage_tests {
     }
 
     #[test]
+    fn zombie_villager_slots_follow_the_26_4_zombie_data_layout() {
+        use sunrise_protocol::entity_data::Value;
+
+        let zombie_villager = KINDS
+            .iter()
+            .find(|spec| spec.id == "minecraft:zombie_villager")
+            .expect("26.4 Zombie Villager is in the generated registry");
+        let mut body = FamilyBody::for_kind(zombie_villager.kind);
+        assert_eq!(body.read_plain(19), Some(Value::Bool(false)));
+        assert_eq!(body.read_plain(20), Some(Value::Bool(false)));
+        assert!(matches!(body.read_plain(21), Some(Value::Ids(ids)) if ids.len() == 3));
+        assert_eq!(body.read_plain(22), Some(Value::Bool(false)));
+
+        assert!(body.write_plain(19, Value::Bool(true)).is_some());
+        assert!(body.write_plain(20, Value::Bool(true)).is_some());
+        assert!(body.write_plain(22, Value::Bool(true)).is_some());
+
+        let FamilyBody::Mob(mob) = &body else {
+            panic!("Zombie Villager uses the mob family body");
+        };
+        let Some(MobSpeciesSlots::ZombieVillager(zombie, villager)) = mob.species() else {
+            panic!("Zombie Villager uses its class-specific synced slots");
+        };
+        assert!(zombie.data_frostbite_conversion_id);
+        assert!(villager.data_converting_id);
+        assert!(villager.data_villager_data_finalized);
+    }
+
+    #[test]
+    fn ice_ball_projectile_uses_the_26_4_item_registry_id() {
+        let kind = KINDS
+            .iter()
+            .find(|spec| spec.id == "minecraft:ice_ball")
+            .expect("26.4 Ice Ball entity type is in the generated registry")
+            .kind;
+        let body = FamilyBody::for_kind(kind);
+        let item = body
+            .projectile_item()
+            .and_then(|item| item.stack())
+            .expect("Ice Ball has the vanilla throwable-item synced slot");
+        assert_eq!(item.item, 1156);
+    }
+
+    #[test]
     fn lookup_order_preserves_insertion_order_across_removals_and_journal_rollbacks() {
         use crate::store::{
             base::DEFAULT_MAX_AIR,
