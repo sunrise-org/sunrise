@@ -4191,6 +4191,7 @@ server = [
     "PlayerInteractionBackend::player_attack_strength_ticker",
     "PlayerInteractionBackend::player_can_harm",
     "PlayerInteractionBackend::player_current_item_attack_strength_delay",
+    "PlayerInteractionBackend::player_may_interact",
     "PlayerInteractionBackendMut::player_ack_block_changes",
     "PlayerInteractionBackendMut::player_attack",
     "PlayerInteractionBackendMut::player_break_canceled",
