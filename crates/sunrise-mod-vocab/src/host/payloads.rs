@@ -34,6 +34,33 @@ pub trait PayloadsBackendMut {
         player: PlayerRef,
         bundle: &PayloadBundle,
     ) -> Result<PayloadAccepted, PayloadSendError>;
+    /// Side: server.
+    /// Send `packets` to this player's client in list order, as the server
+    /// sends its own: at once, or after the hook when called for the acting
+    /// player inside its hook. Nothing is applied on the server. With
+    /// `bundle` and at least two packets, the list is wrapped in two bundle
+    /// delimiters so the client applies it in one frame; an empty list is
+    /// accepted and sends nothing, and a single packet is never wrapped.
+    ///
+    /// The whole list is checked before the first packet goes out; any
+    /// refusal sends nothing and names its packet by index. A body must
+    /// decode completely as its named packet and re-encode to exactly the
+    /// submitted bytes. `minecraft:bundle_delimiter` and
+    /// `minecraft:start_configuration` are the server's own and refuse as
+    /// [`SendPacketsError::ServerOnly`]; a custom payload on a reserved,
+    /// registered or engine-owned channel refuses as
+    /// [`SendPacketsError::ProtectedPayload`]. More than 4096 packets with
+    /// `bundle` refuses as [`SendPacketsError::BundleTooLong`], checked
+    /// before any packet is validated. Publication waits for root commit;
+    /// abort publishes nothing. Queue-pressure atomicity under a closing
+    /// connection is not guaranteed for very large lists. Prefer a typed
+    /// call where one exists.
+    fn player_send_packets(
+        &mut self,
+        player: PlayerRef,
+        packets: &[ClientboundPlayPacket],
+        bundle: bool,
+    ) -> Result<(), SendPacketsError>;
 }
 
 /// The group sends, methods of the server host: no one player is their receiver.

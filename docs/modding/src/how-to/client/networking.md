@@ -530,3 +530,25 @@ For chat and commands, call `send_chat`; the game owns signing. There are no typ
 for chat, signed commands, chat sessions, login/configuration, keep-alive, pong or custom
 payload packets. Registered and engine-reserved custom-payload channels use their payload
 or service API.
+
+## Sending a player vanilla play packets
+
+From the server, `PlayerRef::send_packets(host, packets, bundle)` sends one
+player a list of `ClientboundPlayPacket` values: a packet type name such as
+`minecraft:set_entity_data` plus the vanilla body, without id, length or
+compression framing. Packets reach that player's client in list order, as
+the server sends its own; nothing is applied on the server. With `bundle`
+set and at least two packets, the list is wrapped in two bundle delimiters
+so the client applies it in one frame. An empty list is accepted and sends
+nothing.
+
+The whole list is checked before the first packet goes out, and any refusal
+sends nothing: `SendPacketsError` names the refused packet by index. A body
+must decode completely as its named packet and re-encode to exactly the
+submitted bytes. Only the `minecraft` namespace names packets, and packets
+Sunrise does not model refuse as unknown rather than going out unvalidated.
+`minecraft:bundle_delimiter` and `minecraft:start_configuration` are the
+server's own and always refuse, as does a custom payload on a reserved,
+registered or engine-owned channel. More than 4096 packets with `bundle`
+refuses before any packet is validated. Prefer a typed call where one
+exists; this surface is for presentation the typed API does not cover.

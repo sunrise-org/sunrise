@@ -1,0 +1,8 @@
+ids = [
+    "type:ClientboundPlayPacket",
+    "type:SendPacketsError",
+    "handle:PlayerRef::send_packets",
+    "method:prelude::PayloadsBackendMut::player_send_packets",
+]
+why = "Adds PlayerRef::send_packets: send one player a list of clientbound play packets (type name plus vanilla body), optionally wrapped as one bundle so the client applies them in one frame. The whole list is validated before the first packet goes out and any refusal sends nothing; nothing is applied on the server."
+migrate = "Nothing to migrate. Prefer a typed call where one exists; use send_packets for presentation the typed surface does not cover."

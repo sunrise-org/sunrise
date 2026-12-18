@@ -71,7 +71,7 @@ pub use level::{
     FakeTank,
 };
 pub use menus::{FakeMenus, FakeModMenu};
-pub use payloads::FakePayload;
+pub use payloads::{FakePacketList, FakePayload};
 pub use players::{FakePlayer, FakePlayers, GameProfileFixture};
 pub use registries::FakeRegistries;
 pub use services::{FakeCommands, FakeMessages};
@@ -301,6 +301,8 @@ pub struct FakeHost {
     pub game_events: Vec<FakeGameEvent>,
     /// Queued payload sends in order (one per bundle entry), rolled back on transaction abort.
     pub payloads: Vec<FakePayload>,
+    /// Packet lists sent with `PlayerRef::send_packets`, in order.
+    pub packets: Vec<crate::testing::payloads::FakePacketList>,
     /// The holders' attachments: a lone map answers for any holder.
     pub attachments: sunrise_mod_runtime::attachments::Attachments,
     /// What the backend reports as the count of aborts that restored anything; a test moves it to model one.

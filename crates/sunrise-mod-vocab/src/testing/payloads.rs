@@ -2,9 +2,22 @@
 use super::FakeHost;
 use crate::prelude::{PayloadTokensHost, PayloadsBackendMut, PayloadsServerHost};
 use crate::{
-    PayloadAccepted, PayloadBundle, PayloadBytes, PayloadId, PayloadSendError, PayloadToken,
-    PlayerRef,
+    ClientboundPlayPacket, PayloadAccepted, PayloadBundle, PayloadBytes, PayloadId,
+    PayloadSendError, PayloadToken, PlayerRef, SendPacketsError,
 };
+
+/// One packet list sent to a player with `PlayerRef::send_packets`.
+// no wire: in-process testing harness state, not a mod boundary payload.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FakePacketList {
+    /// The player the packets were sent to.
+    pub player: PlayerRef,
+    /// The packets, in list order.
+    pub packets: Vec<ClientboundPlayPacket>,
+    /// Whether the bundle flag was set.
+    pub bundle: bool,
+}
 
 // no wire: in-process testing harness state, not a mod boundary payload.
 /// One queued server-to-player payload entry (player, channel id and exact body bytes), rolled back on abort.
@@ -74,6 +87,31 @@ impl PayloadsBackendMut for FakeHost {
             return Err(PayloadSendError::StaleEpoch);
         }
         Ok(PayloadAccepted::Queued)
+    }
+    /// Records the list, or refuses `Client` on a client fake, `Stale` for a
+    /// stale handle and `BundleTooLong` past the bundle cap. Packet bodies
+    /// are not validated: the fake has no protocol.
+    fn player_send_packets(
+        &mut self,
+        player: PlayerRef,
+        packets: &[ClientboundPlayPacket],
+        bundle: bool,
+    ) -> Result<(), SendPacketsError> {
+        if self.client_side {
+            return Err(SendPacketsError::Client);
+        }
+        if bundle && packets.len() > 4096 {
+            return Err(SendPacketsError::BundleTooLong { len: packets.len() });
+        }
+        if self.players.resolve(player).is_none() {
+            return Err(SendPacketsError::Stale);
+        }
+        self.packets.push(FakePacketList {
+            player,
+            packets: packets.to_vec(),
+            bundle,
+        });
+        Ok(())
     }
 }
 

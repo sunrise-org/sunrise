@@ -41,6 +41,96 @@ impl ServerboundPlayPacket {
     }
 }
 
+/// A clientbound play packet encoded in the connected game's vanilla protocol:
+/// the clientbound twin of [`ServerboundPlayPacket`], sent to one player's
+/// client by `PlayerRef::send_packets`.
+///
+/// The game resolves the type name and validates the whole list before the
+/// first packet goes out; nothing is applied on the server. Prefer a typed
+/// call where one exists: this envelope is for presentation the typed surface
+/// does not cover.
+// no wire: the local submission envelope carries an already-encoded vanilla body.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ClientboundPlayPacket {
+    /// Packet type, for example `minecraft:set_entity_data` or `minecraft:custom_payload`.
+    pub id: Identifier,
+    /// Vanilla packet body, without the packet id, length prefix or compression framing.
+    pub body: Vec<u8>,
+}
+
+impl ClientboundPlayPacket {
+    /// Construct a packet envelope; the game validates the body when the list is sent.
+    pub fn new(id: Identifier, body: Vec<u8>) -> Self {
+        Self { id, body }
+    }
+}
+
+/// Why a list of clientbound play packets was not sent. The whole list is
+/// checked before the first packet goes out, so any refusal sends nothing.
+// no wire: returned locally by the player packet service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SendPacketsError {
+    /// Called on a client; packets are sent from the server.
+    Client,
+    /// The handle no longer names a listed player.
+    Stale,
+    /// The player has no connection to send on, as a fake player does not.
+    NoConnection,
+    /// No clientbound play packet has this type name. Only the `minecraft`
+    /// namespace names packets.
+    UnknownPacket {
+        /// Index of the refused packet in the list.
+        index: usize,
+        /// The submitted type name.
+        id: Identifier,
+    },
+    /// The body does not decode completely as the named packet, or decodes to
+    /// a value whose re-encoding differs from the submitted body.
+    InvalidBody {
+        /// Index of the refused packet in the list.
+        index: usize,
+    },
+    /// The packet is the server's own to send (`minecraft:bundle_delimiter`
+    /// or `minecraft:start_configuration`); a mod list may not carry it.
+    ServerOnly {
+        /// Index of the refused packet in the list.
+        index: usize,
+    },
+    /// A custom payload on a reserved, registered or engine-owned channel.
+    /// Use that channel's payload or service API instead.
+    ProtectedPayload {
+        /// Index of the refused packet in the list.
+        index: usize,
+        /// The protected custom-payload channel.
+        channel: crate::PayloadId,
+    },
+    /// More than 4096 packets with the bundle flag set. Checked before any
+    /// packet in the list is validated.
+    BundleTooLong {
+        /// How many packets the list carried.
+        len: usize,
+    },
+    /// No outgoing resource credit remains; nothing was queued.
+    Backpressure,
+    /// A packet exceeds this connection's framing bound.
+    FrameTooLarge {
+        /// Index of the refused packet in the list.
+        index: usize,
+        /// Packet bytes at the refused framing stage.
+        size: u64,
+        /// Maximum bytes accepted at that stage.
+        limit: u64,
+    },
+}
+
+impl crate::NoBackend for SendPacketsError {
+    fn no_backend() -> Self {
+        Self::Client
+    }
+}
+
 /// Why the client could not submit a play packet.
 // no wire: returned locally by the client packet service.
 #[derive(Clone, Debug, PartialEq, Eq)]

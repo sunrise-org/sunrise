@@ -1,10 +1,11 @@
 //! Sole-owner main execution and root-commit raw publication.
 
 use mod_api::{
-    __private::game::CallbackFailure, ConfigurationTaskError, HandlerThread, IPayloadContext,
-    Identifier, PayloadAccepted, PayloadBundle, PayloadBytes, PayloadContextError,
+    __private::game::CallbackFailure, ClientboundPlayPacket, ConfigurationTaskError, HandlerThread,
+    IPayloadContext, Identifier, PayloadAccepted, PayloadBundle, PayloadBytes, PayloadContextError,
     PayloadDirection, PayloadId, PayloadProtocol, PayloadSendError, PayloadWork, PayloadWorkStatus,
-    PlayerRef, Text, TransactionContext, TransactionScopeError, TransactionUnavailable,
+    PlayerRef, SendPacketsError, Text, TransactionContext, TransactionScopeError,
+    TransactionUnavailable,
 };
 use std::sync::Arc;
 use sunrise_protocol::payload_negotiation::Phase;
@@ -81,6 +82,32 @@ pub trait PayloadTransportGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     .is_ok()
             })
             .count() as u32)
+    }
+    fn player_send_packets(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        player: PlayerRef,
+        packets: &[ClientboundPlayPacket],
+        bundle: bool,
+    ) -> Result<(), SendPacketsError> {
+        // The bundle cap is checked before the list is validated.
+        if bundle && packets.len() > sunrise_sim::raw_payloads::PACKET_BUNDLE_LIMIT {
+            return Err(SendPacketsError::BundleTooLong { len: packets.len() });
+        }
+        let sender = self
+            .side_online_player_sender(lp, player)
+            .ok_or(SendPacketsError::Stale)?;
+        let endpoint = Endpoint::server(sender);
+        let epoch = endpoint
+            .transport()
+            .epoch()
+            .ok_or(SendPacketsError::NoConnection)?;
+        let prepared = endpoint.prepare_packets(&epoch, packets, bundle)?;
+        self.after_commit(
+            lp,
+            super::transactions::After::Payload(Deferred { epoch, prepared }),
+        );
+        Ok(())
     }
     fn queue_checked_bundle_to_player(
         &mut self,
