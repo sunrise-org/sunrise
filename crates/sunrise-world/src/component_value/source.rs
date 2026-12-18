@@ -1133,16 +1133,23 @@ fn effect_component(t: &Tag, consumable: bool, source: Source<'_>) -> Result<Val
     })
 }
 
-/// Decode against the pinned component registry plus the owning registry's native types.
-pub fn from_component_tag_with(id: &str, t: &Tag, is_native: fn(&str) -> bool) -> Result<Value> {
+pub(crate) fn from_component_tag_with_dyn(
+    id: &str,
+    t: &Tag,
+    is_native: &dyn Fn(&str) -> bool,
+) -> Result<Value> {
     component_tag(
         &identifier(id)?,
         t,
         Source {
-            is_native: &is_native,
+            is_native,
             ..Source::SAVED
         },
     )
+}
+/// Decode against the pinned component registry plus the owning registry's native types.
+pub fn from_component_tag_with(id: &str, t: &Tag, is_native: fn(&str) -> bool) -> Result<Value> {
+    from_component_tag_with_dyn(id, t, &is_native)
 }
 /// Datafix output represents native stacks, whose template counts are not bounded by CODEC.
 pub fn from_upgraded_component_tag(id: &str, t: &Tag) -> Result<Value> {
@@ -1524,13 +1531,24 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
         "instrument" => holder(t, |v| instrument(v, source))?,
         "provides_trim_material" => holder(t, |v| trim_material(v, source))?,
         "entity_data" | "block_entity_data" => {
-            let mut v = t.clone();
-            let id = ident(t.get("id").ok_or("missing typed data id")?)?.to_tag()?;
-            let Tag::Compound(entries) = &mut v else {
-                return Err("typed data not a compound".into());
+            let compound = crate::custom_data::borrow(t)?;
+            let mut entries = compound.into_owned();
+            let id = match entries
+                .get_str("id")
+                .ok_or_else(|| "missing typed data id".to_owned())
+                .and_then(ident)
+                .and_then(|v| v.to_tag())
+            {
+                Ok(id) => id,
+                Err(error) => {
+                    sunrise_core::nbt::discard_tag(Tag::Compound(entries));
+                    return Err(error);
+                }
             };
             entries.insert("id".into(), id);
-            Value::convert_nbt(&v, &[])
+            let value = Value::convert_compound(&entries, &[]);
+            sunrise_core::nbt::discard_tag(Tag::Compound(entries));
+            value
         }
         "lodestone_tracker" => record(t, |r| {
             r.optional("target", |v| {
@@ -2714,5 +2732,24 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn typed_entity_data_accepts_snbt_and_preserves_numeric_tags() {
+        let snbt = Tag::String("{id:\"frog\",Custom:{flag:1b}}".into());
+        let compound = Tag::compound([
+            ("id", Tag::String("minecraft:frog".into())),
+            ("Custom", Tag::compound([("flag", Tag::Byte(1))])),
+        ]);
+        let numeric_int = Tag::compound([
+            ("id", Tag::String("minecraft:frog".into())),
+            ("Custom", Tag::compound([("flag", Tag::Int(1))])),
+        ]);
+        let a = from_component_tag("minecraft:entity_data", &snbt).unwrap();
+        let b = from_component_tag("minecraft:entity_data", &compound).unwrap();
+        let c = from_component_tag("minecraft:entity_data", &numeric_int).unwrap();
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert!(from_component_tag("minecraft:block_entity_data", &snbt).is_ok());
     }
 }

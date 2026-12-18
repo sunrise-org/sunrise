@@ -28,8 +28,8 @@ use json::{
 pub use json::{identifier, optional_transformation};
 pub use mod_properties::{is_skull_kind, register_skull_kinds};
 pub use properties::{
-    CompassTarget, ConditionProperty, NeedleState, NumericProperty, SelectProperty, TimeSource,
-    TintSource, Wobbler, positive_modulo,
+    CompassTarget, ConditionProperty, NeedleState, NumericProperty, SelectProperty,
+    SharedComponentCodec, TimeSource, TintSource, Wobbler, positive_modulo,
 };
 pub use special::{SpecialKind, SpecialModel};
 
@@ -415,6 +415,39 @@ impl PartialEq for RegisteredSelectProperty {
     }
 }
 
+/// Borrowed or converted live component lookup for `minecraft:component` select evaluation.
+pub enum ComponentNbtLookup<'a> {
+    Unavailable,
+    Absent,
+    Removed,
+    Present(std::borrow::Cow<'a, sunrise_core::nbt::Tag>),
+}
+
+/// Opaque decoded component value returned by [`ComponentSelectCodec`].
+#[derive(Clone)]
+pub struct DecodedComponent(pub Arc<dyn std::any::Any + Send + Sync>);
+impl std::fmt::Debug for DecodedComponent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DecodedComponent")
+    }
+}
+
+/// Decode and compare persistent item components for `minecraft:component` select properties.
+pub trait ComponentSelectCodec: Send + Sync {
+    fn is_persistent(&self, component: &str) -> bool;
+    fn decode_json(
+        &self,
+        component: &str,
+        value: &Value,
+    ) -> std::result::Result<DecodedComponent, SelectCaseDecodeError>;
+    fn decode_nbt(
+        &self,
+        component: &str,
+        tag: &sunrise_core::nbt::Tag,
+    ) -> std::result::Result<DecodedComponent, String>;
+    fn eq(&self, a: &DecodedComponent, b: &DecodedComponent) -> bool;
+}
+
 /// Optional decode-time provider callbacks for item definitions, checked ahead of built-in
 /// decoders so registered overrides take effect.
 #[derive(Clone, Copy, Default)]
@@ -424,6 +457,7 @@ pub struct ItemModelDecoders<'a> {
     pub item_model: Option<&'a ItemModelLoader<'a>>,
     pub range_property: Option<&'a RangePropertyLoader<'a>>,
     pub select_property: Option<&'a SelectPropertyLoader<'a>>,
+    pub component_codec: Option<&'a Arc<dyn ComponentSelectCodec>>,
 }
 
 /// One `items/<name>.json` file: a model tree plus the client properties.
@@ -558,12 +592,12 @@ impl ItemModelNode {
         }
     }
 }
-/// One `when` value on a [`SwitchCase`]: canonical JSON for built-in properties, or a typed
-/// [`RegisteredSelectKey`] decoded by a registered select property's case decoder.
+/// One `when` value on a [`SwitchCase`]: canonical JSON, a typed [`RegisteredSelectKey`], or a decoded component.
 #[derive(Clone, Debug)]
 pub enum SwitchCaseValue {
     Json(Value),
     Registered(RegisteredSelectKey),
+    Component(DecodedComponent),
 }
 
 #[derive(Clone, Debug)]
@@ -662,6 +696,13 @@ impl ItemModelNode {
                                 SwitchCaseValue::Registered(b),
                                 SelectProperty::Registered(bound),
                             ) => (bound.case_eq)(a, b).map_err(DecodeError)?,
+                            (
+                                SwitchCaseValue::Component(a),
+                                SwitchCaseValue::Component(b),
+                                SelectProperty::Component {
+                                    codec: Some(codec), ..
+                                },
+                            ) => codec.0.eq(a, b),
                             _ => unreachable!("all cases of a select use the same decoder"),
                         };
                         if equal {
@@ -792,6 +833,13 @@ impl SwitchCase {
             SelectProperty::Registered(bound) => {
                 bound.decode_case(value).map(SwitchCaseValue::Registered)
             }
+            SelectProperty::Component {
+                component,
+                codec: Some(codec),
+            } => codec
+                .0
+                .decode_json(component, value)
+                .map(SwitchCaseValue::Component),
             _ => property
                 .decode_value(value)
                 .map_err(|e| SelectCaseDecodeError::Mismatch(e.0)),
@@ -840,6 +888,9 @@ impl<'a> ComponentsView<'a> {
             Some(patched) => patched.as_ref(),
             None => self.prototype.get(key),
         }
+    }
+    pub fn prototype(&self, key: &str) -> Option<&'a Value> {
+        self.prototype.get(key)
     }
     pub fn contains_key(&self, key: &str) -> bool {
         self.get(key).is_some()
@@ -1010,6 +1061,10 @@ pub trait ItemEnv {
     /// Additional component predicate types supplied by the host.
     fn component_matches(&self, _stack: &StackView, _predicate: &Value) -> bool {
         false
+    }
+    /// Borrow or convert a single component from the resolved item stack without full-patch projection.
+    fn stack_component_nbt(&self, _stack: &StackView, _component: &str) -> ComponentNbtLookup<'_> {
+        ComponentNbtLookup::Unavailable
     }
     /// Membership in the level's enchantment registry tags.
     fn enchantment_in_tag(&self, _enchantment: &str, _tag: &str) -> bool {
@@ -1401,24 +1456,41 @@ impl<F: FnMut(Layer, &StackView) -> ControlFlow<()>> Resolve<'_, '_, F> {
                 fallback,
             } => {
                 let child = compose(parent, transformation);
-                let chosen = if let SelectProperty::Registered(property) = property {
-                    let mut keys = cases.iter().enumerate().flat_map(|(index, case)| {
-                        case.values.iter().filter_map(move |value| match value {
-                            SwitchCaseValue::Registered(key) => Some((index, key)),
-                            SwitchCaseValue::Json(_) => None,
-                        })
-                    });
-                    self.env
-                        .item_model_select_property(property, self.stack, self.ctx, &mut keys)
-                        .and_then(|index| cases.get(index))
-                } else {
-                    self.select_value(property).and_then(|v| {
+                let chosen = match property {
+                    SelectProperty::Registered(property) => {
+                        let mut keys = cases.iter().enumerate().flat_map(|(index, case)| {
+                            case.values.iter().filter_map(move |value| match value {
+                                SwitchCaseValue::Registered(key) => Some((index, key)),
+                                SwitchCaseValue::Json(_) | SwitchCaseValue::Component(_) => None,
+                            })
+                        });
+                        self.env
+                            .item_model_select_property(property, self.stack, self.ctx, &mut keys)
+                            .and_then(|index| cases.get(index))
+                    }
+                    SelectProperty::Component {
+                        component,
+                        codec: Some(codec),
+                    } => self
+                        .component_select_value(component, &*codec.0)
+                        .and_then(|current| {
+                            cases.iter().find(|c| {
+                                c.values.iter().any(|key| {
+                                    matches!(
+                                        key,
+                                        SwitchCaseValue::Component(value)
+                                            if codec.0.eq(value, &current)
+                                    )
+                                })
+                            })
+                        }),
+                    _ => self.select_value(property).and_then(|v| {
                         cases.iter().find(|c| {
                             c.values.iter().any(
                                 |key| matches!(key, SwitchCaseValue::Json(value) if value == &v),
                             )
                         })
-                    })
+                    }),
                 }
                 .map(|case| &case.model);
                 match (chosen, fallback) {
@@ -1668,6 +1740,28 @@ impl<F: FnMut(Layer, &StackView) -> ControlFlow<()>> Resolve<'_, '_, F> {
             }
         }
     }
+    fn component_select_value(
+        &self,
+        component: &str,
+        codec: &dyn ComponentSelectCodec,
+    ) -> Option<DecodedComponent> {
+        match self.env.stack_component_nbt(self.stack, component) {
+            ComponentNbtLookup::Present(tag) => codec.decode_nbt(component, &tag).ok(),
+            ComponentNbtLookup::Removed => None,
+            ComponentNbtLookup::Absent => self
+                .components
+                .prototype(component)
+                .and_then(|v| codec.decode_json(component, v).ok()),
+            ComponentNbtLookup::Unavailable => match self.stack.patch.get(component) {
+                Some(Some(v)) => codec.decode_json(component, v).ok(),
+                Some(None) => None,
+                None => self
+                    .components
+                    .prototype(component)
+                    .and_then(|v| codec.decode_json(component, v).ok()),
+            },
+        }
+    }
     fn select_value(&self, property: &SelectProperty) -> Option<Value> {
         let owner = self.ctx.owner;
         match property {
@@ -1727,7 +1821,7 @@ impl<F: FnMut(Layer, &StackView) -> ControlFlow<()>> Resolve<'_, '_, F> {
             SelectProperty::ContextDimension => {
                 self.ctx.level.map(|l| Value::String(l.dimension.clone()))
             }
-            SelectProperty::Component(component) => self.component(component).cloned(),
+            SelectProperty::Component { component, .. } => self.component(component).cloned(),
         }
     }
     fn numeric(&self, property: &NumericProperty) -> f32 {

@@ -350,6 +350,124 @@ impl ItemEnv for Env<'_, '_> {
         CLIENT_RANDOM.with_borrow_mut(RandomSource::next_float)
     }
 }
+
+/// Draw environment bound to the live stack being resolved for lazy component select reads.
+#[cfg(feature = "client")]
+struct StackEnv<'a, 'b, 'g> {
+    env: &'a Env<'b, 'g>,
+    root_stack: &'a ItemStack,
+    root_view: *const StackView,
+}
+
+#[cfg(feature = "client")]
+impl item_render::ItemDrawEnv for StackEnv<'_, '_, '_> {
+    fn special_model_input(
+        &self,
+        stack: &StackView,
+        context: &sunrise_assets::item_model::Context<'_>,
+    ) -> Option<item_render::SpecialModelInput<'_>> {
+        self.env.special_model_input(stack, context)
+    }
+
+    fn render_type(
+        &self,
+        handle: mod_api::RenderTypeRef,
+    ) -> Result<
+        sunrise_client_render::mod_pipelines::ResolvedRenderType<'static>,
+        mod_api::RenderTypeError,
+    > {
+        self.env.render_type(handle)
+    }
+
+    fn special_model_stack(
+        &self,
+        stack: &mod_api::ItemStack,
+        display: mod_api::ItemDisplayContext,
+    ) -> Option<(StackView, DisplayContext)> {
+        self.env.special_model_stack(stack, display)
+    }
+}
+
+#[cfg(feature = "client")]
+impl ItemEnv for StackEnv<'_, '_, '_> {
+    fn item_model_property(&self, property: &str, stack: &StackView) -> bool {
+        self.env.item_model_property(property, stack)
+    }
+    fn item_model_range_property(
+        &self,
+        property: &RegisteredRangeProperty,
+        stack: &StackView,
+        ctx: &sunrise_assets::item_model::Context<'_>,
+    ) -> f32 {
+        self.env.item_model_range_property(property, stack, ctx)
+    }
+    fn item_model_select_property(
+        &self,
+        property: &RegisteredSelectProperty,
+        stack: &StackView,
+        ctx: &sunrise_assets::item_model::Context<'_>,
+        keys: &mut dyn Iterator<Item = (usize, &RegisteredSelectKey)>,
+    ) -> Option<usize> {
+        self.env
+            .item_model_select_property(property, stack, ctx, keys)
+    }
+    fn item_tint_source(&self, source: &RegisteredTintSource, stack: &StackView) -> i32 {
+        self.env.item_tint_source(source, stack)
+    }
+    fn stack_fluid(&self, stack: &StackView) -> Option<&str> {
+        self.env.stack_fluid(stack)
+    }
+    fn fluid_appearance(&self, fluid: &str) -> Option<FluidAppearance> {
+        self.env.fluid_appearance(fluid)
+    }
+    fn item_model_update(
+        &self,
+        model: &RegisteredItemModel,
+        stack: &StackView,
+        ctx: &sunrise_assets::item_model::Context<'_>,
+        layers: &mut Vec<ModelChoice>,
+    ) {
+        self.env.item_model_update(model, stack, ctx, layers);
+    }
+    fn potion_effect_color(&self, potion_contents: &Value) -> Option<i32> {
+        self.env.potion_effect_color(potion_contents)
+    }
+    fn grass_color(&self, temperature: f64, downfall: f64) -> i32 {
+        self.env.grass_color(temperature, downfall)
+    }
+    fn bundle_fullness(&self, stack: &StackView, components: &Components) -> f32 {
+        self.env.bundle_fullness(stack, components)
+    }
+    fn component_matches(&self, stack: &StackView, predicate: &Value) -> bool {
+        self.env.component_matches(stack, predicate)
+    }
+    fn stack_component_nbt(
+        &self,
+        stack: &StackView,
+        component: &str,
+    ) -> sunrise_assets::item_model::ComponentNbtLookup<'_> {
+        if std::ptr::eq(self.root_view, stack) {
+            sunrise_sim::item_models::stack_component_nbt(self.root_stack, component)
+        } else {
+            self.env.stack_component_nbt(stack, component)
+        }
+    }
+    fn enchantment_in_tag(&self, enchantment: &str, tag: &str) -> bool {
+        self.env.enchantment_in_tag(enchantment, tag)
+    }
+    fn is_keybind_down(&self, keybind: &str) -> bool {
+        self.env.is_keybind_down(keybind)
+    }
+    fn has_shift_down(&self) -> bool {
+        self.env.has_shift_down()
+    }
+    fn local_time(&self, pattern: &str, locale: &str, time_zone: Option<&str>) -> String {
+        self.env.local_time(pattern, locale, time_zone)
+    }
+    fn random_float(&self) -> f32 {
+        self.env.random_float()
+    }
+}
 /// The fluid a mod's `contained_fluid` answer `key` draws in a stack of `item`: none (the stack
 /// draws as holding none) for a key no fluid is registered under, logged the first time an item
 /// answers so. A registered fluid with no look in an item is drawn, as the missing sprite.
@@ -790,15 +908,14 @@ impl<'g> crate::game::ClientGame<'g> {
                     .glint(stack, hand, max_damage, self.has_foil(stack)),
             )
         });
-        let mut state = renderer.resolve_with_rule(
-            &sunrise_sim::item_models::stack_view(stack),
-            display,
-            owner,
-            level,
-            seed,
-            &env,
-            rule,
-        );
+        let view = sunrise_sim::item_models::stack_view(stack);
+        let stack_env = StackEnv {
+            env: &env,
+            root_stack: stack,
+            root_view: std::ptr::from_ref(&view),
+        };
+        let mut state =
+            renderer.resolve_with_rule(&view, display, owner, level, seed, &stack_env, rule);
         if let Some(glint) = glint {
             // The pack's enchantment rules replace vanilla's glint unless one keeps it, so far
             // only in the GUI, where their own layers draw: held, dropped and framed items keep

@@ -191,6 +191,20 @@ def definitions():
     put('select_time', select('local_time', [('12-25', model)], pattern='MM-dd', fallback=other))
     put('select_time_bad', select('local_time', [('12-25', model)], pattern='Q{', fallback=other))
     put('select_component', select('component', [('minecraft:diamond_sword', model)], component='minecraft:item_model', fallback=other))
+    put('select_component_name', select('component', [
+        ([{'text': 'Styled', 'color': 'gold', 'bold': True, 'italic': False}], model),
+        ({'type': 'text', 'text': 'A', 'translate': 'item.minecraft.stick'}, other),
+        ({'type': 'translatable', 'text': 'A', 'translate': 'item.minecraft.stick'}, {'type': 'minecraft:empty'}),
+    ], component='minecraft:custom_name', fallback=other))
+    put('select_component_lore', select('component', [(['One', 'Two'], model)], component='minecraft:lore', fallback=other))
+    put('select_component_book', select('component', [({'title': 'Guide', 'author': 'Author', 'pages': ['Page 1']}, model)], component='minecraft:written_book_content', fallback=other))
+    put('select_component_book_bad', select('component', [({'author': 'Author', 'pages': []}, model)], component='minecraft:written_book_content'))
+    put('select_component_entity', select('component', [('{id:"frog",Custom:1b}', model)], component='minecraft:entity_data', fallback=other))
+    put('select_component_jukebox', select('component', [('13', model)], component='minecraft:jukebox_playable', fallback=other))
+    put('select_component_jukebox_bad', select('component', [({'song': 'minecraft:13'}, model)], component='minecraft:jukebox_playable'))
+    put('select_component_tooltip', select('component', [({'hidden_components': ['damage', 'lore', 'damage']}, model)], component='minecraft:tooltip_display', fallback=other))
+    put('select_component_cmd_color', select('component', [({'colors': [[1.0, 0.0, 0.0]]}, model)], component='minecraft:custom_model_data', fallback=other))
+    put('select_component_transient_bad', select('component', [({}, model)], component='minecraft:creative_slot_lock'))
     put('select_unknown_prop', select('sunrise', [('a', model)]))
     ranges = lambda prop, entries, **extra: {'model': dict({'type': 'minecraft:range_dispatch', 'property': 'minecraft:' + prop,
         'entries': [{'threshold': t, 'model': m} for t, m in entries]}, **extra)}
@@ -299,7 +313,14 @@ def definition_cases(rows):
         ('minecraft:mace', {'minecraft:enchantments': {'minecraft:breach': 4, 'minecraft:wind_burst': 2}}, 1),
         ('minecraft:enchanted_book', {'minecraft:stored_enchantments': {'minecraft:density': 3}}, 1),
         ('minecraft:mace', {'!minecraft:enchantments': {}}, 1),
-        ('minecraft:mace', {'minecraft:enchantments': {'minecraft:density': 0}}, 1)]
+        ('minecraft:mace', {'minecraft:enchantments': {'minecraft:density': 0}}, 1),
+        ('minecraft:bread', {'minecraft:custom_name': {'text': 'Styled', 'color': 'gold', 'bold': True, 'italic': False}}, 1),
+        ('minecraft:stick', {'minecraft:lore': ['One', 'Two']}, 1),
+        ('minecraft:written_book', {'minecraft:written_book_content': {'title': {'raw': 'Guide'}, 'author': 'Author', 'pages': [{'raw': 'Page 1'}], 'resolved': False}}, 1),
+        ('minecraft:frog_spawn_egg', {'minecraft:entity_data': {'id': 'minecraft:frog', 'Custom': 1}}, 1),
+        ('minecraft:music_disc_13', {}, 1),
+        ('minecraft:stick', {'minecraft:tooltip_display': {'hidden_components': ['minecraft:lore', 'minecraft:damage']}}, 1),
+        ('minecraft:stick', {'minecraft:custom_model_data': {'colors': [-65536]}}, 1)]
     for name in rows:
         for stack_index, (item, components, count) in enumerate(stacks):
             for context in ('gui', 'head', 'firstperson_lefthand', 'ground'):
@@ -346,8 +367,12 @@ def main():
     report_path = build / 'report.json'; report_path.unlink(missing_ok=True)
     oracle = lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaItemModelOracle.java'
     crate = lab.ROOT / 'crates/sunrise-assets'
+    world_codecs = lab.ROOT / 'crates/sunrise-world/src/component_value'
     sources = [oracle, Path(__file__), lab.ROOT / 'tools/lab.py', lab.ROOT / 'tools/test_rust_parity.py', lab.ROOT / 'Cargo.toml',
-               lab.ROOT / 'Cargo.lock', crate / 'Cargo.toml', *sorted(crate.rglob('*.rs'))]
+               lab.ROOT / 'Cargo.lock', crate / 'Cargo.toml', *sorted(crate.rglob('*.rs')),
+               lab.ROOT / 'crates/sunrise-sim/examples/item_model_fixture.rs',
+               lab.ROOT / 'crates/sunrise-sim/src/item_models.rs',
+               *sorted(world_codecs.rglob('*.rs'))]
     tested = base.source_hashes(sources)
     resources = build / 'resources'
     extract(jars['client'], resources)
@@ -367,7 +392,7 @@ def main():
             subprocess.run(list(map(str, command)), cwd=lab.ROOT, check=True, timeout=3600, stdout=log, stderr=subprocess.STDOUT)
     dependencies = os.pathsep.join(map(str, [jars['client'], *baking.client_libraries()]))
     run(['javac', '--release', lock['minecraft']['java_major'], '-proc:none', '-cp', dependencies, '-d', classes, oracle], 'compile-java')
-    run(['cargo', 'build', '--locked', '-p', 'sunrise-assets', '--example', 'item_model_fixture'], 'compile-rust')
+    run(['cargo', 'build', '--locked', '-p', 'sunrise-sim', '--example', 'item_model_fixture'], 'compile-rust')
     metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--locked', '--no-deps', '--format-version', '1'], cwd=lab.ROOT))
     binary = Path(metadata['target_directory']) / 'debug/examples' / ('item_model_fixture.exe' if os.name == 'nt' else 'item_model_fixture')
     run(['java', '-Xmx2G', '-cp', str(classes) + os.pathsep + dependencies, 'dev.sunriselab.parity.VanillaItemModelOracle',

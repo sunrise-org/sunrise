@@ -822,3 +822,210 @@ fn an_items_head_model_names_its_skull_kind() {
     assert_eq!(models.head_kind("minecraft:stick"), None);
     assert_eq!(models.head_kind("mymod:unknown"), None);
 }
+
+#[test]
+fn component_select_codec_handles_transient_lists_duplicates_and_lazy_nbt() {
+    use std::borrow::Cow;
+    use sunrise_core::nbt::Tag;
+
+    struct FakeCodec;
+    impl ComponentSelectCodec for FakeCodec {
+        fn is_persistent(&self, component: &str) -> bool {
+            component != "minecraft:creative_slot_lock"
+        }
+        fn decode_json(
+            &self,
+            component: &str,
+            value: &Value,
+        ) -> std::result::Result<DecodedComponent, SelectCaseDecodeError> {
+            match component {
+                "minecraft:lore" => {
+                    let Some(items) = value.as_array() else {
+                        return Err(SelectCaseDecodeError::Mismatch("expected list".into()));
+                    };
+                    let lines: Vec<String> = items
+                        .iter()
+                        .map(|v| v.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(|| SelectCaseDecodeError::Mismatch("expected string".into()))?;
+                    Ok(DecodedComponent(Arc::new(lines.join("|"))))
+                }
+                _ => value
+                    .as_str()
+                    .map(|s| {
+                        DecodedComponent(Arc::new(
+                            s.strip_prefix("minecraft:").unwrap_or(s).to_owned(),
+                        ))
+                    })
+                    .ok_or_else(|| SelectCaseDecodeError::Mismatch("expected string".into())),
+            }
+        }
+        fn decode_nbt(
+            &self,
+            _component: &str,
+            tag: &Tag,
+        ) -> std::result::Result<DecodedComponent, String> {
+            let Tag::String(s) = tag else {
+                return Err("expected string".into());
+            };
+            let s = s.to_string_lossy();
+            Ok(DecodedComponent(Arc::new(
+                s.strip_prefix("minecraft:").unwrap_or(&s).to_owned(),
+            )))
+        }
+        fn eq(&self, a: &DecodedComponent, b: &DecodedComponent) -> bool {
+            a.0.downcast_ref::<String>() == b.0.downcast_ref::<String>()
+        }
+    }
+
+    let codec: Arc<dyn ComponentSelectCodec> = Arc::new(FakeCodec);
+    let decoders = ItemModelDecoders {
+        component_codec: Some(&codec),
+        ..Default::default()
+    };
+
+    // Transient components are refused at select decode time.
+    let transient = json!({
+        "model": {
+            "type": "minecraft:select",
+            "property": "minecraft:component",
+            "component": "minecraft:creative_slot_lock",
+            "cases": [{"when": {}, "model": {"type": "minecraft:empty"}}]
+        }
+    });
+    assert!(ClientItem::decode_with(&transient, &decoders).is_err());
+
+    // Duplicate cases detected via codec.eq even with different spellings.
+    let duplicate = json!({
+        "model": {
+            "type": "minecraft:select",
+            "property": "minecraft:component",
+            "component": "minecraft:jukebox_playable",
+            "cases": [
+                {"when": "13", "model": {"type": "minecraft:model", "model": "sunrise:item/a"}},
+                {"when": "minecraft:13", "model": {"type": "minecraft:model", "model": "sunrise:item/b"}}
+            ]
+        }
+    });
+    assert!(ClientItem::decode_with(&duplicate, &decoders).is_err());
+
+    // List-valued lore triggers compactListCodec fallback onto the whole array as one case.
+    let lore_def = ClientItem::decode_with(
+        &json!({
+            "model": {
+                "type": "minecraft:select",
+                "property": "minecraft:component",
+                "component": "minecraft:lore",
+                "cases": [{"when": ["One", "Two"], "model": {"type": "minecraft:model", "model": "sunrise:item/lore"}}],
+                "fallback": {"type": "minecraft:model", "model": "sunrise:item/fallback"}
+            }
+        }),
+        &decoders,
+    )
+    .unwrap();
+    let juke_def = ClientItem::decode_with(
+        &json!({
+            "model": {
+                "type": "minecraft:select",
+                "property": "minecraft:component",
+                "component": "minecraft:jukebox_playable",
+                "cases": [{"when": "13", "model": {"type": "minecraft:model", "model": "sunrise:item/song"}}],
+                "fallback": {"type": "minecraft:model", "model": "sunrise:item/fallback"}
+            }
+        }),
+        &decoders,
+    )
+    .unwrap();
+
+    let models = ItemModels {
+        definitions: BTreeMap::from([
+            ("sunrise:lore_item".into(), lore_def),
+            ("sunrise:juke_item".into(), juke_def),
+        ]),
+        prototypes: Arc::new(BTreeMap::from([
+            (
+                "sunrise:juke_item".into(),
+                Components::from([
+                    ("minecraft:item_model".into(), json!("sunrise:juke_item")),
+                    ("minecraft:jukebox_playable".into(), json!("minecraft:13")),
+                ]),
+            ),
+            (
+                "sunrise:lore_item".into(),
+                Components::from([("minecraft:item_model".into(), json!("sunrise:lore_item"))]),
+            ),
+        ])),
+    };
+
+    struct LookupEnv<'a>(ComponentNbtLookup<'a>);
+    impl ItemEnv for LookupEnv<'_> {
+        fn stack_component_nbt(
+            &self,
+            _stack: &StackView,
+            _component: &str,
+        ) -> ComponentNbtLookup<'_> {
+            match &self.0 {
+                ComponentNbtLookup::Unavailable => ComponentNbtLookup::Unavailable,
+                ComponentNbtLookup::Absent => ComponentNbtLookup::Absent,
+                ComponentNbtLookup::Removed => ComponentNbtLookup::Removed,
+                ComponentNbtLookup::Present(t) => {
+                    ComponentNbtLookup::Present(Cow::Borrowed(t.as_ref()))
+                }
+            }
+        }
+    }
+
+    let ctx = Context {
+        display: DisplayContext::Gui,
+        owner: None,
+        level: None,
+        seed: 0,
+    };
+
+    // Absent falls back to prototype JSON ("minecraft:13" == "13").
+    let mut stack = StackView::new("sunrise:juke_item", 1);
+    let resolved = models.resolve(&stack, &ctx, &LookupEnv(ComponentNbtLookup::Absent));
+    assert_eq!(
+        resolved.layers[0].content,
+        LayerContent::Model {
+            model: "sunrise:item/song".into()
+        }
+    );
+
+    // Removed ignores prototype even when patch map isn't consulted.
+    let resolved = models.resolve(&stack, &ctx, &LookupEnv(ComponentNbtLookup::Removed));
+    assert_eq!(
+        resolved.layers[0].content,
+        LayerContent::Model {
+            model: "sunrise:item/fallback".into()
+        }
+    );
+
+    // Present reads raw NBT tag directly.
+    let resolved = models.resolve(
+        &stack,
+        &ctx,
+        &LookupEnv(ComponentNbtLookup::Present(Cow::Owned(Tag::String(
+            "minecraft:13".into(),
+        )))),
+    );
+    assert_eq!(
+        resolved.layers[0].content,
+        LayerContent::Model {
+            model: "sunrise:item/song".into()
+        }
+    );
+
+    // Unavailable falls back to StackView::patch for fixture / bundle_selected callers.
+    stack.item = "sunrise:lore_item".into();
+    stack
+        .patch
+        .insert("minecraft:lore".into(), Some(json!(["One", "Two"])));
+    let resolved = models.resolve(&stack, &ctx, &NoEnv);
+    assert_eq!(
+        resolved.layers[0].content,
+        LayerContent::Model {
+            model: "sunrise:item/lore".into()
+        }
+    );
+}

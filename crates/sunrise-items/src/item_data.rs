@@ -2412,6 +2412,36 @@ pub fn components_tag(damage: u32, data: Option<&StackData>) -> Option<Tag> {
     components_tag_inner(damage, data, true, false, &|_| true, &raw_template_tag)
 }
 
+/// Borrow or materialize one stack component patch entry without converting unrelated fields.
+pub fn stack_component_tag<'a>(
+    stack: &'a ItemStack,
+    id: &str,
+) -> Option<Option<std::borrow::Cow<'a, Tag>>> {
+    if stack.data().is_some_and(|d| d.removes_component(id)) {
+        return Some(None);
+    }
+    if let Some(tag) = stack.data().and_then(|d| d.other(id)) {
+        return Some(Some(std::borrow::Cow::Borrowed(tag)));
+    }
+    if id == "minecraft:custom_name"
+        && let Some(tag) = stack.data().and_then(|d| d.custom_name.as_ref())
+    {
+        return Some(Some(std::borrow::Cow::Borrowed(tag)));
+    }
+    let Some(Tag::Compound(mut map)) = components_tag_inner(
+        stack.damage,
+        stack.data(),
+        true,
+        false,
+        &|k| k == id,
+        &raw_template_tag,
+    ) else {
+        return None;
+    };
+    map.remove_str(id)
+        .map(|tag| Some(std::borrow::Cow::Owned(tag)))
+}
+
 fn components_tag_inner(
     damage: u32,
     data: Option<&StackData>,
