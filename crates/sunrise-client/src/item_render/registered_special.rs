@@ -342,6 +342,13 @@ impl StackAncestor<'_> {
         std::iter::successors(Some(self), |entry| entry.parent)
             .any(|entry| entry.display == display && *entry.stack == *stack)
     }
+
+    fn root_display(&self) -> DisplayContext {
+        std::iter::successors(Some(self), |entry| entry.parent)
+            .last()
+            .expect("self is present")
+            .display
+    }
 }
 
 enum SubmissionFailure {
@@ -447,7 +454,8 @@ impl SpecialModelSubmission for PoseWriter<'_, '_, '_> {
         let mut matrix = self.matrix();
         let render_type = match options.render_type {
             mod_api::SpecialModelRenderType::Custom(handle) => {
-                match self.layer.env.render_type(handle) {
+                let gui = self.layer.ancestor.root_display() == DisplayContext::Gui;
+                match self.layer.env.render_type(handle, gui) {
                     Ok(resolved)
                         if super::item_texture_transform(resolved.texture_transform())
                             .is_none() =>
@@ -465,7 +473,7 @@ impl SpecialModelSubmission for PoseWriter<'_, '_, '_> {
                         matrix = sunrise_client_render::mod_pipelines::layering_transform_matrix(
                             resolved.layering(),
                             matrix,
-                            self.layer.ctx.display == DisplayContext::Gui,
+                            gui,
                         );
                         Some(resolved)
                     }

@@ -451,8 +451,72 @@ fn material(layer: u32, oit: bool) -> usize {
     }
 }
 
+// Item pipelines read position, UV and colour only. As for dynamic textures, keep
+// the render type on the quad in two finite words. Its overlay and feature-group
+// flip stay intact, so ordinary and routed quads take exactly the same sort.
+const PIPELINE_ITEM: u32 = 1 << 26;
+
+pub fn tag_item(vertex: &mut Vertex, slot: u32) {
+    vertex.layer |= PIPELINE_ITEM;
+    vertex.glint_uv = dynamic_texture_bits(u64::from(slot));
+}
+
+pub(super) fn has_item(vertices: &[Vertex]) -> bool {
+    vertices
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|q| item_type(&q[0]).is_some())
+}
+
+fn item_type(vertex: &Vertex) -> Option<u32> {
+    (vertex.layer & PIPELINE_ITEM != 0
+        && matches!(
+            vertex.layer & 0xffff,
+            0 | 7 | TRANSLUCENT_ITEM_OVERLAY | TRANSLUCENT_GLINT_ITEM_OVERLAY
+        ))
+    .then(|| sunrise_render_core::entity::dynamic_texture_handle(vertex.glint_uv) as u32)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ItemKind {
+    Base,
+    Banner,
+    Glint,
+    Custom(u32),
+}
+
+/// Run boundaries are read only after sorting and clipping to the admitted draw.
+pub(super) fn item_runs(
+    vertices: &[Vertex],
+    hand: bool,
+) -> impl Iterator<Item = (ItemKind, std::ops::Range<u32>)> + '_ {
+    let kind = move |v: &Vertex| match item_type(v) {
+        Some(slot) => ItemKind::Custom(slot),
+        None if hand => match v.layer & 0xffff {
+            BANNER_PATTERN_OVERLAY => ItemKind::Banner,
+            GLINT_ONLY_OVERLAY => ItemKind::Glint,
+            _ => ItemKind::Base,
+        },
+        None => ItemKind::Base,
+    };
+    let mut at = 0;
+    vertices
+        .as_chunks::<4>()
+        .0
+        .chunk_by(move |a, b| kind(&a[0]) == kind(&b[0]))
+        .map(move |run| {
+            let first = at;
+            at += run.len() as u32;
+            (kind(&run[0][0]), first..at)
+        })
+}
+
 #[derive(Default)]
 pub(crate) struct EntityBatch {
+    has_pipeline_items: bool,
+    /// Quad ranges in the final GPU buffer. Posed models can interrupt the CPU stream.
+    pub(super) item_ranges: Vec<(std::ops::Range<u32>, u32)>,
     // Runs of consecutive quads of one material (first quad, quad count): a
     // model's quads share one, so whole runs are copied at once. Cleared each
     // frame, keeping their storage.
@@ -526,6 +590,50 @@ fn run_key(layer: u32, oit: bool) -> (usize, u32) {
 }
 
 impl EntityBatch {
+    /// Map sorted custom quads through the same placement the uploader uses. An upload
+    /// can land before an earlier one when CPU and skinned parts of a model interleave.
+    pub(super) fn place_items(&mut self, order: &super::entity_skin::OrdinaryOrder, vertices: u32) {
+        self.item_ranges.clear();
+        if !self.has_pipeline_items {
+            return;
+        }
+        for (dst, src) in order.cpu_uploads(vertices) {
+            for (kind, run) in
+                item_runs(&self.combined[src.start as usize..src.end as usize], false)
+            {
+                if let ItemKind::Custom(slot) = kind {
+                    self.item_ranges
+                        .push((dst / 4 + run.start..dst / 4 + run.end, slot));
+                }
+            }
+        }
+        self.item_ranges
+            .sort_unstable_by_key(|(range, _)| range.start);
+    }
+
+    /// Intersect a draw (possibly cut by prepared models) with the placed runs.
+    pub(super) fn draw_items(
+        &self,
+        range: std::ops::Range<u32>,
+        mut draw: impl FnMut(Option<u32>, std::ops::Range<u32>),
+    ) {
+        let mut at = range.start;
+        let first = self.item_ranges.partition_point(|(run, _)| run.end <= at);
+        for (run, slot) in &self.item_ranges[first..] {
+            if run.start >= range.end {
+                break;
+            }
+            if at < run.start {
+                draw(None, at..run.start);
+            }
+            at = run.end.min(range.end);
+            draw(Some(*slot), run.start.max(range.start)..at);
+        }
+        if at < range.end {
+            draw(None, at..range.end);
+        }
+    }
+
     /// Groups complete quads from `entities`, `additive`, `hand`, `see_through`, and `shadow_only`
     /// into [`Self::combined`] without exceeding `max_quads`.
     pub(super) fn update_within(
@@ -563,12 +671,17 @@ impl EntityBatch {
         }
         let mut counts = [0usize; MATERIALS + 1];
         let mut start = 0;
+        self.has_pipeline_items = false;
         while start < quads.len() {
+            self.has_pipeline_items |= item_type(&quads[start][0]).is_some();
             let key = run_key(quads[start][0].layer, oit);
             let kind = key.0;
             let end = quads[start + 1..]
                 .iter()
-                .position(|quad| run_key(quad[0].layer, oit) != key)
+                .position(|quad| {
+                    self.has_pipeline_items |= item_type(&quad[0]).is_some();
+                    run_key(quad[0].layer, oit) != key
+                })
                 .map_or(quads.len(), |n| start + 1 + n);
             self.runs[kind].push((start, end - start));
             counts[kind] += end - start;
@@ -725,6 +838,133 @@ fn ordinary_vertices_before(vertices: &[Vertex], cut: u32, oit: bool) -> u32 {
 mod tests {
     use super::*;
     use std::{hint::black_box, time::Instant};
+
+    #[test]
+    fn item_runs_follow_the_admitted_sorted_quads_and_hand() {
+        use ItemKind::*;
+        let quad = |layer, x, slot| {
+            let mut v = Vertex {
+                layer,
+                pos: [x, 0.0, 0.0],
+                ..geometry(1, false)[0]
+            };
+            if let Some(slot) = slot {
+                tag_item(&mut v, slot);
+            }
+            [v; 4]
+        };
+        let ordinary = [
+            quad(0, 1., None),
+            quad(0, 2., Some(0)),
+            quad(0, 3., Some(0)),
+            quad(0, 4., Some(9)),
+            quad(0, 5., None),
+        ]
+        .concat();
+        let sheet = [
+            quad(32, 1., None),
+            quad(32, 5., Some(9)),
+            quad(32, 2., Some(0)),
+            quad(32, 6., None),
+            quad(32, 5., Some(0)),
+            quad(32 | TRANSLUCENT_DRAW_FLIP, 10., Some(9)),
+        ]
+        .concat();
+        let hand = [
+            ordinary.as_slice(),
+            &quad(BANNER_PATTERN_OVERLAY, 1., None),
+            &quad(0, 1., Some(9)),
+            &quad(GLINT_ONLY_OVERLAY, 1., None),
+        ]
+        .concat();
+        let mut batch = EntityBatch::default();
+        let counts = batch.update(
+            &[ordinary.as_slice(), &sheet].concat(),
+            &[],
+            &hand,
+            &[],
+            false,
+        );
+        assert!(batch.has_pipeline_items);
+        assert_eq!((counts[0], counts[8]), (5, 6));
+        let runs = |range: std::ops::Range<usize>, hand| {
+            item_runs(&batch.combined[range], hand).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            runs(0..20, false),
+            [
+                (Base, 0..1),
+                (Custom(0), 1..3),
+                (Custom(9), 3..4),
+                (Base, 4..5)
+            ]
+        );
+        assert_eq!(
+            runs(20..44, false),
+            [
+                (Base, 0..1),
+                (Custom(9), 1..2),
+                (Custom(0), 2..4),
+                (Base, 4..5),
+                (Custom(9), 5..6)
+            ]
+        );
+        assert_eq!(
+            batch.combined[20..44]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|q| q[0].pos[0])
+                .collect::<Vec<_>>(),
+            [6., 5., 5., 2., 1., 10.]
+        );
+        assert_eq!(
+            runs(44..76, true),
+            [
+                (Base, 0..1),
+                (Custom(0), 1..3),
+                (Custom(9), 3..4),
+                (Base, 4..5),
+                (Banner, 5..6),
+                (Custom(9), 6..7),
+                (Glint, 7..8)
+            ]
+        );
+        let mut order = super::super::entity_skin::OrdinaryOrder::default();
+        let mut skin = super::super::entity_skin::SkinFrame {
+            vertices: 8,
+            ..Default::default()
+        };
+        skin.insert_cpu_before(4, 12..16);
+        order.prepare(&ordinary, Some(&skin), false);
+        batch.place_items(&order, 44);
+        let mut draws = vec![];
+        batch.draw_items(0..7, |slot, range| draws.push((slot, range)));
+        assert_eq!(
+            draws,
+            [
+                (None, 0..1),
+                (Some(9), 1..2),
+                (None, 2..4),
+                (Some(0), 4..6),
+                (None, 6..7)
+            ]
+        );
+        draws.clear();
+        batch.draw_items(7..13, |slot, range| draws.push((slot, range)));
+        assert_eq!(
+            draws,
+            [
+                (None, 7..8),
+                (Some(9), 8..9),
+                (Some(0), 9..11),
+                (None, 11..12),
+                (Some(9), 12..13)
+            ]
+        );
+        batch.update(&ordinary[..4], &[], &[], &[], false);
+        assert!(!batch.has_pipeline_items);
+    }
 
     #[test]
     fn ordinary_cuts_skip_shadows_and_text() {
