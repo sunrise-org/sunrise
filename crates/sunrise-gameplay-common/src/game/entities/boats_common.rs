@@ -1160,12 +1160,20 @@ impl Boat {
     pub(in crate::game) const DIMENSIONS: [f32; 3] = [1.375, 0.5625, 0.5625];
     /// The box of this boat were its position `p`.
     pub fn bounds_at(&self, p: Vec3) -> Aabb {
+        Self::box_with(self.size_answer, p)
+    }
+    /// What the boat's size listeners answered, for [`Self::box_with`].
+    pub fn size_answer(&self) -> Option<sunrise_sim::pose::SizeAnswer> {
+        self.size_answer
+    }
+    /// [`Self::bounds_at`] of a boat whose listeners answered `answer`, for code that can't borrow the boat.
+    pub fn box_with(answer: Option<sunrise_sim::pose::SizeAnswer>, p: Vec3) -> Aabb {
         let w = WIDTH / 2.0;
         let vanilla = Aabb::new(
             Vec3::new(p.x - w, p.y, p.z - w),
             Vec3::new(p.x + w, p.y + HEIGHT, p.z + w),
         );
-        sunrise_sim::pose::SizeAnswer::sized_box(self.size_answer, Self::DIMENSIONS, p, vanilla)
+        sunrise_sim::pose::SizeAnswer::sized_box(answer, Self::DIMENSIONS, p, vanilla)
     }
     /// `Entity.saveWithoutId` with `AbstractChestBoat`'s items: the loaded
     /// compound `raw` under the live fields.
