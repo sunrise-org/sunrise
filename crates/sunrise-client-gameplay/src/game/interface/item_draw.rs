@@ -1511,20 +1511,96 @@ impl<'g> crate::game::ClientGame<'g> {
             {
                 continue;
             }
+            // Pickup particles (entity false) never consult the renderer table.
             if entity {
-                self.run_stock_render_state_modifiers(lp, "minecraft:item", wire, || {
-                    super::native_render_state_modifiers::basic_entity_render_state(
-                        wire,
-                        partial,
-                        item.age as f32 + partial,
-                        0.0,
-                        0.0,
-                        at,
-                        [0.25, 0.25],
-                        0.125,
-                        camera,
+                let resolved = super::native_entity_renderers::item_renderer();
+                if resolved.is_some()
+                    || super::native_render_state_modifiers::has_render_state_modifiers(
+                        "minecraft:item",
                     )
-                });
+                {
+                    // A registered minecraft:item renderer replaces the vanilla draw, and a
+                    // failure falls back to the vanilla draw below.
+                    let mut entity_state: mod_api::EntityRenderState =
+                        mod_api::__private::built::EntityRenderState {
+                            id: wire,
+                            partial,
+                            age: item.age as f32 + partial,
+                            yaw: 0.0,
+                            pitch: 0.0,
+                            position: at,
+                            size: [0.25, 0.25],
+                            eye_height: 0.125,
+                            distance_to_camera_sq: (glam::DVec3::from_array(at) - camera)
+                                .length_squared(),
+                            living: None,
+                            tnt_fuse: None,
+                            orb_value: None,
+                            painting: None,
+                            item_frame: None,
+                            item: Some(mod_api::__private::built::ItemRenderState {
+                                stack: (item.stack.count > 0)
+                                    .then(|| item.stack.try_into_api().ok())
+                                    .flatten(),
+                                bob_offset: item.bob_offset,
+                                despawn_in: (item.age != -32768 && item.lifespan > 0).then(|| {
+                                    (item.lifespan as f32 - (item.age as f32 + partial)).max(0.0)
+                                }),
+                            }),
+                            attachments: None,
+                            equipment: None,
+                        }
+                        .into();
+                    self.apply_render_state_modifiers(
+                        lp,
+                        "minecraft:item",
+                        None,
+                        (wire != 0).then_some(wire),
+                        &mut entity_state,
+                    );
+                    if let Some(resolved) = resolved
+                        && let Some(key) = key
+                    {
+                        let culling = self.entity_cull_decision(lp, key, f64::from(partial));
+                        if culling.hides_entity() {
+                            continue;
+                        }
+                        let packed = sunrise_sim::entities::ItemEntity::render_light(
+                            self.dropped_item_eye_light(lp, at),
+                            self.dropped_item_is_on_fire(key, item),
+                        );
+                        let block = [
+                            at[0].floor() as i32,
+                            at[1].floor() as i32,
+                            at[2].floor() as i32,
+                        ];
+                        if self.mod_entity_renderer_geometry_prepared(
+                            lp,
+                            &resolved,
+                            &entity_state,
+                            "minecraft:item",
+                            pos,
+                            Some(glam::DVec3::from_array(at)),
+                            camera,
+                            None,
+                            block,
+                            packed,
+                            out,
+                        ) {
+                            match self.thing_outline(lp, wire, "minecraft:item") {
+                                Some(rgb) => self.mark_outline(&out[entity_start..], rgb),
+                                None => self.finish_entity_occlusion(
+                                    lp,
+                                    culling,
+                                    key,
+                                    out,
+                                    entity_start,
+                                ),
+                            }
+                            continue;
+                        }
+                    }
+                }
             }
             // Pickups replay their captured model for the current resource generation; live drops resolve each frame.
             let memo_key = entity

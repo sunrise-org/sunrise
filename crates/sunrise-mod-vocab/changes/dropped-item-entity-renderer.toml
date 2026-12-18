@@ -1,0 +1,3 @@
+ids = ["type:EntityRenderState"]
+why = "Dropped items read the registered entity renderer table (#1296): a renderer for minecraft:item draws in place of the vanilla dropped item draw, and EntityRenderState gains item, the carried stack, bob offset, and ticks until despawn. Some for a dropped item, none for every other family. Pickup particles never consult the renderer. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; item is None unless the entity is a dropped item."

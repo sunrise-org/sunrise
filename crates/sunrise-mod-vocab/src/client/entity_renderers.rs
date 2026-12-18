@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A dropped item's own frame ([`ItemRenderState`]); none for any other entity.
+    pub item: Option<ItemRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,24 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a dropped item's frame adds to [`EntityRenderState`]: the stack it carries and the
+/// fields a despawn flash reads. Replacement only: a renderer redraws the stack with
+/// `draw.item(stack, ItemDisplayContext::Ground, ..)` under its own pose; vanilla bob is
+/// `sin(age / 10 + bob_offset) * 0.1 + 0.1` blocks up (when the item bobs) and spin is
+/// `age / 20 + bob_offset` radians about Y, with `age` the base state's age.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemRenderState {
+    /// The carried stack; none when empty or unconvertible (renderer still asked).
+    pub stack: Option<crate::ItemStack>,
+    /// `ItemEntity.bobOffset`: phase of the vanilla bob and spin.
+    pub bob_offset: f32,
+    /// Ticks until despawn including partial tick, clamped at 0; none when it never despawns
+    /// (age -32768 or non-positive lifespan).
+    pub despawn_in: Option<f32>,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +453,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            item: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),
