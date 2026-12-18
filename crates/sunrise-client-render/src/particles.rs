@@ -1000,7 +1000,8 @@ pub struct ParticleEngine {
     /// Where the providers' `ParticleLevelView` finds every engine block state as a mod reads
     /// it, asked only when a provider has particles to tick.
     block_state_source: fn() -> Option<BlockStates>,
-    /// The mods' hooks this engine reaches (`client_particle_add`), set by the game.
+    /// The mods' hooks this engine reaches (`client_particle_add` and
+    /// `client_particle_options`), set by the game.
     mod_hooks: crate::mod_hooks::ModHooks,
     /// How many provider particles live, in every list and still waiting to join.
     provided_live: Arc<std::sync::atomic::AtomicUsize>,
@@ -1627,11 +1628,12 @@ impl ParticleEngine {
         if !self.mods_admit(options, &mut p, &mut v, override_limiter, always_show) {
             return true;
         }
-        if self.capture(options, p, v) {
+        let options = self.mods_options(options, &p, &v);
+        if self.capture(&options, p, v) {
             return true;
         }
         if self.admit_particle_at(p, override_limiter, always_show) {
-            self.create_with_level(level, options, p, v)
+            self.create_with_level(level, &options, p, v)
         } else {
             true
         }
@@ -1664,6 +1666,23 @@ impl ParticleEngine {
             && p.iter().chain(v.iter()).all(|x| x.is_finite())
     }
 
+    /// `client_particle_options`, when a mod listens: the options the particle is
+    /// created with, recoloured or resized by the listeners. Borrowed unchanged with
+    /// no listener, so the common path clones nothing.
+    fn mods_options<'a>(
+        &self,
+        options: &'a ParticleOptions,
+        p: &[f64; 3],
+        v: &[f64; 3],
+    ) -> std::borrow::Cow<'a, ParticleOptions> {
+        let Some(hook) = self.mod_hooks.particle_options else {
+            return std::borrow::Cow::Borrowed(options);
+        };
+        let mut adjusted = options.clone();
+        hook(&mut adjusted, p, v);
+        std::borrow::Cow::Owned(adjusted)
+    }
+
     /// An option its caller admitted already (`ClientLevel.doAddParticle` admits before it
     /// invokes a provider): the mods' hook runs, and a particle it moved is checked against
     /// the camera distance again unless `override_limiter` (the Particles setting's roll is
@@ -1681,7 +1700,8 @@ impl ParticleEngine {
         {
             return true;
         }
-        self.capture(options, p, v) || self.create_with_level(level, options, p, v)
+        let options = self.mods_options(options, &p, &v);
+        self.capture(&options, p, v) || self.create_with_level(level, &options, p, v)
     }
 
     /// The limiter's 32 blocks around the camera.
@@ -6724,6 +6744,7 @@ mod tests {
         engine.seed_randoms(0, 0, 0);
         engine.set_mod_hooks(crate::mod_hooks::ModHooks {
             particle_add: Some(hook),
+            particle_options: None,
         });
         engine
     }
@@ -6759,6 +6780,39 @@ mod tests {
         assert_eq!(requested.len(), 1);
         assert_eq!(requested[0].0.ty, ParticleType::Portal);
         assert_eq!(requested[0].1, [101.0, 2.0, 3.0]);
+    }
+
+    /// Recolours and resizes dust; flames never reach it (`rewrite` drops them).
+    fn recolour(options: &mut ParticleOptions, pos: &[f64; 3], _: &[f64; 3]) {
+        assert_eq!(*pos, [1.0, 2.0, 3.0]);
+        options.color = [0.25, 0.5, 0.75, 1.0];
+        options.to_color = [1.0, 0.0, 0.5];
+        options.scale = 2.5;
+    }
+
+    #[test]
+    fn mod_options_hook_recolours_admitted_particles_only() {
+        let mut engine = hooked_engine(rewrite);
+        engine.set_mod_hooks(crate::mod_hooks::ModHooks {
+            particle_add: Some(rewrite),
+            particle_options: Some(recolour),
+        });
+        engine.requested = Some(Vec::new());
+        engine.add(
+            &ParticleOptions::dust([1.0, 0.0, 0.0], 1.0),
+            [1.0, 2.0, 3.0],
+            [0.0; 3],
+        );
+        engine.add(
+            &ParticleOptions::simple(ParticleType::Flame),
+            [1.0, 2.0, 3.0],
+            [0.0; 3],
+        );
+        let requested = engine.requested.take().unwrap();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].0.color, [0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(requested[0].0.to_color, [1.0, 0.0, 0.5]);
+        assert_eq!(requested[0].0.scale, 2.5);
     }
 
     #[test]

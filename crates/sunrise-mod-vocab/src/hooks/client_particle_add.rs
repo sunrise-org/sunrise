@@ -5,7 +5,9 @@ pub trait Hooks {
     /// one, whether the server sent it, a block's or entity's ambient tick, an explosion or
     /// another mod's `ClientHost::add_particle` asked for it. `options` is the particle's
     /// type and data, read-only: a mod that wants a different particle cancels this one and
-    /// adds its own. Move it by writing `pos`, or change `velocity`. Return
+    /// adds its own, and one that only recolours or resizes it writes the colour or scale
+    /// in `client_particle_options`, which runs for the particles this hook lets through.
+    /// Move it by writing `pos`, or change `velocity`. Return
     /// [`Flow::Cancel`](mod_api::Flow::Cancel) to drop it before it is created.
     /// `override_limiter` and `always_show` are vanilla's flags for this request; they are
     /// not writable. The hook runs before the 32-block camera distance check and the

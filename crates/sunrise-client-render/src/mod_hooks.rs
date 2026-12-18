@@ -14,9 +14,18 @@ use crate::particles::ParticleOptions;
 /// may move it or change its velocity in place; false drops it.
 pub type ParticleAdd = fn(&ParticleOptions, &mut [f64; 3], &mut [f64; 3], bool, bool) -> bool;
 
+/// `client_particle_options`: a particle [`ParticleAdd`] let through, at its final `pos`
+/// with its final `velocity`, before it is created. The mods may write the options'
+/// `color`, `to_color` and `scale` in place; the installed function takes only those
+/// three fields, each only when left finite.
+pub type ParticleOptionsHook = fn(&mut ParticleOptions, &[f64; 3], &[f64; 3]);
+
 /// The installed slots, one per hook; `None` while no enabled mod listens.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ModHooks {
     /// [`ParticleAdd`], called by `ParticleEngine` for every particle it is asked to add.
     pub particle_add: Option<ParticleAdd>,
+    /// [`ParticleOptionsHook`], called by `ParticleEngine` for every particle
+    /// `client_particle_add` let through, before it is created.
+    pub particle_options: Option<ParticleOptionsHook>,
 }

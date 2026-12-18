@@ -1,7 +1,7 @@
 //! The render crate's mod hook slots (`sunrise_client_render::mod_hooks`), filled while a mod listens.
 use crate::game::ClientGame;
 use mod_api::HookId;
-use sunrise_client_render::mod_hooks::{ModHooks, ParticleAdd};
+use sunrise_client_render::mod_hooks::{ModHooks, ParticleAdd, ParticleOptionsHook};
 use sunrise_level::particle_options::ParticleOptions;
 
 impl ClientGame<'_> {
@@ -15,6 +15,8 @@ impl ClientGame<'_> {
         self.client.particles.0.set_mod_hooks(ModHooks {
             particle_add: listened(HookId::ClientParticleAdd)
                 .then_some(particle_add as ParticleAdd),
+            particle_options: listened(HookId::ClientParticleOptions)
+                .then_some(particle_options as ParticleOptionsHook),
         });
     }
 }
@@ -38,4 +40,13 @@ fn particle_add(
         &mut cancel,
     );
     !cancel
+}
+
+/// [`ModHooks::particle_options`]: `client_particle_options`. The dispatch contains a
+/// panicking listener and keeps the options as that listener found them; only the
+/// colour, transition colour and scale writes are taken, each when left finite.
+fn particle_options(options: &mut ParticleOptions, pos: &[f64; 3], velocity: &[f64; 3]) {
+    crate::game::native_hooks::client_particle_options::native_client_particle_options(
+        options, pos, velocity,
+    );
 }

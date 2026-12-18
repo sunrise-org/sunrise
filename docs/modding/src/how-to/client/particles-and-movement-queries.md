@@ -44,6 +44,20 @@ fn client_particle_add(&self, event: &mut ClientParticleAddEvent<'_>) -> Flow {
 }
 ```
 
+To recolour or resize a particle instead of replacing it, listen to
+`client_particle_options`: it runs after `client_particle_add` lets a particle through and
+before the particle is created, with the final position and velocity read-only. Writes to
+`event.options.color`, `event.options.to_color` and `event.options.scale` are taken where
+the particle's provider reads them; the kind and its other parameters stay the game's, and
+a field left non-finite keeps the game's value. A cancelled particle is not asked about.
+
+```rust,ignore
+fn client_particle_options(&self, event: &mut ClientParticleOptionsEvent<'_>) {
+    event.options.color = [0.4, 0.7, 1.0, 1.0];
+    event.options.scale *= 1.5;
+}
+```
+
 ### Tinting an item crumb
 
 The item crumbs (`item` and its `item_*` variants) multiply their red, green and blue by
