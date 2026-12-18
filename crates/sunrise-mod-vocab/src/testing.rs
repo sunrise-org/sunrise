@@ -1043,6 +1043,12 @@ impl crate::prelude::EntityIdentityBackend for FakeHost {
         }
         Some(self.level.entity_at(entity.id().get())?.level)
     }
+    fn entity_known_uuid(&self, entity: EntityRef) -> Option<u128> {
+        if let Some((uuid, _)) = self.players.by_entity(entity.id().get()) {
+            return Some(uuid);
+        }
+        Some(self.level.entity_at(entity.id().get())?.uuid)
+    }
 }
 impl crate::prelude::KeysBackend for FakeHost {
     fn entity_type_key_id(&self, key: crate::EntityTypeKey) -> Option<crate::RegistryName> {

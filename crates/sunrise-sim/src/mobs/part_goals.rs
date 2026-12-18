@@ -86,6 +86,10 @@ pub trait GoalHost {
     ) -> Option<mod_api::LivingRef>;
     /// Saved tags borrowed from the host for a mob currently lent to the tick.
     fn mob_tags(&self, mob: &Mob, base: &EntityBase) -> Option<mod_api::EntityTags<'_>>;
+    /// A snapshot mob's known UUID by entity id, without minting one.
+    fn mob_known_uuid(&self, _id: u32) -> Option<u128> {
+        None
+    }
     /// Display name of a mob currently lent to the tick.
     fn mob_name(&self, mob: MobRead<'_>, actor: MobRead<'_>, world: &MobWorld<'_>) -> String;
     /// Whether a mob currently lent to the tick has joined its level.

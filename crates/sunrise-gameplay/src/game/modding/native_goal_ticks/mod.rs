@@ -733,6 +733,13 @@ macro_rules! impl_goal_host {
                 )
             }
 
+            fn mob_known_uuid(&self, id: u32) -> Option<u128> {
+                self.g
+                    .entity_uuid_in_level(&*self.lp, id)
+                    .filter(|words| *words != [0; 4])
+                    .map(super::native_entity_refs::uuid_from_words)
+            }
+
             fn mob_name(
                 &self,
                 mob: MobRead<'_>,

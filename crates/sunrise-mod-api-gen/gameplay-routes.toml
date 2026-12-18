@@ -3754,6 +3754,7 @@ server = [
     "EntityFlagsBackendMut::entity_set_silent",
     "EntityIdentityBackend::entity_classification",
     "EntityIdentityBackend::entity_custom_name_visible",
+    "EntityIdentityBackend::entity_known_uuid",
     "EntityIdentityBackend::entity_owner",
     "EntityIdentityBackend::entity_sound_source",
     "EntityIdentityBackend::entity_visit_trackers",
