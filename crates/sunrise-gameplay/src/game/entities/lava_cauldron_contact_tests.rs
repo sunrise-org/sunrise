@@ -588,7 +588,6 @@ impl mod_api::Hooks for ToldPost {
     }
 }
 
-/// Put `block` at `at`.
 /// Put `block` at `at`, which may hold it already (`/setblock` then fails).
 fn reset_block(game: &mut ServerGame<'_>, lp: &mut ServerTurn, [x, y, z]: [i32; 3], block: &str) {
     let command = format!("setblock {x} {y} {z} {block}");

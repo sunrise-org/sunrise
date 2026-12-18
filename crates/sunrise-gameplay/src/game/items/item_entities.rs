@@ -1948,8 +1948,8 @@ impl OrbInsideAccess<'_, '_> {
         {
             return false;
         }
-        // The mods' check may have removed it.
-        if self.base().is_none() {
+        // An orb out of the level takes no hurt.
+        if !crate::game::entity_server::inside_live(self.lp, self.key) {
             return false;
         }
         let Some(orb) = self.lp.common.lv.bodies.orbs.get_mut(self.key) else {

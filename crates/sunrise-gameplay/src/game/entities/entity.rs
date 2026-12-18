@@ -1623,8 +1623,7 @@ impl crate::game::ServerGame<'_> {
         };
         // A hurt-broken cart keeps its row until its tick ends, out of the level, and a vehicle a hook took out waits for the sweep: no more hurts.
         let present = |lp: &crate::game::server_side::ServerTurn| {
-            vehicle_row_key(lp, target).is_some()
-                && !is_removal_pending(&lp.common.lv.store, &lp.common.lv.persist, &target)
+            vehicle_row_key(lp, target).is_some_and(|key| inside_live(lp, key))
         };
         if !present(&*lp) {
             return (true, false);
@@ -1655,7 +1654,8 @@ impl crate::game::ServerGame<'_> {
         if damage_level_of!(lp; self, lp.pl.combat.0.attack(), no_push, None).invulnerability_check(
             sunrise_sim::health::Hurting::Entity(id as i32, &entity_kind, source),
             vanilla,
-        ) {
+        ) || !present(&*lp)
+        {
             return (!present(&*lp), false);
         }
         let sound = lava.is_some() && !self.entity_silent(lp, id);

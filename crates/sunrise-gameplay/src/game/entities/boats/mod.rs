@@ -916,8 +916,8 @@ impl crate::game::ServerGame<'_> {
         if self.native_nonliving_invulnerable(lp, id, &kind, source, invulnerable) {
             return false;
         }
-        // The hook may have removed the boat, which takes no hurt.
-        boat_row(lp, key).is_some() && self.hurt_boat(lp, key, damage, false)
+        // A boat out of the level takes no hurt.
+        crate::game::entity_server::inside_live(lp, key) && self.hurt_boat(lp, key, damage, false)
     }
     /// `PowderSnowBlock::entityInside`'s `ServerLevel.sendParticles`: a boat moving sideways in powder snow throws snowflakes.
     pub(in crate::game::server_side) fn boat_powder_snow_snowflakes(
@@ -956,8 +956,10 @@ impl crate::game::ServerGame<'_> {
         if self.refuses_lava_hurt(lp, id, &kind, vanilla) {
             return None;
         }
-        // The invulnerability hook may have removed the boat.
-        boat_row(lp, key)?;
+        // A boat out of the level takes no hurt.
+        if !crate::game::entity_server::inside_live(lp, key) {
+            return None;
+        }
         // Breaking takes the boat out of the level; its random and `Silent` stay here.
         let mut random = lp.common.lv.store.random_mut(key)?.clone();
         let silent = self.entity_silent(lp, id);
