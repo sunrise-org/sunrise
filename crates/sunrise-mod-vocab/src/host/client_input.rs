@@ -138,6 +138,16 @@ pub trait ClientInputClientHost {
     /// Side: client.
     /// What the player used last to navigate a screen (`Minecraft.getLastInputType()`).
     fn last_input_type(&self) -> InputType;
+
+    /// Side: client.
+    /// The glyph that shows `action` in an input prompt: a vanilla mapping
+    /// name such as `key.jump`, a mod mapping as `owner:id`, or a menu job
+    /// such as `menu:confirm`. Asks the `controller_glyph` hook; the first
+    /// valid provider answer wins. With no answer, a vanilla mapping falls
+    /// back to its binding's translated label, so a prompt shows the
+    /// keyboard label it would show today. Unknown or unbound actions, and
+    /// menu jobs no provider answers, read None.
+    fn client_controller_glyph(&self, action: &str) -> Option<ControllerGlyph>;
 }
 
 /// The live client reads behind [`VanillaKeyMappingRef`] and [`ModKeyMappingRef`].

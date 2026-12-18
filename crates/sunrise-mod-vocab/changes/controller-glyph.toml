@@ -1,0 +1,7 @@
+ids = [
+  "hook:controller_glyph",
+  "type:ControllerGlyph",
+  "method:prelude::ClientInputClientHost::client_controller_glyph",
+]
+why = "Adds the client controller_glyph collect hook, the ControllerGlyph type and ClientHost::client_controller_glyph: a provider maps an input prompt action to a glyph, and with no valid answer a vanilla mapping falls back to its binding's translated label."
+migrate = "Additive: nothing to change."

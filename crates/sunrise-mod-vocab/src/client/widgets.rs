@@ -1121,7 +1121,7 @@ pub trait ScreenWidgets {
 #[cfg(test)]
 mod widget_test_support {
     use crate::prelude::*;
-    use crate::{ClientHost, DrawContext, GuiClipRefusal, Host, Text};
+    use crate::{ClientHost, ControllerGlyph, DrawContext, GuiClipRefusal, Host, Text};
     use std::cell::Cell;
 
     #[derive(Default)]
@@ -1135,6 +1135,9 @@ mod widget_test_support {
     impl ClientInputClientHost for FakeHost {
         fn millis(&self) -> u64 {
             self.now.get()
+        }
+        fn client_controller_glyph(&self, _: &str) -> Option<ControllerGlyph> {
+            None
         }
     }
     impl EffectsClientHost for FakeHost {}

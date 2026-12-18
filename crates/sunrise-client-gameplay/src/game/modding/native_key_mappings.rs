@@ -4,8 +4,14 @@
 //! window and the control socket's `mouse`.
 use super::key_codes::{gameplay_has_keyboard, glfw_modifiers};
 use crate::game::ClientGame;
-use mod_api::{ClientModifiers, KeyConflictContext, MappingError, ModKeyMappingRef, ModKeyRefusal};
-use sunrise_client::keymapping::{KeyAction, MappingContext, ModBinding, ModKeySlot};
+use mod_api::{
+    ClientModifiers, ControllerGlyph, KeyConflictContext, MappingError, ModKeyMappingRef,
+    ModKeyRefusal,
+};
+use sunrise_client::{
+    keybinds,
+    keymapping::{KeyAction, MappingContext, ModBinding, ModKeySlot},
+};
 use sunrise_game_data::text::Text;
 use sunrise_mod_package::mod_list::{ALT, CONTROL, SHIFT};
 use winit::{event::MouseButton, keyboard::KeyCode};
@@ -272,5 +278,43 @@ impl ClientGame<'_> {
             .mod_keys
             .consume_click(mod_key_slot(mapping))
             .ok_or(ModKeyRefusal::Stale)
+    }
+    /// `ClientInputClientHost::client_controller_glyph`.
+    pub fn client_controller_glyph(
+        &self,
+        lp: &crate::game::ClientTurn,
+        action: &str,
+    ) -> Option<mod_api::ControllerGlyph> {
+        let mut glyphs = Vec::new();
+        self.native_controller_glyph(
+            lp,
+            mod_api::__private::ControllerGlyphCall {
+                action,
+                glyphs: &mut glyphs,
+            },
+        );
+        if let Some(answer) = glyphs
+            .into_iter()
+            .map(|entry| entry.answer)
+            .find(ControllerGlyph::is_valid)
+        {
+            return Some(answer);
+        }
+        let slot = keybinds::VanillaMappingSlot::by_name(action)?;
+        let binding = self.client.settings.keys.binding_at(slot);
+        if binding == "key.keyboard.unknown" {
+            return None;
+        }
+        Some(ControllerGlyph::Label(
+            keybinds::display_name(binding).plain(),
+        ))
+    }
+
+    pub(in crate::game) fn native_controller_glyph(
+        &self,
+        lp: &crate::game::ClientTurn,
+        call: mod_api::__private::ControllerGlyphCall<'_>,
+    ) {
+        self.fire_controller_glyph(lp, call);
     }
 }

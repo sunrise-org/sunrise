@@ -3505,6 +3505,7 @@ owner = "::sunrise_gameplay_common::game::native_level_signals::native_survive::
 [lp]
 client = [
     "AudioClientHost::open_audio_stream",
+    "ClientInputClientHost::client_controller_glyph",
     "ClientInputClientHost::confirm_link",
     "ClientInputClientHost::right_click_delay",
     "ClientInputClientHost::set_mouse_grabbed",

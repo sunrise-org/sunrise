@@ -1,7 +1,7 @@
 use super::*;
 use crate::prelude::*;
 use crate::text::{TextContent, TextStyle};
-use crate::{DrawContext, GuiClipRefusal, Host, Identifier, TextFormError};
+use crate::{ControllerGlyph, DrawContext, GuiClipRefusal, Host, Identifier, TextFormError};
 use std::cell::Cell;
 
 /// A client host with nothing but the clock the widgets may read.
@@ -16,6 +16,9 @@ crate::impl_client_host_areas!(Fake, except(client_input, effects));
 impl ClientInputClientHost for Fake {
     fn millis(&self) -> u64 {
         self.now.get()
+    }
+    fn client_controller_glyph(&self, _: &str) -> Option<ControllerGlyph> {
+        None
     }
 }
 impl EffectsClientHost for Fake {}
