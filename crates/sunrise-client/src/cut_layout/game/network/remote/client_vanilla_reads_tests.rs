@@ -1133,3 +1133,48 @@ fn a_client_reads_hardcore_from_the_login_for_the_level_it_is_in() {
 }
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+/// A client mod reads a nearby villager's synced profession and level (#8352): the registry
+/// id for a professioned villager, None profession with a level for a professionless one, and
+/// None for both on a wandering trader.
+#[test]
+#[ignore = "daily"]
+fn a_client_reads_a_villagers_profession_and_level() {
+    sunrise_gameplay_common::game::in_own_process(
+        "cut_layout::game::remote::tests::client_vanilla_reads_tests::a_client_reads_a_villagers_profession_and_level",
+        || {
+            with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let _connection = join(game, lp);
+                    add(game, lp, 30, "minecraft:villager");
+                    add(game, lp, 31, "minecraft:villager");
+                    add(game, lp, 32, "minecraft:wandering_trader");
+                    let librarian = replica_key(game, 30).unwrap();
+                    let mob = lp.common.lv.bodies.mobs.get_mut(librarian).unwrap();
+                    mob.extra.profession =
+                        sunrise_sim::mobs::villager::ProfessionState::from_id(
+                            "minecraft:librarian",
+                        );
+                    mob.extra.villager_level = 3;
+                    let host = &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                        g: game,
+                        lp: &*lp,
+                    } as &dyn ClientHost;
+                    let read = |id: u32| {
+                        let entity = game.entity(lp, id).unwrap();
+                        (
+                            host.entity_villager_profession(entity),
+                            host.entity_villager_level(entity),
+                        )
+                    };
+                    assert_eq!(
+                        read(30),
+                        (Some("minecraft:librarian".to_string()), Some(3))
+                    );
+                    assert_eq!(read(31), (None, Some(1)));
+                    assert_eq!(read(32), (None, None));
+                });
+            });
+        },
+    );
+}

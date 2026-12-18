@@ -164,6 +164,21 @@ pub trait ClientViewClientHost {
     /// `Hud.nextContextualInfoState` is private.
     fn has_waypoints(&self) -> bool;
     /// Side: client.
+    /// The profession of a villager this client can see, as its registry id
+    /// (`minecraft:librarian`): the `VillagerData` profession the server syncs as entity data,
+    /// which the client already holds to render the villager's skin and badge. None for a
+    /// non-villager (a wandering trader included), a villager with no profession
+    /// (`minecraft:none`), a stale ref, or an entity outside tracking range. The server-side
+    /// counterpart is `merchant_profession`, which answers `minecraft:none` instead of None
+    /// for a professionless villager.
+    fn entity_villager_profession(&self, entity: EntityRef) -> Option<String>;
+    /// Side: client.
+    /// The trade level of a villager this client can see (`VillagerData` level, at least 1),
+    /// synced with its profession. Some for a villager even while it has no profession; None
+    /// for a non-villager (a wandering trader included), a stale ref, or an entity outside
+    /// tracking range.
+    fn entity_villager_level(&self, entity: EntityRef) -> Option<i32>;
+    /// Side: client.
     /// The ticks left before the local player's next block starts breaking
     /// (`MultiPlayerGameMode.destroyDelay`): 5 after a block breaks or creative's instant break
     /// starts, then one less for each tick the attack key keeps continuing the destroy

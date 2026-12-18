@@ -241,6 +241,42 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
+    /// The villager replica a handle names, when it is a live villager this client holds.
+    fn client_villager<'a>(
+        &self,
+        lp: &'a crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<&'a sunrise_sim::mobs::Mob> {
+        let mob = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(self.client_live_key(entity)?)?;
+        (mob.species() == sunrise_sim::mobs::Species::Villager).then_some(mob)
+    }
+
+    pub(in crate::game) fn entity_villager_profession(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<String> {
+        let mob = self.client_villager(lp, entity)?;
+        match &mob.extra.profession {
+            sunrise_sim::mobs::villager::ProfessionState::None => None,
+            profession => Some(profession.id()),
+        }
+    }
+
+    pub(in crate::game) fn entity_villager_level(
+        &self,
+        lp: &crate::game::ClientTurn,
+        entity: EntityRef,
+    ) -> Option<i32> {
+        let mob = self.client_villager(lp, entity)?;
+        Some(mob.extra.villager_level.max(1))
+    }
+
     pub(in crate::game) fn entity_set_client_fire_immunity(
         &mut self,
         lp: &mut crate::game::ClientTurn,
