@@ -58,6 +58,7 @@ impl crate::game::ClientGame<'_> {
                 name,
                 lan,
                 realm,
+                parent,
             } => self.connect_server_with_options(
                 lp,
                 &address,
@@ -66,6 +67,7 @@ impl crate::game::ClientGame<'_> {
                 lan,
                 realm,
                 name.as_deref(),
+                Some(parent),
             )?,
             Action::DataPacks { dir, selected } => {
                 self.clear_device_keys();

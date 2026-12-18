@@ -3,6 +3,7 @@ use super::ingress_state::local_transfer_notice;
 use super::ingress_state::packet_error_notice;
 pub(in crate::game::client_side) use super::ingress_state::{DetailedPacketError, PacketError};
 use super::*;
+use sunrise_client_lib::net::{DisconnectFault, IncomingPacket};
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
@@ -186,6 +187,7 @@ impl crate::game::ClientGame<'_> {
             reason,
             key,
             from_server,
+            fault,
             after_login,
         } = event
         else {
@@ -209,7 +211,12 @@ impl crate::game::ClientGame<'_> {
             _ => Text::literal(reason),
         };
         if after_login {
-            self.leave_server(lp, Some(screen_reason))
+            // ClientCommonPacketListenerImpl.createDisconnectionInfo / onPacketError: common-listener failures keep a report and bug link; login keeps none.
+            let details = match fault {
+                Some(fault) => self.disconnection_info(screen_reason, &fault),
+                None => sunrise_client::multiplayer::DisconnectionDetails::new(screen_reason),
+            };
+            self.leave_server_with(lp, Some(details))
         } else {
             self.finish_leave_server(lp, Some(screen_reason))
         }
@@ -286,7 +293,7 @@ impl crate::game::ClientGame<'_> {
                 BundleStep::Event(event) => {
                     if let Err(error) = self.handle_remote_event(lp, event, turn) {
                         log::warn!("Sunrise: bundle packet handler failed: {error}");
-                        self.record_packet_error(turn, || io.packet_error());
+                        self.record_packet_error(turn, || io.packet_error(error.to_string()));
                         break;
                     }
                     if self.client.remote.is_none() || turn.packet_error {
@@ -295,7 +302,9 @@ impl crate::game::ClientGame<'_> {
                 }
                 BundleStep::HandlerFailed => {
                     log::warn!("Sunrise: oversized debug sample in play bundle");
-                    self.record_packet_error(turn, || io.packet_error());
+                    self.record_packet_error(turn, || {
+                        io.packet_error("Oversized debug sample in play bundle")
+                    });
                     break;
                 }
                 BundleStep::Payload(payload) => {
@@ -372,7 +381,13 @@ impl crate::game::ClientGame<'_> {
                         }
                         super::connection::ConfigurationRefusal::DatapackVanillaValues(error) => {
                             log::warn!("Sunrise: failed to bind datapack vanilla values: {error}");
-                            self.record_packet_error(turn, packet_error_notice);
+                            let packet = IncomingPacket::clientbound(
+                                sunrise_protocol::State::Configuration,
+                                sunrise_protocol::ids::configuration::clientbound::FINISH_CONFIGURATION,
+                            );
+                            self.record_packet_error(turn, || {
+                                packet_error_notice(DisconnectFault::packet(error, packet))
+                            });
                             return Ok(());
                         }
                     }
@@ -410,6 +425,7 @@ impl crate::game::ClientGame<'_> {
             Event::Brand(brand) => {
                 if let Some(remote) = &mut self.client.remote {
                     remote.brand = brand;
+                    remote.brand_received = true;
                 }
             }
             Event::QuietCommands => {
@@ -509,7 +525,13 @@ impl crate::game::ClientGame<'_> {
                         }
                         super::connection::ConfigurationRefusal::DatapackVanillaValues(error) => {
                             log::warn!("Sunrise: failed to bind datapack vanilla values: {error}");
-                            self.record_packet_error(turn, packet_error_notice);
+                            let packet = IncomingPacket::clientbound(
+                                sunrise_protocol::State::Configuration,
+                                sunrise_protocol::ids::configuration::clientbound::FINISH_CONFIGURATION,
+                            );
+                            self.record_packet_error(turn, || {
+                                packet_error_notice(DisconnectFault::packet(error, packet))
+                            });
                             return Ok(());
                         }
                     }
@@ -551,6 +573,11 @@ impl crate::game::ClientGame<'_> {
                     r.server_links = crate::game::server_links::trusted(links);
                 }
             }
+            Event::CustomReportDetails(details) => {
+                if let Some(r) = self.client.remote.as_mut() {
+                    r.custom_report_details = details;
+                }
+            }
             Event::ShowDialog { dialog, registries } => {
                 self.show_dialog_in_phase(lp, &dialog, Some(registries));
             }
@@ -580,24 +607,36 @@ impl crate::game::ClientGame<'_> {
                 C::CustomPayload(p) if p.channel == sunrise_sim::perf_net::CHANNEL => {
                     self.remote_perf_reply(lp, &p.data)
                 }
-                packet => match self.handle_packet(lp, packet) {
-                    // ClientCommonPacketListenerImpl.onPacketError: close first and keep any earlier reason.
-                    Err(e) if e.is::<PacketError>() => {
-                        log::warn!("Sunrise: disconnected: {e}");
-                        self.record_packet_error(turn, packet_error_notice);
+                packet => {
+                    let packet_metadata = IncomingPacket::play(&packet);
+                    match self.handle_packet(lp, packet) {
+                        // ClientCommonPacketListenerImpl.onPacketError: close first and keep any earlier reason.
+                        Err(e) if e.is::<PacketError>() => {
+                            log::warn!("Sunrise: disconnected: {e}");
+                            self.record_packet_error(turn, || {
+                                packet_error_notice(DisconnectFault::packet(
+                                    e.to_string(),
+                                    packet_metadata,
+                                ))
+                            });
+                        }
+                        Err(e) if e.is::<DetailedPacketError>() => {
+                            let reason = e.to_string();
+                            log::warn!("Sunrise: disconnected: {reason}");
+                            self.record_packet_error(turn, || Event::Disconnected {
+                                fault: Some(DisconnectFault::packet(
+                                    reason.clone(),
+                                    packet_metadata,
+                                )),
+                                reason,
+                                key: None,
+                                from_server: false,
+                                after_login: true,
+                            });
+                        }
+                        other => other?,
                     }
-                    Err(e) if e.is::<DetailedPacketError>() => {
-                        let reason = e.to_string();
-                        log::warn!("Sunrise: disconnected: {reason}");
-                        self.record_packet_error(turn, || Event::Disconnected {
-                            reason,
-                            key: None,
-                            from_server: false,
-                            after_login: true,
-                        });
-                    }
-                    other => other?,
-                },
+                }
             },
         }
         Ok(())

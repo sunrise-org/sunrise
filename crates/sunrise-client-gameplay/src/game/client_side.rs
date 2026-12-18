@@ -1339,6 +1339,9 @@ pub struct ClientState {
     pub(in crate::game::client_side) realm_session: bool,
     /// The current connection came from the LAN list (`ServerData.isLan`).
     pub(in crate::game::client_side) lan_session: bool,
+    /// `ConnectScreen`/`RealmsConnect`'s parent screen, kept across transfers.
+    pub(in crate::game::client_side) connection_parent:
+        Option<sunrise_client::multiplayer::ParentScreen>,
     /// Single player's server thread, which `remote` is connected to.
     pub integrated: Option<integrated_client::Integrated>,
     /// The open world is shared behind an invite code (game/network/friends.rs).
@@ -2259,6 +2262,7 @@ impl ClientState {
             constructing_size_kind: None,
             realm_session: false,
             lan_session: false,
+            connection_parent: None,
             integrated: None,
             #[cfg(feature = "friends")]
             friends: None,

@@ -253,14 +253,19 @@ fn direct_connection_remembers_the_address_on_cancel_escape_and_join() {
     assert_eq!(f.title.focused_field().unwrap().1, "[::1]:25568");
 
     *f.title.focused_field().unwrap().1 = "localhost:25569".into();
-    assert_eq!(
-        f.click("Join Server"),
-        Action::Connect {
-            address: "localhost:25569".into(),
-            name: None,
-            lan: false,
-            realm: false,
-        }
+    let (action, _) = f.click_with_sound("Join Server");
+    assert!(
+        matches!(
+            &action,
+            Action::Connect {
+                address,
+                name: None,
+                lan: false,
+                realm: false,
+                parent: crate::multiplayer::ParentScreen::Multiplayer(_),
+            } if address.as_str() == "localhost:25569"
+        ),
+        "{action:?}"
     );
     assert_eq!(f.title.last_server, "localhost:25569");
 
@@ -2926,6 +2931,10 @@ fn the_multiplayer_screens_have_their_own_ids() {
             reason: Text::empty(),
             retry: None,
             lines: std::cell::Cell::new(1),
+            report: None,
+            bug_report_link: None,
+            parent: crate::multiplayer::ParentScreen::Title,
+            back: crate::multiplayer::Back::Title,
         }
         .id(),
         "disconnected"
@@ -3214,4 +3223,51 @@ fn parse_seed_matches_world_options_parse_seed() {
     assert_eq!(parse_seed("\u{a0}"), Some(160));
     // Long.parseLong accepts Arabic-Indic digits.
     assert_eq!(parse_seed("\u{663}"), Some(3));
+}
+
+#[test]
+fn a_disconnected_screen_returns_the_initiating_parent_screen() {
+    use crate::multiplayer::{DisconnectionDetails, ParentScreen, Screen};
+    let mut f = Fixture::new();
+    let mut list = Screen::list(&f.title.saves);
+    if let Screen::List { selected, .. } = &mut list {
+        *selected = Some(0);
+    }
+    f.title.set_mode(Mode::Multiplayer(list));
+    let ParentScreen::Multiplayer(parent) = f.title.connect_parent() else {
+        panic!("the multiplayer list is the parent");
+    };
+    assert!(matches!(
+        &*parent,
+        Screen::List {
+            selected: Some(0),
+            ..
+        }
+    ));
+    f.title.set_mode(Mode::Multiplayer(Screen::disconnected(
+        DisconnectionDetails::new(Text::literal("failed")),
+        ParentScreen::Multiplayer(parent),
+    )));
+    let (w, h) = (427.0, 253.0);
+    f.title.tab_dir(false, (w, h));
+    let (action, sound) = f.title.confirm_key_size((w, h));
+    assert_eq!(action, Action::None);
+    assert!(sound);
+    assert!(matches!(
+        f.title.mode,
+        Mode::Multiplayer(Screen::List {
+            selected: Some(0),
+            ..
+        })
+    ));
+    let mut realms = crate::realms::Screen::with_saves(None);
+    realms.state = crate::realms::FetchState::Loaded(Vec::new());
+    f.title.set_mode(Mode::Realms(realms));
+    let ParentScreen::Realms(realms) = f.title.connect_parent() else {
+        panic!("the online Realms screen is the parent");
+    };
+    assert!(matches!(
+        &realms.state,
+        crate::realms::FetchState::Loaded(_)
+    ));
 }

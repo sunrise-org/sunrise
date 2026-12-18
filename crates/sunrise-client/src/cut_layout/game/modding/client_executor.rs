@@ -350,6 +350,7 @@ mod tests {
                         reason: "fixture disconnected".into(),
                         key: None,
                         from_server: true,
+                        fault: None,
                         after_login: true,
                     });
                     let executor = executor(

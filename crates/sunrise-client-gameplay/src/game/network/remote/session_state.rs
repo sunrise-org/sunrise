@@ -143,6 +143,8 @@ pub struct Remote {
     /// Display-only address computed at connection setup. Never holds the raw friend invite.
     pub(in crate::game) display_address: Option<String>,
     pub brand: String,
+    /// Whether the server sent its brand: missing is `~~NULL~~`, apart from a received `unknown` or empty brand.
+    pub(in crate::game) brand_received: bool,
     /// `ClientPacketListener.random` draws packet spread, not provider RNG.
     pub(in crate::game) particle_packet_random: sunrise_core::random::LegacyRandom,
     pub recipe_viewer: crate::game::client_side::recipe_book::ViewerChannels,
@@ -493,6 +495,8 @@ pub struct Remote {
     /// `ClientCommonPacketListenerImpl.serverLinks`: the links "Server
     /// Links..." in the pause menu lists (only `http`/`https` URIs kept).
     pub(in crate::game) server_links: Vec<sunrise_protocol::packets::configuration::ServerLink>,
+    /// `ClientCommonPacketListenerImpl.customReportDetails`: the server's entries for the report's "Custom Server Details" section.
+    pub(in crate::game) custom_report_details: Vec<(String, String)>,
     /// `ClientPacketListener.getDebugQueryHandler`: the F3+I query waiting for the server's data.
     pub(in crate::game) debug_query: crate::game::client_side::debug_keys::DebugQuery,
 }

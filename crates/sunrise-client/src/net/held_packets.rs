@@ -123,6 +123,16 @@ impl Session {
     /// [`Self::play_loop_probe`] with explicit synchronized registries for packet decode.
     #[doc(hidden)]
     pub fn play_loop_probe_with_registries(registries: Arc<Dynamic>) -> (Self, Connection) {
+        Self::play_loop_probe_impl(registries, false)
+    }
+
+    /// [`Self::play_loop_probe`] that reports the reader's terminal result, as a real session does.
+    #[doc(hidden)]
+    pub fn play_loop_probe_reporting() -> (Self, Connection) {
+        Self::play_loop_probe_impl(Arc::default(), true)
+    }
+
+    fn play_loop_probe_impl(registries: Arc<Dynamic>, report_terminal: bool) -> (Self, Connection) {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let (client, server) = sunrise_protocol::connection::Pipe::pair();
         let (mut reader, physical) = Connection::local(client).split();
@@ -167,7 +177,7 @@ impl Session {
             session.pings.clone(),
         );
         session.thread = Some(std::thread::spawn(move || {
-            let _ = receive_play(
+            let result = receive_play(
                 &mut reader,
                 registries,
                 &shared,
@@ -182,6 +192,9 @@ impl Session {
                 &Arc::default(),
                 &LocalInventory::default(),
             );
+            if report_terminal {
+                report_connection_end(result, &shared, &Arc::new(Language::new()), &send, true);
+            }
         }));
         (session, peer)
     }

@@ -41,14 +41,15 @@ def tests_by_package():
     return tests
 
 
-def record(lock, jars, libraries, build, witness_dir=None):
+def record(lock, jars, libraries, build, witness_dir=None, resources=lab.RESOURCES):
     version = lock['minecraft']['version']
     witness_dir = witness_dir or (lab.LOCAL / 'witness' / version / 'network')
     witness_dir.mkdir(parents=True, exist_ok=True)
     classes, dependencies, oracle_path = harness.compile_oracle(
         build, ORACLE, jars, libraries, lock['minecraft']['java_major']
     )
-    harness.java_run(build, classes, dependencies, ORACLE, [str(witness_dir.resolve())], 'client')
+    assets = (Path(resources) / 'assets').resolve()
+    harness.java_run(build, classes, dependencies, ORACLE, [str(witness_dir.resolve()), str(assets)], 'client')
     log = (build / 'client.log').read_text(encoding='utf-8', errors='replace')
     assert 'NETWORK_PARITY_WITNESS_OK' in log, log
     java_ver = subprocess.check_output(['java', '--version'], text=True).splitlines()[0].strip()
@@ -141,7 +142,7 @@ def main():
     libraries = baking.client_libraries()
     build = lab.LOCAL / 'network-parity'
     build.mkdir(parents=True, exist_ok=True)
-    witness_dir = record(lock, jars, libraries, build)
+    witness_dir = record(lock, jars, libraries, build, resources=args.resources)
     if args.record_only:
         print(f'wrote network witnesses under {witness_dir}')
         return

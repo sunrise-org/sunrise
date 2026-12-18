@@ -538,6 +538,8 @@ pub enum PendingWorldEntry {
         realm: bool,
         /// A transfer's carried-over server cookies (`TransferState`).
         cookies: Option<sunrise_client::net::Cookies>,
+        /// `ConnectScreen`/`RealmsConnect`'s parent screen, restored by the Disconnected screen.
+        parent: Option<sunrise_client::multiplayer::ParentScreen>,
     },
 }
 

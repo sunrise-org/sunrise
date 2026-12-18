@@ -102,7 +102,7 @@ impl crate::game::ClientGame<'_> {
         address: &str,
         name: &str,
     ) -> Result<()> {
-        self.connect_server_with_options(lp, address, name, None, false, false, None)
+        self.connect_server_with_options(lp, address, name, None, false, false, None, None)
     }
     /// `ConnectScreen.startConnecting`: keep LAN discovery's server kind through loading.
     pub fn connect_server_with_options(
@@ -114,6 +114,7 @@ impl crate::game::ClientGame<'_> {
         lan: bool,
         realm: bool,
         list_name: Option<&str>,
+        parent: Option<multiplayer::ParentScreen>,
     ) -> Result<()> {
         sunrise_gameplay_common::game::world_preload::world_data_used();
         if self.defer_world_entry(
@@ -125,15 +126,16 @@ impl crate::game::ClientGame<'_> {
                 cookies: cookies.clone(),
                 lan,
                 realm,
+                parent: parent.clone(),
             },
         )? {
             return Ok(());
         }
         self.common.join_world_rest()?;
         self.client_logging_out(lp);
-        if let Err(error) =
-            self.join_server(lp, address, name, None, cookies, lan, realm, list_name)
-        {
+        if let Err(error) = self.join_server(
+            lp, address, name, None, cookies, lan, realm, list_name, parent,
+        ) {
             log::warn!("Sunrise: could not join server: {error}");
             let skip = self.client.settings.file.bool("skipMultiplayerWarning");
             match &mut self.client.title.0 {
@@ -244,6 +246,7 @@ impl crate::game::ClientGame<'_> {
             server.lan,
             realm,
             None,
+            self.client.connection_parent.clone(),
         )
     }
     // handle_command_suggestions: remote/commands.rs
