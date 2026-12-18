@@ -2,6 +2,7 @@ use crate::game::ClientGame;
 use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::{block_entity_render::vertex_light, item_render, mesher::Vertex};
 use sunrise_core::random::RandomSource;
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::ominous_item_spawner_common::{ROTATION_SPEED, TICKS_SCALING};
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 
@@ -30,13 +31,17 @@ impl ClientGame<'_> {
             if at.distance_squared(camera) >= 64.0 * 64.0 {
                 continue;
             }
-            let state = self.resolve_item(lp, &s.item, DisplayContext::Ground, None, 0);
-            if state.is_empty() {
-                continue;
-            }
             let age = s.tick_count as f32 + alpha as f32;
-            self.run_stock_render_state_modifiers(lp, "minecraft:ominous_item_spawner", id, || {
-                super::native_render_state_modifiers::basic_entity_render_state(
+            let resolved = super::native_entity_renderers::ominous_item_spawner_renderer();
+            if resolved.is_some()
+                || super::native_render_state_modifiers::has_render_state_modifiers(
+                    "minecraft:ominous_item_spawner",
+                )
+            {
+                // A registered minecraft:ominous_item_spawner renderer replaces the vanilla
+                // cluster draw, and a failure falls back to the vanilla draw below. An empty
+                // held stack still asks the renderer.
+                let mut entity = super::native_render_state_modifiers::basic_entity_render_state(
                     id,
                     alpha as f32,
                     age,
@@ -46,8 +51,45 @@ impl ClientGame<'_> {
                     [0.25, 0.25],
                     0.25 * 0.85,
                     camera,
-                )
-            });
+                );
+                entity.ominous_item_spawner = Some(
+                    mod_api::__private::built::OminousItemSpawnerRenderState {
+                        stack: (s.item.count > 0 && &*s.item.item != "minecraft:air")
+                            .then(|| s.item.try_into_api().ok())
+                            .flatten(),
+                    }
+                    .into(),
+                );
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:ominous_item_spawner",
+                    None,
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                if let Some(resolved) = resolved {
+                    let block = position.map(|x| x.floor() as i32);
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        &resolved,
+                        &entity,
+                        "minecraft:ominous_item_spawner",
+                        at - camera,
+                        Some(at),
+                        camera,
+                        None,
+                        block,
+                        vertex_light(0xFF),
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            let state = self.resolve_item(lp, &s.item, DisplayContext::Ground, None, 0);
+            if state.is_empty() {
+                continue;
+            }
             let scale = if age <= TICKS_SCALING {
                 age.min(TICKS_SCALING) / TICKS_SCALING
             } else {

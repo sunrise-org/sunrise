@@ -1547,6 +1547,7 @@ fn armor_stand_render_state(
         orb_value: None,
         painting: None,
         item_frame: None,
+        ominous_item_spawner: None,
         attachments: None,
         equipment: super::native_mob_draw::extract_worn_equipment([
             a.equipment[5].as_ref(),
