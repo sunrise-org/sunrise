@@ -40,6 +40,49 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
+    /// The last ended connection's facts, readable on the Disconnected screen where no
+    /// session exists; kept until a new connection starts.
+    pub(in crate::game) fn native_client_last_disconnect(
+        &self,
+    ) -> Option<mod_api::ClientDisconnect> {
+        let last = self.client.last_disconnect.as_ref()?;
+        Some(mod_api::ClientDisconnect::new(
+            Text::literal(last.reason.clone()),
+            last.server
+                .as_ref()
+                .map(|server| sunrise_client_lib::net::shown_address(&server.address)),
+            last.kind,
+        ))
+    }
+
+    /// Queue connecting again to the last disconnect address; the Disconnected screen's
+    /// next frame makes the connection (`follow_retry`). False when that screen is not
+    /// showing or the address is missing or redacted.
+    pub(in crate::game) fn native_client_reconnect(&self) -> bool {
+        let Some(server) = self
+            .client
+            .last_disconnect
+            .as_ref()
+            .and_then(|last| last.server.as_ref())
+        else {
+            return false;
+        };
+        if sunrise_client_lib::net::shown_address(&server.address) != server.address {
+            return false;
+        }
+        let showing = matches!(
+            self.client.title.0.as_ref().map(|title| &title.mode),
+            Some(sunrise_client_lib::title::Mode::Multiplayer(
+                sunrise_client_lib::multiplayer::Screen::Disconnected { .. }
+            ))
+        );
+        if !showing {
+            return false;
+        }
+        self.client.reconnect_asked.set(true);
+        true
+    }
+
     /// A snapshot of the applied language code, not a pending options selection.
     /// None outside a logged-in client world.
     pub(in crate::game) fn native_client_language(&self) -> Option<Arc<str>> {

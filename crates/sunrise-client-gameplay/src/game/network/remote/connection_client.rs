@@ -167,6 +167,11 @@ impl crate::game::ClientGame<'_> {
         if !std::mem::take(&mut self.client.connection_open) {
             return;
         }
+        self.client.last_disconnect = Some(crate::game::client_side::LastDisconnect {
+            reason: reason.to_owned(),
+            server: self.client.last_connection.clone(),
+            kind: disconnect_kind(key, reason, by),
+        });
         sunrise_hooks::engine::ended(&Ended::new(reason, key, by));
         self.client.pending_retry = sunrise_hooks::engine::retry();
         if self.client.pending_retry.is_none() {
@@ -187,6 +192,15 @@ impl crate::game::ClientGame<'_> {
         if !std::mem::take(&mut self.client.connection_open) {
             return;
         }
+        self.client.last_disconnect = match how {
+            Left::Disconnected | Left::Quit => Some(crate::game::client_side::LastDisconnect {
+                reason: String::new(),
+                server: self.client.last_connection.clone(),
+                kind: mod_api::ClientDisconnectKind::UserQuit,
+            }),
+            Left::Transferred => None,
+            _ => None,
+        };
         self.client.last_connection = None;
         sunrise_hooks::engine::left(how);
     }
@@ -194,6 +208,8 @@ impl crate::game::ClientGame<'_> {
     /// still open closes first, as the player leaving it.
     pub fn connection_starts(&mut self, address: &str, name: &str, lan: bool) {
         self.connection_left(Left::Disconnected);
+        self.client.last_disconnect = None;
+        self.client.reconnect_asked.set(false);
         self.client.pending_retry = None;
         self.client.retry_due = None;
         let server = Server::new(address, name, lan);
@@ -210,6 +226,18 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) -> Result<()> {
+        if self.client.reconnect_asked.take()
+            && let (Some(slot), Some(server)) = (
+                retry_slot(&mut self.client.title.0),
+                self.client
+                    .last_disconnect
+                    .as_ref()
+                    .and_then(|last| last.server.clone()),
+            )
+        {
+            *slot = Some(String::new());
+            self.client.retry_due = Some(server);
+        }
         if retry_slot(&mut self.client.title.0).is_none_or(|slot| slot.is_none()) {
             self.client.retry_due = None;
             return Ok(());
@@ -610,3 +638,58 @@ use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
 
 use sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks as _;
+
+/// Why a connection ended, for `client_last_disconnect`: the translation key when it
+/// names a kick or ban, else the reason text, else what ended it.
+fn disconnect_kind(key: Option<&str>, reason: &str, by: By) -> mod_api::ClientDisconnectKind {
+    use mod_api::ClientDisconnectKind as Kind;
+    match by {
+        By::Connection => Kind::NetworkError,
+        By::Client => Kind::Other,
+        By::Server => {
+            let key = key.unwrap_or_default();
+            let reason = reason.to_lowercase();
+            if key.contains("kicked")
+                || key.contains("banned")
+                || reason.contains("kick")
+                || reason.contains("ban")
+            {
+                Kind::Kicked
+            } else {
+                Kind::ServerClosed
+            }
+        }
+        _ => Kind::Other,
+    }
+}
+
+#[cfg(test)]
+mod disconnect_kind_tests {
+    use super::{By, disconnect_kind};
+    use mod_api::ClientDisconnectKind as Kind;
+
+    #[test]
+    fn disconnect_kind_classifies() {
+        assert_eq!(
+            disconnect_kind(Some("multiplayer.disconnect.kicked"), "x", By::Server),
+            Kind::Kicked
+        );
+        assert_eq!(
+            disconnect_kind(None, "You are banned", By::Server),
+            Kind::Kicked
+        );
+        assert_eq!(
+            disconnect_kind(
+                Some("multiplayer.disconnect.server_shutdown"),
+                "x",
+                By::Server
+            ),
+            Kind::ServerClosed
+        );
+        assert_eq!(
+            disconnect_kind(None, "timed out", By::Connection),
+            Kind::NetworkError
+        );
+        assert_eq!(disconnect_kind(None, "declined", By::Client), Kind::Other);
+    }
+}

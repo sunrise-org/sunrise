@@ -50,6 +50,50 @@ pub struct ClientServer<'a> {
     pub save_folder: Option<&'a str>,
 }
 
+/// Why the last connection ended, read with `ClientSession::client_last_disconnect`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub enum ClientDisconnectKind {
+    /// The player left: quit to the title screen or disconnected on purpose.
+    UserQuit,
+    /// The server refused the player: a kick, a ban, or a full server.
+    Kicked,
+    /// The server stopped or closed the connection.
+    ServerClosed,
+    /// The connection was lost or timed out.
+    NetworkError,
+    /// Anything else: an unclassified reason or a client-side end.
+    Other,
+}
+
+/// The last ended connection, read with `ClientSession::client_last_disconnect`:
+/// its reason as the disconnected screen shows it, and where it was.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct ClientDisconnect {
+    /// The reason as shown on the disconnected screen.
+    pub reason: Text,
+    /// The joined address, redacted like `client_server`: friend-invite secrets
+    /// removed, so a redacted address cannot reconnect. `None` for a memory
+    /// connection or before any disconnect.
+    pub address: Option<String>,
+    /// Why the connection ended.
+    pub kind: ClientDisconnectKind,
+}
+
+impl ClientDisconnect {
+    /// A disconnect from its parts.
+    pub fn new(reason: Text, address: Option<String>, kind: ClientDisconnectKind) -> Self {
+        Self {
+            reason,
+            address,
+            kind,
+        }
+    }
+}
+
 /// The local player's item use as the client sees it (`LivingEntity.isUsingItem`,
 /// `getUsedItemHand`, `getTicksUsingItem`, `getUseItemRemainingTicks`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

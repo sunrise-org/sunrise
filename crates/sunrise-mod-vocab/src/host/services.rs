@@ -61,6 +61,23 @@ pub trait ClientSession {
         unimplemented!("ClientSession::client_server")
     }
     /// Side: client.
+    /// The last ended connection's reason as the disconnected screen shows it, where it was,
+    /// and why it ended. Readable on the disconnected screen and after; kept until a new
+    /// connection starts. None before any disconnect. Sends nothing; automation policy
+    /// stays in the mod.
+    fn client_last_disconnect(&self) -> Option<ClientDisconnect> {
+        unimplemented!("ClientSession::client_last_disconnect")
+    }
+    /// Side: client.
+    /// Ask the client to connect again to the last disconnect address. Only while the
+    /// disconnected screen is showing and its address is reconnectable. Returns true if
+    /// the reconnect was queued for the next frame, false otherwise (already connected,
+    /// no last disconnect, redacted or missing address, or the screen is not showing).
+    /// No retry loop runs in the engine.
+    fn client_reconnect(&self) -> bool {
+        false
+    }
+    /// Side: client.
     /// A shared snapshot of the applied language code, not a pending options selection.
     /// None outside a logged-in client world. The snapshot can outlive the host borrow
     /// and does not change when a different language is applied. Read `ClientHost::is_paused`

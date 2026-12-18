@@ -1217,6 +1217,13 @@ pub(in crate::game) enum ParentScreen {
     Mod(String),
 }
 
+/// The last ended connection's facts, as `client_last_disconnect` reads them.
+pub(in crate::game) struct LastDisconnect {
+    pub(in crate::game) reason: String,
+    pub(in crate::game) server: Option<sunrise_hooks::connection::Server>,
+    pub(in crate::game) kind: mod_api::ClientDisconnectKind,
+}
+
 /// The game and its turn together, mutably: what a mod's host and the slot rules ask of the client's game.
 #[cfg(feature = "client")]
 pub struct ClientAt<'a, 'g> {
@@ -1847,6 +1854,12 @@ pub struct ClientState {
     /// The server this window connected to last over the network: kept while something may
     /// connect there again (game/network/remote/connection.rs).
     pub(in crate::game::client_side) last_connection: Option<sunrise_hooks::connection::Server>,
+    /// The last ended connection's facts for mods (`client_last_disconnect`), kept until a
+    /// new connection starts (game/network/remote/connection_client.rs).
+    pub(in crate::game) last_disconnect: Option<LastDisconnect>,
+    /// A mod asked to connect again (`client_reconnect`); the Disconnected screen's next
+    /// frame acts on it (`follow_retry`).
+    pub(in crate::game) reconnect_asked: std::cell::Cell<bool>,
     /// A connection over the network is open: started, not yet closed (one `Hooks::left` or
     /// `Hooks::ended` each).
     pub connection_open: bool,
@@ -2520,6 +2533,8 @@ impl ClientState {
             mod_keys: Default::default(),
             native_mod_screen: None,
             last_connection: None,
+            last_disconnect: None,
+            reconnect_asked: std::cell::Cell::new(false),
             connection_open: false,
             pending_retry: None,
             retry_due: None,

@@ -113,6 +113,13 @@ For a HUD that shows session information, read `ClientHost::client_session()`, a
 redacted `address` and `save_folder` as `Option<&str>`. Copy a field with
 `.map(str::to_owned)` only to keep it beyond the host borrow. To compare the applied
 language, use `host.client_session().client_language().as_deref() == Some("en_us")`.
-Keep the `Arc<str>` if you need that snapshot across a language change. The
+Keep the `Arc<str>` if you need that snapshot across a language change.
+After a connection ends, `client_last_disconnect()` reads its reason as the
+Disconnected screen shows it, the redacted address, and a coarse kind
+(`UserQuit`, `Kicked`, `ServerClosed`, `NetworkError`, `Other`), kept until a
+new connection starts. `client_reconnect()` queues connecting again to that
+address while the Disconnected screen shows. Reconnect automation may violate
+some servers' rules and can carry ban risk: default it off, cap retries, and
+do not retry a `Kicked` disconnect. The
 [hook notes](../../reference/hook-notes.md#client-session-and-local-player-status) give
 the exact availability and timing.
