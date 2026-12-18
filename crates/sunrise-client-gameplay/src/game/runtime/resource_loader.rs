@@ -604,6 +604,7 @@ pub fn run_loading(
         options: Some(options),
         vanilla_root,
         pack_error,
+        rollback: super::loading_screen::Rollback::None,
         started,
         panorama_rotation: Default::default(),
         progress,
