@@ -1694,7 +1694,7 @@ impl ExperienceOrb {
             self.stuck = multiplier;
         }
     }
-    /// `LavaFluid.entityInside` on the server, and the same from each filled lava cauldron (`LavaCauldronBlock.entityInside`), once for each the move touches ([`lava_contacts`]): `Entity.lavaIgnite` (300 ticks), then `Entity.lavaHurt`, four damage through the orb's existing hurt/discard policy. Each hurt plays the generic burn sound (`minecraft:entity.generic.burn`, volume 0.4, pitch 2.0 + random * 0.4). The sim's own [`Self::tick`] runs it, for an orb no save makes invulnerable or silent; a game server runs an orb's block effects through its shared walk instead. This is separate from the lava impulse at the start of the tick, which only lava fluid gives.
+    /// `LavaFluid.entityInside` on the server, and the same from each filled lava cauldron (`LavaCauldronBlock::entityInside`), once for each the move touches ([`lava_contacts`]): `Entity.lavaIgnite` (300 ticks), then `Entity.lavaHurt`, four damage through the orb's existing hurt/discard policy. Each hurt plays the generic burn sound (`minecraft:entity.generic.burn`, volume 0.4, pitch 2.0 + random * 0.4). The sim's own [`Self::tick`] runs it, for an orb no save makes invulnerable or silent; a game server runs an orb's block effects through its shared walk instead. This is separate from the lava impulse at the start of the tick, which only lava fluid gives.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_lava_contact_damage(
         &mut self,

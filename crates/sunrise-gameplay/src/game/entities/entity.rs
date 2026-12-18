@@ -1262,7 +1262,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|id| id.try_into_api().ok())
     }
 
-    /// `InsideEntityView.set_block` for an entity this level ticks: `Level.setBlockAndUpdate`.
+    /// `InsideEntityView.set_block` for an entity this level ticks: the level's `setBlockAndUpdate`.
     pub(in crate::game) fn inside_view_set_block(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1281,7 +1281,7 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or(false)
     }
 
-    /// `InsideEntityView.destroy_block` for an entity this level ticks: `Level.destroyBlock`.
+    /// `InsideEntityView.destroy_block` for an entity this level ticks: the level's `destroyBlock`.
     pub(in crate::game) fn inside_view_destroy_block(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1325,7 +1325,7 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
-    /// `PowderSnowBlock.entityInside`'s `runBefore(EXTINGUISH)` for a burning entity `id` that is no player: the block goes (`destroyBlock`, no drops) when `mob_griefing` allows, as the mods' `EntityMobGriefingEvent` answers it for `id`. Such an entity's `mayInteract` is always true.
+    /// Powder snow's `entityInside` `runBefore(EXTINGUISH)` for a burning entity `id` that is no player: the block goes (`destroyBlock`, no drops) when `mob_griefing` allows, as the mods' `EntityMobGriefingEvent` answers it for `id`. Such an entity's `mayInteract` is always true.
     pub(in crate::game) fn inside_melt_powder_snow(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1378,7 +1378,7 @@ pub(in crate::game) fn inside_live(
     }
 }
 
-/// The entities behind a hurt an `entity_inside` callback asked for (`DamageSource.getDirectEntity`, `getEntity`, and where the direct one was); all None for a block's own hurt.
+/// The entities behind a hurt an `entity_inside` callback asked for (the damage source's `getDirectEntity`, `getEntity`, and where the direct one was); all None for a block's own hurt.
 #[derive(Clone, Copy, Debug, Default)]
 pub(in crate::game) struct InsideHurtSource {
     pub(in crate::game) direct: Option<Target>,
@@ -1609,7 +1609,7 @@ impl crate::game::ServerGame<'_> {
             .0
     }
 
-    /// `VehicleEntity.hurtServer` of `amount` of `damage_type` from `source`, and for a `lava` hurt (`Entity.lavaHurt`, Some) the burn sound once the hit went through, unless the vehicle is silent. Its pitch comes from the vehicle's own random, or from `lava`'s copy of it (where the vehicle was and its random before the hit) once the hit took it out of the level. A creative player behind it breaks the vehicle at once (`instabuild`). Returns whether the vehicle is no longer in the level, and whether the hit went through (`hurtServer` returned true).
+    /// `VehicleEntity.hurtServer` of `amount` of `damage_type` from `source`, and for a `lava` hurt (`lavaHurt`, Some) the burn sound once the hit went through, unless the vehicle is silent. Its pitch comes from the vehicle's own random, or from `lava`'s copy of it (where the vehicle was and its random before the hit) once the hit took it out of the level. A creative player behind it breaks the vehicle at once (`instabuild`). Returns whether the vehicle is no longer in the level, and whether the hit went through (`hurtServer` returned true).
     pub(in crate::game) fn vehicle_hurt_from(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

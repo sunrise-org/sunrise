@@ -830,7 +830,7 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    /// `Entity.applyEffectsFromBlocks` for the orb `key` on the server: `checkInsideBlocks` through the shared walk over the move it just made (straight when `Entity.move` recorded none: a move blocked outright), `applyAndClear`, then the rain, the extinguish sound and the settling of its fire. True when a hurt discarded it (`ExperienceOrb.hurtServer`); the caller removes it at the end of its tick.
+    /// `applyEffectsFromBlocks` for the orb `key` on the server: `checkInsideBlocks` through the shared walk over the move it just made (straight when `move` recorded none: a move blocked outright), `applyAndClear`, then the rain, the extinguish sound and the settling of its fire. True when a hurt discarded it (the orb's `hurtServer`); the caller removes it at the end of its tick.
     fn orb_block_effects(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1927,7 +1927,7 @@ impl OrbInsideAccess<'_, '_> {
             self.game.set_store_fire_ticks(self.lp, self.key, ticks);
         }
     }
-    /// `ExperienceOrb.hurtServer`: refused when `isInvulnerableToBase` (as the mods' check answers it; a creative player behind the hurt gets past its `Invulnerable`), else the damage comes off its health and 0 discards it. True when the hurt went through.
+    /// The orb's `hurtServer`: refused when `isInvulnerableToBase` (as the mods' check answers it; a creative player behind the hurt gets past its `Invulnerable`), else the damage comes off its health and 0 discards it. True when the hurt went through.
     fn hurt(
         &mut self,
         damage_type: &str,
