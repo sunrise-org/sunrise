@@ -144,6 +144,10 @@ things happened and asks where a tween is now.
   while the game is paused, frame-stepped (`SUNRISE_STILL`, a screenshot sequence) or a repro
   recording or replay runs. A still clock shows every tween at its end, so recordings and
   screenshots are the same every run.
+- Settings screens (`settings_shell`) read their timing tokens from `menu_style::get().motion`
+  (`0 ms` instant in `NEUTRAL`; populated from `sunrise_theme::{QUICK, MOVE}` by `sunrise_look`)
+  and use `ClientGame::menu_clock`, which stays live while paused so menus still respond when opened
+  from a paused world.
 - `Tween::new(duration, motion)` takes a curve from the design system (`sunrise_theme::QUICK` for
   fades, `MOVE` for things that travel), and `Tween::of(motion)` its duration too. `progress`
   is 0 to 1, eased; `linear`, `done` and `lerp` are there too.

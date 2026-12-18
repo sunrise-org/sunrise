@@ -9,6 +9,29 @@
 //! use their own fonts. A read is one atomic load, and only those screens make it.
 use std::sync::OnceLock;
 
+/// A duration and its easing curve (`cubic-bezier` control points).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Motion {
+    pub ms: u64,
+    pub curve: [f32; 4],
+}
+
+impl Motion {
+    /// A [`crate::hud_kit::motion::Tween`] with this duration and curve.
+    pub const fn tween(self) -> crate::hud_kit::motion::Tween {
+        crate::hud_kit::motion::Tween::new(std::time::Duration::from_millis(self.ms), self.curve)
+    }
+}
+
+/// Timing tokens for non-vanilla UI motion (`sunrise_theme::QUICK`, `MOVE`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MotionTokens {
+    /// Fast state changes: hovers, presses, fades (`sunrise_theme::QUICK`).
+    pub quick: Motion,
+    /// Element travel: selection highlights, switches, page changes (`sunrise_theme::MOVE`).
+    pub travel: Motion,
+}
+
 /// Colours as `0xRRGGBB`, sizes in dp (the launcher's logical pixels).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MenuStyle {
@@ -17,6 +40,8 @@ pub struct MenuStyle {
     pub sizes: Sizes,
     /// The overlays' TrueType faces; none: they draw no text.
     pub fonts: Option<Fonts>,
+    /// Motion durations and curves; `NEUTRAL` uses zero duration so unstyled engine menus stay instant.
+    pub motion: MotionTokens,
 }
 
 /// The settings pages: square panels of dark glass over the world, flat controls, one face.
@@ -128,6 +153,16 @@ pub const NEUTRAL: MenuStyle = MenuStyle {
         control_large: 40.0,
     },
     fonts: None,
+    motion: MotionTokens {
+        quick: Motion {
+            ms: 0,
+            curve: [0.4, 0.0, 0.2, 1.0],
+        },
+        travel: Motion {
+            ms: 0,
+            curve: [0.23, 1.0, 0.32, 1.0],
+        },
+    },
 };
 
 static STYLE: OnceLock<MenuStyle> = OnceLock::new();

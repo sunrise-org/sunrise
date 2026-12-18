@@ -173,9 +173,13 @@ impl OptionsUi {
                 FrameDraw::Complete
             }
             FrameDraw::Shell(_) => {
+                let clock = crate::hud_kit::motion::Clock::new(
+                    std::time::Instant::now(),
+                    self.motion_still,
+                );
                 self.shell_mut()
                     .expect("shell remains open")
-                    .draw_contents(batch, atlas, cursor);
+                    .draw_contents(batch, atlas, cursor, clock);
                 FrameDraw::Complete
             }
             kind @ (FrameDraw::Mods | FrameDraw::Packs) => {

@@ -1807,6 +1807,8 @@ pub struct OptionsUi {
     focus_from_keyboard: bool,
     /// Whether a focused slider is in value-editing mode (`AbstractSliderButton.canChangeValue`).
     pub(crate) can_change_value: bool,
+    /// Whether UI motion in hosted settings shells should settle at its end (`menu_clock`).
+    pub motion_still: bool,
     /// The current GUI size (w, h).
     pub size: (f32, f32),
     /// The current window framebuffer dimensions [w, h].
@@ -1886,6 +1888,7 @@ impl Default for OptionsUi {
             focus: None,
             focus_from_keyboard: false,
             can_change_value: false,
+            motion_still: false,
             size: (427.0, 240.0),
             framebuffer: [1280, 720],
             row_bands: Vec::new(),
