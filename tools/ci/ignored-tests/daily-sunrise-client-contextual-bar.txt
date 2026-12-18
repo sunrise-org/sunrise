@@ -1,0 +1,5 @@
+sunrise-client cut_layout::game::remote::tests::client_vanilla_reads_tests::the_current_contextual_bar_read_follows_the_vanilla_choice lib daily resources
+sunrise-client cut_layout::game::remote::tests::client_vanilla_reads_tests::an_experience_bar_pin_holds_over_the_locator_bar_until_released lib daily resources
+sunrise-client cut_layout::game::remote::tests::client_vanilla_reads_tests::two_mods_experience_bar_pins_compose lib daily resources
+sunrise-client cut_layout::game::remote::tests::client_vanilla_reads_tests::an_experience_bar_pin_is_suppressed_on_a_jumpable_mount_and_resumes lib daily resources
+sunrise-client cut_layout::game::remote::tests::client_vanilla_reads_tests::an_experience_bar_pin_is_inert_in_creative lib daily resources
