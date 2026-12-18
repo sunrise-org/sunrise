@@ -323,6 +323,7 @@ pub mod chunk_watch;
 pub mod client_attack_target;
 pub mod client_block_changed;
 pub mod client_chat;
+pub mod client_chat_error;
 pub mod client_chat_received;
 pub mod client_chunk_load;
 pub mod client_chunk_unload;
