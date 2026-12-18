@@ -129,6 +129,10 @@ pub(in crate::game) mod creatures_client;
 #[cfg(feature = "client")]
 #[path = "interface/custom_sky.rs"]
 pub(in crate::game) mod custom_sky;
+#[cfg(feature = "client")]
+#[cfg(test)]
+#[path = "interface/death_screen_tests.rs"]
+pub(in crate::game) mod death_screen_tests;
 #[path = "interface/debug_keys.rs"]
 pub(in crate::game) mod debug_keys;
 #[cfg(feature = "client")]
