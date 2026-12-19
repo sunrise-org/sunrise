@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub minecart: Option<MinecartRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            minecart,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            minecart: minecart.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -603,6 +606,36 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             rotation,
             has_item,
             has_map,
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: the engine converts this native staging record directly into the render frame.
+pub struct MinecartRenderState {
+    pub hurt: f32,
+    pub damage: f32,
+    pub hurt_dir: i32,
+    pub display_block: Option<crate::BlockState>,
+    pub display_offset: i32,
+    pub fuse: Option<f32>,
+}
+impl From<MinecartRenderState> for super::MinecartRenderState {
+    fn from(v: MinecartRenderState) -> Self {
+        let MinecartRenderState {
+            hurt,
+            damage,
+            hurt_dir,
+            display_block,
+            display_offset,
+            fuse,
+        } = v;
+        Self {
+            hurt,
+            damage,
+            hurt_dir,
+            display_block,
+            display_offset,
+            fuse,
         }
     }
 }

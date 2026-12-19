@@ -8,11 +8,11 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
-//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
-//! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
-//! of its own; until then a registration for one of its types is kept and the type keeps its
-//! drawing.
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), item frames
+//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), the seven `minecraft:*minecart` types
+//! (by `CartKind`), and a mod's general entity types (by their slot in the frozen catalog,
+//! `general_type_catalog`). Each other entity family becomes a route of its own; until then a
+//! registration for one of its types is kept and the type keeps its drawing.
 //! Each load also asks for the layers of the living renderers (`native_entity_layers`), which draw
 //! through the same guard ([`Game::guarded_entity_draw`]).
 use super::native_block_entity_draw::{BlockEntityDraw, LevelLight};
@@ -31,6 +31,7 @@ use std::{
 };
 use sunrise_client::{block_entity_render::diffuse_lights, mesher::Vertex};
 use sunrise_gameplay_common::game::general::{GeneralTypeCatalog, general_type_catalog};
+use sunrise_gameplay_common::game::minecarts::CartKind;
 use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::{
     mobs::{Mob, MobType},
@@ -79,6 +80,9 @@ static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for any minecart kind: a frame checks only this
+/// when none was registered, so the vanilla cart route stays off the table lock.
+static ANY_MINECART: AtomicBool = AtomicBool::new(false);
 
 /// Whether the last load resolved a renderer for any general entity type: a frame checks only this
 /// when none was registered, so the general route stays off the table lock.
@@ -98,6 +102,30 @@ const ITEM_FRAME: &str = "minecraft:item_frame";
 
 /// A glow item frame's entity type.
 const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
+
+/// The minecart kinds' entity types, in `CartKind` slot order.
+const MINECARTS: [&str; 7] = [
+    "minecraft:minecart",
+    "minecraft:chest_minecart",
+    "minecraft:hopper_minecart",
+    "minecraft:furnace_minecart",
+    "minecraft:tnt_minecart",
+    "minecraft:command_block_minecart",
+    "minecraft:spawner_minecart",
+];
+
+/// The table slot of a minecart kind, in `MINECARTS` order.
+fn minecart_slot(kind: CartKind) -> usize {
+    match kind {
+        CartKind::Rideable => 0,
+        CartKind::Chest => 1,
+        CartKind::Hopper => 2,
+        CartKind::Furnace => 3,
+        CartKind::Tnt => 4,
+        CartKind::CommandBlock => 5,
+        CartKind::Spawner => 6,
+    }
+}
 
 /// Keeps the mods' registrations, once per process (false when they already were).
 pub(in crate::game) fn register(
@@ -131,6 +159,8 @@ pub struct EntityRendererTable {
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
     glow_item_frame: Option<RegisteredEntityRenderer>,
+    /// By minecart kind slot (`minecart_slot`).
+    minecart: Vec<Option<RegisteredEntityRenderer>>,
     /// By the general type's slot in the frozen catalog (`GeneralTypeCatalog::slot`).
     general: Vec<Option<RegisteredEntityRenderer>>,
 }
@@ -156,6 +186,7 @@ impl EntityRendererTable {
             painting: None,
             item_frame: None,
             glow_item_frame: None,
+            minecart: vec![None; MINECARTS.len()],
             general: vec![None; general.len()],
         };
         let mut unknown = Vec::new();
@@ -177,6 +208,8 @@ impl EntityRendererTable {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
                 table.glow_item_frame = Some(renderer.clone());
+            } else if let Some(slot) = MINECARTS.iter().position(|id2| id2 == id) {
+                table.minecart[slot] = Some(renderer.clone());
             } else if let Some(slot) = general.slot(id) {
                 table.general[slot] = Some(renderer.clone());
             } else if !known(id) {
@@ -231,6 +264,11 @@ impl EntityRendererTable {
         } else {
             self.item_frame.as_ref()
         }
+    }
+
+    /// The renderer of a minecart of `kind`, when a mod registered one for its type.
+    pub(in crate::game) fn minecart(&self, kind: CartKind) -> Option<&RegisteredEntityRenderer> {
+        self.minecart.get(minecart_slot(kind))?.as_ref()
     }
 }
 
@@ -310,6 +348,20 @@ pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntit
         .cloned()
 }
 
+/// The renderer the last resource load resolved for a minecart of `kind`, when a mod
+/// registered one for its type: with none registered for any kind, one flag check, no lock.
+pub(in crate::game) fn minecart_renderer(kind: CartKind) -> Option<RegisteredEntityRenderer> {
+    if !ANY_MINECART.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .minecart(kind)
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// A frame's immutable renderer table. Capture it once, releasing the lock before calling mods.
 pub(in crate::game) fn general_renderers() -> Option<Arc<EntityRendererTable>> {
     if !ANY_GENERAL.load(Ordering::Relaxed) {
@@ -349,6 +401,7 @@ impl crate::game::ClientGame<'_> {
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
+        let any_minecart = table.minecart.iter().any(Option::is_some);
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
         ANY_LIVING.store(any_living, Ordering::Relaxed);
@@ -356,6 +409,7 @@ impl crate::game::ClientGame<'_> {
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
+        ANY_MINECART.store(any_minecart, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
         self.resolve_render_state_modifiers(&rows);
@@ -623,6 +677,7 @@ mod tests {
                     orb_value: None,
                     painting: None,
                     item_frame: None,
+                    minecart: None,
                     attachments: None,
                     equipment: None,
                 }

@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A minecart's own frame ([`MinecartRenderState`]); none for any other entity.
+    pub minecart: Option<MinecartRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,34 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a minecart's frame adds to [`EntityRenderState`]: the hurt rock inputs, the display
+/// block, and a primed TNT cart's fuse. Replacement only: a renderer redraws the cart and its
+/// display block itself, the display block with `draw.block(display_block, ..)` under its own
+/// pose (vanilla scales it 0.75, lifts it by `(display_offset - 8) / 16` blocks, and turns it
+/// 90 degrees about Y; a chest cart's special chest model is part of the display block, and a
+/// primed TNT cart's display swells and flashes white as `fuse` runs under 10). The base `yaw`
+/// and `pitch` are the rail-following turn vanilla draws with, and `age` is the partial tick
+/// alone.
+// no wire: lives in the native entity render state; the display block is a native BlockState.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MinecartRenderState {
+    /// `hurtTime - partial`: the hurt rock runs while this is positive.
+    pub hurt: f32,
+    /// `damage - partial`, clamped at 0: the hurt rock's strength.
+    pub damage: f32,
+    /// `hurtDir`: the hurt rock's direction sign.
+    pub hurt_dir: i32,
+    /// The display block state (custom display state wins, else the kind's default); none
+    /// when the cart shows no block or the state cannot be converted.
+    pub display_block: Option<crate::BlockState>,
+    /// `getDisplayBlockOffset`: the display block's lift in sixteenths, before the -8 shift.
+    pub display_offset: i32,
+    /// A primed TNT cart's remaining fuse, `fuse - partial + 1`; none when unprimed or the
+    /// cart is not a TNT cart.
+    pub fuse: Option<f32>,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +463,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            minecart: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),
