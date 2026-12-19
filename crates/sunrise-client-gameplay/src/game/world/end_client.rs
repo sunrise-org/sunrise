@@ -18,8 +18,8 @@ use sunrise_sim::store::{key::EntityKey, occupant::ClientOccupant};
 
 #[cfg(feature = "client")]
 pub(in crate::game) struct CrystalDrawFrame<'a> {
-    pub(in crate::game) model: &'a sunrise_client::mobs::Part,
-    pub(in crate::game) uv: [f32; 4],
+    pub(in crate::game) model: Option<&'a sunrise_client::mobs::Part>,
+    pub(in crate::game) uv: Option<[f32; 4]>,
     pub(in crate::game) partial: f32,
 }
 
@@ -164,49 +164,93 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let age = crystal.time as f32 + frame.partial;
-        self.run_stock_render_state_modifiers(lp, "minecraft:end_crystal", id, || {
-            super::native_render_state_modifiers::basic_entity_render_state(
-                id,
-                frame.partial,
-                age,
-                0.0,
-                0.0,
-                feet.to_array(),
-                [2.0, 2.0],
-                2.0 * 0.85,
-                camera,
-            )
-        });
-        let light = lp.common.lv.world.light(
+        let block = [
             feet.x.floor() as i32,
             feet.y.floor() as i32,
             feet.z.floor() as i32,
-        );
+        ];
+        let light = lp.common.lv.world.light(block[0], block[1], block[2]);
         let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-        let poses = sunrise_client::end_crystal::poses(frame.model, age, crystal.show_bottom);
-        // poseStack.scale(2) then translate(0, -0.5, 0), not flipped.
-        let base = glam::Mat4::from_translation(rel.as_vec3())
-            * glam::Mat4::from_scale(glam::Vec3::splat(2.0))
-            * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.5, 0.0));
         let start = out.len();
         self.mark_entity(start, "minecraft:end_crystal");
         self.mark_motion(start, 0);
-        sunrise_client::mobs::render::draw(
-            frame.model,
-            base,
-            &poses,
-            frame.uv,
-            0xFFFF_FFFF,
-            packed,
-            0,
-            out,
-        );
-        // HDR output: the crystal shines; its tier's window leaves the dark base alone.
-        for v in &mut out[start..] {
-            v.layer |= u32::from(sunrise_client::mesher::BRIGHT) << 16;
+        let mut drew_mod = false;
+        let resolved = crate::game::client_side::native_entity_renderers::end_crystal_renderer();
+        if resolved.is_some()
+            || super::native_render_state_modifiers::has_render_state_modifiers(
+                "minecraft:end_crystal",
+            )
+        {
+            let mut entity: mod_api::EntityRenderState =
+                mod_api::__private::built::EntityRenderState {
+                    id,
+                    partial: frame.partial,
+                    age,
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    position: feet.to_array(),
+                    size: [2.0, 2.0],
+                    eye_height: 2.0 * 0.85,
+                    distance_to_camera_sq: rel.length_squared(),
+                    living: None,
+                    tnt_fuse: None,
+                    orb_value: None,
+                    painting: None,
+                    item_frame: None,
+                    end_crystal: Some(mod_api::__private::built::EndCrystalRenderState {
+                        show_bottom: crystal.show_bottom,
+                        beam_target: crystal.beam,
+                    }),
+                    attachments: None,
+                    equipment: None,
+                }
+                .into();
+            self.apply_render_state_modifiers(
+                lp,
+                "minecraft:end_crystal",
+                None,
+                (id != 0).then_some(id),
+                &mut entity,
+            );
+            if let Some(resolved) = resolved {
+                drew_mod = self.mod_entity_renderer_geometry_prepared(
+                    lp,
+                    &resolved,
+                    &entity,
+                    "minecraft:end_crystal",
+                    rel,
+                    Some(feet),
+                    camera,
+                    None,
+                    block,
+                    packed,
+                    out,
+                );
+            }
         }
-        #[cfg(any(test, feature = "test-support"))]
-        super::native_render_pair_tests::witness_body(id, start, out.len());
+        if !drew_mod && let (Some(model), Some(uv)) = (frame.model, frame.uv) {
+            let poses = sunrise_client::end_crystal::poses(model, age, crystal.show_bottom);
+            // poseStack.scale(2) then translate(0, -0.5, 0), not flipped.
+            let base = glam::Mat4::from_translation(rel.as_vec3())
+                * glam::Mat4::from_scale(glam::Vec3::splat(2.0))
+                * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.5, 0.0));
+            sunrise_client::mobs::render::draw(
+                model,
+                base,
+                &poses,
+                uv,
+                0xFFFF_FFFF,
+                packed,
+                0,
+                out,
+            );
+            // HDR output: the crystal shines; its tier's window leaves the dark base alone.
+            for v in &mut out[start..] {
+                v.layer |= u32::from(sunrise_client::mesher::BRIGHT) << 16;
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            super::native_render_pair_tests::witness_body(id, start, out.len());
+        }
         if let Some(target) = crystal.beam {
             // The beam from the target's centre up to the bobbing crystal.
             let from = glam::DVec3::new(
@@ -274,16 +318,17 @@ impl crate::game::ClientGame<'_> {
         if lp.common.lv.bodies.crystals.is_empty() {
             return None;
         }
-        let model = self.client.crystal_model.as_ref()?;
-        let r = self
+        let model = self.client.crystal_model.as_ref();
+        let uv = self
             .client
             .gui
             .atlas
             .sprites
-            .get("entity/end_crystal/end_crystal")?;
+            .get("entity/end_crystal/end_crystal")
+            .map(|r| [r.u0, r.v0, r.u1, r.v1]);
         Some(CrystalDrawFrame {
             model,
-            uv: [r.u0, r.v0, r.u1, r.v1],
+            uv,
             partial: self.common.clock.fraction() as f32,
         })
     }

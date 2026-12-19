@@ -1,7 +1,7 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, end crystals and your own general entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -49,6 +49,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `end_crystal` | An end crystal's own frame (`EndCrystalRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,22 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### An end crystal's frame
+
+An end crystal's state has `end_crystal: Some(EndCrystalRenderState)` when registered for
+`minecraft:end_crystal`. `age` is the crystal's own time plus the partial tick; `yaw` and `pitch`
+are 0. The pose stack starts at the crystal's interpolated position, not turned.
+
+| `EndCrystalRenderState` | Meaning |
+| --- | --- |
+| `show_bottom` | `showBottom`: the bedrock base under the crystal shows. |
+| `beam_target` | The beam's target block (`beamTarget`), when the crystal has one. |
+
+The renderer replaces the crystal only. The beam to `beam_target` stays vanilla and draws whether
+or not a renderer replaces the crystal. HDR bright marking is vanilla-only and does not brighten
+mod vertices. A failed renderer falls back to the vanilla crystal, and the renderer is asked even
+when vanilla's model or sprite is missing.
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -212,9 +229,8 @@ scan over the mods.
 
 ## What draws through registered renderers
 
-In the ordered body pass, general, living, primed TNT and experience orb renderers submit at
-each entity's slot in level join order. The ender dragon and end crystals keep their own renderers
-at their slots.
+In the ordered body pass, general, living, primed TNT, experience orb and end crystal renderers submit at
+each entity's slot in level join order. The ender dragon keeps its own renderer at its slot.
 
 Registered renderers draw these routes:
 
@@ -244,6 +260,10 @@ Registered renderers draw these routes:
   `item_frame`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- end crystals (`minecraft:end_crystal`): the renderer draws instead of the crystal, and reads
+  `end_crystal`. `age` is the crystal's own time plus the partial tick. Yaw and pitch are 0. The
+  beam stays vanilla and draws whether or not a renderer replaces the crystal. Without a renderer,
+  the crystal is unchanged.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through

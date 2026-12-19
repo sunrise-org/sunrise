@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// An end crystal's own frame ([`EndCrystalRenderState`]); none for any other entity.
+    pub end_crystal: Option<EndCrystalRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,22 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What an end crystal's frame adds to [`EntityRenderState`]: whether the bedrock base shows
+/// and where its beam goes. Replacement only for the crystal itself: the renderer redraws the
+/// crystal (vanilla scales it 2, drops it 0.5, bobs and spins it with `age`, which is the
+/// crystal's own time plus the partial tick); the beam to `beam_target` stays vanilla and is
+/// drawn whether or not a renderer replaces the crystal. The base `yaw` and `pitch` are 0.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndCrystalRenderState {
+    /// `showBottom`: the bedrock base under the crystal shows.
+    pub show_bottom: bool,
+    /// The beam's target block (`beamTarget`), when the crystal has one. The beam itself is
+    /// vanilla finishing, not part of the replacement.
+    pub beam_target: Option<[i32; 3]>,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +451,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            end_crystal: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),

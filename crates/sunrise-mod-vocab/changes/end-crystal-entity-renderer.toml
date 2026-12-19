@@ -1,0 +1,3 @@
+ids = ["type:EntityRenderState"]
+why = "End crystals read the registered entity renderer table (#1296): a renderer for minecraft:end_crystal draws in place of the crystal, and EntityRenderState gains end_crystal, show_bottom and beam_target. The beam stays vanilla. Some for an end crystal, none for every other family. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; end_crystal is None unless the entity is an end crystal."
