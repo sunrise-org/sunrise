@@ -1,0 +1,3 @@
+ids = ["type:RocketRenderState", "type:EntityRenderState.rocket"]
+why = "A renderer registered for `minecraft:firework_rocket` now draws firework rockets in place of the vanilla ground-item draw, following the painting and item frame routes in the entity renderer table. `EntityRenderState.rocket` carries the stack the rocket was launched from and whether it was shot at an angle; attached rockets are never asked, and the spark trail and explosion particles stay with the game."
+migrate = "Nothing to change; register a renderer for `minecraft:firework_rocket` to replace the draw, redrawing `rocket.stack` with `draw.item(stack, ItemDisplayContext::Ground, ..)` under your own pose."
