@@ -8,8 +8,9 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
-//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), falling blocks
+//! (`minecraft:falling_block`), and item frames (`minecraft:item_frame`,
+//! `minecraft:glow_item_frame`), and a mod's general entity types (by
 //! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
 //! of its own; until then a registration for one of its types is kept and the type keeps its
 //! drawing.
@@ -76,6 +77,9 @@ static ANY_EXPERIENCE_ORB: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for a painting: a frame checks only this when none
 /// was registered, so the vanilla painting route stays off the table lock.
 static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for a falling block: a frame checks only this when
+/// none was registered, so the vanilla falling route stays off the table lock.
+static ANY_FALLING_BLOCK: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
@@ -98,6 +102,9 @@ const ITEM_FRAME: &str = "minecraft:item_frame";
 
 /// A glow item frame's entity type.
 const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
+
+/// A falling block's entity type.
+const FALLING_BLOCK: &str = "minecraft:falling_block";
 
 /// Keeps the mods' registrations, once per process (false when they already were).
 pub(in crate::game) fn register(
@@ -131,6 +138,8 @@ pub struct EntityRendererTable {
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
     glow_item_frame: Option<RegisteredEntityRenderer>,
+    /// A falling block (`minecraft:falling_block`).
+    falling_block: Option<RegisteredEntityRenderer>,
     /// By the general type's slot in the frozen catalog (`GeneralTypeCatalog::slot`).
     general: Vec<Option<RegisteredEntityRenderer>>,
 }
@@ -156,6 +165,7 @@ impl EntityRendererTable {
             painting: None,
             item_frame: None,
             glow_item_frame: None,
+            falling_block: None,
             general: vec![None; general.len()],
         };
         let mut unknown = Vec::new();
@@ -173,6 +183,8 @@ impl EntityRendererTable {
                 table.experience_orb = Some(renderer.clone());
             } else if id == PAINTING {
                 table.painting = Some(renderer.clone());
+            } else if id == FALLING_BLOCK {
+                table.falling_block = Some(renderer.clone());
             } else if id == ITEM_FRAME {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
@@ -209,6 +221,11 @@ impl EntityRendererTable {
     /// The renderer of a painting, when a mod registered one for `minecraft:painting`.
     pub(in crate::game) fn painting(&self) -> Option<&RegisteredEntityRenderer> {
         self.painting.as_ref()
+    }
+
+    /// The renderer of a falling block, when a mod registered one for `minecraft:falling_block`.
+    pub(in crate::game) fn falling_block(&self) -> Option<&RegisteredEntityRenderer> {
+        self.falling_block.as_ref()
     }
 
     /// The renderer of the general type in catalog slot `slot`, when a mod registered one.
@@ -296,6 +313,20 @@ pub(in crate::game) fn painting_renderer() -> Option<RegisteredEntityRenderer> {
         .cloned()
 }
 
+/// The renderer the last resource load resolved for a falling block, when a mod registered one:
+/// with none registered, one flag check, with no lock.
+pub(in crate::game) fn falling_block_renderer() -> Option<RegisteredEntityRenderer> {
+    if !ANY_FALLING_BLOCK.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .falling_block()
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// The renderer the last resource load resolved for an item frame or glow item frame, when a mod
 /// registered one for that type: with none registered for either, one flag check, with no lock.
 pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntityRenderer> {
@@ -348,6 +379,7 @@ impl crate::game::ClientGame<'_> {
         let any_tnt = table.tnt.is_some();
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
+        let any_falling_block = table.falling_block.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
@@ -355,6 +387,7 @@ impl crate::game::ClientGame<'_> {
         ANY_TNT.store(any_tnt, Ordering::Relaxed);
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
+        ANY_FALLING_BLOCK.store(any_falling_block, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
@@ -623,6 +656,7 @@ mod tests {
                     orb_value: None,
                     painting: None,
                     item_frame: None,
+                    falling_block: None,
                     attachments: None,
                     equipment: None,
                 }

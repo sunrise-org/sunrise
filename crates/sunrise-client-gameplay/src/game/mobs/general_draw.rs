@@ -40,6 +40,7 @@ fn render_state(
         orb_value: None,
         painting: None,
         item_frame: None,
+        falling_block: None,
         attachments: Some(look.attachments.clone()),
         equipment: None,
     }

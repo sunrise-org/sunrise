@@ -349,29 +349,106 @@ impl crate::game::ClientGame<'_> {
             ) {
                 continue;
             }
-            let Some((_, tint)) = self.falling_block_face_sprite(f.state) else {
-                continue;
-            };
-            let (age, rotation) = (f.age, f.rotation);
-            self.run_stock_render_state_modifiers(lp, "minecraft:falling_block", id, || {
+            // The renderer replaces the baked model and its tint/offset finishing (the model offset
+            // baked into o and the face tint multiplied over vanilla vertices stay vanilla-only); on
+            // failure the vanilla route below draws unchanged.
+            let resolved = super::client_side::native_entity_renderers::falling_block_renderer();
+            let mut modifiers_ran = false;
+            if resolved.is_some()
+                || super::client_side::native_render_state_modifiers::has_render_state_modifiers(
+                    "minecraft:falling_block",
+                )
+            {
                 let partial = alpha as f32;
                 let at = [
                     previous.x + (position.x - previous.x) * alpha,
                     previous.y + (position.y - previous.y) * alpha,
                     previous.z + (position.z - previous.z) * alpha,
                 ];
-                super::client_side::native_render_state_modifiers::basic_entity_render_state(
+                // EntityTypes.FALLING_BLOCK: sized(0.98F, 0.98F), default eyeHeight 0.85 * 0.98.
+                let mut entity = mod_api::__private::built::EntityRenderState {
                     id,
                     partial,
-                    age as f32 + partial,
-                    rotation[0],
-                    rotation[1],
-                    at,
-                    [0.98, 0.98],
-                    0.98 * 0.85,
-                    camera,
-                )
-            });
+                    age: f.age as f32 + partial,
+                    yaw: f.rotation[0],
+                    pitch: f.rotation[1],
+                    position: at,
+                    size: [0.98, 0.98],
+                    eye_height: 0.98 * 0.85,
+                    distance_to_camera_sq: (glam::DVec3::from_array(at) - camera).length_squared(),
+                    living: None,
+                    tnt_fuse: None,
+                    orb_value: None,
+                    painting: None,
+                    item_frame: None,
+                    falling_block: Some(mod_api::__private::built::FallingBlockRenderState {
+                        block: sunrise_gameplay_common::game::api_values::block_state::current()
+                            .ok()
+                            .and_then(|index| index.to_api(f.state).ok()),
+                        start_pos: [f.start_pos.x, f.start_pos.y, f.start_pos.z],
+                    }),
+                    attachments: None,
+                    equipment: None,
+                }
+                .into();
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:falling_block",
+                    None,
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                modifiers_ran = true;
+                if let Some(resolved) = resolved {
+                    let start = out.len();
+                    self.mark_motion(
+                        start,
+                        sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
+                    );
+                    let light = lp.common.lv.world.light(x, y + 1, z);
+                    let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        &resolved,
+                        &entity,
+                        "minecraft:falling_block",
+                        glam::DVec3::from_array(at) - camera,
+                        Some(glam::DVec3::from_array(at)),
+                        camera,
+                        None,
+                        [x, y, z],
+                        packed,
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            let Some((_, tint)) = self.falling_block_face_sprite(f.state) else {
+                continue;
+            };
+            let (age, rotation) = (f.age, f.rotation);
+            if !modifiers_ran {
+                self.run_stock_render_state_modifiers(lp, "minecraft:falling_block", id, || {
+                    let partial = alpha as f32;
+                    let at = [
+                        previous.x + (position.x - previous.x) * alpha,
+                        previous.y + (position.y - previous.y) * alpha,
+                        previous.z + (position.z - previous.z) * alpha,
+                    ];
+                    super::client_side::native_render_state_modifiers::basic_entity_render_state(
+                        id,
+                        partial,
+                        age as f32 + partial,
+                        rotation[0],
+                        rotation[1],
+                        at,
+                        [0.98, 0.98],
+                        0.98 * 0.85,
+                        camera,
+                    )
+                });
+            }
             let Some(f) = lp.common.lv.bodies.falling.get(key) else {
                 continue;
             };

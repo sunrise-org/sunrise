@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A falling block's own frame ([`FallingBlockRenderState`]); none for any other entity.
+    pub falling_block: Option<FallingBlockRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,22 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a falling block's frame adds to [`EntityRenderState`]: the block state it carries
+/// (`FallingBlockEntity.blockState`) and the cell it started falling from
+/// (`FallingBlockEntity` DATA_START_POS, which selects weighted block models). `block` is
+/// none only when the carried state has no mod-facing mapping. The route asks a renderer
+/// only after vanilla's own visibility checks pass, so a block vanilla would hide (inside
+/// the block it is becoming) is never asked about.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FallingBlockRenderState {
+    /// The carried block state; none when it has no mod-facing mapping.
+    pub block: Option<crate::BlockState>,
+    /// `DATA_START_POS`: the cell the fall started from.
+    pub start_pos: [i32; 3],
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +451,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            falling_block: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),
