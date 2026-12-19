@@ -890,14 +890,16 @@ fn build_with_gameplay<G: GameplayStateSource>(
                 flags |= bit;
             }
         }
-        let fluid_kind = FluidKind::ALL
+        let exported_kind = FluidKind::ALL
             .get(int(2) as usize)
             .copied()
             .ok_or_else(|| fail("invalid exported fluid"))?;
+        let amount = int(3) as u8;
+        let falling = row.get(4).and_then(Value::as_bool).unwrap_or(false);
         let fluid = FluidState::new(
-            fluid_kind,
-            int(3) as u8,
-            row.get(4).and_then(Value::as_bool).unwrap_or(false),
+            exported_fluid_kind(exported_kind, amount, falling),
+            amount,
+            falling,
         );
         let fluid = registry
             .state(BlockStateId(id as u32))
@@ -1248,6 +1250,17 @@ fn instrument_index(name: &str) -> u8 {
         .iter()
         .position(|n| n.eq_ignore_ascii_case(name))
         .map_or(0, |i| i as u8)
+}
+
+/// 26.4 collapsed `flowing_water`/`water` and `flowing_lava`/`lava` in
+/// `BuiltInRegistries.FLUID`; preserve source vs flowing from `(amount, falling)`
+/// (`FlowingFluid`: only non-falling level-8 states are sources).
+fn exported_fluid_kind(exported_kind: FluidKind, amount: u8, falling: bool) -> FluidKind {
+    match exported_kind {
+        FluidKind::Water if amount != 8 || falling => FluidKind::FlowingWater,
+        FluidKind::Lava if amount != 8 || falling => FluidKind::FlowingLava,
+        other => other,
+    }
 }
 
 /// Resolve gameplay fluid tags with the shared namespace, path and convention rules.
@@ -1613,11 +1626,11 @@ mod fluid_tag_tests {
         for (path, json) in [
             (
                 "minecraft/tags/fluid/water.json",
-                r#"{"values":["minecraft:water","minecraft:flowing_water"]}"#,
+                r#"{"values":["minecraft:water"]}"#,
             ),
             (
                 "minecraft/tags/fluid/lava.json",
-                r#"{"values":["minecraft:lava","minecraft:flowing_lava"]}"#,
+                r#"{"values":["minecraft:lava"]}"#,
             ),
             (
                 "c/tags/fluid/water.json",
@@ -1629,7 +1642,7 @@ mod fluid_tag_tests {
             ),
             (
                 "testmod/tags/fluid/wet.json",
-                r#"{"values":["minecraft:flowing_lava"]}"#,
+                r#"{"values":["minecraft:lava"]}"#,
             ),
             (
                 "minecraft/tags/fluid/supports_lily_pad.json",
@@ -1650,12 +1663,44 @@ mod fluid_tag_tests {
         }
 
         let tags = load_fluid_tags(root).unwrap();
-        assert_eq!(tags.water, 4 | 2);
-        assert_eq!(tags.lava, 16 | 8);
-        assert_eq!(tags.supports_frogspawn, 2 | 4 | 16);
-        assert_eq!(tags.supports_lily_pad, 8);
-        assert_eq!(tags.bubble_column_can_occupy, 4);
+        assert_eq!(tags.water, 2);
+        assert_eq!(tags.lava, 4);
+        assert_eq!(tags.supports_frogspawn, 2 | 4);
+        assert_eq!(tags.supports_lily_pad, 4);
+        assert_eq!(tags.bubble_column_can_occupy, 2);
         assert_eq!(tags.supports_sugar_cane_adjacently, 0);
+    }
+
+    #[test]
+    fn exported_fluid_kind_distinguishes_source_from_flowing() {
+        assert_eq!(
+            exported_fluid_kind(FluidKind::Water, 8, false),
+            FluidKind::Water
+        );
+        assert_eq!(
+            exported_fluid_kind(FluidKind::Water, 7, false),
+            FluidKind::FlowingWater
+        );
+        assert_eq!(
+            exported_fluid_kind(FluidKind::Water, 8, true),
+            FluidKind::FlowingWater
+        );
+        assert_eq!(
+            exported_fluid_kind(FluidKind::Lava, 8, false),
+            FluidKind::Lava
+        );
+        assert_eq!(
+            exported_fluid_kind(FluidKind::Lava, 6, false),
+            FluidKind::FlowingLava
+        );
+        assert_eq!(
+            exported_fluid_kind(FluidKind::Lava, 8, true),
+            FluidKind::FlowingLava
+        );
+        assert_eq!(
+            exported_fluid_kind(FluidKind::Empty, 0, false),
+            FluidKind::Empty
+        );
     }
 
     /// Decoded `Behaviours` honours an explicit `declared_redstone_conductor` override before shulker-box and error checks.
@@ -1780,28 +1825,18 @@ mod fluid_tag_tests {
             "states": behaviour_states,
             "fluids": [
                 "minecraft:empty",
-                "minecraft:flowing_water",
                 "minecraft:water",
-                "minecraft:flowing_lava",
                 "minecraft:lava",
             ],
             "fluid_state_definitions": {
                 "minecraft:empty": {"properties": {}, "default": {"id": "minecraft:empty"}},
-                "minecraft:flowing_water": {
-                    "properties": {"falling": ["false", "true"], "level": ["1","2","3","4","5","6","7","8"]},
-                    "default": {"id": "minecraft:flowing_water", "properties": {"falling": "false", "level": "8"}}
-                },
                 "minecraft:water": {
-                    "properties": {"falling": ["false", "true"]},
-                    "default": {"id": "minecraft:water", "properties": {"falling": "false"}}
-                },
-                "minecraft:flowing_lava": {
-                    "properties": {"falling": ["false", "true"], "level": ["1","2","3","4","5","6","7","8"]},
-                    "default": {"id": "minecraft:flowing_lava", "properties": {"falling": "false", "level": "8"}}
+                    "properties": {"source": ["true", "false"], "level": ["1","2","3","4","5","6","7","8"]},
+                    "default": {"id": "minecraft:water", "properties": {"source": "true", "level": "8"}}
                 },
                 "minecraft:lava": {
-                    "properties": {"falling": ["false", "true"]},
-                    "default": {"id": "minecraft:lava", "properties": {"falling": "false"}}
+                    "properties": {"source": ["true", "false"], "level": ["1","2","3","4","5","6","7","8"]},
+                    "default": {"id": "minecraft:lava", "properties": {"source": "true", "level": "8"}}
                 }
             },
             "items": {},
