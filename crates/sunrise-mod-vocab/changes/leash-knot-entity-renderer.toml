@@ -1,0 +1,3 @@
+ids = ["type:EntityRenderState"]
+why = "Leash knots read the registered entity renderer table (#1296): a renderer for minecraft:leash_knot draws in place of the vanilla knot model, and EntityRenderState gains leash_knot, the fence block position the knot hangs on. Some for a leash knot, none for every other family. A knot drawn only because a rope hangs from its fence, with no knot body present, is still asked with id 0 and age the partial tick alone. The ropes stay vanilla. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; leash_knot is None unless the entity is a leash knot."

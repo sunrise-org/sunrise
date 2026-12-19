@@ -1,7 +1,7 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, leash knots and your own general entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -49,6 +49,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `leash_knot` | A leash knot's own frame (`LeashKnotRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,15 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A leash knot's frame
+
+A leash knot's state has `leash_knot: Some(LeashKnotRenderState)`, with `fence` as the fence block
+position `[i32; 3]` the knot hangs on. The pose stack starts at the fence centre 0.375 up, the
+box of size 0.375 by 0.5, with yaw and pitch 0. `age` is the unsaved `Entity.tickCount` plus the
+partial tick, except for a holder-only knot (drawn because a rope hangs from the fence, with no
+knot body present), which has `id` 0 and `age` the partial tick alone. The ropes are not part of
+the draw and stay vanilla under a replacement.
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -244,6 +254,10 @@ Registered renderers draw these routes:
   `item_frame`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- leash knots (`minecraft:leash_knot`): the renderer draws instead of the knot model, and reads
+  `leash_knot`. `age` is the unsaved `Entity.tickCount` plus the partial tick, except a holder-only
+  knot, which has `id` 0 and `age` the partial tick alone. The ropes stay vanilla. A failed
+  renderer falls back to the model for that draw.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through

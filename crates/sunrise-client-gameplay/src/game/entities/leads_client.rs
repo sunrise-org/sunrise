@@ -56,7 +56,7 @@ struct Rope {
 
 impl ClientGame<'_> {
     /// `LeashFeatureRenderer` for every lead and `LeashKnotRenderer` for the knots.
-    pub(in crate::game::client_side) fn leash_geometry(
+    pub(in crate::game) fn leash_geometry(
         &self,
         lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
@@ -81,14 +81,6 @@ impl ClientGame<'_> {
                 a.z + (b.z - a.z) * alpha,
             )
         };
-        let mut knots: Vec<[i32; 3]> = lp
-            .common
-            .lv
-            .bodies
-            .knots
-            .iter()
-            .map(|(_, k)| k.fence)
-            .collect();
         // EntityRenderer.extractRenderState: a leashed mob or boat (an
         // `AbstractBoat` is `Leashable` too) with where it hangs.
         let body_of = |previous: f32, current: f32| {
@@ -107,6 +99,21 @@ impl ClientGame<'_> {
                 replicas.live_pose(key)?,
             ))
         };
+        // Knots are keyed by fence position. A body gives its wire id and tick count; a knot a
+        // rope holder names with no body present is still drawn, with neither.
+        let mut knots: Vec<([i32; 3], Option<(u32, u32)>)> = lp
+            .common
+            .lv
+            .bodies
+            .knots
+            .iter()
+            .map(|(key, k)| {
+                let known = replicas
+                    .wire_of_key(key)
+                    .map(|id| (id.get(), view.base(key).map_or(0, |base| base.tick_count)));
+                (k.fence, known)
+            })
+            .collect();
         for (key, m) in lp.common.lv.bodies.mobs.iter() {
             if let Some(holder) = m.extra.leash {
                 let Some((wire, base, pose)) = live(key) else {
@@ -116,9 +123,9 @@ impl ClientGame<'_> {
                 // render), but the fence knot it hangs from is an entity of its own.
                 if self.render_canceled(wire.get()) || self.hides_as_camera(lp, wire.get()) {
                     if let Holder::Knot(p) = holder
-                        && !knots.contains(&p)
+                        && !knots.iter().any(|(fence, _)| *fence == p)
                     {
-                        knots.push(p);
+                        knots.push((p, None));
                     }
                     continue;
                 }
@@ -139,9 +146,9 @@ impl ClientGame<'_> {
                 };
                 if self.hides_as_camera(lp, wire.get()) {
                     if let Holder::Knot(p) = holder
-                        && !knots.contains(&p)
+                        && !knots.iter().any(|(fence, _)| *fence == p)
                     {
-                        knots.push(p);
+                        knots.push((p, None));
                     }
                     continue;
                 }
@@ -191,8 +198,8 @@ impl ClientGame<'_> {
                 let start = here + offset;
                 let end = match holder {
                     Holder::Knot(p) => {
-                        if !knots.contains(&p) {
-                            knots.push(p);
+                        if !knots.iter().any(|(fence, _)| *fence == p) {
+                            knots.push((p, None));
                         }
                         glam::DVec3::new(
                             f64::from(p[0]) + 0.5,
@@ -296,14 +303,13 @@ impl ClientGame<'_> {
                 }
             }
         }
-        // The knots: a 6 by 8 by 6 pixel block on the fence post.
-        let Some(model) = self.client.entity_models.leash_knot.as_ref() else {
-            return;
-        };
-        let Some(r) = atlas.sprites.get("entity/lead_knot/lead_knot").copied() else {
-            return;
-        };
-        for p in knots {
+        // The knots: a 6 by 8 by 6 pixel block on the fence post. A renderer registered for
+        // `minecraft:leash_knot` draws in place of the knot model; the ropes above stay vanilla
+        // either way.
+        let resolved = super::native_entity_renderers::leash_knot_renderer();
+        let model = self.client.entity_models.leash_knot.as_ref();
+        let sprite = atlas.sprites.get("entity/lead_knot/lead_knot").copied();
+        for (p, known) in knots {
             if lp.common.lv.bodies.knots.iter().any(|(key, k)| {
                 k.fence == p
                     && replicas
@@ -313,12 +319,73 @@ impl ClientGame<'_> {
                 continue;
             }
             let state = leash::knot_state(p);
-            let at =
-                glam::DVec3::new(state.position.x, state.position.y, state.position.z) - camera;
+            let pos = glam::DVec3::new(state.position.x, state.position.y, state.position.z);
+            let light = pack_light(lp.common.lv.world.light(p[0], p[1], p[2]));
+            if resolved.is_some()
+                || super::native_render_state_modifiers::has_render_state_modifiers(
+                    "minecraft:leash_knot",
+                )
+            {
+                // A holder-only knot has no body: id 0, and age is the partial tick alone.
+                let (id, age) = known.map_or((0, alpha as f32), |(id, ticks)| {
+                    (id, ticks as f32 + alpha as f32)
+                });
+                let mut entity: mod_api::EntityRenderState =
+                    mod_api::__private::built::EntityRenderState {
+                        id,
+                        partial: alpha as f32,
+                        age,
+                        yaw: 0.0,
+                        pitch: 0.0,
+                        position: pos.to_array(),
+                        // LeashFenceKnotEntity: 0.375 wide, 0.5 tall, eye height 0.85 * 0.5.
+                        size: [0.375, 0.5],
+                        eye_height: 0.425,
+                        distance_to_camera_sq: (pos - camera).length_squared(),
+                        living: None,
+                        tnt_fuse: None,
+                        orb_value: None,
+                        painting: None,
+                        item_frame: None,
+                        leash_knot: Some(mod_api::__private::built::LeashKnotRenderState {
+                            fence: p,
+                        }),
+                        attachments: None,
+                        equipment: None,
+                    }
+                    .into();
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:leash_knot",
+                    None,
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                if let Some(resolved) = &resolved
+                    && self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        resolved,
+                        &entity,
+                        "minecraft:leash_knot",
+                        pos - camera,
+                        Some(pos),
+                        camera,
+                        None,
+                        p,
+                        light,
+                        out,
+                    )
+                {
+                    continue;
+                }
+            }
+            let (Some(model), Some(r)) = (model, sprite) else {
+                continue;
+            };
+            let at = pos - camera;
             let base = glam::Mat4::from_translation(at.as_vec3())
                 * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
             let poses = sunrise_sim::mobs::anim::Poses::new(model);
-            let light = pack_light(lp.common.lv.world.light(p[0], p[1], p[2]));
             sunrise_client::mobs::render::draw(
                 model,
                 base,

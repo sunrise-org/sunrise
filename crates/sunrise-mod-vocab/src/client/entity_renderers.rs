@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A leash knot's own frame ([`LeashKnotRenderState`]); none for any other entity.
+    pub leash_knot: Option<LeashKnotRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,20 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a leash knot's frame adds to [`EntityRenderState`]: the fence block it hangs on, which
+/// is the knot's identity, since knots are keyed by fence position. The base position is the
+/// fence centre 0.375 blocks up (`LeashFenceKnotEntity`), size 0.375 by 0.5, yaw and pitch 0.
+/// A knot drawn only because a rope hangs from its fence, with no knot body present, is still
+/// asked: its base id is 0 and its age is the partial tick alone. The ropes themselves are not
+/// part of this draw and stay vanilla under a replacement knot.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeashKnotRenderState {
+    /// The fence block position the knot sits on.
+    pub fence: [i32; 3],
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +449,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            leash_knot: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),
