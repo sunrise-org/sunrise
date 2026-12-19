@@ -1,7 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, text displays and your own general
+entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -49,6 +50,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `text_display` | A text display's own frame (`TextDisplayRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +171,28 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A text display's frame
+
+A text display's state has `text_display: Some(TextDisplayRenderState)`. The renderer is asked
+after vanilla visibility and culling, even when the text is empty, and replaces the glyph and
+background draw; the blob shadow and name tag stay with their own routes. A see-through
+display's replacement is sorted with the see-through submits; any other replacement draws in
+the translucent entity pass. On failure vanilla draws unchanged. The pose stack starts at the
+display's interpolated position, not turned: apply `transformation` and the `billboard`
+constraint in your own pose for vanilla's placement.
+
+| `TextDisplayRenderState` | Meaning |
+| --- | --- |
+| `text` | The component tree the display shows, unresolved (translation keys stay keys). |
+| `transformation` | The evaluated display transformation, interpolated to the partial tick. |
+| `billboard` | The billboard constraint (`fixed`, `vertical`, `horizontal`, `center`). |
+| `brightness` | The brightness override as `[block, sky]`; none when lit from the world. |
+| `view_range`, `width`, `height` | The view range multiplier and culling size vanilla culled by. |
+| `shadow_radius`, `shadow_strength` | The evaluated blob shadow values. |
+| `glow_color` | The glow colour override as RGB; none for no override. |
+| `line_width`, `background`, `opacity` | Wrap width, evaluated ARGB background, evaluated opacity byte. |
+| `text_shadow`, `see_through`, `default_background`, `alignment` | The text style flags and alignment. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -245,7 +269,13 @@ Registered renderers draw these routes:
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
 
-Registrations for other known entity families, including boats, displays, vanilla projectiles, the
+- text displays (`minecraft:text_display`): the renderer draws instead of the glyphs and
+  background, and reads `text_display`. It is asked after vanilla visibility and culling, even
+  for empty text; a see-through replacement sorts with the see-through submits. Without a
+  renderer, that geometry is unchanged.
+
+Registrations for other known entity families, including boats, block and item displays, vanilla
+projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
 routes of their own), are retained without changing their drawing.
 

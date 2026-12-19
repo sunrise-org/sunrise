@@ -589,6 +589,9 @@ pub(in crate::game) use client_side::native_net;
 #[cfg(test)]
 #[path = "game/modding/native_painting_renderers_tests.rs"]
 mod native_painting_renderers_tests;
+#[cfg(test)]
+#[path = "game/modding/native_text_display_renderers_tests.rs"]
+mod native_text_display_renderers_tests;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::native_panel;

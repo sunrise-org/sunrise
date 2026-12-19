@@ -1,0 +1,3 @@
+ids = ["type:EntityRenderState"]
+why = "Text displays read the registered entity renderer table (#1296): a renderer for minecraft:text_display draws in place of the glyphs and background, and EntityRenderState gains text_display, the evaluated transformation and text payload for the frame. Some for a text display, none for every other family. The blob shadow and name tag stay with their own routes, and a see-through replacement sorts with the see-through submits. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; text_display is None unless the entity is a text display."

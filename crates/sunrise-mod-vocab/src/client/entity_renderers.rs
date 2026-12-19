@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A text display's own frame ([`TextDisplayRenderState`]); none for any other entity.
+    pub text_display: Option<TextDisplayRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,59 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a text display's frame adds to [`EntityRenderState`]: the evaluated display
+/// transformation and the text payload, as `DisplayRenderer.TextDisplayRenderer` extracts
+/// them for the frame. The transformation, shadow radius and strength, text opacity and
+/// background are interpolated to the frame's partial tick; the rest are the committed
+/// synced values. Replacement only: a renderer redraws under its own pose, applying
+/// `transformation` and the `billboard` constraint itself if it wants vanilla's placement;
+/// the base `yaw` and `pitch` are the entity rotation vanilla starts from. The route asks
+/// after vanilla visibility and culling, even when the text is empty. A see-through
+/// display's replacement is sorted with the see-through submits; any other replacement
+/// draws in the translucent entity pass. The blob shadow and name tag stay with their own
+/// routes.
+// no wire: lives in the native entity render state; the text is a native component tree.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextDisplayRenderState {
+    /// The text component tree the display shows (`TextDisplay.DATA_TEXT_ID`), unresolved:
+    /// translation keys stay keys.
+    pub text: crate::Text,
+    /// The evaluated `Display` transformation, interpolated to the partial tick.
+    pub transformation: crate::Transformation,
+    /// `Display.DATA_BILLBOARD_RENDER_CONSTRAINTS_ID`.
+    pub billboard: crate::Billboard,
+    /// The brightness override as `[block, sky]` light levels 0 to 15; none when vanilla
+    /// lights the display from the world.
+    pub brightness: Option<[u8; 2]>,
+    /// `Display.DATA_VIEW_RANGE_ID`: the view range multiplier vanilla culls by.
+    pub view_range: f32,
+    /// The evaluated shadow radius in blocks; 0 casts no blob shadow.
+    pub shadow_radius: f32,
+    /// The evaluated shadow strength.
+    pub shadow_strength: f32,
+    /// `Display.DATA_WIDTH_ID`: the culling width in blocks.
+    pub width: f32,
+    /// `Display.DATA_HEIGHT_ID`: the culling height in blocks.
+    pub height: f32,
+    /// The glow colour override as an RGB value; none for no override.
+    pub glow_color: Option<i32>,
+    /// `TextDisplay.DATA_LINE_WIDTH_ID`: the wrap width in pixels.
+    pub line_width: i32,
+    /// The evaluated background colour as ARGB.
+    pub background: i32,
+    /// The evaluated text opacity as a signed byte; -1 is fully opaque.
+    pub opacity: i8,
+    /// The text shadow flag.
+    pub text_shadow: bool,
+    /// The see-through flag: vanilla draws the text through blocks.
+    pub see_through: bool,
+    /// The default-background flag.
+    pub default_background: bool,
+    /// The text alignment.
+    pub alignment: crate::TextAlignment,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +488,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            text_display: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),
