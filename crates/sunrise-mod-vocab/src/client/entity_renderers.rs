@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// An evoker fangs' own frame ([`FangsRenderState`]); none for any other entity.
+    pub fangs: Option<FangsRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,20 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What an evoker fangs' frame adds to [`EntityRenderState`]: the bite progress the vanilla
+/// jaw poses read, pre-computed by the route as `EvokerFangs.getAnimationProgress` answers it
+/// (1 at the snap, falling to 0 as the fangs sink), and whether the attack has started. The
+/// route only asks a renderer for started fangs whose bite is not 0.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FangsRenderState {
+    /// `EvokerFangs.getAnimationProgress(partial)`: 1 at the snap, 0 fully sunk.
+    pub bite: f32,
+    /// The attack has started (`EvokerFangs` client event 4); always true when asked.
+    pub started: bool,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +449,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            fangs: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),

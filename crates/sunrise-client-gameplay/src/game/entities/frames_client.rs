@@ -190,6 +190,7 @@ impl ClientGame<'_> {
                             has_item: f.item.is_some(),
                             has_map: map.is_some(),
                         }),
+                        fangs: None,
                         attachments: None,
                         equipment: None,
                     }
