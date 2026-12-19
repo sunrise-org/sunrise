@@ -8,7 +8,8 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), arrows and spectral
+//! arrows (`minecraft:arrow`, `minecraft:spectral_arrow`), and item frames
 //! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
 //! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
 //! of its own; until then a registration for one of its types is kept and the type keeps its
@@ -76,6 +77,10 @@ static ANY_EXPERIENCE_ORB: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for a painting: a frame checks only this when none
 /// was registered, so the vanilla painting route stays off the table lock.
 static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for a vanilla projectile this route asks: a
+/// frame checks only this when none was registered, so the vanilla projectile route stays
+/// off the table lock.
+static ANY_PROJECTILE: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
@@ -98,6 +103,10 @@ const ITEM_FRAME: &str = "minecraft:item_frame";
 
 /// A glow item frame's entity type.
 const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
+
+/// The vanilla projectile types this route asks, by slot; later projectile splits extend
+/// the array.
+const PROJECTILE_TYPES: [&str; 2] = ["minecraft:arrow", "minecraft:spectral_arrow"];
 
 /// Keeps the mods' registrations, once per process (false when they already were).
 pub(in crate::game) fn register(
@@ -131,6 +140,8 @@ pub struct EntityRendererTable {
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
     glow_item_frame: Option<RegisteredEntityRenderer>,
+    /// By [`PROJECTILE_TYPES`] slot.
+    projectiles: Vec<Option<RegisteredEntityRenderer>>,
     /// By the general type's slot in the frozen catalog (`GeneralTypeCatalog::slot`).
     general: Vec<Option<RegisteredEntityRenderer>>,
 }
@@ -156,6 +167,7 @@ impl EntityRendererTable {
             painting: None,
             item_frame: None,
             glow_item_frame: None,
+            projectiles: vec![None; PROJECTILE_TYPES.len()],
             general: vec![None; general.len()],
         };
         let mut unknown = Vec::new();
@@ -177,6 +189,8 @@ impl EntityRendererTable {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
                 table.glow_item_frame = Some(renderer.clone());
+            } else if let Some(slot) = PROJECTILE_TYPES.iter().position(|t| *t == id) {
+                table.projectiles[slot] = Some(renderer.clone());
             } else if let Some(slot) = general.slot(id) {
                 table.general[slot] = Some(renderer.clone());
             } else if !known(id) {
@@ -222,6 +236,15 @@ impl EntityRendererTable {
             .filter(|&slot| self.general(slot).is_none())
             .map(|slot| catalog.key(slot))
             .collect()
+    }
+
+    /// The renderer of the vanilla projectile `entity_type`, when a mod registered one for it.
+    pub(in crate::game) fn projectile(
+        &self,
+        entity_type: &str,
+    ) -> Option<&RegisteredEntityRenderer> {
+        let slot = PROJECTILE_TYPES.iter().position(|t| *t == entity_type)?;
+        self.projectiles.get(slot)?.as_ref()
     }
 
     /// The renderer of an item frame or glow item frame, when a mod registered one for that type.
@@ -310,6 +333,21 @@ pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntit
         .cloned()
 }
 
+/// The renderer the last resource load resolved for the vanilla projectile `entity_type`,
+/// when a mod registered one: with none registered for any of them, one flag check, with
+/// no lock.
+pub(in crate::game) fn projectile_renderer(entity_type: &str) -> Option<RegisteredEntityRenderer> {
+    if !ANY_PROJECTILE.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .projectile(entity_type)
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// A frame's immutable renderer table. Capture it once, releasing the lock before calling mods.
 pub(in crate::game) fn general_renderers() -> Option<Arc<EntityRendererTable>> {
     if !ANY_GENERAL.load(Ordering::Relaxed) {
@@ -349,6 +387,7 @@ impl crate::game::ClientGame<'_> {
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
+        let any_projectile = table.projectiles.iter().any(Option::is_some);
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
         ANY_LIVING.store(any_living, Ordering::Relaxed);
@@ -356,6 +395,7 @@ impl crate::game::ClientGame<'_> {
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
+        ANY_PROJECTILE.store(any_projectile, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
         self.resolve_render_state_modifiers(&rows);
@@ -623,6 +663,7 @@ mod tests {
                     orb_value: None,
                     painting: None,
                     item_frame: None,
+                    projectile: None,
                     attachments: None,
                     equipment: None,
                 }
@@ -647,5 +688,56 @@ mod tests {
                 }
             })
         });
+    }
+
+    #[test]
+    fn a_registered_arrow_and_spectral_arrow_resolve_to_their_slots() {
+        struct Noop;
+        impl EntityRenderer for Noop {
+            fn submit(
+                &self,
+                _: &EntityRenderState,
+                _: &mut dyn BlockEntityDrawContext,
+            ) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let catalog = GeneralTypeCatalog::freeze(&[]).unwrap();
+        let registered = BTreeMap::from([
+            (
+                "minecraft:arrow".to_owned(),
+                RegisteredEntityRenderer::new(Arc::new(Noop), None),
+            ),
+            (
+                "minecraft:spectral_arrow".to_owned(),
+                RegisteredEntityRenderer::new(Arc::new(Noop), None),
+            ),
+        ]);
+        let known = |id: &str| {
+            [
+                "minecraft:arrow",
+                "minecraft:spectral_arrow",
+                "minecraft:small_fireball",
+                "minecraft:snowball",
+            ]
+            .contains(&id)
+        };
+        let (table, unknown) =
+            EntityRendererTable::resolve(&registered, &[], &Default::default(), &catalog, known);
+        assert!(table.projectile("minecraft:arrow").is_some());
+        assert!(table.projectile("minecraft:spectral_arrow").is_some());
+        assert!(table.projectile("minecraft:small_fireball").is_none());
+        assert_eq!(unknown, Vec::<String>::new());
+
+        let (table, unknown) = EntityRendererTable::resolve(
+            &Default::default(),
+            &[],
+            &Default::default(),
+            &catalog,
+            known,
+        );
+        assert!(table.projectile("minecraft:arrow").is_none());
+        assert!(table.projectile("minecraft:spectral_arrow").is_none());
+        assert_eq!(unknown, Vec::<String>::new());
     }
 }

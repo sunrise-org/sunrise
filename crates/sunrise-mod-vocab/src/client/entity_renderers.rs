@@ -48,6 +48,9 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A vanilla projectile's own frame ([`ProjectileRenderState`]); some for an arrow or
+    /// spectral arrow, none for any other entity.
+    pub projectile: Option<ProjectileRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +206,36 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a vanilla projectile's frame adds to [`EntityRenderState`]. One shape for the
+/// projectile family, filled per kind: this route asks arrows and spectral arrows, whose
+/// `item` is the pickup stack (`AbstractArrow.pickupItemStack`), `effect_color` the tipped
+/// colour (`Arrow.ID_EFFECT_COLOR`, -1 for none, and -1 for a spectral arrow), `critical`
+/// the critical flag, `in_ground` and `shake` the stuck state (`AbstractArrow.inGround`,
+/// `shakeTime`), and `dangerous` always false (it is the wither skull's flag, kept in the
+/// shared shape). Replacement only: a renderer redraws under its own pose, turned by the
+/// base `yaw` and `pitch` as vanilla turns the model (yaw about Y by `yaw - 90` degrees,
+/// then pitch about Z by `pitch` degrees, plus the shake roll); fire flames and critical
+/// or spectral trail particles stay with the route. A picked-up arrow flying to its
+/// collector is a pickup particle and is never asked.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectileRenderState {
+    /// The stack the projectile carries or gives back; for an arrow its pickup stack,
+    /// none when empty or unconvertible (the renderer is still asked).
+    pub item: Option<crate::ItemStack>,
+    /// Tipped-arrow effect colour as synced, -1 for none.
+    pub effect_color: i32,
+    /// The critical flag.
+    pub critical: bool,
+    /// Stuck in a block.
+    pub in_ground: bool,
+    /// Ticks of shake left after sticking.
+    pub shake: i32,
+    /// A dangerous (blue) wither skull; always false for arrows.
+    pub dangerous: bool,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +466,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            projectile: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),
