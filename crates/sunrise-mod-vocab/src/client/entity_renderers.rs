@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A thrown trident's own frame ([`TridentRenderState`]); none for any other entity.
+    pub trident: Option<TridentRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,26 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a thrown trident's frame adds to [`EntityRenderState`]: the stack it was thrown
+/// from and its stuck state. Replacement only: a renderer redraws under its own pose,
+/// turned by the base `yaw` and `pitch` as vanilla turns the model (yaw about Y by
+/// `yaw - 90` degrees, then pitch about Z by `pitch + 90` degrees); the emissive overlay
+/// is part of the model draw and is replaced with it, while fire flames stay with the
+/// route. The base `age` is `AbstractArrow.life` plus the partial tick. A picked-up
+/// trident flying to its collector is a pickup particle and is never asked.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct TridentRenderState {
+    /// The stack it was thrown from, enchantments included; none when empty or
+    /// unconvertible (the renderer is still asked).
+    pub stack: Option<crate::ItemStack>,
+    /// `AbstractArrow.inGround`: stuck in a block.
+    pub in_ground: bool,
+    /// `AbstractArrow.shakeTime`: ticks of shake left after sticking, 7 down to 0.
+    pub shake: i32,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +455,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            trident: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),

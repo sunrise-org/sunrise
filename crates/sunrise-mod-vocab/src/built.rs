@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub trident: Option<TridentRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            trident,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            trident: trident.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -603,6 +606,27 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             rotation,
             has_item,
             has_map,
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: native game-to-hook staging record; the stack is a native ItemStack.
+pub struct TridentRenderState {
+    pub stack: Option<crate::ItemStack>,
+    pub in_ground: bool,
+    pub shake: i32,
+}
+impl From<TridentRenderState> for super::TridentRenderState {
+    fn from(v: TridentRenderState) -> Self {
+        let TridentRenderState {
+            stack,
+            in_ground,
+            shake,
+        } = v;
+        Self {
+            stack,
+            in_ground,
+            shake,
         }
     }
 }
