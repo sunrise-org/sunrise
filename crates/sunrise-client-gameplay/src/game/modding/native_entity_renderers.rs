@@ -9,7 +9,9 @@
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
 //! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
-//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
+//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), boats, chest boats and rafts (the 22
+//! `minecraft:<wood>_boat`, `minecraft:<wood>_chest_boat`, `minecraft:bamboo_raft` and
+//! `minecraft:bamboo_chest_raft` types), and a mod's general entity types (by
 //! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
 //! of its own; until then a registration for one of its types is kept and the type keeps its
 //! drawing.
@@ -79,6 +81,9 @@ static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for any boat, chest boat or raft: a frame checks
+/// only this when none was registered, so the vanilla boat route stays off the table lock.
+static ANY_BOAT: AtomicBool = AtomicBool::new(false);
 
 /// Whether the last load resolved a renderer for any general entity type: a frame checks only this
 /// when none was registered, so the general route stays off the table lock.
@@ -98,6 +103,51 @@ const ITEM_FRAME: &str = "minecraft:item_frame";
 
 /// A glow item frame's entity type.
 const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
+
+/// The boat, chest boat and raft entity types, by wood then chest: slot `wood * 2 + chest`.
+const BOAT_TYPES: [&str; 22] = [
+    "minecraft:acacia_boat",
+    "minecraft:acacia_chest_boat",
+    "minecraft:bamboo_raft",
+    "minecraft:bamboo_chest_raft",
+    "minecraft:birch_boat",
+    "minecraft:birch_chest_boat",
+    "minecraft:cherry_boat",
+    "minecraft:cherry_chest_boat",
+    "minecraft:dark_oak_boat",
+    "minecraft:dark_oak_chest_boat",
+    "minecraft:jungle_boat",
+    "minecraft:jungle_chest_boat",
+    "minecraft:mangrove_boat",
+    "minecraft:mangrove_chest_boat",
+    "minecraft:oak_boat",
+    "minecraft:oak_chest_boat",
+    "minecraft:pale_oak_boat",
+    "minecraft:pale_oak_chest_boat",
+    "minecraft:poplar_boat",
+    "minecraft:poplar_chest_boat",
+    "minecraft:spruce_boat",
+    "minecraft:spruce_chest_boat",
+];
+
+/// The slot of `wood`'s boat (or chest boat, or raft) in [`BOAT_TYPES`], none for no such wood.
+fn boat_slot(wood: &str, chest: bool) -> Option<usize> {
+    let wood = match wood {
+        "acacia" => 0,
+        "bamboo" => 1,
+        "birch" => 2,
+        "cherry" => 3,
+        "dark_oak" => 4,
+        "jungle" => 5,
+        "mangrove" => 6,
+        "oak" => 7,
+        "pale_oak" => 8,
+        "poplar" => 9,
+        "spruce" => 10,
+        _ => return None,
+    };
+    Some(wood * 2 + usize::from(chest))
+}
 
 /// Keeps the mods' registrations, once per process (false when they already were).
 pub(in crate::game) fn register(
@@ -131,6 +181,8 @@ pub struct EntityRendererTable {
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
     glow_item_frame: Option<RegisteredEntityRenderer>,
+    /// By [`BOAT_TYPES`] slot (wood, then chest).
+    boats: Vec<Option<RegisteredEntityRenderer>>,
     /// By the general type's slot in the frozen catalog (`GeneralTypeCatalog::slot`).
     general: Vec<Option<RegisteredEntityRenderer>>,
 }
@@ -156,6 +208,7 @@ impl EntityRendererTable {
             painting: None,
             item_frame: None,
             glow_item_frame: None,
+            boats: vec![None; BOAT_TYPES.len()],
             general: vec![None; general.len()],
         };
         let mut unknown = Vec::new();
@@ -177,6 +230,8 @@ impl EntityRendererTable {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
                 table.glow_item_frame = Some(renderer.clone());
+            } else if let Some(slot) = BOAT_TYPES.iter().position(|t| *t == id) {
+                table.boats[slot] = Some(renderer.clone());
             } else if let Some(slot) = general.slot(id) {
                 table.general[slot] = Some(renderer.clone());
             } else if !known(id) {
@@ -231,6 +286,15 @@ impl EntityRendererTable {
         } else {
             self.item_frame.as_ref()
         }
+    }
+
+    /// The renderer of `wood`'s boat, chest boat or raft, when a mod registered one for it.
+    pub(in crate::game) fn boat(
+        &self,
+        wood: &str,
+        chest: bool,
+    ) -> Option<&RegisteredEntityRenderer> {
+        self.boats.get(boat_slot(wood, chest)?)?.as_ref()
     }
 }
 
@@ -310,6 +374,20 @@ pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntit
         .cloned()
 }
 
+/// The renderer the last resource load resolved for `wood`'s boat, chest boat or raft, when a
+/// mod registered one: with none registered for any of them, one flag check, with no lock.
+pub(in crate::game) fn boat_renderer(wood: &str, chest: bool) -> Option<RegisteredEntityRenderer> {
+    if !ANY_BOAT.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .boat(wood, chest)
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// A frame's immutable renderer table. Capture it once, releasing the lock before calling mods.
 pub(in crate::game) fn general_renderers() -> Option<Arc<EntityRendererTable>> {
     if !ANY_GENERAL.load(Ordering::Relaxed) {
@@ -349,6 +427,7 @@ impl crate::game::ClientGame<'_> {
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
+        let any_boat = table.boats.iter().any(Option::is_some);
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
         ANY_LIVING.store(any_living, Ordering::Relaxed);
@@ -356,6 +435,7 @@ impl crate::game::ClientGame<'_> {
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
+        ANY_BOAT.store(any_boat, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
         self.resolve_render_state_modifiers(&rows);
@@ -623,6 +703,7 @@ mod tests {
                     orb_value: None,
                     painting: None,
                     item_frame: None,
+                    boat: None,
                     attachments: None,
                     equipment: None,
                 }

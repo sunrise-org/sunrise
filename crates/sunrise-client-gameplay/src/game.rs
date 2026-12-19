@@ -538,6 +538,9 @@ pub(in crate::game) use client_side::native_dynamic_textures;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub use client_side::native_entity_layers;
+#[cfg(test)]
+#[path = "game/modding/native_boat_renderers_tests.rs"]
+mod native_boat_renderers_tests;
 #[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub use client_side::native_entity_renderers;

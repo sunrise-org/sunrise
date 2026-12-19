@@ -141,11 +141,6 @@ pub(in crate::game) fn register(registration: ModifierRegistration) {
     let _ = REGISTERED.set(registration);
 }
 
-/// Fast-path check: true when at least one render-state modifier is resolved for any entity type.
-pub(in crate::game) fn any_render_state_modifiers() -> bool {
-    ANY.load(Ordering::Relaxed)
-}
-
 /// Whether any enabled render-state modifier is registered for the non-player entity type `entity_type`.
 /// Checks one `AtomicBool` when no modifiers are registered.
 pub(in crate::game) fn has_render_state_modifiers(entity_type: &str) -> bool {
@@ -180,6 +175,7 @@ pub(in crate::game) fn basic_entity_render_state(
         orb_value: None,
         painting: None,
         item_frame: None,
+        boat: None,
         attachments: None,
         equipment: None,
     }
@@ -492,6 +488,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            boat: None,
             attachments: None,
             equipment: None,
         }

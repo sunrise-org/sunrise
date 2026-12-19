@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub boat: Option<BoatRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            boat,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            boat: boat.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -603,6 +606,36 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             rotation,
             has_item,
             has_map,
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct BoatRenderState {
+    pub hurt: f32,
+    pub damage: f32,
+    pub hurt_dir: i32,
+    pub bubble_angle: f32,
+    pub rowing_time: [f32; 2],
+    pub under_water: bool,
+}
+impl From<BoatRenderState> for super::BoatRenderState {
+    fn from(v: BoatRenderState) -> Self {
+        let BoatRenderState {
+            hurt,
+            damage,
+            hurt_dir,
+            bubble_angle,
+            rowing_time,
+            under_water,
+        } = v;
+        Self {
+            hurt,
+            damage,
+            hurt_dir,
+            bubble_angle,
+            rowing_time,
+            under_water,
         }
     }
 }
