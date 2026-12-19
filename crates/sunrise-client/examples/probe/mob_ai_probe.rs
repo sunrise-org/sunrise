@@ -1411,6 +1411,13 @@ pub fn main() -> sunrise_client::Result<()> {
                             ItemStack::new(&format!("minecraft:{id}"), count.parse().unwrap());
                         sunrise_client::mobs::transport_items::set_held(&mut m, Some(stack));
                     }
+                    x if x.starts_with("feet=") => {
+                        let item = &x[5..].split_once('*').unwrap().0;
+                        m.extra.set_slot_id(
+                            sunrise_items::equipment::FEET,
+                            Some(format!("minecraft:{item}").into()),
+                        );
+                    }
                     // Set once the brain exists (below).
                     x if x.starts_with("cooldown=") => {}
                     "dead" => synced.set_health(0.0),

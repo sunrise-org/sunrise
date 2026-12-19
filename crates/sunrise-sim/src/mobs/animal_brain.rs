@@ -214,6 +214,12 @@ pub struct Memories {
     pub unreachable_transport_block_positions: Slot<Vec<[i32; 3]>>,
     /// `DOORS_TO_CLOSE`: the doors it opened or passed through.
     pub doors_to_close: Slot<Vec<[i32; 3]>>,
+    /// `IS_IN_WATER`: set by the frog's water sensor.
+    pub is_in_water: Slot<()>,
+    /// `LONG_JUMP_MID_JUMP`: set while a frog is in its long jump.
+    pub long_jump_mid_jump: Slot<()>,
+    /// `UNREACHABLE_TONGUE_TARGETS`: targets the frog cannot path to.
+    pub unreachable_tongue_targets: Slot<Vec<Who>>,
 }
 impl Memories {
     fn tick(&mut self) {
@@ -248,6 +254,9 @@ impl Memories {
         self.visited_block_positions.tick();
         self.unreachable_transport_block_positions.tick();
         self.doors_to_close.tick();
+        self.is_in_water.tick();
+        self.long_jump_mid_jump.tick();
+        self.unreachable_tongue_targets.tick();
     }
 }
 
@@ -261,6 +270,10 @@ pub enum Act {
     Sniff,
     Dig,
     Panic,
+    Swim,
+    LaySpawn,
+    LongJump,
+    Tongue,
 }
 impl Act {
     pub fn name(self) -> &'static str {
@@ -272,6 +285,10 @@ impl Act {
             Act::Sniff => "sniff",
             Act::Dig => "dig",
             Act::Panic => "panic",
+            Act::Swim => "swim",
+            Act::LaySpawn => "lay_spawn",
+            Act::LongJump => "long_jump",
+            Act::Tongue => "tongue",
         }
     }
 }
@@ -287,6 +304,8 @@ pub enum Kind {
     CopperGolem,
     /// `TadpoleAi`.
     Tadpole,
+    /// `FrogAi`.
+    Frog,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,6 +317,8 @@ enum Sensor {
     Players,
     Tempting,
     AdultAnyType,
+    FrogAttackables,
+    IsInWater,
 }
 impl Kind {
     /// `BRAIN_PROVIDER`'s sensors, in order (all scan every 20 ticks).
@@ -331,6 +352,13 @@ impl Kind {
                 Sensor::Players,
                 Sensor::HurtBy,
                 Sensor::Tempting,
+            ],
+            Kind::Frog => &[
+                Sensor::Living,
+                Sensor::HurtBy,
+                Sensor::FrogAttackables,
+                Sensor::Tempting,
+                Sensor::IsInWater,
             ],
         }
     }
@@ -382,6 +410,7 @@ fn kind_for_species(species: Species) -> Option<Kind> {
         Species::HappyGhast => Some(Kind::Ghastling),
         Species::CopperGolem => Some(Kind::CopperGolem),
         Species::Tadpole => Some(Kind::Tadpole),
+        Species::Frog => Some(Kind::Frog),
         _ => None,
     }
 }
@@ -415,6 +444,7 @@ pub fn init(m: &mut Mob, shuffle_seed: i64) {
         Kind::Ghastling => ghastling_package(shuffle_seed),
         Kind::CopperGolem => copper_golem_package(shuffle_seed),
         Kind::Tadpole => tadpole_package(shuffle_seed),
+        Kind::Frog => frog_package(shuffle_seed),
     };
     if let Some(c) = cooldown {
         b.mem.transport_items_cooldown_ticks.set(c);
@@ -528,7 +558,7 @@ pub struct Bx<'a, 'w, 'l> {
 
 impl Bx<'_, '_, '_> {
     /// `Behavior.tryStart`'s duration draw; a read-only level refuses and the behaviour does not start.
-    fn begin(&mut self, t: &mut Timed) -> bool {
+    pub(super) fn begin(&mut self, t: &mut Timed) -> bool {
         let Ok(random) = self.level.random() else {
             return false;
         };
@@ -651,6 +681,46 @@ fn tick_running(
 /// `SnifferAi.updateActivity` / `HappyGhastAi.updateActivity`:
 /// `setActiveActivityToFirstValid`.
 fn update_activity(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
+    if brain_mut(m).kind == Kind::Frog {
+        let pregnant = frog_is_pregnant(m);
+        let cooldown = frog_jump_cooldown(m).is_some();
+        let b = brain_mut(m);
+        let mm = &b.mem;
+        let water = mm.is_in_water.present();
+        let mid_jump = mm.long_jump_mid_jump.present();
+        let order: &[Act] = &[
+            Act::Tongue,
+            Act::LaySpawn,
+            Act::LongJump,
+            Act::Swim,
+            Act::Idle,
+        ];
+        let old = b.activity;
+        for &a in order {
+            let ok = match a {
+                Act::Tongue => mm.attack_target.present(),
+                Act::LaySpawn => pregnant && !mid_jump,
+                Act::LongJump => {
+                    !mm.tempting_player.present()
+                        && !mm.breed_target.present()
+                        && !cooldown
+                        && !water
+                }
+                Act::Swim => !mid_jump && water,
+                Act::Idle => !mid_jump && !water,
+                _ => false,
+            };
+            if ok {
+                b.activity = a;
+                break;
+            }
+        }
+        if old == Act::Tongue && b.activity != Act::Tongue {
+            b.mem.attack_target.clear();
+            m.extra.frog.target = None;
+        }
+        return;
+    }
     if brain_mut(m).kind == Kind::Axolotl {
         let target = mem(m).attack_target.value();
         let clearing = brain_mut(m).activity == Act::Fight
@@ -674,7 +744,7 @@ fn update_activity(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>,
         Kind::Ghastling => &[Act::Panic, Act::Idle],
         // `TadpoleAi.updateActivity`: `setActiveActivityToFirstValid(IDLE)`.
         Kind::CopperGolem | Kind::Tadpole => &[Act::Idle],
-        Kind::Axolotl => unreachable!(),
+        Kind::Axolotl | Kind::Frog => unreachable!(),
     };
     for &a in order {
         let ok = match a {
@@ -691,7 +761,12 @@ fn update_activity(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>,
             Act::Idle => b.kind != Kind::Sniffer || !mm.sniffer_digging.present(),
             Act::Panic => mm.is_panicking.present(),
             Act::Core => true,
-            Act::Fight | Act::PlayDead => false,
+            Act::Fight
+            | Act::PlayDead
+            | Act::Swim
+            | Act::LaySpawn
+            | Act::LongJump
+            | Act::Tongue => false,
         };
         if ok {
             b.activity = a;
@@ -700,6 +775,12 @@ fn update_activity(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>,
     }
 }
 
+fn frog_is_pregnant(m: &Mob) -> bool {
+    super::frog::is_pregnant(m)
+}
+fn frog_jump_cooldown(m: &Mob) -> Option<i64> {
+    super::frog::jump_cooldown(m)
+}
 /// `PathfinderMob.isPanicking` for a mob with this brain.
 pub fn is_panicking(m: &Mob) -> bool {
     mem_ref(m).is_some_and(|mm| mm.is_panicking.present())
@@ -751,6 +832,8 @@ fn tick_sensors(
             Sensor::Players => sense_players(m, base, synced, w),
             Sensor::Tempting => sense_tempting(m, base, w),
             Sensor::AdultAnyType => sense_adult(m, base, w),
+            Sensor::FrogAttackables => sense_frog_attackables(m, base, w),
+            Sensor::IsInWater => sense_is_in_water(m, base),
         }
     }
 }
@@ -807,7 +890,7 @@ fn visible_test(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool 
     r
 }
 /// `NearestVisibleLivingEntities.findClosest`.
-fn find_closest(
+pub(super) fn find_closest(
     m: &mut Mob,
     base: &EntityBase,
     w: &MobWorld,
@@ -818,7 +901,7 @@ fn find_closest(
         .find(|&who| filter(m, who) && visible_test(m, base, w, who))
 }
 /// `NearestVisibleLivingEntities.contains(entity)`.
-fn visible_contains(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
+pub(super) fn visible_contains(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
     let listed = mem_ref(m)
         .and_then(|mm| mm.visible_mobs.get())
         .is_some_and(|v| v.list.contains(&who));
@@ -1104,6 +1187,8 @@ enum B {
     },
     /// `TransportItemsBetweenContainers`.
     Transport(Box<super::transport_items::Transport>),
+    /// A frog brain behaviour (`frog_brain::FrogBehavior`).
+    Frog(super::frog_brain::FrogBehavior),
 }
 
 impl B {
@@ -1136,6 +1221,7 @@ impl B {
             | B::FollowAdult { running, .. } => *running,
             B::Mod(e) => e.running(),
             B::Gate(g) => g.running,
+            B::Frog(f) => f.running(),
         }
     }
     /// Stopped without its stop effects (the memories they would touch are
@@ -1170,6 +1256,7 @@ impl B {
                 }
             }
             B::Mod(e) => e.reset(),
+            B::Frog(f) => f.reset(),
             _ => self.set_one_shot(false),
         }
     }
@@ -1201,6 +1288,9 @@ impl B {
 
     /// `BehaviorControl.tryStart`.
     fn try_start(&mut self, m: &mut Mob, cx: &mut Bx) -> bool {
+        if let B::Frog(f) = self {
+            return f.try_start(m, cx);
+        }
         if self.one_shot() {
             let ok = self.trigger(m, cx);
             if ok {
@@ -1490,6 +1580,7 @@ impl B {
             | B::InteractWithDoor { .. }
             | B::Stroll { .. }
             | B::FollowAdult { .. } => unreachable!("one-shots trigger"),
+            B::Frog(_) => unreachable!("frog behaviours dispatch above"),
         }
     }
 
@@ -1671,6 +1762,10 @@ impl B {
 
     /// `BehaviorControl.tickOrStop`.
     fn tick_or_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
+        if let B::Frog(f) = self {
+            f.tick_or_stop(m, cx);
+            return;
+        }
         if self.one_shot() {
             self.set_one_shot(false);
             return;
@@ -1809,6 +1904,9 @@ impl B {
                         m.extra.in_love = 0;
                         super::finalize::set_age(m, cx.base, cx.synced, 6000, Some(cx.w));
                     }
+                    if m.species() == Species::Frog {
+                        super::frog::set_pregnant(m, true);
+                    }
                     cx.events.push(MobEvent::Breed {
                         parent: cx.base.id.get(),
                         partner: id,
@@ -1935,11 +2033,16 @@ impl B {
             | B::InteractWithDoor { .. }
             | B::Stroll { .. }
             | B::FollowAdult { .. } => {}
+            B::Frog(_) => unreachable!("frog behaviours dispatch above"),
         }
     }
 
     /// `BehaviorControl.doStop`.
     fn do_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
+        if let B::Frog(f) = self {
+            f.do_stop(m, cx);
+            return;
+        }
         if self.one_shot() {
             self.set_one_shot(false);
             return;
@@ -2064,6 +2167,7 @@ impl B {
             | B::InteractWithDoor { .. }
             | B::Stroll { .. }
             | B::FollowAdult { .. } => {}
+            B::Frog(_) => unreachable!("frog behaviours dispatch above"),
         }
     }
 }
@@ -2096,7 +2200,7 @@ fn tracker_visible(m: &mut Mob, base: &EntityBase, w: &MobWorld, t: Tracker) -> 
     }
 }
 /// `MoveToTargetSink.reachedTarget`.
-fn reached(base: &EntityBase, w: &MobWorld, walk: &WalkTarget) -> bool {
+pub(super) fn reached(base: &EntityBase, w: &MobWorld, walk: &WalkTarget) -> bool {
     walk.target
         .block(w)
         .is_some_and(|p| manhattan(p, block_of(base.position())) <= walk.close)
@@ -2185,7 +2289,7 @@ fn follow_temptation_close(m: &mut Mob) -> f64 {
             }
         }
         // `new FollowTemptation(speed)`: the default close-enough distance, 2.5.
-        Kind::Axolotl | Kind::Tadpole => 2.5,
+        Kind::Axolotl | Kind::Tadpole | Kind::Frog => 2.5,
         Kind::Ghastling | Kind::CopperGolem => 3.0,
     }
 }
@@ -2625,6 +2729,83 @@ fn sense_axolotl_attackables(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     });
     mem(m).nearest_attackable.set_opt(target);
 }
+/// `FrogAttackablesSensor`: the nearest visible small slime or magma cube within
+/// ten blocks that the tongue has not marked unreachable.
+fn sense_frog_attackables(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+    let unreachable = mem_ref(m)
+        .and_then(|mm| mm.unreachable_tongue_targets.value())
+        .unwrap_or_default();
+    let target = find_closest(m, base, w, |m, who| {
+        let Who::Mob(id) = who else { return false };
+        let Some(s) = w.seen(id) else { return false };
+        super::frog::can_eat(s.species, s.size)
+            && !unreachable.contains(&who)
+            && m.distance_sqr(base, s.position) < 10.0 * 10.0
+    });
+    mem(m).nearest_attackable.set_opt(target);
+}
+/// `IsInWaterSensor.doStop`.
+fn sense_is_in_water(m: &mut Mob, base: &EntityBase) {
+    if base.flags.contains(BaseFlags::IN_WATER) {
+        mem(m).is_in_water.set(());
+    } else {
+        mem(m).is_in_water.clear();
+    }
+}
+/// `RandomStroll.getTargetSwimPos`: extend the first swimmable direction until
+/// the next distance tier would leave the fluid or the mob's restriction.
+pub(super) fn swim_stroll_target(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<Vec3> {
+    let mut fallback: Option<Vec3> = None;
+    for (h, v) in [(1, 1), (3, 3), (5, 5), (6, 5), (7, 7), (10, 7)] {
+        let at = base.position();
+        let point = if let Some(p) = fallback {
+            let delta = Vec3::new(p.x - at.x, p.y - at.y, p.z - at.z);
+            let length = (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z).sqrt();
+            let n = if length < 1.0e-5 {
+                Vec3::ZERO
+            } else {
+                Vec3::new(delta.x / length, delta.y / length, delta.z / length)
+            };
+            Some(Vec3::new(
+                at.x + n.x * f64::from(h),
+                at.y + n.y * f64::from(v),
+                at.z + n.z * f64::from(h),
+            ))
+        } else {
+            let mut p = m.default_random_pos(base, w, h, v);
+            let mut count = 0;
+            while let Some(q) = p {
+                let state = w.world.block(
+                    q[0].floor() as i32,
+                    q[1].floor() as i32,
+                    q[2].floor() as i32,
+                );
+                if w.data
+                    .pathfindable(state, super::data::PathComputationType::Water)
+                    || count >= 10
+                {
+                    break;
+                }
+                count += 1;
+                p = m.default_random_pos(base, w, h, v);
+            }
+            p.map(|q| Vec3::new(q[0], q[1], q[2]))
+        };
+        let Some(point) = point else { break };
+        let q = [
+            point.x.floor() as i32,
+            point.y.floor() as i32,
+            point.z.floor() as i32,
+        ];
+        let restricted = m.restricted(base, f64::from(h), q);
+        if w.fluid(q[0], q[1], q[2]) == crate::blocks::Fluid::None || restricted {
+            break;
+        }
+        fallback = Some(point);
+    }
+    fallback
+}
+
 fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i64) -> bool {
     use AxolotlAction::*;
     match action {
@@ -2824,59 +3005,10 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
             if mem(m).walk_target.present() || !cx.base.flags.contains(BaseFlags::IN_WATER) {
                 return false;
             }
-            let mut fallback: Option<Vec3> = None;
-            for (h, v) in [(1, 1), (3, 3), (5, 5), (6, 5), (7, 7), (10, 7)] {
-                let at = cx.base.position();
-                let point = if let Some(p) = fallback {
-                    let delta = Vec3::new(p.x - at.x, p.y - at.y, p.z - at.z);
-                    let length = (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z).sqrt();
-                    let n = if length < 1.0e-5 {
-                        Vec3::ZERO
-                    } else {
-                        Vec3::new(delta.x / length, delta.y / length, delta.z / length)
-                    };
-                    Some(Vec3::new(
-                        at.x + n.x * f64::from(h),
-                        at.y + n.y * f64::from(v),
-                        at.z + n.z * f64::from(h),
-                    ))
-                } else {
-                    let mut p = m.default_random_pos(cx.base, cx.w, h, v);
-                    let mut count = 0;
-                    while let Some(q) = p {
-                        let state = cx.w.world.block(
-                            q[0].floor() as i32,
-                            q[1].floor() as i32,
-                            q[2].floor() as i32,
-                        );
-                        if cx
-                            .w
-                            .data
-                            .pathfindable(state, super::data::PathComputationType::Water)
-                            || count >= 10
-                        {
-                            break;
-                        }
-                        count += 1;
-                        p = m.default_random_pos(cx.base, cx.w, h, v);
-                    }
-                    p.map(|q| Vec3::new(q[0], q[1], q[2]))
-                };
-                let Some(point) = point else { break };
-                let q = [
-                    point.x.floor() as i32,
-                    point.y.floor() as i32,
-                    point.z.floor() as i32,
-                ];
-                let restricted = m.restricted(cx.base, f64::from(h), q);
-                if cx.w.fluid(q[0], q[1], q[2]) == crate::blocks::Fluid::None || restricted {
-                    break;
-                }
-                fallback = Some(point);
-            }
+            let target = swim_stroll_target(m, cx.base, cx.w);
             mem(m)
                 .walk_target
-                .set_opt(fallback.map(|p| WalkTarget::point([p.x, p.y, p.z], 0.5, 0)));
+                .set_opt(target.map(|p| WalkTarget::point([p.x, p.y, p.z], 0.5, 0)));
             true
         }
         WalkFromLook => {
@@ -2975,6 +3107,165 @@ fn tadpole_package(seed: i64) -> Vec<Entry> {
     ]
 }
 
+/// `FrogAi.getActivities`, in `availableBehaviorsByPriority` order.
+fn frog_package(seed: i64) -> Vec<Entry> {
+    use super::frog_brain::FrogBehavior as F;
+    let e = |prio: i32, act, b| Entry { prio, act, b };
+    let stroll = |speed: f32, range: (i32, i32), weight: i32| {
+        (
+            B::Stroll {
+                running: false,
+                fly: false,
+                speed,
+                range,
+            },
+            weight,
+        )
+    };
+    let look_walk = |weight: i32| {
+        (
+            B::WalkToLookTarget {
+                running: false,
+                speed: 1.0,
+                close: 3,
+            },
+            weight,
+        )
+    };
+    let stay_ground = |weight: i32| {
+        (
+            B::AxolotlAction {
+                action: AxolotlAction::StayGround,
+                running: false,
+                until: 0,
+            },
+            weight,
+        )
+    };
+    let look_player = || B::LookAtPlayerSometimes(false, 0);
+    let follow = || B::FollowTemptation {
+        t: Timed::new(60, 60),
+        look_in_the_eyes: false,
+    };
+    let attack = || B::Frog(F::start_attacking());
+    let find = |range: i32, speed: f32| B::Frog(F::try_find_land(range, speed));
+    vec![
+        // Priority 0: core panic, activity look-at-player/love, tongue stop-attacking, and lay-spawn look.
+        e(
+            0,
+            Act::Core,
+            B::AnimalPanic {
+                t: Timed::new(100, 120),
+                fly: false,
+                speed: 2.0,
+            },
+        ),
+        e(0, Act::Idle, look_player()),
+        e(
+            0,
+            Act::Idle,
+            B::MakeLove {
+                t: Timed::new(110, 110),
+                spawn_at: 0,
+            },
+        ),
+        e(0, Act::Tongue, B::Frog(F::stop_attacking())),
+        e(0, Act::LaySpawn, look_player()),
+        e(0, Act::Swim, look_player()),
+        // Priority 1: look sink, follow-temptation, tongue, lay-spawn start-attacking, and long-jump.
+        e(1, Act::Core, B::LookAtTargetSink(Timed::new(45, 90))),
+        e(1, Act::Idle, follow()),
+        e(1, Act::Tongue, B::Frog(F::shoot_tongue())),
+        e(1, Act::LaySpawn, attack()),
+        e(1, Act::Swim, follow()),
+        e(1, Act::LongJump, B::Frog(F::long_jump())),
+        // Priority 2: move sink, idle/swim attacking, and lay-spawn land search.
+        e(2, Act::Core, move_to_target_sink(150, 250)),
+        e(2, Act::Idle, attack()),
+        e(2, Act::LaySpawn, B::Frog(F::try_find_land_near_liquid())),
+        e(2, Act::Swim, attack()),
+        // Priority 3: temptation countdown, idle/swim shore searches, and laying frogspawn.
+        e(3, Act::Core, B::CountDownTemptation(Timed::new(60, 60))),
+        e(3, Act::Idle, find(6, 1.0)),
+        e(3, Act::LaySpawn, B::Frog(F::try_lay_spawn())),
+        e(3, Act::Swim, find(8, 1.5)),
+        // Priority 4: the long-jump countdown and the idle/lay-spawn RunOne.
+        e(4, Act::Core, B::Frog(F::count_down_long_jump())),
+        e(
+            4,
+            Act::Idle,
+            B::Gate(Box::new(
+                Gate::run_one(
+                    seed,
+                    vec![
+                        stroll(1.0_f32, (10, 7), 1),
+                        look_walk(1),
+                        (B::Frog(F::croak()), 3),
+                        stay_ground(2),
+                    ],
+                )
+                .when(|mm| !mm.walk_target.present()),
+            )),
+        ),
+        e(
+            4,
+            Act::LaySpawn,
+            B::Gate(Box::new(Gate::run_one(
+                seed,
+                vec![
+                    stroll(1.0_f32, (10, 7), 2),
+                    look_walk(1),
+                    (B::Frog(F::croak()), 2),
+                    stay_ground(1),
+                ],
+            ))),
+        ),
+        // Priority 5: the swim ordered TRY_ALL fallback gate.
+        e(
+            5,
+            Act::Swim,
+            B::Gate(Box::new(Gate {
+                running: false,
+                shuffle: false,
+                try_all: true,
+                random: LegacyRandom::new(seed),
+                kids: vec![
+                    (B::Frog(F::swim_stroll(0.75)), 1, 0.0),
+                    (
+                        B::Stroll {
+                            running: false,
+                            fly: false,
+                            speed: 1.0,
+                            range: (10, 7),
+                        },
+                        1,
+                        0.0,
+                    ),
+                    (
+                        B::WalkToLookTarget {
+                            running: false,
+                            speed: 1.0,
+                            close: 3,
+                        },
+                        1,
+                        0.0,
+                    ),
+                    (
+                        B::AxolotlAction {
+                            action: AxolotlAction::StayWater,
+                            running: false,
+                            until: 0,
+                        },
+                        5,
+                        0.0,
+                    ),
+                ],
+                when: Some(|mm| !mm.walk_target.present()),
+            })),
+        ),
+    ]
+}
+
 // ---- Mod behaviors ------------------------------------------------------
 
 /// Validate that this brain keeps a slot for `activity`.
@@ -3020,6 +3311,10 @@ pub(super) fn apply_staged(
                     Act::Fight => 14,
                     Act::PlayDead => 15,
                     Act::Panic => 15,
+                    Act::Swim => 9,
+                    Act::LaySpawn => 7,
+                    Act::LongJump => 11,
+                    Act::Tongue => 16,
                 },
             )
         });
@@ -3269,6 +3564,22 @@ pub fn describe(m: &Mob) -> Option<(String, String)> {
         mm.unreachable_transport_block_positions,
         |l: &Vec<[i32; 3]>| format!("n{}", l.len())
     );
+    slot!("is_in_water", mm.is_in_water, |_: &()| "u".to_string());
+    slot!("long_jump_mid_jump", mm.long_jump_mid_jump, |_: &()| "u"
+        .to_string());
+    slot!(
+        "unreachable_tongue_targets",
+        mm.unreachable_tongue_targets,
+        |l: &Vec<Who>| format!("n{}", l.len())
+    );
+    if b.kind == Kind::Frog {
+        if super::frog::is_pregnant(m) {
+            put("is_pregnant", "u".into(), NEVER);
+        }
+        if let Some(t) = super::frog::jump_cooldown(m) {
+            put("long_jump_cooling_down", t.to_string(), NEVER);
+        }
+    }
     if b.kind == Kind::Sniffer && !m.extra.positions.is_empty() {
         put(
             "sniffer_explored_positions",

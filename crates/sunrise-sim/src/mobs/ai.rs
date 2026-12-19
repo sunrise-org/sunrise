@@ -560,6 +560,7 @@ pub fn register_positioned(m: &mut Mob, base: &EntityBase) {
     match m.species() {
         Species::Phantom => super::phantom::init_home(m, base),
         Species::Axolotl => aquatic::init_brain(m, base),
+        Species::Frog => super::animal_brain::init(m, i64::from(base.id.get())),
         _ => {}
     }
 }
@@ -3102,7 +3103,8 @@ fn finish_server_ai_step_from(
         || m.species() == Species::HappyGhast && m.is_baby()
         || m.species() == Species::CopperGolem
         || m.species() == Species::Axolotl
-        || m.species() == Species::Tadpole;
+        || m.species() == Species::Tadpole
+        || m.species() == Species::Frog;
     if stage.is_none() {
         // The bee's navigation waits while it pollinates.
         if !frozen && !super::bee::pollinating(m) {
@@ -3292,7 +3294,6 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
         // SpellcasterIllager.customServerAiStep.
         Species::Evoker | Species::Illusioner if m.extra.counter > 0 => m.extra.counter -= 1,
         Species::Bat => super::bat::server_ai_step(m, cx.base, cx.synced.read(), cx.w, cx.events),
-        Species::Frog => super::frog::server_ai_step(m, cx.base, cx.w),
         // Hoglin, Piglin and PiglinBrute.customServerAiStep: the brain, then updateActivity, then (AbstractPiglin.customServerAiStep for both piglins) the zombification.
         Species::Piglin | Species::Hoglin => {
             if let Ok(random) = cx.level.random() {

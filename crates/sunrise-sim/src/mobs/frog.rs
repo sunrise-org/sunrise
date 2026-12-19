@@ -1,23 +1,13 @@
-//! Frogs (`Frog`, `FrogAi`): the `Croak`, `ShootTongue` and long jump
-//! behaviours as goals, the poses they set and the client's animation states.
-//! AnimState states: jump, croak, tongue, swim idle.
-//!
-//! The brain's idle `RunOne` picks a croak three times as often as a stroll
-//! (weights 3 and 1; it also holds a do-nothing option that only repeats
-//! the pick), so a frog that is not walking croaks in three of four idle
-//! picks: `Croak` takes those, and the frog's stroll then follows at once.
+//! Frogs (`Frog`, `FrogAi`): the poses, long jump and client animation states.
+//! The `FrogAi` activities run as the `Kind::Frog` animal brain; see
+//! `frog_brain.rs` for their behaviours.
 use super::{
     DamageLevel, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
-    goals::{
-        Breed, Cx, Float, Goal, LOOK, LookAtPlayer, MOVE, Panic, RandomLookAround, Stroll, Tempt,
-        goal_clone,
-    },
+    goals::{Cx, Goal, LOOK, MOVE, goal_clone},
     sync,
 };
-use crate::blocks::Fluid;
 use crate::store::base::{BaseFlags, EntityBase};
 use mod_api::SoundSource;
-use std::fmt::Debug;
 use std::ops::ControlFlow;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
@@ -27,14 +17,8 @@ const TONGUE: usize = 2;
 const SWIM_IDLE: usize = 3;
 
 /// `Croak.CROAK_TICKS`.
-const CROAK_TICKS: i32 = 60;
-/// `ShootTongue`'s duration and eating distance.
-const TONGUE_TIME_OUT: i32 = 100;
-const EATING_DISTANCE: f64 = 1.75;
-/// `FrogAttackablesSensor.TARGET_DETECTION_DISTANCE` and the sensor's scan
-/// rate.
-const DETECTION_DISTANCE: f64 = 10.0;
-const SCAN_RATE: i32 = 20;
+pub(super) const CROAK_TICKS: i32 = 60;
+pub(super) const EATING_DISTANCE: f64 = 1.75;
 
 /// `FrogAi.TIME_BETWEEN_LONG_JUMPS` and the brain memory
 /// `LONG_JUMP_COOLDOWN_TICKS` (saved with the others, as `finalize` sets it).
@@ -64,7 +48,7 @@ const MID_JUMP_DURATION: i32 = 100;
 
 /// `ShootTongue.State`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Phase {
+pub(super) enum Phase {
     MoveToTarget,
     CatchAnimation,
     EatAnimation,
@@ -75,31 +59,24 @@ enum Phase {
 /// The frog's brain memories and `DATA_TONGUE_TARGET_ID`.
 #[derive(Clone, Debug, Default)]
 pub struct State {
-    croak: i32,
-    /// The land beside water `LaySpawn` walks to (its `WALK_TARGET`).
-    lay_target: Option<[i32; 3]>,
-    /// Ticks to the attackables sensor's next scan, and `NEAREST_ATTACKABLE`.
-    scan: i32,
-    nearest: Option<u32>,
-    /// `UNREACHABLE_TONGUE_TARGETS`: the mob and the ticks it stays in mind.
-    unreachable: Vec<(u32, i32)>,
     /// `ATTACK_TARGET` while `ShootTongue` runs (the synched tongue target is `MobSpeciesSlots::tongue_target`).
-    target: Option<u32>,
-    phase: Phase,
-    eat_timer: i32,
-    path_counter: i32,
-    time: i32,
+    pub(super) target: Option<u32>,
+    pub(super) phase: Phase,
+    pub(super) eat_timer: i32,
+    pub(super) path_counter: i32,
+    pub(super) time: i32,
     /// `LivingEntity.discardFriction`, set through the long jump.
     pub discard_friction: bool,
 }
 
 /// The frog brain's attack target, while its tongue behavior is active.
 pub fn attack_target(m: &Mob) -> Option<Who> {
-    m.extra.frog.target.map(Who::Mob)
+    super::animal_brain::mem_ref(m)
+        .and_then(|mm| mm.attack_target.value())
+        .or_else(|| m.extra.frog.target.map(Who::Mob))
 }
 
 pub fn register(m: &mut Mob) {
-    let food = m.kind.food.clone();
     // `Frog()`: SmoothSwimmingMoveControl(85, 10, 0.02, 0.1, true). The
     // frog's movement speed is 1.0, so the controller's 0.1 outside-water
     // speed is what keeps a walking frog at vanilla's pace; the plain ground
@@ -117,24 +94,7 @@ pub fn register(m: &mut Mob) {
     m.ai.nav.kind = super::nav::NavKind::Amphibious {
         prefers_shallow: true,
     };
-    let g = &mut m.ai.goals;
-    g.add(0, Float);
-    // `FrogAi.initCoreActivity`: `AnimalPanic(2.0)` — the panic speed
-    // multiplier is 2.0, not the 1.25 its temptation uses.
-    g.add(1, Panic::new(2.0));
-    // `FrogAi.initIdleActivity`: `AnimalMakeLove` first, then `FollowTemptation(1.25)`.
-    g.add(2, Breed::new(1.0));
-    g.add(3, Unless(is_pregnant, Tempt::new(1.25, food, false)));
-    g.add(2, ShootTongue);
-    g.add(2, LaySpawn::default());
-    g.add(3, LongJump::default());
-    g.add(4, Croak);
-    g.add(
-        5,
-        Unless(laying_trip, Stroll::avoiding_water(1.0).interval(1)),
-    );
-    g.add(6, LookAtPlayer::new(6.0));
-    g.add(7, RandomLookAround::default());
+    // `FrogAi` runs as the `Kind::Frog` animal brain; a frog registers no goals.
 }
 
 /// `Entity.setPose` and `Frog.onSyncedDataUpdated(DATA_POSE)`.
@@ -208,89 +168,13 @@ pub fn walk_target(m: &Mob, distance: f32) -> f32 {
     }
 }
 
-fn can_eat(species: Species, size: i32) -> bool {
+pub(super) fn can_eat(species: Species, size: i32) -> bool {
     matches!(species, Species::Slime | Species::MagmaCube) && size == 1
-}
-
-/// `FrogAttackablesSensor` (every 20 ticks) and the memory timers.
-pub fn server_ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
-    count_down_cooldown(m);
-    let f = &mut m.extra.frog;
-    f.unreachable.retain_mut(|(_, ttl)| {
-        *ttl -= 1;
-        *ttl > 0
-    });
-    f.scan -= 1;
-    if f.scan > 0 {
-        return;
-    }
-    f.scan = SCAN_RATE;
-    let unreachable: Vec<u32> = f.unreachable.iter().map(|u| u.0).collect();
-    let eye = Vec3::new(base.position().x, m.eye_y(base), base.position().z);
-    let nearest = w
-        .nearby(base.position(), DETECTION_DISTANCE, |s| {
-            can_eat(s.species, s.size)
-                && !unreachable.contains(&s.id)
-                && w.line_of_sight(eye, Vec3::new(s.position.x, s.eye_y, s.position.z))
-        })
-        .find(|s| {
-            s.position.distance_squared(base.position()) < DETECTION_DISTANCE * DETECTION_DISTANCE
-        })
-        .map(|s| s.id);
-    m.extra.frog.nearest = nearest;
-}
-
-/// `Croak`: the pose sync::CROAKING for 60 ticks (the croak is the frog's ambient
-/// sound).
-#[derive(Clone, Debug)]
-struct Croak;
-impl Goal for Croak {
-    goal_clone!();
-    #[inline]
-    fn flags(&self) -> u8 {
-        MOVE
-    }
-    #[inline]
-    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        // checkExtraStartConditions (standing), no walk target, and not in
-        // a liquid (start does nothing there).
-        m.extra.pose == sync::STANDING
-            && cx.base.flags.contains(BaseFlags::ON_GROUND)
-            && !cx.base.flags.contains(BaseFlags::IN_WATER)
-            && !cx.base.flags.contains(BaseFlags::IN_LAVA)
-            && m.ai.nav.is_done()
-            && m.random.next_int_bound(4).unwrap_or(0) != 0
-    }
-    #[inline]
-    fn can_continue(&mut self, m: &mut Mob, _cx: &mut Cx) -> bool {
-        m.extra.frog.croak < CROAK_TICKS
-    }
-    #[inline]
-    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.extra.frog.croak = 0;
-        set_pose(m, cx.base, sync::CROAKING);
-    }
-    #[inline]
-    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        set_pose(m, cx.base, sync::STANDING);
-    }
-    #[inline]
-    fn tick(&mut self, m: &mut Mob, _cx: &mut Cx) {
-        m.extra.frog.croak += 1;
-    }
-    #[inline]
-    fn every_tick(&self) -> bool {
-        true
-    }
 }
 
 /// `IS_PREGNANT`, set by `Frog.spawnChildFromBreeding` and erased once the
 /// frog has laid its frogspawn.
 const PREGNANT: &str = "is_pregnant";
-/// `LaySpawn`'s walk target is set.
-fn laying_trip(m: &Mob) -> bool {
-    m.extra.frog.lay_target.is_some()
-}
 pub fn is_pregnant(m: &Mob) -> bool {
     m.extra.memories.iter().any(|x| x.0 == PREGNANT)
 }
@@ -305,411 +189,25 @@ pub fn set_pregnant(m: &mut Mob, on: bool) {
     }
 }
 
-/// A goal that waits while `blocked` holds: a pregnant frog is in the lay
-/// spawn activity, which has no `FollowTemptation`, and a frog with a walk
-/// target (`MoveToTargetSink`) does not run the stroll `RunOne`.
-#[derive(Clone)]
-struct Unless<G>(fn(&Mob) -> bool, G);
-impl<G: Debug> Debug for Unless<G> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.1.fmt(f)
-    }
-}
-impl<G: Goal + Clone + 'static> Goal for Unless<G> {
-    goal_clone!();
-    #[inline]
-    fn flags(&self) -> u8 {
-        self.1.flags()
-    }
-    #[inline]
-    fn name(&self) -> &'static str {
-        self.1.name()
-    }
-    #[inline]
-    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        !(self.0)(m) && self.1.can_use(m, cx)
-    }
-    #[inline]
-    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        !(self.0)(m) && self.1.can_continue(m, cx)
-    }
-    #[inline]
-    fn interruptable(&self) -> bool {
-        self.1.interruptable()
-    }
-    #[inline]
-    fn every_tick(&self) -> bool {
-        self.1.every_tick()
-    }
-    #[inline]
-    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.1.start(m, cx)
-    }
-    #[inline]
-    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.1.stop(m, cx)
-    }
-    #[inline]
-    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.1.tick(m, cx)
-    }
-}
-
-/// `FrogAi.initLaySpawnActivity` for a pregnant frog: `TryFindLandNearLiquid(8, 1.0)`
-/// looks for land beside water and walks there, and `TryLaySpawnOnFluidNearLand`
-/// puts frogspawn on the water next to it. Both run every tick (the brain's
-/// walk target is `lay_target` here); the wandering `RunOne` is the goals below it.
-#[derive(Clone, Debug, Default)]
-struct LaySpawn {
-    /// `nextOkStartTime`: the search runs again once it has passed; every tick the
-    /// behaviour is tried before that pushes it 40 ticks on.
-    next_ok: i64,
-}
-impl LaySpawn {
-    fn is_air(w: &MobWorld, p: [i32; 3]) -> bool {
-        w.facts.is_air(w.world.block(p[0], p[1], p[2]))
-    }
-    fn empty(w: &MobWorld, p: [i32; 3]) -> bool {
-        w.collision_bounds(p).is_none()
-    }
-    /// `TryFindLandNearLiquid`'s `findFirst` test.
-    fn land_near_water(w: &MobWorld, p: [i32; 3]) -> bool {
-        if !Self::empty(w, p) || Self::empty(w, [p[0], p[1] - 1, p[2]]) {
-            return false;
-        }
-        HORIZONTAL.iter().any(|d| {
-            let n = [p[0] + d[0], p[1], p[2] + d[1]];
-            Self::is_air(w, n) && w.fluid(n[0], n[1] - 1, n[2]) == Fluid::Water
-        })
-    }
-    fn find(&mut self, m: &mut Mob, cx: &mut Cx) {
-        let at = [
-            cx.base.position().x.floor() as i32,
-            cx.base.position().y.floor() as i32,
-            cx.base.position().z.floor() as i32,
-        ];
-        if cx.w.fluid(at[0], at[1], at[2]) == Fluid::Water {
-            return;
-        }
-        let now = cx.w.game_time;
-        let search = now >= self.next_ok;
-        self.next_ok = now + 40;
-        if !search {
-            return;
-        }
-        let found = manhattan_box(at, 8)
-            .into_iter()
-            .find(|p| (p[0] != at[0] || p[2] != at[2]) && Self::land_near_water(cx.w, *p));
-        if let Some(p) = found {
-            let to = [
-                f64::from(p[0]) + 0.5,
-                f64::from(p[1]),
-                f64::from(p[2]) + 0.5,
-            ];
-            m.look_at([to[0], to[1] + 0.5, to[2]]);
-            // `MoveToTargetSink`: `createPath(target block, 0)`.
-            let path = m.create_path_to(cx.base, cx.synced.read(), cx.w, p, 0);
-            m.nav_move_to_path(cx.base, cx.w, path, 1.0);
-            m.extra.frog.lay_target = Some(p);
-        }
-    }
-    fn lay(m: &mut Mob, cx: &mut Cx) {
-        if cx.base.flags.contains(BaseFlags::IN_WATER)
-            || !cx.base.flags.contains(BaseFlags::ON_GROUND)
-        {
-            return;
-        }
-        let below = [
-            cx.base.position().x.floor() as i32,
-            cx.base.position().y.floor() as i32 - 1,
-            cx.base.position().z.floor() as i32,
-        ];
-        for d in HORIZONTAL {
-            let rel = [below[0] + d[0], below[1], below[2] + d[1]];
-            // `getFaceShape(UP).isEmpty()`: nothing reaches the top of the block.
-            let open_top =
-                cx.w.collision_bounds(rel)
-                    .is_none_or(|b| b.max_position().y < 1.0);
-            let supports = cx.w.fluid(rel[0], rel[1], rel[2]) == Fluid::Water
-                || cx.w.has_tag(
-                    "minecraft:supports_frogspawn",
-                    cx.w.block_name(rel[0], rel[1], rel[2]),
-                );
-            let spawn = [rel[0], rel[1] + 1, rel[2]];
-            if open_top && supports && Self::is_air(cx.w, spawn) {
-                if let Some(state) = cx.w.registry.default_state("minecraft:frogspawn") {
-                    cx.events.push(MobEvent::SetBlock { pos: spawn, state });
-                    cx.events.push(MobEvent::GameEvent {
-                        event: "minecraft:block_place",
-                        at: [
-                            f64::from(spawn[0]) + 0.5,
-                            f64::from(spawn[1]) + 0.5,
-                            f64::from(spawn[2]) + 0.5,
-                        ],
-                        source: cx.base.id.get(),
-                        state,
-                    });
-                }
-                // level.playSound(null, body, FROG_LAY_SPAWN, BLOCKS, 1, 1).
-                cx.events.push(MobEvent::bound_sound(
-                    cx.base,
-                    "entity.frog.lay_spawn",
-                    SoundSource::Blocks,
-                    1.0,
-                    1.0,
-                ));
-                set_pregnant(m, false);
-                return;
-            }
-        }
-    }
-}
-impl LaySpawn {
-    /// The brain's turn: `TryFindLandNearLiquid`, then `TryLaySpawnOnFluidNearLand`.
-    /// They run ahead of the wandering `RunOne`, so the selector runs them where it
-    /// asks first (`can_use` and `can_continue`), before the stroll can start.
-    fn step(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        if !is_pregnant(m) {
-            return false;
-        }
-        // `MoveToTargetSink` erases the walk target once the trip is over.
-        if m.extra.frog.lay_target.is_some() && m.ai.nav.is_done() {
-            m.extra.frog.lay_target = None;
-        }
-        if m.extra.frog.lay_target.is_none() && m.ai.nav.is_done() {
-            self.find(m, cx);
-        }
-        if m.extra.frog.lay_target.is_some() {
-            Self::lay(m, cx);
-        }
-        is_pregnant(m)
-    }
-}
-impl Goal for LaySpawn {
-    goal_clone!();
-    #[inline]
-    fn flags(&self) -> u8 {
-        0
-    }
-    #[inline]
-    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        self.step(m, cx)
-    }
-    #[inline]
-    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        self.step(m, cx)
-    }
-    #[inline]
-    fn stop(&mut self, m: &mut Mob, _cx: &mut Cx) {
-        m.extra.frog.lay_target = None;
-    }
-}
 /// `Direction.Plane.HORIZONTAL` as x and z steps: north, east, south, west.
-const HORIZONTAL: [[i32; 2]; 4] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+pub(super) const HORIZONTAL: [[i32; 2]; 4] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
 /// `BlockPos.withinManhattan`: nearest first, then x, y, and +z before -z.
-fn manhattan_box(o: [i32; 3], range: i32) -> Vec<[i32; 3]> {
-    let mut out = Vec::new();
-    for depth in 0..=range * 3 {
+pub(super) fn manhattan_box(o: [i32; 3], range: i32) -> impl Iterator<Item = [i32; 3]> {
+    (0..=range * 3).flat_map(move |depth| {
         let max_x = range.min(depth);
-        for x in -max_x..=max_x {
+        (-max_x..=max_x).flat_map(move |x| {
             let max_y = range.min(depth - x.abs());
-            for y in -max_y..=max_y {
+            (-max_y..=max_y).flat_map(move |y| {
                 let z = depth - x.abs() - y.abs();
-                if z <= range {
-                    out.push([o[0] + x, o[1] + y, o[2] + z]);
-                    if z != 0 {
-                        out.push([o[0] + x, o[1] + y, o[2] - z]);
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-/// `ShootTongue` with the tongue activity's `StartAttacking` and
-/// `StopAttackingIfTargetInvalid`: walk up to a small slime or magma cube,
-/// shoot the tongue, pull it in and eat it.
-#[derive(Clone, Debug)]
-struct ShootTongue;
-impl Goal for ShootTongue {
-    goal_clone!();
-    #[inline]
-    fn flags(&self) -> u8 {
-        MOVE | LOOK
-    }
-    #[inline]
-    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let Some(id) = m.extra.frog.nearest else {
-            return false;
-        };
-        // The start conditions: no walk target, no panic, not croaking.
-        if m.ai.panicking || m.extra.pose == sync::CROAKING || !m.ai.nav.is_done() {
-            return false;
-        }
-        let Some(t) = cx.w.seen(id).filter(|t| t.alive) else {
-            m.extra.frog.nearest = None;
-            return false;
-        };
-        // `StartAttacking` selects ATTACK_TARGET before `ShootTongue`
-        // checks its path and `Frog.canEat`. A redirected target must pass
-        // those same checks; players and other prey cannot be eaten.
-        // A frog can never accept a player. Hide the mutable player
-        // selection from this proposal so a rejected player redirect cannot
-        // change who the remainder of the mob tick sees.
-        let change = if cx.w.mob_hooks.is_none() {
-            super::TargetChange::Set(Some(Who::Mob(t.id)))
-        } else {
-            let mut target_world = cx.w.clone();
-            target_world.player = cx.w.selected_player().cloned();
-            target_world.player_identity = cx.w.selected_player_identity();
-            target_world.player_selection = None;
-            target_world.change_target(m, cx.base, cx.synced.read(), true, Some(Who::Mob(t.id)))
-        };
-        let super::TargetChange::Set(Some(Who::Mob(id))) = change else {
-            return false;
-        };
-        let Some(t) =
-            cx.w.seen(id)
-                .filter(|t| t.alive && can_eat(t.species, t.size))
-        else {
-            return false;
-        };
-        // canPathfindToTarget: a path that ends at the target.
-        let at = [t.position.x, t.position.y, t.position.z];
-        let ends = m
-            .create_path_to_entity(cx.base, cx.synced.read(), cx.w, at, 0)
-            .is_some_and(|p| f64::from(p.dist_to_target) < EATING_DISTANCE);
-        if !ends {
-            // The target is forgotten and not taken for 100 ticks.
-            let f = &mut m.extra.frog;
-            f.nearest = None;
-            if !f.unreachable.iter().any(|u| u.0 == id) {
-                if f.unreachable.len() == 5 {
-                    f.unreachable.remove(0);
-                }
-                f.unreachable.push((id, 100));
-            }
-            return false;
-        }
-        m.extra.frog.target = Some(id);
-        true
-    }
-    #[inline]
-    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let f = &m.extra.frog;
-        f.phase != Phase::Done
-            && f.time <= TONGUE_TIME_OUT
-            && !m.ai.panicking
-            && f.target
-                .is_some_and(|id| cx.w.seen(id).is_some_and(|t| t.alive))
-    }
-    #[inline]
-    fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        let Some(t) = m.extra.frog.target.and_then(|id| cx.w.seen(id)) else {
-            return;
-        };
-        let at = [t.position.x, t.position.y, t.position.z];
-        let eye = [t.position.x, t.eye_y, t.position.z];
-        m.look_at(eye);
-        let target = m.extra.frog.target;
-        if let Some(s) = cx.synced.species_mut() {
-            s.set_tongue_target(target);
-        }
-        m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, 2.0);
-        let f = &mut m.extra.frog;
-        f.path_counter = 10;
-        f.time = 0;
-        f.phase = Phase::MoveToTarget;
-    }
-    #[inline]
-    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        let f = &mut m.extra.frog;
-        // `ShootTongue.stop` erases brain memory directly, independently
-        // of `StartAttacking` / `StopAttackingIfTargetInvalid` hooks.
-        f.target = None;
-        if let Some(s) = cx.synced.species_mut() {
-            s.set_tongue_target(None);
-        }
-        f.phase = Phase::Done;
-        set_pose(m, cx.base, sync::STANDING);
-    }
-    #[inline]
-    fn every_tick(&self) -> bool {
-        true
-    }
-    #[inline]
-    fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        let Some(id) = m.extra.frog.target else {
-            return;
-        };
-        let Some(t) = cx.w.seen(id) else {
-            return;
-        };
-        let (at, pos) = ([t.position.x, t.position.y, t.position.z], t.position);
-        m.look_at([t.position.x, t.eye_y, t.position.z]);
-        if let Some(s) = cx.synced.species_mut() {
-            s.set_tongue_target(Some(id));
-        }
-        m.extra.frog.time += 1;
-        match m.extra.frog.phase {
-            Phase::MoveToTarget => {
-                if pos.distance_squared(cx.base.position()) < EATING_DISTANCE * EATING_DISTANCE {
-                    // level.playSound(null, body, tongueSound, NEUTRAL, 2, 1).
-                    cx.events.push(MobEvent::bound_sound(
-                        cx.base,
-                        "entity.frog.tongue",
-                        SoundSource::Neutral,
-                        2.0,
-                        1.0,
-                    ));
-                    set_pose(m, cx.base, sync::USING_TONGUE);
-                    // `target.setDeltaMovement(vectorTo(frog).normalize().scale(0.75))`: the
-                    // target's own motion is replaced, and it is drawn in.
-                    let pull = cx.base.position().subtract(pos).normalize().scale(0.75);
-                    cx.events.push(MobEvent::SetVelocity {
-                        target: Who::Mob(id),
-                        velocity: [pull.x, pull.y, pull.z],
-                    });
-                    let f = &mut m.extra.frog;
-                    f.eat_timer = 0;
-                    f.phase = Phase::CatchAnimation;
-                } else if m.extra.frog.path_counter <= 0 {
-                    m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, 2.0);
-                    m.extra.frog.path_counter = 10;
-                } else {
-                    m.extra.frog.path_counter -= 1;
-                }
-            }
-            Phase::CatchAnimation => {
-                let f = &mut m.extra.frog;
-                f.eat_timer += 1;
-                if f.eat_timer > 6 {
-                    f.phase = Phase::EatAnimation;
-                    // eatEntity.
-                    cx.events.push(MobEvent::bound_sound(
-                        cx.base,
-                        "entity.frog.eat",
-                        SoundSource::Neutral,
-                        2.0,
-                        1.0,
-                    ));
-                    super::ai::do_hurt_target(m, Who::Mob(id), cx);
-                    // `if (!target.isAlive()) target.remove(KILLED)`: no death animation.
-                    cx.events.push(MobEvent::RemoveKilled { target: id });
-                }
-            }
-            Phase::EatAnimation => {
-                let f = &mut m.extra.frog;
-                if f.eat_timer >= 10 {
-                    f.phase = Phase::Done;
-                } else {
-                    f.eat_timer += 1;
-                }
-            }
-            Phase::Done => {}
-        }
-    }
+                [
+                    (z <= range).then(|| [o[0] + x, o[1] + y, o[2] + z]),
+                    (z > 0 && z <= range).then(|| [o[0] + x, o[1] + y, o[2] - z]),
+                ]
+                .into_iter()
+                .flatten()
+            })
+        })
+    })
 }
 
 /// `CountDownCooldownTicks.tick` of `LONG_JUMP_COOLDOWN_TICKS`: one less each
@@ -839,6 +337,9 @@ pub(super) struct LongJump {
     in_air: Option<i32>,
 }
 impl LongJump {
+    pub(super) fn mid_jump(&self) -> bool {
+        self.mid_jump
+    }
     /// `WeightedRandom.getRandomItem` with the level's random over the
     /// candidates, removed once drawn.
     fn draw(&mut self, lr: &mut impl RandomSource) -> Option<Candidate> {
@@ -907,6 +408,11 @@ impl LongJump {
                 continue;
             };
             self.look = [centre.x, centre.y, centre.z];
+            if m.extra.animal_brain.is_some() {
+                super::animal_brain::mem(m)
+                    .look_target
+                    .set(super::animal_brain::Tracker::Block(target));
+            }
             let walkable = m
                 .create_path_raw(base, synced, w, &[target], 0, 8.0)
                 .is_some_and(|p| p.reached);
@@ -999,16 +505,8 @@ impl Goal for LongJump {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        // The activity: no cooldown, and for a frog out of water (a frog in
-        // water is in its swim activity; a goat has none, so its check below
-        // sets the cooldown instead). FrogAi.initJumpActivity also wants
-        // TEMPTING_PLAYER and BREED_TARGET absent, and the LAY_SPAWN activity
-        // (IS_PREGNANT) goes before LONG_JUMP. The tempting player and the
-        // breed target are not gated: Tempt and Breed hold MOVE at a better priority.
-        if jump_cooldown(m).is_some()
-            || m.species() == Species::Frog && is_pregnant(m)
-            || m.species() != Species::Goat && cx.base.flags.contains(BaseFlags::IN_WATER)
-        {
+        // LongJumpToRandomPos enters when off cooldown; an active behaviour still samples cooldown in checkExtraStartConditions even in water.
+        if jump_cooldown(m).is_some() {
             return false;
         }
         // GoatAi.initLongJumpActivity's other memories, and the activity
@@ -1101,7 +599,9 @@ impl Goal for LongJump {
             }
             return;
         };
-        m.look_at(self.look);
+        if m.extra.animal_brain.is_none() {
+            m.look_at(self.look);
+        }
         self.prepare += 1;
         if self.prepare < PREPARE_JUMP_DURATION {
             return;
@@ -1259,35 +759,42 @@ mod tests {
                     } = &mut t;
                     register(m);
                     base.flags.insert(BaseFlags::ON_GROUND);
-                    m.extra.frog.nearest = Some(2);
+                    crate::mobs::animal_brain::init(m, 0);
+                    crate::mobs::animal_brain::mem(m)
+                        .nearest_attackable
+                        .set(Who::Mob(2));
                     let mut events = Vec::new();
                     let mut fixture = crate::health::TestLevel::new(0);
-                    let mut cx = Cx {
+                    let mut bx = crate::mobs::animal_brain::Bx {
                         w: &world,
                         base,
                         synced,
                         level: &mut fixture.level(),
                         events: &mut events,
+                        now: world.game_time,
                     };
+                    let mut attack = crate::mobs::frog_brain::FrogBehavior::start_attacking();
                     assert_eq!(
-                        ShootTongue.can_use(m, &mut cx),
+                        attack.try_start(m, &mut bx),
                         expected.is_some(),
                         "{outcome:?}"
                     );
+                    attack.tick_or_stop(m, &mut bx);
                     assert_eq!(attack_target(m), expected.map(Who::Mob));
                     assert_eq!(hook.1.get(), usize::from(with_hook));
                     assert_eq!(selection.selected().unwrap().entity_id, 99);
                     assert!(!selection.has_switched());
                     if expected.is_some() {
-                        ShootTongue.start(m, &mut cx);
+                        let mut tongue = crate::mobs::frog_brain::FrogBehavior::shoot_tongue();
+                        assert!(tongue.try_start(m, &mut bx), "the tongue starts");
                         assert_eq!(
-                            cx.synced.read().species().and_then(|s| s.tongue_target()),
+                            bx.synced.read().species().and_then(|s| s.tongue_target()),
                             Some(expected)
                         );
-                        ShootTongue.stop(m, &mut cx);
+                        tongue.do_stop(m, &mut bx);
                         assert_eq!(attack_target(m), None);
                         assert_eq!(
-                            cx.synced.read().species().and_then(|s| s.tongue_target()),
+                            bx.synced.read().species().and_then(|s| s.tongue_target()),
                             Some(None)
                         );
                         assert_eq!(
@@ -1435,7 +942,7 @@ mod tests {
 
     #[test]
     fn the_land_search_goes_out_by_manhattan_distance() {
-        let all = manhattan_box([0, 0, 0], 8);
+        let all: Vec<_> = manhattan_box([0, 0, 0], 8).collect();
         assert_eq!(all[0], [0, 0, 0]);
         assert_eq!(all.len(), 17 * 17 * 17);
         // x, then y, and +z before -z, at distance 1.
@@ -1469,11 +976,7 @@ mod tests {
     }
 
     /// `FrogAi.initCoreActivity`: `AnimalPanic(2.0)`. A hurt frog starts the
-    /// panic goal with vanilla's 2.0 speed multiplier, which `PathNavigation`
-    /// stores for `SmoothSwimmingMoveControl` (`speedModifier * movement
-    /// speed`, so 0.2 on land and 0.04 in water). The brain's temptation and
-    /// long jump run at 1.25 and 1.0; 1.25 here would make a fleeing frog 60%
-    /// slower than vanilla's.
+    /// core panic behaviour and walks at twice its speed.
     #[test]
     #[ignore = "daily"]
     fn a_hurt_frog_panics_at_vanillas_two_times_speed() {
@@ -1505,27 +1008,25 @@ mod tests {
                 } = &mut t;
                 register(m);
                 base.flags.insert(BaseFlags::ON_GROUND);
-                // An environmental hit inside the 40 tick panic window
-                // (`DamageTypeTags.PANIC_CAUSES`).
-                m.last_damage = Some((
-                    super::super::Damage::of(super::super::DamageKind::Freeze),
-                    i64::from(base.tick_count),
-                ));
+                crate::mobs::animal_brain::init(m, 0);
+                crate::mobs::animal_brain::mem(m).hurt_by.set(true);
                 let mut events = Vec::new();
                 let mut fixture = crate::health::TestLevel::new(0);
-                let mut cx = Cx {
-                    w,
+                crate::mobs::animal_brain::tick(
+                    m,
                     base,
                     synced,
-                    level: &mut fixture.level(),
-                    events: &mut events,
-                };
-                let mut goals = std::mem::take(&mut m.ai.goals);
-                goals.tick(m, &mut cx);
-                assert!(goals.is_running("Panic"), "the hurt frog should flee");
-                m.ai.goals = goals;
+                    w,
+                    &mut fixture.level(),
+                    &mut events,
+                );
                 assert!(m.ai.panicking);
-                assert_eq!(m.ai.nav.speed_modifier, 2.0);
+                assert_eq!(
+                    crate::mobs::animal_brain::mem_ref(m)
+                        .and_then(|mm| mm.walk_target.value())
+                        .map(|walk| walk.speed),
+                    Some(2.0)
+                );
             },
         );
         assert!(ran, "vanilla data is missing");
@@ -1607,16 +1108,27 @@ mod tests {
                 m.set_position(Vec3::new(8.5, 64.0, 8.5));
                 m.base.flags.insert(BaseFlags::ON_GROUND);
                 set_pregnant(&mut m, true);
+                crate::mobs::animal_brain::init(&mut m.mob, 0);
+                crate::mobs::animal_brain::mem(&mut m.mob).walk_target.set(
+                    crate::mobs::animal_brain::WalkTarget {
+                        target: crate::mobs::animal_brain::Tracker::Block([8, 63, 7]),
+                        speed: 1.0,
+                        close: 0,
+                    },
+                );
                 let mut lr = crate::health::TestLevel::new(3);
                 let mut events = Vec::new();
-                let mut cx = Cx {
+                let mut bx = crate::mobs::animal_brain::Bx {
                     w,
                     base: &mut m.base,
                     synced: &mut m.synced,
                     level: &mut lr.level(),
                     events: &mut events,
+                    now: w.game_time,
                 };
-                LaySpawn::lay(&mut m.mob, &mut cx);
+                let mut lay = crate::mobs::frog_brain::FrogBehavior::try_lay_spawn();
+                assert!(lay.try_start(&mut m.mob, &mut bx));
+                lay.tick_or_stop(&mut m.mob, &mut bx);
                 let spawn = w.registry.default_state("minecraft:frogspawn").unwrap();
                 assert!(
                     events
