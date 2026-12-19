@@ -374,7 +374,8 @@ impl crate::game::ServerGame<'_> {
                         if server_only_block_use(self.common.res.facts().get(state), branch) {
                             self.swing_arm(lp);
                         } else {
-                            self.swing_arm_predicted(lp);
+                            let animation = self.item_interact_animation(before);
+                            self.swing_arm_predicted(lp, animation);
                         }
                     }
                     return Ok(true);
@@ -633,17 +634,27 @@ impl crate::game::ServerGame<'_> {
         // can_place_on matches the clicked block; Item.use then runs as usual.
         if let Some(hit) = block_hit
             && self.may_use_on(lp, hit.pos)
-            && (self.launch_firework(lp, hit, &stack)
-                || self.place_minecart(lp, hit, &stack)
+        {
+            use sunrise_gameplay_common::game::minecarts::MinecartUse;
+            match self.place_minecart(lp, hit, &stack) {
+                MinecartUse::NotMinecart => {}
+                MinecartUse::Fail => {
+                    self.server.use_failed = true;
+                    return Ok(true);
+                }
+                MinecartUse::Spawn(_) => return Ok(true),
+            }
+            if self.launch_firework(lp, hit, &stack)
                 || self.place_painting(lp, hit, &stack)
                 || self.place_item_frame(lp, hit, &stack)
                 || self.use_lodestone_compass(lp, hit, &stack, before)
                 || self.use_map_on_banner(lp, hit, &stack, before)
                 || self.place_armor_stand(lp, hit, &stack)
                 || self.place_cushion(lp, hit, &stack)
-                || self.place_end_crystal(lp, hit, &stack))
-        {
-            return Ok(true);
+                || self.place_end_crystal(lp, hit, &stack)
+            {
+                return Ok(true);
+            }
         }
         if self.use_ender_eye(lp, &stack, block_hit.is_some())? {
             return Ok(true);
@@ -692,14 +703,15 @@ impl crate::game::ServerGame<'_> {
         let pos = placed.context.pos;
         let target = [pos.x, pos.y, pos.z];
         // BlockItem.place's SUCCESS: the client swings with its own prediction.
-        self.swing_arm_predicted(lp);
+        let animation = self.item_interact_animation(&stack);
+        self.swing_arm_predicted(lp, animation);
         self.server_process_level_events(lp)?;
         self.award_stat(lp, "used", &stack.item, 1);
         self.check_golem_spawn(lp, target)?;
         self.consume_placed(lp, &stack);
         // ItemStack.useOn applies the pre-use stack's component side effects
         // after the successful placement and its hand replacement.
-        self.apply_use_cooldown(lp, &stack);
+        self.apply_after_use_components(lp, &stack);
         Ok(true)
     }
 }

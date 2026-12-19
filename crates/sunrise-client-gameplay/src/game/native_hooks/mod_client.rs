@@ -313,6 +313,7 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         stack: &ItemStack,
     ) {
+        self.client_apply_use_remainder(lp, stack);
         self.client_apply_use_cooldown(lp, stack);
     }
     pub(in crate::game) fn observe_client_packet(

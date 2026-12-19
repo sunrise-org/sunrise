@@ -34,6 +34,7 @@ pub mod enderman;
 pub mod entity_sounds;
 pub mod equine;
 pub mod equip;
+pub mod equipment_slot;
 pub mod farm;
 pub mod finalize;
 pub mod fox;

@@ -424,14 +424,20 @@ impl crate::game::ClientGame<'_> {
                 .remote
                 .as_ref()
                 .is_some_and(|r| r.level_players.contains_key(&id));
-            if !player && self.remote_mob_takes(lp, key, hand) {
-                self.remote_feed_particles(lp, key, hand);
-                // As for the objects above, only SUCCESS swings the hand: a
-                // CONSUME ends the click without one.
-                if self.remote_mob_swings(lp, key, hand) {
-                    self.with_hand(lp, hand, PresentationSideGameExt::swing_arm);
+            if !player {
+                let animation = self.with_hand(lp, hand, |g, lp| {
+                    g.held(&lp.common)
+                        .map(|stack| g.item_interact_animation(stack))
+                        .unwrap_or(sunrise_sim::first_person_sim::SwingAnimation::DEFAULT)
+                });
+                if let Some(answer) = self.remote_mob_takes(lp, key, hand) {
+                    self.remote_feed_particles(lp, key, hand);
+                    // Only SUCCESS swings the hand; CONSUME ends the click without one.
+                    if answer.result() == mod_api::InteractionResult::Success {
+                        self.with_hand(lp, hand, |g, lp| g.swing_hand(lp, hand, animation));
+                    }
+                    return true;
                 }
-                return true;
             }
             if !player
                 && self.with_hand(lp, hand, |g, lp| {
@@ -824,6 +830,19 @@ impl crate::game::ClientGame<'_> {
         }
         false
     }
+    /// `EnderEyeItem.useOn`'s test: an end portal frame without an eye.
+    fn frame_takes_eye(&self, lp: &crate::game::ClientTurn, pos: [i32; 3]) -> bool {
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        self.common
+            .pack
+            .assets
+            .registry
+            .state(state)
+            .is_some_and(|block| {
+                &*block.name == "minecraft:end_portal_frame"
+                    && block.properties.get("eye").map(String::as_str) == Some("false")
+            })
+    }
     /// `MultiPlayerGameMode.performUseItemOn`'s local `ItemStack.useOn`, after
     /// the block and the item's hook passed. Publishing the block packet is
     /// the caller's job: a deferred item turn must not send it again.
@@ -840,6 +859,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let starter = ability::FIRESTARTER_LIGHT;
+        let animation = self.item_interact_animation(stack);
         match &*stack.item {
             // TntBlock.useItemOn primes TNT for another stack a part grants
             // `firestarter_light` (vanilla's answer false, as the server's `ignite_tnt` gives
@@ -906,6 +926,30 @@ impl crate::game::ClientGame<'_> {
                 }
                 return true;
             }
+            "minecraft:ender_eye" if self.frame_takes_eye(lp, hit.pos) => {
+                // EnderEyeItem.useOn: SUCCESS into an empty frame (the server sets it), swing and end the click.
+                self.with_hand(lp, hand, |g, lp| g.swing_hand(lp, hand, animation));
+                return true;
+            }
+            "minecraft:compass" if &*self.block_name(lp, hit.pos) == "minecraft:lodestone" => {
+                // CompassItem.useOn on a lodestone: SUCCESS on the client too, swing and end the click.
+                self.with_hand(lp, hand, |g, lp| g.swing_hand(lp, hand, animation));
+                return true;
+            }
+            item if sunrise_gameplay_common::game::minecarts::CartKind::from_id(item).is_some() => {
+                // MinecartItem.useOn: SUCCESS shrinks the stack and swings; FAIL does not swing; both end the click.
+                match self.minecart_use(lp, item, hit.pos) {
+                    MinecartUse::Fail | MinecartUse::NotMinecart => return true,
+                    MinecartUse::Spawn(_) => {
+                        self.with_hand(lp, hand, |g, lp| {
+                            g.consume_placed(lp, stack);
+                            g.client_apply_after_use_components(lp, stack);
+                        });
+                        self.with_hand(lp, hand, |g, lp| g.swing_hand(lp, hand, animation));
+                        return true;
+                    }
+                }
+            }
             "minecraft:potion"
                 if stack.potion() == Some("minecraft:water")
                     && hit.face != [0, -1, 0]
@@ -963,8 +1007,11 @@ impl crate::game::ClientGame<'_> {
             }
             if let Some(placed) = placed {
                 self.predict_place(lp, &placed, stack, seq);
-                self.with_hand(lp, hand, |g, lp| g.consume_placed(lp, stack));
-                self.with_hand(lp, hand, PresentationSideGameExt::swing_arm);
+                self.with_hand(lp, hand, |g, lp| {
+                    g.consume_placed(lp, stack);
+                    g.client_apply_after_use_components(lp, stack);
+                });
+                self.with_hand(lp, hand, |g, lp| g.swing_hand(lp, hand, animation));
             }
             // BlockItem.place's FAIL also ends the click.
             return true;
@@ -1024,3 +1071,5 @@ use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::use_item_hand::UseItemHandGameExt1 as _;
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
+
+use sunrise_gameplay_common::game::minecarts::{MinecartRailGameExt as _, MinecartUse};

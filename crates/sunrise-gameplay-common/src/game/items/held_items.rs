@@ -880,6 +880,33 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         self.side_emit_consume(lp, consumable, stack, count);
     }
 
+    /// `ItemStack.getInteractAnimation` as `Minecraft.startUseItem` swings it.
+    fn item_interact_animation(
+        &self,
+        stack: &ItemStack,
+    ) -> sunrise_sim::first_person_sim::SwingAnimation {
+        use sunrise_items::properties::swing_animation::{SwingAnimation, SwingAnimationType};
+        let decoded = stack
+            .component(
+                self.items().get(&stack.item),
+                "minecraft:interact_animation",
+            )
+            .and_then(SwingAnimation::decode);
+        let Some(component) = decoded else {
+            return sunrise_sim::first_person_sim::SwingAnimation::DEFAULT;
+        };
+        let kind = match component.kind {
+            SwingAnimationType::None => 0,
+            SwingAnimationType::Whack => 1,
+            SwingAnimationType::Stab => 2,
+            _ => 1,
+        };
+        sunrise_sim::first_person_sim::SwingAnimation {
+            kind,
+            duration: component.duration,
+        }
+    }
+
     /// Resolve an item's animation once for the caller's rendering decision.
     fn item_use_animation(
         &self,

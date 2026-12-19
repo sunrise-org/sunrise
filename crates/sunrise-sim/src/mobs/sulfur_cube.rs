@@ -531,6 +531,13 @@ pub fn adopt_body(m: &mut Mob) {
 pub fn swallowable(m: &Mob, item: &str) -> bool {
     m.kind.tempt.iter().any(|t| t == item)
 }
+/// `isSwallowableItem` against active item tags (the server's data pack or the synced client table).
+pub fn swallowable_in(items: &crate::items::Items, item: &str) -> bool {
+    items
+        .item_tags
+        .get("minecraft:sulfur_cube_swallowable")
+        .is_some_and(|t| t.contains(item))
+}
 pub fn has_body(m: &Mob) -> bool {
     m.extra.body_id().is_some()
 }

@@ -356,9 +356,8 @@ impl crate::game::ClientGame<'_> {
                 self.remote_use_instrument(lp, held);
                 return true;
             }
-            // EnderEyeItem.use: startUsingItem unless an End portal frame is
-            // aimed at, with or without a stronghold to throw the eye at.
-            "minecraft:ender_eye" => !self.aims_at_end_portal_frame(lp),
+            // EnderEyeItem.use starts using with or without a stronghold (an aimed frame already PASSed in remote_use_item).
+            "minecraft:ender_eye" => true,
             // Item.use: a kinetic weapon starts being used.
             id if sunrise_sim::spear_sim::Kinetic::of(id).is_some() => true,
             // ShieldItem.use: anything that blocks attacks, off cooldown.
@@ -757,8 +756,6 @@ impl crate::game::ClientGame<'_> {
         true
     }
 }
-
-use sunrise_gameplay_common::game::end_common::EndGameExt as _;
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
 
