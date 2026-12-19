@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A dragon fireball's own frame ([`DragonFireballRenderState`]); none for any other entity.
+    pub dragon_fireball: Option<DragonFireballRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,19 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a dragon fireball's frame adds to [`EntityRenderState`]: its motion, for a
+/// replacement that turns or stretches with flight. Replacement only: vanilla draws a
+/// camera-facing sprite at scale 2, full bright, turned by the camera's orientation;
+/// the dragon breath trail and burst particles stay with the route and are not part
+/// of the draw. The base `age` is ticks lived plus the partial tick.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DragonFireballRenderState {
+    /// `Entity.getDeltaMovement` at the frame, blocks per tick.
+    pub velocity: [f64; 3],
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +448,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            dragon_fireball: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),

@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub dragon_fireball: Option<DragonFireballRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            dragon_fireball,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            dragon_fireball: dragon_fireball.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -603,6 +606,19 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             rotation,
             has_item,
             has_map,
+        }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: native game-to-hook staging record.
+pub struct DragonFireballRenderState {
+    pub velocity: [f64; 3],
+}
+impl From<DragonFireballRenderState> for super::DragonFireballRenderState {
+    fn from(v: DragonFireballRenderState) -> Self {
+        Self {
+            velocity: v.velocity,
         }
     }
 }
