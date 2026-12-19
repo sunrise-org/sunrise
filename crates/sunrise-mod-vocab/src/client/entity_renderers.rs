@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A fishing bobber's own frame ([`BobberRenderState`]); none for any other entity.
+    pub bobber: Option<BobberRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,22 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a fishing bobber's frame adds to [`EntityRenderState`]: who cast it and what it
+/// holds. Replacement only: a renderer redraws the bobber under its own pose at the base
+/// state's position; vanilla draws a camera-facing half-block quad there. The fishing line
+/// is not part of this draw and stays vanilla under a replacement. The base `age` is ticks
+/// lived plus the partial tick.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct BobberRenderState {
+    /// The casting player's network id (`FishingHook.getPlayerOwner`); none when the owner
+    /// is not known on this client.
+    pub owner: Option<u32>,
+    /// The hooked entity's network id (`FishingHook.hookedIn`); none when nothing is hooked.
+    pub hooked_entity: Option<u32>,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +451,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            bobber: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),

@@ -1,0 +1,3 @@
+ids = ["type:EntityRenderState"]
+why = "Fishing bobbers read the registered entity renderer table (#1296): a renderer for minecraft:fishing_bobber draws in place of the camera-facing bobber quad for own and remote hooks, and EntityRenderState gains bobber, the casting player's id and the hooked entity's id (each none when unknown or unhooked). Some for a fishing bobber, none for every other family. The fishing line stays vanilla. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; bobber is None unless the entity is a fishing bobber."

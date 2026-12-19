@@ -15,6 +15,14 @@ use sunrise_sim::store::{
 };
 use sunrise_world::stepped_interpolation::PosRot;
 
+/// Per-hook identity threaded from the hook stores into the renderer consult.
+pub(in crate::game) struct HookDraw {
+    key: EntityKey,
+    id: u32,
+    pos: glam::DVec3,
+    owner: Option<u32>,
+}
+
 impl crate::game::ClientGame<'_> {
     /// FishingHookRenderer: camera-facing half-block quads centred on each bobber.
     pub(in crate::game) fn fishing_geometry(
@@ -24,35 +32,110 @@ impl crate::game::ClientGame<'_> {
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        let hooks: Vec<glam::DVec3> = self
-            .own_hook_position(lp, alpha)
+        let hooks: Vec<HookDraw> = self
+            .own_hook_draw(lp, alpha)
             .into_iter()
-            .chain(self.remote_hook_ends(lp, alpha).into_iter().map(|(h, _)| h))
+            .chain(
+                self.remote_hook_ends(lp, alpha)
+                    .into_iter()
+                    .map(|(hook, _)| hook),
+            )
             .collect();
         if hooks.is_empty() {
             return;
         }
-        let Some(r) = self
+        let resolved = crate::game::native_entity_renderers::fishing_bobber_renderer();
+        let has_modifiers = super::native_render_state_modifiers::has_render_state_modifiers(
+            "minecraft:fishing_bobber",
+        );
+        let sprite = self
             .client
             .gui
             .atlas
             .sprites
             .get("entity/fishing/fishing_hook")
-            .copied()
-        else {
-            return;
-        };
+            .copied();
         // FishingHookRenderer.submit: turned by the camera's orientation.
         let [right, up] = billboard_axes(self.camera_orientation(lp));
         let s = 0.25;
-        let uv = [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]];
-        for p in hooks {
+        let partial = alpha as f32;
+        for h in hooks {
             let light = lp.common.lv.world.light(
-                p.x.floor() as i32,
-                p.y.floor() as i32,
-                p.z.floor() as i32,
+                h.pos.x.floor() as i32,
+                h.pos.y.floor() as i32,
+                h.pos.z.floor() as i32,
             );
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+            if resolved.is_some() || has_modifiers {
+                let hook = lp.common.lv.bodies.hooks.get(h.key);
+                let (age, yaw, pitch, hooked_entity) = match hook {
+                    Some(hook) => (
+                        hook.tick_count as f32 + partial,
+                        sunrise_core::mth::rot_lerp_f32(partial, hook.previous_yaw, hook.yaw),
+                        sunrise_core::mth::rot_lerp_f32(partial, hook.previous_pitch, hook.pitch),
+                        match hook.state {
+                            State::Hooked(hooked) => Some(hooked),
+                            _ => hook.hooked_in,
+                        },
+                    ),
+                    None => (partial, 0.0, 0.0, None),
+                };
+                let mut entity = super::native_render_state_modifiers::basic_entity_render_state(
+                    h.id,
+                    partial,
+                    age,
+                    yaw,
+                    pitch,
+                    h.pos.to_array(),
+                    [0.25, 0.25],
+                    0.2125,
+                    camera,
+                );
+                entity.bobber = Some(
+                    mod_api::__private::built::BobberRenderState {
+                        owner: h.owner,
+                        hooked_entity,
+                    }
+                    .into(),
+                );
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:fishing_bobber",
+                    None,
+                    (h.id != 0).then_some(h.id),
+                    &mut entity,
+                );
+                if let Some(resolved) = &resolved {
+                    self.mark_motion(
+                        out.len(),
+                        sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(h.id),
+                    );
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        resolved,
+                        &entity,
+                        "minecraft:fishing_bobber",
+                        h.pos - camera,
+                        Some(h.pos),
+                        camera,
+                        None,
+                        [
+                            h.pos.x.floor() as i32,
+                            h.pos.y.floor() as i32,
+                            h.pos.z.floor() as i32,
+                        ],
+                        packed,
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            let Some(r) = sprite else {
+                continue;
+            };
+            let p = h.pos;
+            let uv = [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]];
             let corners = [
                 p - right * s - up * s,
                 p + right * s - up * s,
@@ -87,8 +170,8 @@ impl crate::game::ClientGame<'_> {
             .key_by_wire(mod_api::EntityId::new(id)?)?;
         lp.common.lv.bodies.hooks.contains(key).then_some(key)
     }
-    fn own_hook_position(&self, lp: &crate::game::ClientTurn, alpha: f64) -> Option<glam::DVec3> {
-        let (key, _) = self.own_hook_entry(lp)?;
+    fn own_hook_draw(&self, lp: &crate::game::ClientTurn, alpha: f64) -> Option<HookDraw> {
+        let (key, id) = self.own_hook_entry(lp)?;
         let at = self.client.replica_store.view().base(key)?.position();
         let old = self
             .client
@@ -96,11 +179,17 @@ impl crate::game::ClientGame<'_> {
             .live_pose(key)
             .map_or(at, |p| p.old_pos);
         let lerp = |a: f64, b: f64| a + (b - a) * alpha;
-        Some(glam::DVec3::new(
-            lerp(old.x, at.x),
-            lerp(old.y, at.y),
-            lerp(old.z, at.z),
-        ))
+        let pos = glam::DVec3::new(lerp(old.x, at.x), lerp(old.y, at.y), lerp(old.z, at.z));
+        let own_id = self.client_own_entity_id(lp);
+        Some(HookDraw {
+            key,
+            id,
+            pos,
+            owner: (own_id > 0).then_some(own_id as u32),
+        })
+    }
+    fn own_hook_position(&self, lp: &crate::game::ClientTurn, alpha: f64) -> Option<glam::DVec3> {
+        self.own_hook_draw(lp, alpha).map(|hook| hook.pos)
     }
     pub(in crate::game) fn discard_own_hook(&mut self, lp: &mut crate::game::ClientTurn) {
         if let Some((_, id)) = self.own_hook_entry(lp) {
@@ -235,7 +324,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         alpha: f64,
-    ) -> Vec<(glam::DVec3, glam::DVec3)> {
+    ) -> Vec<(HookDraw, glam::DVec3)> {
         let lerp = |a: Vec3, b: Vec3| {
             glam::DVec3::new(
                 a.x + (b.x - a.x) * alpha,
@@ -280,7 +369,15 @@ impl crate::game::ClientGame<'_> {
                     .replicas
                     .live_pose(key)
                     .map_or(hook_pos, |pose| pose.old_pos);
-                Some((lerp(hook_old, hook_pos), hand))
+                Some((
+                    HookDraw {
+                        key,
+                        id: wire,
+                        pos: lerp(hook_old, hook_pos),
+                        owner: Some(meta.owner),
+                    },
+                    hand,
+                ))
             })
             .collect()
     }
@@ -595,7 +692,11 @@ impl crate::game::ClientGame<'_> {
             .zip(self.rod_hand_position(lp, alpha));
         let width = sunrise_client::gfx::outline_width(size[0]);
         let mut lines = Vec::new();
-        for (hook, hand) in own.into_iter().chain(self.remote_hook_ends(lp, alpha)) {
+        for (hook, hand) in own.into_iter().chain(
+            self.remote_hook_ends(lp, alpha)
+                .into_iter()
+                .map(|(hook, hand)| (hook.pos, hand)),
+        ) {
             let offset = (hand - (hook + glam::DVec3::new(0.0, 0.25, 0.0))).as_vec3();
             let point = |a: f32| {
                 let y = offset.y * (a * a + a) * 0.5 + 0.25;

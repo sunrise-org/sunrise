@@ -8,7 +8,8 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), fishing bobbers
+//! (`minecraft:fishing_bobber`), and item frames
 //! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
 //! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
 //! of its own; until then a registration for one of its types is kept and the type keeps its
@@ -76,6 +77,9 @@ static ANY_EXPERIENCE_ORB: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for a painting: a frame checks only this when none
 /// was registered, so the vanilla painting route stays off the table lock.
 static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for a fishing bobber: a frame checks only this when
+/// none was registered, so the vanilla bobber route stays off the table lock.
+static ANY_FISHING_BOBBER: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
@@ -93,6 +97,8 @@ const TNT: &str = "minecraft:tnt";
 const EXPERIENCE_ORB: &str = "minecraft:experience_orb";
 /// A painting's entity type.
 const PAINTING: &str = "minecraft:painting";
+/// A fishing bobber's entity type.
+const FISHING_BOBBER: &str = "minecraft:fishing_bobber";
 /// An item frame's entity type.
 const ITEM_FRAME: &str = "minecraft:item_frame";
 
@@ -127,6 +133,8 @@ pub struct EntityRendererTable {
     experience_orb: Option<RegisteredEntityRenderer>,
     /// A painting (`minecraft:painting`).
     painting: Option<RegisteredEntityRenderer>,
+    /// A fishing bobber (`minecraft:fishing_bobber`).
+    fishing_bobber: Option<RegisteredEntityRenderer>,
     /// An item frame (`minecraft:item_frame`).
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
@@ -154,6 +162,7 @@ impl EntityRendererTable {
             tnt: None,
             experience_orb: None,
             painting: None,
+            fishing_bobber: None,
             item_frame: None,
             glow_item_frame: None,
             general: vec![None; general.len()],
@@ -173,6 +182,8 @@ impl EntityRendererTable {
                 table.experience_orb = Some(renderer.clone());
             } else if id == PAINTING {
                 table.painting = Some(renderer.clone());
+            } else if id == FISHING_BOBBER {
+                table.fishing_bobber = Some(renderer.clone());
             } else if id == ITEM_FRAME {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
@@ -209,6 +220,11 @@ impl EntityRendererTable {
     /// The renderer of a painting, when a mod registered one for `minecraft:painting`.
     pub(in crate::game) fn painting(&self) -> Option<&RegisteredEntityRenderer> {
         self.painting.as_ref()
+    }
+
+    /// The renderer of a fishing bobber, when a mod registered one for `minecraft:fishing_bobber`.
+    pub(in crate::game) fn fishing_bobber(&self) -> Option<&RegisteredEntityRenderer> {
+        self.fishing_bobber.as_ref()
     }
 
     /// The renderer of the general type in catalog slot `slot`, when a mod registered one.
@@ -296,6 +312,20 @@ pub(in crate::game) fn painting_renderer() -> Option<RegisteredEntityRenderer> {
         .cloned()
 }
 
+/// The renderer the last resource load resolved for a fishing bobber, when a mod registered one:
+/// with none registered, one flag check, with no lock.
+pub(in crate::game) fn fishing_bobber_renderer() -> Option<RegisteredEntityRenderer> {
+    if !ANY_FISHING_BOBBER.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .fishing_bobber()
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// The renderer the last resource load resolved for an item frame or glow item frame, when a mod
 /// registered one for that type: with none registered for either, one flag check, with no lock.
 pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntityRenderer> {
@@ -348,6 +378,7 @@ impl crate::game::ClientGame<'_> {
         let any_tnt = table.tnt.is_some();
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
+        let any_fishing_bobber = table.fishing_bobber.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
@@ -355,6 +386,7 @@ impl crate::game::ClientGame<'_> {
         ANY_TNT.store(any_tnt, Ordering::Relaxed);
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
+        ANY_FISHING_BOBBER.store(any_fishing_bobber, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
@@ -623,6 +655,7 @@ mod tests {
                     orb_value: None,
                     painting: None,
                     item_frame: None,
+                    bobber: None,
                     attachments: None,
                     equipment: None,
                 }
