@@ -1425,6 +1425,110 @@ impl ClientGame<'_> {
                 let shown_item = display.render.shown_item.clone();
                 let shown_item_display = display.render.shown_item_display;
                 let outline = self.display_outline(lp, display);
+                // A registered renderer replaces the block model or item, its special model and
+                // the translucent sorting finishing (mod vertices go straight to `out`, in entity
+                // order); it is asked after vanilla visibility and the first render state, before
+                // the vanilla pose, and an empty shown block or item is still asked. The glow
+                // outline marking stays around the replacement; shadow, fire and the name tag
+                // stay on the replica route. On failure the vanilla draw below is unchanged.
+                let kind = shows.kind();
+                let resolved = super::native_entity_renderers::block_item_display_renderer(
+                    shows == Shows::Block,
+                );
+                if resolved.is_some()
+                    || super::native_render_state_modifiers::has_render_state_modifiers(kind)
+                {
+                    let light = Self::display_light(&lp.common.lv.world, &d, position, on_fire);
+                    let tick_count = self
+                        .client
+                        .replicas
+                        .live_pose(key)
+                        .map_or(0, |pose| pose.tick_count);
+                    let mut entity: mod_api::EntityRenderState =
+                        mod_api::__private::built::EntityRenderState {
+                            id: id as u32,
+                            partial: partial_f32,
+                            age: tick_count as f32 + partial_f32,
+                            yaw: rotation[0],
+                            pitch: rotation[1],
+                            position: position.to_array(),
+                            // Display dimensions are the synced width and height; the default
+                            // eye height is 0.85 of the height.
+                            size: [d.width, d.height],
+                            eye_height: d.height * 0.85,
+                            distance_to_camera_sq: (position - camera).length_squared(),
+                            living: None,
+                            tnt_fuse: None,
+                            orb_value: None,
+                            painting: None,
+                            item_frame: None,
+                            display: Some(mod_api::__private::built::DisplayRenderState {
+                                translation: d.translation,
+                                scale: d.scale,
+                                left_rotation: d.left_rotation,
+                                right_rotation: d.right_rotation,
+                                billboard: d.billboard,
+                                brightness: d.brightness,
+                                view_range: d.view_range,
+                                shadow_radius: d.shadow_radius,
+                                shadow_strength: d.shadow_strength,
+                                width: d.width,
+                                height: d.height,
+                                glow_color: d.glow_color,
+                                block: shown_block.and_then(|state| {
+                                    sunrise_gameplay_common::game::api_values::block_state::current(
+                                    )
+                                    .ok()
+                                    .and_then(|index| index.to_api(state).ok())
+                                }),
+                                item: shown_item.as_ref().and_then(|stack| {
+                                    use sunrise_gameplay_common::game::api_values::TryIntoApi;
+                                    stack.try_into_api().ok()
+                                }),
+                                item_display: shown_item_display,
+                            }),
+                            attachments: None,
+                            equipment: None,
+                        }
+                        .into();
+                    self.apply_render_state_modifiers(
+                        lp,
+                        kind,
+                        None,
+                        (id != 0).then_some(id as u32),
+                        &mut entity,
+                    );
+                    if let Some(resolved) = resolved {
+                        let start = out.len();
+                        self.mark_motion(
+                            start,
+                            sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id as u32),
+                        );
+                        let cell = [
+                            position.x.floor() as i32,
+                            position.y.floor() as i32,
+                            position.z.floor() as i32,
+                        ];
+                        if self.mod_entity_renderer_geometry_prepared(
+                            lp,
+                            &resolved,
+                            &entity,
+                            kind,
+                            position - camera,
+                            Some(position),
+                            camera,
+                            None,
+                            cell,
+                            light,
+                            out,
+                        ) {
+                            if let Some(rgb) = outline {
+                                self.mark_outline(&out[start..], rgb);
+                            }
+                            continue;
+                        }
+                    }
+                }
                 let pose = d.pose((position - camera).as_vec3().to_array(), rotation, angles);
                 if !pose.m.into_iter().all(f32::is_finite) {
                     continue;

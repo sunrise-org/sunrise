@@ -34,6 +34,64 @@ impl From<ToolUse> for super::ToolUse {
     }
 }
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+pub struct DisplayRenderState {
+    pub translation: [f32; 3],
+    pub scale: [f32; 3],
+    pub left_rotation: [f32; 4],
+    pub right_rotation: [f32; 4],
+    pub billboard: u8,
+    pub brightness: i32,
+    pub view_range: f32,
+    pub shadow_radius: f32,
+    pub shadow_strength: f32,
+    pub width: f32,
+    pub height: f32,
+    pub glow_color: i32,
+    pub block: Option<crate::BlockState>,
+    pub item: Option<crate::ItemStack>,
+    pub item_display: u8,
+}
+impl From<DisplayRenderState> for super::DisplayRenderState {
+    fn from(v: DisplayRenderState) -> Self {
+        let DisplayRenderState {
+            translation,
+            scale,
+            left_rotation,
+            right_rotation,
+            billboard,
+            brightness,
+            view_range,
+            shadow_radius,
+            shadow_strength,
+            width,
+            height,
+            glow_color,
+            block,
+            item,
+            item_display,
+        } = v;
+        Self {
+            translation,
+            scale,
+            left_rotation,
+            right_rotation,
+            billboard,
+            brightness,
+            view_range,
+            shadow_radius,
+            shadow_strength,
+            width,
+            height,
+            glow_color,
+            block,
+            item,
+            item_display,
+        }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct LootDrops<'a> {
     pub table: &'a str,
@@ -457,6 +515,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub display: Option<DisplayRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +536,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            display,
             attachments,
             equipment,
         } = v;
@@ -495,6 +555,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            display: display.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,

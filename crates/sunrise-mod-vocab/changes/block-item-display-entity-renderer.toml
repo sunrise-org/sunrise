@@ -1,0 +1,3 @@
+ids = ["type:EntityRenderState"]
+why = "Block and item displays read the registered entity renderer table (#1296): a renderer for minecraft:block_display or minecraft:item_display draws in place of the block model or item, and EntityRenderState gains display, the evaluated transformation, billboard, brightness, glow, shadow and size, plus the shown block state or item stack and its display context. Some for a block or item display, none for every other family. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; display is None unless the entity is a block or item display."

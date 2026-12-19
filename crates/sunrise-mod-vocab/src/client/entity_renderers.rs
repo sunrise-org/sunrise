@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A block or item display's own frame ([`DisplayRenderState`]); none for any other entity.
+    pub display: Option<DisplayRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,53 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a block or item display's frame adds to [`EntityRenderState`]: the display's evaluated
+/// transformation at the frame's partial tick (interpolated as vanilla draws it), its billboard,
+/// brightness, glow, shadow and size, and the block state or item stack it shows. The renderer is
+/// asked only after vanilla's visibility checks pass and the first render state exists, and it
+/// replaces the block model or item; the glow outline marking stays with the route around the
+/// replacement, and the shadow, fire and name tag stay on the replica route. Text displays are a
+/// separate route and do not set this.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct DisplayRenderState {
+    /// `Display` transformation translation, evaluated at the partial tick.
+    pub translation: [f32; 3],
+    /// Transformation scale, evaluated at the partial tick.
+    pub scale: [f32; 3],
+    /// Transformation left rotation quaternion (x, y, z, w), evaluated at the partial tick.
+    pub left_rotation: [f32; 4],
+    /// Transformation right rotation quaternion (x, y, z, w), evaluated at the partial tick.
+    pub right_rotation: [f32; 4],
+    /// `Display.BillboardConstraints` ordinal: 0 fixed, 1 vertical, 2 horizontal, 3 center.
+    pub billboard: u8,
+    /// Brightness override, packed as vanilla stores it; -1 for none (world light).
+    pub brightness: i32,
+    /// `Display` view range multiplier for render distance.
+    pub view_range: f32,
+    /// Blob shadow radius, evaluated at the partial tick; 0 draws no shadow.
+    pub shadow_radius: f32,
+    /// Blob shadow strength, evaluated at the partial tick.
+    pub shadow_strength: f32,
+    /// Culling width in blocks; 0 means vanilla culls by the fallback box.
+    pub width: f32,
+    /// Culling height in blocks; 0 means vanilla culls by the fallback box.
+    pub height: f32,
+    /// Glow colour override as 0xRRGGBB; -1 for none.
+    pub glow_color: i32,
+    /// The block state a block display shows; none for an item display, or when the shown
+    /// state has no mod-facing mapping.
+    pub block: Option<crate::BlockState>,
+    /// The item stack an item display shows; none for a block display, or when it shows
+    /// nothing mappable.
+    pub item: Option<crate::ItemStack>,
+    /// `ItemDisplayContext` ordinal for an item display: 0 none, 1 third_person_left_hand,
+    /// 2 third_person_right_hand, 3 first_person_left_hand, 4 first_person_right_hand, 5 head,
+    /// 6 gui, 7 ground, 8 fixed, 9 on_shelf. 0 for a block display.
+    pub item_display: u8,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +482,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            display: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),

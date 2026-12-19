@@ -542,6 +542,9 @@ pub use client_side::native_entity_layers;
 #[allow(unused_imports)]
 pub use client_side::native_entity_renderers;
 #[cfg(test)]
+#[path = "game/modding/native_block_item_display_renderers_tests.rs"]
+mod native_block_item_display_renderers_tests;
+#[cfg(test)]
 #[path = "game/modding/native_experience_orb_renderers_tests.rs"]
 mod native_experience_orb_renderers_tests;
 #[cfg(feature = "client")]
