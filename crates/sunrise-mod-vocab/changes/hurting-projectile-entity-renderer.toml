@@ -1,0 +1,3 @@
+ids = ["type:EntityRenderState"]
+why = "Hurting projectiles read the registered entity renderer table (#1296): a renderer for minecraft:small_fireball, minecraft:fireball, minecraft:shulker_bullet, minecraft:wither_skull, minecraft:wind_charge or minecraft:breeze_wind_charge draws in place of the vanilla model, item or sprite, and EntityRenderState gains projectile, one ProjectileRenderState shape for every vanilla projectile kind with fields a kind does not have left empty. Some for hurting projectiles, none for every other family. Fire flames, glow outline and trail particles stay with the route. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; projectile is None unless the entity is a hurting projectile."

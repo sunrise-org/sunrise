@@ -48,6 +48,8 @@ pub struct EntityRenderState {
     /// An item frame or glow item frame's own frame ([`ItemFrameRenderState`]); none for any
     /// other entity.
     pub item_frame: Option<ItemFrameRenderState>,
+    /// A vanilla projectile's own frame ([`ProjectileRenderState`]); none for any other entity.
+    pub projectile: Option<ProjectileRenderState>,
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame. `None` for other families.
     pub attachments: Option<crate::EntityRenderAttachments>,
@@ -203,6 +205,33 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a vanilla projectile's frame adds to [`EntityRenderState`]. One shape serves every
+/// vanilla projectile kind; fields a kind does not have stay at their empty values, so a
+/// renderer registered for one kind reads only what that kind carries. Replacement only: a
+/// renderer redraws under its own pose, turned by the base `yaw` and `pitch`; fire flames,
+/// glow outline and trail particles stay with the route and are never replaced. A projectile
+/// flying to its collector as a pickup particle is never asked.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectileRenderState {
+    /// The stack the projectile flies as (`Fireball.getItem`, a fire charge until `setItem`
+    /// gave it another); none for kinds with no item, and none when empty or unconvertible
+    /// (the renderer is still asked).
+    pub item: Option<crate::ItemStack>,
+    /// A tipped arrow's potion effect colour; none for every other kind.
+    pub effect_color: Option<i32>,
+    /// `AbstractArrow.isCritArrow`; false for kinds that are not arrows.
+    pub critical: bool,
+    /// `AbstractArrow.inGround`: stuck in a block; false for kinds that never stick.
+    pub in_ground: bool,
+    /// `AbstractArrow.shakeTime`: ticks of shake left after sticking, 7 down to 0; 0 for
+    /// kinds that never stick.
+    pub shake: i32,
+    /// `WitherSkull.isDangerous`: the blue skull; false for every other kind.
+    pub dangerous: bool,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
@@ -433,6 +462,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            projectile: None,
             attachments: None,
             equipment: None,
             render_data: crate::RenderStateData::default(),

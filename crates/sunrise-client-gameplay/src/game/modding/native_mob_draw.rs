@@ -200,6 +200,7 @@ pub fn entity_render_state(
         orb_value: None,
         painting: None,
         item_frame: None,
+        projectile: None,
         attachments: None,
         equipment,
     }

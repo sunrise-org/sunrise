@@ -8,5 +8,5 @@ mod __private {
 }
 pub use client::entity_renderers::{
     EntityRenderState, EntityRenderer, EntityRendererRegistry, EntityRenderers,
-    ItemFrameRenderState, LivingRenderState, PaintingRenderState,
+    ItemFrameRenderState, LivingRenderState, PaintingRenderState, ProjectileRenderState,
 };

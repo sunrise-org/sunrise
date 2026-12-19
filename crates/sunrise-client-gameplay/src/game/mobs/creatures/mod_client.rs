@@ -15,6 +15,7 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_game_data::Result;
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::creatures::MobDrawFrame;
 use sunrise_gameplay_common::game::creatures::Skinned;
 use sunrise_gameplay_common::game::creatures::is_item_billboard;
@@ -876,6 +877,9 @@ impl crate::game::ClientGame<'_> {
             let p = glam::DVec3::from_array(at) - camera;
             let c = p.as_vec3();
             let (_, packed) = Self::projectile_light(lp, a, base.position(), old.pos, at, alpha);
+            if self.hurting_projectile_renderer(lp, camera, alpha, wire, a, at, packed, out) {
+                continue;
+            }
             // WindChargeRenderer.
             if matches!(
                 a.kind,
@@ -1007,6 +1011,95 @@ impl crate::game::ClientGame<'_> {
         if let Some((start, rgb)) = glowing {
             self.mark_outline(&out[start..], rgb);
         }
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn hurting_projectile_renderer(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        alpha: f64,
+        wire: u32,
+        a: &Projectile,
+        at: [f64; 3],
+        packed: u32,
+        out: &mut Vec<Vertex>,
+    ) -> bool {
+        if !matches!(
+            a.kind,
+            ProjectileKind::SmallFireball
+                | ProjectileKind::LargeFireball { .. }
+                | ProjectileKind::ShulkerBullet { .. }
+                | ProjectileKind::WitherSkull { .. }
+                | ProjectileKind::WindCharge
+                | ProjectileKind::BreezeWindCharge
+        ) {
+            return false;
+        }
+        let entity_type = a.entity_type();
+        let resolved = super::native_entity_renderers::projectile_renderer(entity_type);
+        if resolved.is_none()
+            && !super::native_render_state_modifiers::has_render_state_modifiers(entity_type)
+        {
+            return false;
+        }
+        let partial = alpha as f32;
+        let pos = glam::DVec3::from_array(at);
+        let item = a
+            .item
+            .as_ref()
+            .filter(|s| s.count > 0)
+            .and_then(|s| s.try_into_api().ok());
+        let mut entity: mod_api::EntityRenderState = mod_api::__private::built::EntityRenderState {
+            id: wire,
+            partial,
+            age: a.age as f32 + partial,
+            yaw: a.yaw,
+            pitch: a.pitch,
+            position: at,
+            size: [a.kind.size() as f32; 2],
+            eye_height: a.kind.eye_height() as f32,
+            distance_to_camera_sq: (pos - camera).length_squared(),
+            living: None,
+            tnt_fuse: None,
+            orb_value: None,
+            painting: None,
+            item_frame: None,
+            projectile: Some(mod_api::__private::built::ProjectileRenderState {
+                item,
+                effect_color: None,
+                critical: false,
+                in_ground: false,
+                shake: 0,
+                dangerous: skull_kind(a).unwrap_or(false),
+            }),
+            attachments: None,
+            equipment: None,
+        }
+        .into();
+        self.apply_render_state_modifiers(
+            lp,
+            entity_type,
+            None,
+            (wire != 0).then_some(wire),
+            &mut entity,
+        );
+        if let Some(resolved) = resolved {
+            let block = at.map(|x| x.floor() as i32);
+            return self.mod_entity_renderer_geometry_prepared(
+                lp,
+                &resolved,
+                &entity,
+                entity_type,
+                pos - camera,
+                Some(pos),
+                camera,
+                None,
+                block,
+                packed,
+                out,
+            );
+        }
+        false
     }
     /// Whether this frame's models can be posed on the GPU (`begin_skinning`).
     pub(in crate::game::client_side) fn skinning(&self) -> bool {
