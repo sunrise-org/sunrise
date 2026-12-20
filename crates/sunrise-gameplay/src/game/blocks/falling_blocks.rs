@@ -555,16 +555,15 @@ impl crate::game::ServerGame<'_> {
             f.fire_ticks = 0;
         }
         if previous_fire > 0 && f.fire_ticks <= 0 {
-            // `playEntityOnFireExtinguishedSound` draws from the block's own random.
+            // `playEntityOnFireExtinguishedSound` draws from the block's own random, never another stream, as for an orb, boat or cart.
             let pitch = lp
                 .common
                 .lv
                 .store
                 .random_mut(key)
                 .map(sunrise_gameplay_common::game::powder_snow::extinguish_pitch);
-            match pitch {
-                Some(pitch) => self.extinguish_sound_at([next.x, next.y, next.z], pitch),
-                None => self.extinguish_sound([next.x, next.y, next.z]),
+            if let Some(pitch) = pitch {
+                self.extinguish_sound_at([next.x, next.y, next.z], pitch);
             }
         }
         if f.fire_ticks <= 0 && f.fire_ticks <= previous_fire {

@@ -131,6 +131,12 @@ fn orb_state(lp: &ServerTurn) -> (i32, i32) {
     (orb.health, base_of(lp, key).fire_ticks)
 }
 
+/// The state of the first orb's own random (`Entity.random`).
+fn orb_random(lp: &mut ServerTurn) -> u64 {
+    let key = orbs(lp)[0];
+    lp.common.lv.store.random_mut(key).unwrap().state()
+}
+
 /// The first falling block's fire ticks and whether its velocity is due to be sent.
 fn falling_state(lp: &ServerTurn) -> (i32, bool) {
     let block = lp.common.lv.bodies.falling.get(falling(lp)[0]).unwrap();
@@ -939,7 +945,7 @@ fn a_lava_cauldron_burns_orbs_falling_blocks_boats_and_minecarts() {
                     assert_eq!(burns(game, lp, tick_carts), 2);
                     assert!(carts(lp).is_empty(), "the lava breaks the cart");
                 }
-                // `Invulnerable` orb: no hurt or sound, but lit; burnt to 299, then relit to 300.
+                // `Invulnerable` orb: no hurt or sound, but lit; burnt to 299, then relit to 300. A refused `lavaHurt` draws no pitch from its own random.
                 "invulnerable_orb" => {
                     summon(
                         game,
@@ -949,8 +955,10 @@ fn a_lava_cauldron_burns_orbs_falling_blocks_boats_and_minecarts() {
                         "{Value:1,Invulnerable:1b}",
                     );
                     for _ in 0..2 {
+                        let random = orb_random(lp);
                         assert_eq!(burns(game, lp, entity_walk), 0);
                         assert_eq!(orb_state(lp), (5, 300));
+                        assert_eq!(orb_random(lp), random, "no burn pitch drawn");
                     }
                 }
                 // Invulnerable boat: lit, no burn sound; the first pass thaws it, with its sound.
