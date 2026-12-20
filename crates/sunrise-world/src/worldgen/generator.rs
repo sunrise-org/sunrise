@@ -3904,7 +3904,7 @@ mod tests {
     #[test]
     fn a_mod_world_fluid_listed_in_minecraft_water_joins_vanillas_entries() {
         let (tags, warnings) = fluid_tags_with(
-            r#"{"minecraft:water":"{\"values\":[\"minecraft:water\",\"minecraft:flowing_water\"]}"}"#,
+            r#"{"minecraft:water":"{\"values\":[\"minecraft:water\"]}"}"#,
             &[(
                 "minecraft:water",
                 r#"{"values":["mymod:creosote","mymod:flowing_creosote"]}"#,
@@ -3915,7 +3915,6 @@ mod tests {
             tags["minecraft:water"],
             [
                 "minecraft:water",
-                "minecraft:flowing_water",
                 "mymod:creosote",
                 "mymod:flowing_creosote"
             ]
