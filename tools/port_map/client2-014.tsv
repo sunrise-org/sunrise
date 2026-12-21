@@ -1,8 +1,10 @@
-ConfirmLinkScreen.confirmMessage	port	crates/sunrise-client-gameplay/src/game/network/server_links.rs::confirm_link_layout	gap: minor: no separate trusted text; the untrusted text is always used
-ConfirmLinkScreen.addAdditionalText	port	crates/sunrise-client-gameplay/src/game/network/server_links.rs::confirm_link_layout	gap: minor: the red warning is always drawn, vanilla draws it only for untrusted links
+ConfirmLinkScreen.confirmMessage	port	crates/sunrise-client/src/confirm_screen.rs::link_layout	chat.link.confirmTrusted for a trusted link, chat.link.confirm otherwise; shared by Server Links and the Disconnected screen's Report to Server
+ConfirmLinkScreen.addAdditionalText	port	crates/sunrise-client/src/confirm_screen.rs::link_layout	the red chat.link.warning for an untrusted link only
 ConfirmLinkScreen.addButtons	port	crates/sunrise-client-gameplay/src/game/network/server_links.rs::Game::confirm_link_click	Yes opens the browser, Copy Link copies, No goes back; 100 wide
 ConfirmLinkScreen.confirmLinkNow	port	crates/sunrise-client-gameplay/src/game/network/server_links.rs::Game::click_link	opens the prompt when Prompt on Links is on; gap: minor: the trusted flag is not passed
 ConfirmLinkScreen.confirmLink	inline	crates/sunrise-client-gameplay/src/game/network/server_links.rs::Game::click_link	the button's action, folded into click_link
+ConfirmLinkScreen.addButtons	port	crates/sunrise-client/src/multiplayer.rs::Screen::click	the Disconnected screen's Report to Server prompt: ids 63 to 65 open the link, copy it, or return to the Disconnected screen (the shell's `Outcome::OpenUri`, `Copy` and `Open`)
+ConfirmLinkScreen.confirmLink	port	crates/sunrise-client/src/title.rs::Title::click_action	the title side of the same prompt: `Outcome::OpenUri` and `Outcome::Copy` return to the screen that asked, then open the browser or copy the text
 ConfirmScreen.getNarrationMessage	port	crates/sunrise-client-gameplay/src/screen_info.rs::confirm	the title and the message joined for the narrator (PackConfirmScreen, ConfirmLinkScreen, DialogScreen.WarningScreen); the confirm screens the menus build narrate themselves in title.rs::Title::narration and multiplayer.rs::Screen::narration
 ConfirmScreen.addMessage	port	crates/sunrise-client/src/confirm_screen.rs::Confirm::new	message wrapped to width - 50, 15 rows at most, centred
 ConfirmScreen.addButtons	port	crates/sunrise-client/src/confirm_screen.rs::Confirm::answer_at	Yes and No buttons; the answer comes from the click position
@@ -45,7 +47,7 @@ DirectJoinServerScreen.resize	skip:ui		layout only; Screen::Direct keeps the typ
 DirectJoinServerScreen.onSelect	port	crates/sunrise-client/src/multiplayer.rs::Screen::click	Join returns the typed address as Outcome::Connect
 DirectJoinServerScreen.removed	port	crates/sunrise-client/src/title.rs::Title::remember_direct_address	saves the address to last_server; gap: minor: the options file write is not in this fn
 DirectJoinServerScreen.extractRenderState	port	crates/sunrise-client/src/multiplayer.rs::Screen::draw	title, label and address field (Screen::Direct arm)
-DisconnectedScreen.init	port	crates/sunrise-client/src/multiplayer.rs::Screen::buttons	reason text and the disconnected buttons; gap: minor: no Report to Server or open-report-folder button
+DisconnectedScreen.init	port	crates/sunrise-client/src/multiplayer.rs::Screen::buttons	reason text, Report to Server, Open Report Directory and the way back
 DisconnectedScreen.getNarrationMessage	port	crates/sunrise-client/src/multiplayer.rs::Screen::narration	disconnect.lost and the reason, joined
 ErrorScreen.init	port	crates/sunrise-client/src/title/preset_buttons.rs::Title::buttons	Cancel button of the error mode (Mode::Error arm)
 ErrorScreen.extractRenderState	port	crates/sunrise-client/src/title/draw.rs::Title::draw_with_items	the error title and message (Mode::Error arm)

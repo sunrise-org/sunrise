@@ -1,6 +1,8 @@
 //! PacketBundlePacker assembles on receive; ClientPacketListener handles the
 //! completed bundle in one ordinary main-thread task.
-use super::{Cookie, Event, PlayIo, PlayIoAction, Reason, brand_event};
+use super::{
+    Cookie, DisconnectFault, Event, IncomingPacket, PlayIo, PlayIoAction, Reason, brand_event,
+};
 use std::sync::Arc;
 use sunrise_protocol::{
     attachment_sync,
@@ -125,8 +127,12 @@ impl PlayIo {
     }
 
     /// `ClientCommonPacketListenerImpl.onPacketError`, after a main-thread handler fails.
-    pub fn packet_error(&self) -> Event {
-        Reason::keyed("disconnect.packetError", &self.lang).ended(false, true)
+    pub fn packet_error(&self, error: impl Into<String>) -> Event {
+        Reason::packet_error(
+            DisconnectFault::packet(error, IncomingPacket::play_bundle()),
+            &self.lang,
+        )
+        .ended(false, true)
     }
 
     pub fn incompatible_payload(&self, detail: &str) -> Event {
@@ -164,6 +170,9 @@ impl PlayIo {
             C::ResourcePackPush(p) => return BundleStep::Event(Event::PackPush(p)),
             C::ResourcePackPop(p) => return BundleStep::Event(Event::PackPop(p.id)),
             C::ServerLinks(p) => return BundleStep::Event(Event::ServerLinks(p.links)),
+            C::CustomReportDetails(p) => {
+                return BundleStep::Event(Event::CustomReportDetails(p.details));
+            }
             C::Transfer(p) => {
                 self.common
                     .transferring
