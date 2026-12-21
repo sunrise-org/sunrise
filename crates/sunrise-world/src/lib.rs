@@ -115,6 +115,7 @@ pub mod movement_support;
 pub mod moving_colliders;
 pub mod native_load_context;
 pub mod native_load_hooks;
+pub mod native_survival_hooks;
 pub mod native_worldgen_hooks;
 pub mod nbt_path;
 pub mod object_open_map;
@@ -131,6 +132,7 @@ pub mod player_hurt;
 pub mod player_travel;
 pub mod poi;
 pub mod powder_snow_collision;
+pub mod profile_codec;
 #[cfg(any(test, feature = "test-support"))]
 pub mod proof;
 pub mod region;

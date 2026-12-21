@@ -869,6 +869,20 @@ impl crate::game::ClientGame<'_> {
         scratch.block_entity_cache.clear();
         // Its steps as spans (SUNRISE_SPIKES): each lap names the step that just ended.
         let mut laps = sunrise_level::spans::laps();
+        let callbacks = self.has_mod_block_entity_renderers(lp)
+            || super::native_entity_renderers::any_registered_renderers()
+            || super::native_entity_layers::any_registered_layers()
+            || [
+                mod_api::HookId::RenderLivingPre,
+                mod_api::HookId::RenderLivingPost,
+                mod_api::HookId::RenderPlayerPre,
+                mod_api::HookId::RenderPlayerPost,
+                mod_api::HookId::RenderNameTagDoRender,
+            ]
+            .into_iter()
+            .any(mod_api::__private::listened);
+        let routed =
+            callbacks.then(crate::game::native_block_entity_draw::AdditivePassRouted::enter);
         let mut static_block_entities = std::sync::Arc::from([]);
         let mut visible_static_block_entity_sections = Vec::new();
         let mut static_block_entity_stats = StaticCacheFrameStats::default();
@@ -1630,6 +1644,9 @@ impl crate::game::ClientGame<'_> {
                             |pos, _, start, out| {
                                 if shadow_only_at.contains(&pos) {
                                     self.hide_spans_from(start, out.len());
+                                    crate::game::native_block_entity_draw::hide_additive(
+                                        &mut out[start..],
+                                    );
                                 }
                             },
                         );
@@ -1772,6 +1789,10 @@ impl crate::game::ClientGame<'_> {
         laps.lap("eg_cracks");
         self.finish_async_occlusion_culling(lp);
         laps.lap("eg_culling_finish");
+        drop(routed);
+        if callbacks {
+            crate::game::native_block_entity_draw::route_additive_pass(&mut out, additive);
+        }
         (
             out,
             static_block_entities,
@@ -1871,6 +1892,10 @@ impl crate::game::ClientGame<'_> {
         self.client.kept_block_entities.get_mut().clear();
         self.client.mod_view_distances.take();
         self.client.streaming.paused = true;
+        self.client
+            .native_shaders
+            .translation
+            .world_changed(self.client.renderer.0.as_deref_mut());
         self.abort_abandoned_transactions(lp, 0);
         self.client_clear_entities(lp);
         self.common.ui.clocks = sunrise_gameplay_common::game::clocks::WorldClocks::new(
@@ -2569,9 +2594,11 @@ impl crate::game::ClientGame<'_> {
                         sunrise_level::spans::take_raw();
                     }
                     if let Some(frame) = &booked {
+                        let ended = self.client.profile.perf.at(now);
                         self.record_perf_frame(
                             lp,
                             started,
+                            ended,
                             now.duration_since(frame.started).as_secs_f32() * 1000.0,
                             cpu_at_redraw.zip(frame.cpu_at_redraw).map(|(end, start)| {
                                 end.saturating_sub(start).as_secs_f32() * 1000.0
@@ -4367,6 +4394,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 // Client piston replay emits notification-only GameEvents (block_destroy).
                 LevelEvent::GameEvent { .. }
+                | LevelEvent::ContextualGameEvent { .. }
                 | LevelEvent::Sound { .. }
                 | LevelEvent::DropResources { .. }
                 | LevelEvent::BlockEvent {
@@ -4374,6 +4402,8 @@ impl crate::game::ClientGame<'_> {
                     ..
                 } => {}
                 LevelEvent::ContainerLootTable { .. }
+                | LevelEvent::CreakingHeartRemoved { .. }
+                | LevelEvent::SculkShriekerRemoved { .. }
                 | LevelEvent::FallingBlock { .. }
                 | LevelEvent::Player { .. }
                 | LevelEvent::PrimeTnt { .. }
@@ -5439,6 +5469,7 @@ impl crate::game::ClientGame<'_> {
         } else {
             self.shader_pack_inputs(lp, camera, eye.map_or(camera, |e| e.0), alpha as f32, &sky)
         };
+        self.check_screenshot_sequence_scene(lp);
         // Retain the existing additive particle stream; the ordered dragon emitter appends
         // the eyes and rays to it without changing their material routing.
         let mut additive = self.client.particles.0.take_additive();
@@ -5642,6 +5673,11 @@ impl crate::game::ClientGame<'_> {
         let boss_world_fog = self.client.boss_overlay.should_create_world_fog();
         let fast_clouds = self.effective_clouds() == "fast";
         let game_time = self.common.level_data.game_time;
+        // Re-validate and arm screenshot capture before Frame borrows self.
+        self.arm_screenshot_sequence_capture(lp);
+        if self.client.screenshot_sequence.0.is_none() {
+            pack_inputs.frame_timing = None;
+        }
         let mut frame = Frame {
             weather: &weather,
             weather_time: sunrise_client::weather::Time::new(game_time, alpha as f32),

@@ -469,6 +469,7 @@ impl crate::game::ClientGame<'_> {
         let emissive_sprites = super::client_reload::collect_emissive_sprites();
         crate::game::client_side::mods_client::register_fluid_models(
             self.common.options.execution_role,
+            sunrise_client::fluid_models::register,
         );
         let stage = move |progress: &sunrise_gameplay_common::game::Progress| {
             let Some(client_res) = client_res_slot.get() else {
@@ -500,6 +501,10 @@ impl crate::game::ClientGame<'_> {
         #[cfg(test)]
         let stage = mod_api::testing::inherit_mods(stage);
         self.client.pack_reload.0 = Some(PackReload::spawn(kind, stage)?);
+        self.client
+            .native_shaders
+            .translation
+            .resources_changed(self.client.renderer.0.as_deref_mut());
         self.client.reload_overlay = Some(ReloadOverlay::default());
         Ok(())
     }
@@ -702,6 +707,10 @@ impl crate::game::ClientGame<'_> {
             lp.common.lv.portal_sections.clear();
             game.options.resources = root.clone();
             game.client.falling_vertices.get_mut().clear();
+            game.client
+                .native_shaders
+                .translation
+                .resources_changed(game.client.renderer.0.as_deref_mut());
             game.pack = pack;
             game.client.client_pack = client_pack;
             // The joined level's environment for the frame has the packs' layers over its type.
@@ -894,8 +903,14 @@ fn stage_pack_with_emissive(
                         let game = sunrise_assets::resource_source::ResourceSource::directory(
                             vanilla_root.to_path_buf(),
                         );
-                        HudAtlas::build_over_and_limit(&source, &source, &game, max_atlas_size)
-                            .map_err(|e| e.to_string())
+                        HudAtlas::build_over_and_limit(
+                            &source,
+                            &source,
+                            &game,
+                            max_atlas_size,
+                            &sunrise_client::fluid_models::camera_looks(),
+                        )
+                        .map_err(|e| e.to_string())
                     },
                 );
                 let panorama = sunrise_gameplay_common::game::resource_load::named_scope(

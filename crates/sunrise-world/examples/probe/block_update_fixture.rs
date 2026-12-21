@@ -456,6 +456,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 // Block updates place no templates.
                 LevelEvent::ContainerLootTable { .. } => {}
+                LevelEvent::CreakingHeartRemoved { .. } => {}
+                LevelEvent::SculkShriekerRemoved { .. } => {}
                 LevelEvent::FallingBlock { .. } => {
                     let _ = writeln!(result, "E minecraft:falling_block");
                 }
@@ -470,6 +472,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                 LevelEvent::GameEvent { pos, event, .. } => {
                     let _ = writeln!(result, "G {} {}", p(*pos), event);
                 }
+                // Raised by mods only; block behaviour never queues it.
+                LevelEvent::ContextualGameEvent { .. } => {}
                 // Dispensing from the fixture's empty block entities, as the
                 // client does: the fail event, plus `block_activate` for a
                 // dispenser; a crafter without a recipe only fails.

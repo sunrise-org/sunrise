@@ -482,6 +482,23 @@ impl JournalLevelWrite<'_, '_> {
 
 impl LevelWriteHost for JournalLevelWrite<'_, '_> {
     #[inline]
+    fn game_event(
+        &mut self,
+        event: &str,
+        at: [f64; 3],
+        context: mod_api::GameEventContext,
+    ) -> bool {
+        self.at
+            .g
+            .level_game_event(&mut *self.at.lp, self.level, event, at, context)
+    }
+
+    #[inline]
+    fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
+        JournalLevelWrite::destroy_block(self, pos, drop, None, None, false).is_some()
+    }
+
+    #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: BlockState, flags: BlockUpdateFlags) -> bool {
         state
             .try_into_engine(&())
@@ -604,6 +621,23 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
             pos,
             data,
         })
+    }
+    /// Reads the live block, which already holds this transaction's earlier writes.
+    #[inline]
+    fn is_valid_bonemeal_target(&mut self, pos: [i32; 3]) -> bool {
+        self.is_loaded(pos)
+            && self
+                .at
+                .g
+                .with_level_access(&mut *self.at.lp, false, |b, level, _| {
+                    let at = sunrise_core::position::BlockPos::new(pos[0], pos[1], pos[2]);
+                    b.is_valid_bonemeal_target(level, at, false).is_valid()
+                })
+    }
+    /// Refused inside a transaction, as `LevelRef::bone_meal` is: the growth writes the level directly, outside the journal.
+    #[inline]
+    fn perform_bonemeal(&mut self, _pos: [i32; 3]) -> bool {
+        false
     }
 }
 

@@ -1172,6 +1172,91 @@ pub(crate) mod tests {
         });
     }
 
+    /// A part's `LevelWriteHost::game_event` from `neighbor_changed`, the in-line writer a block
+    /// hook is lent, reaches the level's listeners like `Level.gameEvent`: each glass the
+    /// lever's update reaches posts at its own centre, in update order, once the write is done,
+    /// and an event the game doesn't know is refused.
+    #[test]
+    #[ignore = "daily"]
+    fn a_part_emits_a_game_event_from_neighbor_changed() {
+        use mod_platform::__private::part_tests::{
+            game_event_answers, game_event_writer_game_thread, game_events_heard,
+        };
+
+        // The fixture installs its mod for the process: run it in a child of its own.
+        if run_fresh_cases(
+            "cut_layout::game::server_side::native_entity_refs::tests::a_part_emits_a_game_event_from_neighbor_changed",
+            "SUNRISE_GAME_EVENT_WRITER_CHILD",
+            &["lever"],
+        ) {
+            return;
+        }
+        game_event_writer_game_thread();
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.options.dedicated = Some(Vec::new());
+                let registry = game.pack.assets.registry;
+                let glass = registry.default_state("minecraft:glass").unwrap();
+                let lever = |powered: &str| {
+                    registry
+                        .resolve(&sunrise_world::chunk::BlockState {
+                            name: "minecraft:lever".into(),
+                            properties: [
+                                ("face", "wall"),
+                                ("facing", "east"),
+                                ("powered", powered),
+                            ]
+                            .into_iter()
+                            .map(|(key, value)| (key.into(), value.into()))
+                            .collect(),
+                        })
+                        .unwrap()
+                };
+                for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+                    let mut chunk = sunrise_level::chunk::Chunk::empty(x, z);
+                    chunk.lit = true;
+                    lp.common
+                        .lv
+                        .world
+                        .chunks
+                        .insert((x, z), std::sync::Arc::new(chunk));
+                }
+                // The lever hears east then up in `NeighborUpdater.UPDATE_ORDER`: glass `a` east
+                // of it, glass `b` above it.
+                let (a, b) = ([7, 64, 5], [6, 65, 5]);
+                lp.common
+                    .lv
+                    .world
+                    .set(5, 64, 5, registry.default_state("minecraft:stone").unwrap())
+                    .unwrap();
+                lp.common.lv.world.set(6, 64, 5, lever("false")).unwrap();
+                for [x, y, z] in [a, b] {
+                    lp.common.lv.world.set(x, y, z, glass).unwrap();
+                }
+                let dimension = lp.common.lv.dim().id().to_owned();
+                let center = |[x, y, z]: [i32; 3]| {
+                    [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5]
+                };
+                assert!(game_event_answers().is_empty());
+
+                assert!(game.native_set_block(lp, &dimension, [6, 64, 5], lever("true"), 3));
+                assert_eq!(game_event_answers(), [[true, false], [true, false]]);
+                let heard: Vec<_> = game_events_heard()
+                    .into_iter()
+                    .filter(|(_, event)| event == "minecraft:block_change")
+                    .filter(|(at, _)| [center(a), center(b)].contains(at))
+                    .collect();
+                assert_eq!(
+                    heard,
+                    [
+                        (center(a), "minecraft:block_change".to_owned()),
+                        (center(b), "minecraft:block_change".to_owned()),
+                    ]
+                );
+            });
+        });
+    }
+
     /// `DiodeBlock.checkTickOnNeighbor` schedules from `neighborChanged` at `HIGH` through
     /// `level.scheduleTick(pos, block, delay, priority)` (#6354): a part's
     /// `schedule_block_tick_with_priority` from the in-line level writer, heard while a vanilla
@@ -4669,6 +4754,60 @@ pub(crate) mod tests {
                 );
             });
         });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn level_writer_destroys_blocks_with_optional_drops() {
+        sunrise_gameplay_common::game::in_own_process(
+            "cut_layout::game::server_side::native_entity_refs::tests::level_writer_destroys_blocks_with_optional_drops",
+            || {
+                use mod_api::{BlockUpdateFlags, LevelWriteHost};
+                use sunrise_gameplay::game::server_side::journal_level_write::JournalLevelWrite;
+                use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+                use sunrise_level::chunk::Chunk;
+
+                with_game(|game| {
+                    game.with_turn(|game, lp| {
+                        game.options.dedicated = Some(Vec::new());
+                        lp.lv
+                            .streaming
+                            .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
+                        let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
+                        let registry = game.pack.assets.registry;
+                        let planks = registry.default_state("minecraft:oak_planks").unwrap();
+                        let air = registry.default_state("minecraft:air").unwrap();
+                        let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+                        for (x, drop) in [(0, false), (1, true)] {
+                            let pos = [x, 64, 0];
+                            assert_eq!(
+                                game.level_set_block(lp, level, pos, planks, flags),
+                                Ok(true)
+                            );
+                            let result: Result<(), ()> =
+                                game.storage_transaction(lp, |game, lp, _| {
+                                    let mut journal =
+                                        JournalLevelWrite::new(lp, game, level).unwrap();
+                                    let writer: &mut dyn LevelWriteHost = &mut journal;
+                                    assert!(writer.destroy_block(pos, drop));
+                                    assert!(!writer.destroy_block(pos, drop));
+                                    Ok(())
+                                });
+                            assert_eq!(result, Ok(()));
+                            assert_eq!(lp.common.lv.world.block(x, 64, 0), air);
+                            assert_eq!(
+                                lp.common.lv.bodies.items.iter().any(|(_, item)| item
+                                    .stack
+                                    .item
+                                    .as_ref()
+                                    == "minecraft:oak_planks"),
+                                drop
+                            );
+                        }
+                    });
+                });
+            },
+        );
     }
 
     #[test]

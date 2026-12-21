@@ -187,7 +187,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
-        collect: Option<&mut Vec<ItemStack>>,
+        mut collect: Option<&mut Vec<ItemStack>>,
     ) -> Result<bool> {
         let [x, y, z] = pos;
         if !lp.common.lv.world.is_loaded_at(x, y, z)
@@ -302,7 +302,18 @@ impl crate::game::ServerGame<'_> {
             harvest,
             tool: held,
             broken_tool,
-        } = self.player_destroy_block_removal(lp, pos, state, &facts, filled_hive);
+            dropped_standing_loot,
+        } = self.player_destroy_block_removal(
+            lp,
+            pos,
+            state,
+            &facts,
+            filled_hive,
+            crate::game::server_side::player_destroy::StandingDrop {
+                collect: collect.as_deref_mut(),
+                experience: exp_to_drop,
+            },
+        );
         if !creative {
             if removed && harvest {
                 // Block.playerDestroy: the mined statistic, the exhaustion and the drops.
@@ -324,32 +335,42 @@ impl crate::game::ServerGame<'_> {
                         spill_common::source_snapshot(saved, name, lock.as_ref()),
                     );
                 }
-                let stacks = self.block_loot_at(lp, pos, state, held.as_ref());
                 let silk = held
                     .as_ref()
                     .is_some_and(|h| h.enchantment_level("minecraft:silk_touch") > 0);
-                // Block.dropResources: the item entities, then spawnAfterBreak's
-                // experience, with the mods' say between the two.
-                let breaker = Some(self.native_acting_id(lp));
-                let block_entity_data = live
-                    .as_ref()
-                    .and_then(|(_, data)| data.as_ref())
-                    .or(saved_data.as_ref());
-                let dropped = self.player_block_dropped(
-                    lp,
-                    (pos, state),
-                    (breaker, held.as_ref(), block_entity_data),
-                    (stacks, exp_to_drop),
-                );
-                let canceled = dropped.canceled;
-                if let Some(kept) = collect {
-                    kept.extend(dropped.items.into_iter().map(|item| item.stack));
-                    if dropped.experience > 0 {
-                        self.spawn_orbs(lp, pos.map(|v| f64::from(v) + 0.5), dropped.experience);
-                    }
+                // A double plant dropped at playerWillDestroy, before the tool wore.
+                let canceled = if dropped_standing_loot {
+                    false
                 } else {
-                    self.spawn_block_drops(lp, pos, dropped);
-                }
+                    let stacks = self.block_loot_at(lp, pos, state, held.as_ref());
+                    // Block.dropResources: the item entities, then spawnAfterBreak's
+                    // experience, with the mods' say between the two.
+                    let breaker = Some(self.native_acting_id(lp));
+                    let block_entity_data = live
+                        .as_ref()
+                        .and_then(|(_, data)| data.as_ref())
+                        .or(saved_data.as_ref());
+                    let dropped = self.player_block_dropped(
+                        lp,
+                        (pos, state),
+                        (breaker, held.as_ref(), block_entity_data),
+                        (stacks, exp_to_drop),
+                    );
+                    let canceled = dropped.canceled;
+                    if let Some(kept) = collect {
+                        kept.extend(dropped.items.into_iter().map(|item| item.stack));
+                        if dropped.experience > 0 {
+                            self.spawn_orbs(
+                                lp,
+                                pos.map(|v| f64::from(v) + 0.5),
+                                dropped.experience,
+                            );
+                        }
+                    } else {
+                        self.spawn_block_drops(lp, pos, dropped);
+                    }
+                    canceled
+                };
                 // BeehiveBlock.playerDestroy: silk touch keeps the bees in, so
                 // the trigger counts them; otherwise they are out already.
                 if let Some((hive, (honey, facing))) = hive {
@@ -512,9 +533,18 @@ impl crate::game::ServerGame<'_> {
         }
         self.close_ender_chest(lp);
     }
+    fn retire_worldgen_parts(&mut self) {
+        self.clear_world_parts();
+        self.server.worldgen_publisher = Default::default();
+    }
+    fn retire_worldgen_parts_if_closed(&mut self) {
+        if self.server.session.0.root().is_err() {
+            self.retire_worldgen_parts();
+        }
+    }
     /// The world's bundle retires before its lock is let go; a failed retirement is returned and keeps the lock quarantined.
     pub fn finish_close_world_server(&mut self) -> Result<()> {
-        self.clear_world_parts();
+        self.retire_worldgen_parts();
         self.server.server_loot.0.set(None);
         self.common.server_items = None;
         self.server.world_tables.0 = None;
@@ -533,9 +563,11 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Err((error, refused)) = self.server.session.0.adopt(opening.session.take()) {
             drop(refused);
+            self.retire_worldgen_parts_if_closed();
             opening.refused = Some(error);
             return;
         }
+        self.server.worldgen_publisher = Default::default();
         self.server.cmds.0.vanilla_disabled = vanilla_disabled;
         self.server.server_loot.0 = Default::default();
         self.server.world_adopted = false;
@@ -562,10 +594,11 @@ impl crate::game::ServerGame<'_> {
         let (stack, terrain) = match opened {
             Ok(opened) => opened,
             Err(error) => {
-                if prepared.session.is_taken()
-                    && let Err(released) = self.server.session.0.release()
-                {
-                    log::error!("Sunrise: {released}");
+                if prepared.session.is_taken() {
+                    if let Err(released) = self.server.session.0.release() {
+                        log::error!("Sunrise: {released}");
+                    }
+                    self.retire_worldgen_parts_if_closed();
                 }
                 return Err(error.diagnostic().into());
             }
@@ -598,7 +631,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::mobs::spawn_selection::StructureSpawns::load(&root);
         // Native tag reads use the lock to tell that the tag tables are ready.
         self.server.session.0.publish_tables();
-        self.resolve_parts(lp)?;
+        self.resolve_parts_with_features(lp, level.enabled_features.as_arc().clone())?;
         self.refresh_recipe_property_context();
         // Warm this world's pack-aware loot data before gameplay can unpack
         // a container's pending table on its first inventory access.
@@ -662,7 +695,13 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.selected = level.selected_slot.clamp(0, 8) as usize;
         self.bind_chunk_disk_worker(&save, dim);
         self.install_save_codec_context(lp, &save);
-        let old_world = self.adopt_world(lp, dim, world)?;
+        let old_world = match self.adopt_world(lp, dim, world) {
+            Ok(old_world) => old_world,
+            Err(error) => {
+                self.retire_worldgen_parts();
+                return Err(error);
+            }
+        };
         lp.lv.streaming = streaming;
         lp.lv.chunk_spawn_enemies = true;
         lp.common.pl.inventory = inventory;
@@ -756,10 +795,16 @@ impl crate::game::ServerGame<'_> {
             );
         let facts = self.common.dimension_type_of(dim);
         lp.lv.streaming.sky_light = facts.height.has_skylight;
-        self.load_world_state(lp)?;
+        if let Err(error) = self.load_world_state(lp) {
+            self.retire_worldgen_parts();
+            return Err(error);
+        }
         self.load_scoreboard();
         self.import_legacy_portal_arrivals();
-        self.open_configured_levels(lp, &configured_levels)?;
+        if let Err(error) = self.open_configured_levels(lp, &configured_levels) {
+            self.retire_worldgen_parts();
+            return Err(error);
+        }
         Ok(stack)
     }
     /// `Block.fallOn` for item `id`, which fell `distance` onto the block at `on`
@@ -910,6 +955,30 @@ impl crate::game::ServerGame<'_> {
         }
         inventory
     }
+    fn count_block_container_use(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        name: &str,
+    ) {
+        let stat = match name {
+            "minecraft:chest" => "open_chest",
+            "minecraft:trapped_chest" => "trigger_trapped_chest",
+            "minecraft:barrel" => "open_barrel",
+            "minecraft:hopper" => "inspect_hopper",
+            "minecraft:dropper" => "inspect_dropper",
+            "minecraft:dispenser" => "inspect_dispenser",
+            n if sunrise_gameplay_common::chests::is_shulker_box(n) => "open_shulker_box",
+            _ => "",
+        };
+        if !stat.is_empty() {
+            self.award_custom_stat(lp, stat, 1);
+        }
+        // Opening a piglin-guarded container angers the piglins who see it.
+        if self.guarded_by_piglins(name) {
+            self.anger_piglins(lp, true);
+        }
+    }
+
     /// Menus opened by PlayerEffect::OpenMenu.
     pub fn open_block_effect_menu(
         &mut self,
@@ -933,8 +1002,15 @@ impl crate::game::ServerGame<'_> {
         }
         // BaseContainerBlockEntity.createMenu: a lock the opener cannot
         // unlock refuses the menu with vanilla's action bar and sound.
-        if self.refuse_locked_container(lp, key, &name) {
-            return;
+        if self.server.players.actor_conn().is_none() {
+            if self.container_fenced(lp, key) {
+                return;
+            }
+            // ChestBlock.useWithoutItem counts the use although the lock kept the menu.
+            if self.refuse_locked_container(lp, key, &name) {
+                self.count_block_container_use(lp, &name);
+                return;
+            }
         }
         if &*name == "minecraft:lectern" {
             self.server_request_lectern(lp, pos);
@@ -965,6 +1041,15 @@ impl crate::game::ServerGame<'_> {
             lp.common.pl.craft_size = 3;
             lp.pl.craft_table = Some(pos);
         } else if &*name == "minecraft:ender_chest" {
+            if let Some(conn) = self.server.players.actor_conn() {
+                let (open, locked) = self.authorize_block_use(lp, conn, key);
+                if open != sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened {
+                    if locked {
+                        self.count_block_container_use(lp, &name);
+                    }
+                    return;
+                }
+            }
             self.open_ender_chest(lp, key);
             // EnderChestBlock.useWithoutItem
             self.award_custom_stat(lp, "open_enderchest", 1);
@@ -1004,6 +1089,15 @@ impl crate::game::ServerGame<'_> {
                 .world
                 .block_entities
                 .get_or_insert_with(key, || entity);
+            if let Some(conn) = self.server.players.actor_conn() {
+                let (open, locked) = self.authorize_block_use(lp, conn, key);
+                if open != sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened {
+                    if locked {
+                        self.count_block_container_use(lp, &name);
+                    }
+                    return;
+                }
+            }
             sunrise_level::spans::time("open_loot", || self.unpack_opened_loot(lp, key, &name));
             let centre = [
                 f64::from(key.0) + 0.5,
@@ -1029,27 +1123,20 @@ impl crate::game::ServerGame<'_> {
                     None,
                 );
             }
-            let stat = match &*name {
-                "minecraft:chest" => "open_chest",
-                "minecraft:trapped_chest" => "trigger_trapped_chest",
-                "minecraft:barrel" => "open_barrel",
-                "minecraft:hopper" => "inspect_hopper",
-                "minecraft:dropper" => "inspect_dropper",
-                "minecraft:dispenser" => "inspect_dispenser",
-                n if sunrise_gameplay_common::chests::is_shulker_box(n) => "open_shulker_box",
-                _ => "",
-            };
-            if !stat.is_empty() {
-                self.award_custom_stat(lp, stat, 1);
-            }
-            // Opening a piglin-guarded container angers the piglins who see it.
-            if self.guarded_by_piglins(&name) {
-                self.anger_piglins(lp, true);
-            }
+            self.count_block_container_use(lp, &name);
             if first {
                 self.container_edge_sound(lp, key, true);
             }
-        } else if self.common.open_mod_menu(&mut lp.common, key) {
+        } else if self.common.mod_menu_at(&lp.common, key).is_some() {
+            if let Some(conn) = self.server.players.actor_conn()
+                && self.authorize_block_use(lp, conn, key).0
+                    != sunrise_gameplay_common::game::lan_actions::MenuOpen::Opened
+            {
+                return;
+            }
+            if !self.common.open_mod_menu(&mut lp.common, key) {
+                return;
+            }
             // A mod block's container (`native_block_entity_container`).
             lp.common.pl.container = Some(key);
             if self.server.players.actor_conn().is_none() {
@@ -1208,6 +1295,16 @@ impl crate::game::ServerGame<'_> {
                         lp.common.lv.world.block_entities.insert(key, entity);
                         lp.common.lv.world.modified.insert((pos.x >> 4, pos.z >> 4));
                     }
+                }
+                LevelEvent::CreakingHeartRemoved { pos, creaking } => {
+                    self.creaking_heart_remove_protector(lp, (pos.x, pos.y, pos.z), creaking);
+                }
+                LevelEvent::SculkShriekerRemoved {
+                    pos,
+                    old,
+                    warning_level,
+                } => {
+                    self.shrieker_respond(lp, (pos.x, pos.y, pos.z), old, warning_level);
                 }
                 // A prime the mods refused is silent: no fuse sound, no game event.
                 LevelEvent::Sound { pos, ref sound, .. }
@@ -1409,6 +1506,9 @@ impl crate::game::ServerGame<'_> {
                 } => self.spawn_ghastling(lp, [pos.x, pos.y, pos.z], state),
                 LevelEvent::GameEvent { pos, event, state } => {
                     self.sculk_level_event(lp, pos, event, state)
+                }
+                LevelEvent::ContextualGameEvent { at, event, context } => {
+                    self.post_contextual_game_event(lp, event, at, context);
                 }
                 LevelEvent::BlockEvent {
                     pos,

@@ -2340,6 +2340,17 @@ pub trait LevelTicksHost: LevelHost {
 
 /// Mutable level services, like vanilla's `ServerLevel`.
 pub trait LevelWriteHost: LevelTicksHost + LevelRandomHost {
+    /// Emit a gameplay event in this level, using the same position, source and affected-state
+    /// validation and dispatch as `LevelRef::game_event`. Returns false if rejected or on a client.
+    fn game_event(
+        &mut self,
+        _event: &str,
+        _at: [f64; 3],
+        _context: crate::GameEventContext,
+    ) -> bool {
+        unimplemented!("LevelWriteHost::game_event")
+    }
+
     /// Replace the block at `pos` with `state` through `Level.setBlock(pos, state, flags)`, as
     /// `LevelRef::set_block` does: the old block's block entity goes and the new block's is
     /// created in the write, its neighbour and shape updates run per `flags`, and its level events
@@ -2353,6 +2364,12 @@ pub trait LevelWriteHost: LevelTicksHost + LevelRandomHost {
     /// Remove a block through `Level.removeBlock`, preserving its fluid. `moved` marks a piston move.
     fn remove_block(&mut self, _pos: [i32; 3], _moved: bool) -> bool {
         unimplemented!("LevelWriteHost::remove_block")
+    }
+    /// Break a block through `Level.destroyBlock`, preserving its fluid and emitting its
+    /// break effects. Roll block loot when `drop` is true, with no breaking entity or tool.
+    /// Returns false if the block cannot be broken or the host is not authoritative.
+    fn destroy_block(&mut self, _pos: [i32; 3], _drop: bool) -> bool {
+        unimplemented!("LevelWriteHost::destroy_block")
     }
     /// Change a block property through `Level.setBlock` with [`BlockUpdateFlags`], preserving its block entity.
     fn set_block_property(
@@ -2402,6 +2419,14 @@ pub trait LevelWriteHost: LevelTicksHost + LevelRandomHost {
     /// `LevelRef::level_event` takes the same `id` and `data`.
     fn level_event(&mut self, _id: i32, _pos: [i32; 3], _data: i32) -> bool {
         unimplemented!("LevelWriteHost::level_event")
+    }
+    /// `BonemealableBlock.isValidBonemealTarget` at `pos`, a mod's `is_valid_bonemeal_target` answer first; false for an unloaded position or a block that takes no bone meal. Changes nothing.
+    fn is_valid_bonemeal_target(&mut self, _pos: [i32; 3]) -> bool {
+        unimplemented!("LevelWriteHost::is_valid_bonemeal_target")
+    }
+    /// `performBonemeal` at `pos` with no validity check, `isBonemealSuccess` roll or level event 1505 (ask `is_valid_bonemeal_target` first). A block subscribing both bonemeal Parts grows through `perform_bonemeal`, any other through its template. True when a grower ran; false with none or only disabled/panicked ones, off an authoritative server, for an unloaded position, when re-entering a position already growing or nesting too deep, and inside a transaction.
+    fn perform_bonemeal(&mut self, _pos: [i32; 3]) -> bool {
+        unimplemented!("LevelWriteHost::perform_bonemeal")
     }
 }
 

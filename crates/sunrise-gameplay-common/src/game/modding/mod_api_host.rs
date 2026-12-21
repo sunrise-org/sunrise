@@ -1610,6 +1610,15 @@ impl<
 impl<'a: 'b, 'b, T: std::ops::DerefMut<Target = Ticks>> mod_api::LevelWriteHost
     for LevelTicks<'b, &mut super::GameLevel<'a>, T>
 {
+    fn game_event(
+        &mut self,
+        event: &str,
+        at: [f64; 3],
+        context: mod_api::GameEventContext,
+    ) -> bool {
+        self.level.native_game_event(event, at, context)
+    }
+
     fn set_block(
         &mut self,
         pos: [i32; 3],
@@ -1625,6 +1634,10 @@ impl<'a: 'b, 'b, T: std::ops::DerefMut<Target = Ticks>> mod_api::LevelWriteHost
 
     fn remove_block(&mut self, pos: [i32; 3], moved: bool) -> bool {
         self.level.remove_block_write(&mut self.ticks, pos, moved)
+    }
+
+    fn destroy_block(&mut self, pos: [i32; 3], drop: bool) -> bool {
+        self.level.destroy_block_write(&mut self.ticks, pos, drop)
     }
 
     fn set_block_property(
@@ -1672,18 +1685,35 @@ impl<'a: 'b, 'b, T: std::ops::DerefMut<Target = Ticks>> mod_api::LevelWriteHost
     fn level_event(&mut self, id: i32, pos: [i32; 3], data: i32) -> bool {
         self.level.native_level_event(id, pos, data)
     }
+
+    fn is_valid_bonemeal_target(&mut self, pos: [i32; 3]) -> bool {
+        self.level.native_bonemeal_valid(pos)
+    }
+
+    fn perform_bonemeal(&mut self, pos: [i32; 3]) -> bool {
+        self.level.native_bonemeal_perform(&mut self.ticks, pos)
+    }
 }
 
+// Each side binds its own loaded tags, so a predicting client's level answers from the synced ones.
 super::native_tags::impl_tags!(
     super::GameLevel<'_>,
     level,
-    level.native_authoritative.then_some(level.items),
+    level.tables.tag_items(),
     level
         .native_authoritative
         .then_some(level.biome_keys)
         .flatten()
 );
 super::native_tags::impl_tags!(super::native_hooks::HitLevel<'_>, level, level.0.tags());
+
+/// A position inside the world's horizontal and vertical bounds.
+pub fn in_bounds(at: [f64; 3]) -> bool {
+    at.iter().all(|v| v.is_finite())
+        && at[0].abs() < 30_000_000.0
+        && at[2].abs() < 30_000_000.0
+        && at[1].abs() < 20_000_000.0
+}
 
 /// Whether level event `id` can play with `data`: the events that carry a
 /// block state (2001, 2014, 3008) need `data` to be one of the `states`.
@@ -1714,6 +1744,33 @@ impl super::GameLevel<'_> {
             data,
             source: None,
         });
+        true
+    }
+
+    /// `Level.gameEvent(event, at, context)` for a hook that holds the level's write host: the
+    /// event joins the ones the block behaviour emits, in order, and posts when the write that
+    /// runs the hook is done (`process_level_events`), where the source entity is checked.
+    /// False off an authoritative server, for an unknown event, a position outside the world or an
+    /// affected state that isn't one.
+    pub(in crate::game) fn native_game_event(
+        &mut self,
+        event: &str,
+        at: [f64; 3],
+        context: mod_api::GameEventContext,
+    ) -> bool {
+        let Some(event) = sunrise_level::sculk::intern(event) else {
+            return false;
+        };
+        if !self.native_authoritative
+            || !in_bounds(at)
+            || context
+                .affected_state
+                .is_some_and(|state| state.try_into_engine(&()).is_err())
+        {
+            return false;
+        }
+        self.events
+            .push(LevelEvent::ContextualGameEvent { at, event, context });
         true
     }
 }
