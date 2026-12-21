@@ -1,7 +1,7 @@
 use sunrise_assets::resource_source::{Resource, ResourceSource};
 
-const SCREENQUAD: &str = "assets/minecraft/shaders/core/screenquad.vsh";
-const LIGHTMAP: &str = "assets/minecraft/shaders/core/lightmap.fsh";
+const SCREENQUAD: &str = crate::game::UiResources::GAME_LIGHTMAP[0];
+const LIGHTMAP: &str = crate::game::UiResources::GAME_LIGHTMAP[1];
 
 /// A lightmap fragment stage writing `SkyFactor` in `channel`.
 fn lightmap_fsh(channel: &str) -> String {
