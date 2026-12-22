@@ -38,9 +38,13 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn swing_arm_predicted(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        animation: SwingAnimation,
     ) {
+        if self.side_fake_action_unswung() {
+            return;
+        }
         let before = lp.common.pl.swings_started;
-        self.swing_arm(lp);
+        self.swing_hand(lp, self.hand, animation);
         if lp.common.pl.swings_started != before {
             self.server.predicted_swings += 1;
         }
