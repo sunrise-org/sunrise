@@ -20,6 +20,20 @@ impl GoalCx<'_, '_> {
         self.w.goal_host?.mob_tags(read.mob, read.base)
     }
 
+    pub(super) fn r_entity_known_uuid(&self, entity: EntityRef) -> Option<u128> {
+        let words = match self.resolve(entity)? {
+            Resolved::Own => self.base.uuid,
+            Resolved::Live(read) => read.base.uuid,
+            Resolved::Player => self.w.selected_player_identity()?.0,
+            Resolved::Seen(seen) => return self.w.goal_host?.mob_known_uuid(seen.id),
+            Resolved::Dragon(_) => {
+                return self.w.goal_host?.mob_known_uuid(entity.id().get());
+            }
+            Resolved::Unavailable => return None,
+        };
+        (words != [0; 4]).then(|| super::super::native_entity_refs::uuid_from_words(words))
+    }
+
     pub(super) fn r_entity_name(&self, entity: EntityRef) -> Option<String> {
         let read = self.entity_row(entity)?;
         Some(self.w.goal_host?.mob_name(read, self.own(), self.w))

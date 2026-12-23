@@ -1077,6 +1077,42 @@ pub(crate) mod tests {
             });
         });
     }
+    /// A goal reads its own ticking mob's known UUID, and a zero UUID as none.
+    #[test]
+    #[ignore = "daily"]
+    fn goal_view_reads_the_ticking_mobs_known_uuid() {
+        super::super::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
+                let (pig, _) = hurt_pig(game, lp);
+                let handle = game.entity(lp, pig).unwrap();
+                let pig_key = entity_key(lp, pig).unwrap();
+                let mut actor = lp.common.lv.bodies.mobs.get(pig_key).unwrap().clone();
+                let mut actor_base = *lp.common.lv.store.base(pig_key).unwrap();
+                actor_base.uuid = [1, 2, 3, 4];
+                game.in_goal_view(
+                    lp,
+                    &mut actor,
+                    &mut actor_base,
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key).unwrap(),
+                    |view| {
+                        assert_eq!(
+                            handle.known_uuid(view),
+                            Some(sunrise_sim::lan::playerdata::ints_uuid([1, 2, 3, 4]))
+                        );
+                    },
+                );
+                actor_base.uuid = [0; 4];
+                game.in_goal_view(
+                    lp,
+                    &mut actor,
+                    &mut actor_base,
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key).unwrap(),
+                    |view| assert_eq!(handle.known_uuid(view), None),
+                );
+            });
+        });
+    }
+
     /// A Nether mob already holds the zombie's UUID, so the zombie's copy is
     /// refused residency there: the credit names no one, not that other mob.
     #[test]

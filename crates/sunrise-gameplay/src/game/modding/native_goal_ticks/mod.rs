@@ -92,6 +92,7 @@ impl GoalCx<'_, '_> {
                 .w
                 .selected_player_identity()
                 .is_some_and(|(_, player)| player == id)
+            && self.host.entity(id) == Some(entity)
         {
             return Some(Resolved::Player);
         }
@@ -731,6 +732,13 @@ macro_rules! impl_goal_host {
                     self.g
                         .saved_entity_tags(&*self.lp, super::commands::Target::Mob(base.id.get())),
                 )
+            }
+
+            fn mob_known_uuid(&self, id: u32) -> Option<u128> {
+                self.g
+                    .entity_uuid_in_level(&*self.lp, id)
+                    .filter(|words| *words != [0; 4])
+                    .map(super::native_entity_refs::uuid_from_words)
             }
 
             fn mob_name(
