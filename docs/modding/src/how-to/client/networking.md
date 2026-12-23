@@ -530,3 +530,9 @@ For chat and commands, call `send_chat`; the game owns signing. There are no typ
 for chat, signed commands, chat sessions, login/configuration, keep-alive, pong or custom
 payload packets. Registered and engine-reserved custom-payload channels use their payload
 or service API.
+
+## UDP datagram sockets
+
+A client mod that speaks its own datagram protocol, such as a voice chat client whose audio rides its own UDP socket to a server address handed out at runtime, opens one with `host.open_udp_socket()` through `ClientHost`. The socket binds an ephemeral local port; `UdpSocketRef::send_to(host, port, payload)` resolves the destination on each send and sends one datagram, and `poll()` returns waiting datagrams with their source addresses without blocking. Pair it with microphone capture for voice: the payload route covers the handshake, the socket carries the audio. The mod owns its protocol; the client does not inspect payloads.
+
+Limits are API constants: `MAX_UDP_DATAGRAM` bytes per datagram, `MAX_UDP_POLL` datagrams per poll, and `MAX_UDP_SOCKETS_PER_MOD` open sockets per mod. Oversized sends, unresolvable destinations, and sends after close refuse with a `UdpRefusal`. Sockets close on disconnect, on mod unload, and on explicit `close()` or handle drop; no socket survives disconnect. Opening is scoped to the calling native mod; a per-mod manifest declaration and the destination policy (arbitrary outbound versus current-server-host only) are open questions recorded on the host method.

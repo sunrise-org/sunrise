@@ -115,4 +115,42 @@ pub trait NetworkClientHost {
     /// literal text stays unchanged. `DisconnectError::Unavailable` when no server or world is joined.
     /// The reason is local to the client, not encoded into a packet.
     fn disconnect(&mut self, reason: Option<Text>) -> Result<(), DisconnectError>;
+    /// Side: client.
+    /// Opens one UDP datagram socket on an ephemeral local port for the calling mod. The mod
+    /// sends with [`UdpSocketRef::send_to`] and collects waiting datagrams with
+    /// [`UdpSocketRef::poll`]; one datagram per send, no stream framing and no payload
+    /// inspection. Opening is scoped to the calling native mod, which must be identified;
+    /// a per-mod `udp_socket` manifest declaration is the intended gate, but no declaration
+    /// mechanism is reachable from the client host yet, so that check is an open question
+    /// and [`UdpRefusal::NotDeclared`] is reserved for it. One owner holds at most [`MAX_UDP_SOCKETS_PER_MOD`]
+    /// open sockets, a send is refused past [`MAX_UDP_DATAGRAM`] bytes, and each poll returns
+    /// at most [`MAX_UDP_POLL`] datagrams. Sockets close on disconnect, on mod unload, or when
+    /// the returned handle is closed or dropped.
+    ///
+    /// Destination policy is an open question for maintainers: this API allows arbitrary
+    /// outbound destinations for an identified mod, rather than restricting sends to the
+    /// current server host. It is built without a destination restriction.
+    ///
+    /// Refuses with [`UdpRefusal::OnServer`] on a server, [`UdpRefusal::Unavailable`] outside
+    /// client setup or later, [`UdpRefusal::NotDeclared`] without the mod's own declaration,
+    /// [`UdpRefusal::Unidentified`] when the caller is not an identified native mod,
+    /// [`UdpRefusal::TooMany`] at the per-owner cap, or [`UdpRefusal::BindFailed`] when the
+    /// local port cannot be bound.
+    ///
+    /// ```
+    /// use mod_api::{ClientHost, UdpRefusal, UdpSocketRef};
+    ///
+    /// fn open(host: &dyn ClientHost) -> Result<UdpSocketRef, UdpRefusal> {
+    ///     host.open_udp_socket()
+    /// }
+    ///
+    /// // Then, on any later tick: send one datagram and collect what arrived.
+    /// fn exchange(socket: &UdpSocketRef, host: &str, port: u16, payload: &[u8]) {
+    ///     let _ = socket.send_to(host, port, payload);
+    ///     for datagram in socket.poll() {
+    ///         let _ = (datagram.source, datagram.payload);
+    ///     }
+    /// }
+    /// ```
+    fn open_udp_socket(&self) -> Result<UdpSocketRef, UdpRefusal>;
 }
