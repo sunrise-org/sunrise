@@ -9,6 +9,7 @@ use crate::{
     blocks::{BlockFacts, Fluid},
     hud::Rect,
     mesher::Vertex,
+    mod_hooks::ParticleOutcome,
     world::World,
 };
 use glam::{DVec3, Quat, Vec3 as FVec3};
@@ -1000,7 +1001,7 @@ pub struct ParticleEngine {
     /// Where the providers' `ParticleLevelView` finds every engine block state as a mod reads
     /// it, asked only when a provider has particles to tick.
     block_state_source: fn() -> Option<BlockStates>,
-    /// The mods' hooks this engine reaches (`client_particle_add`), set by the game.
+    /// The mods' particle hook this engine reaches, set by the game.
     mod_hooks: crate::mod_hooks::ModHooks,
     /// How many provider particles live, in every list and still waiting to join.
     provided_live: Arc<std::sync::atomic::AtomicUsize>,
@@ -1100,6 +1101,27 @@ fn below_half_pixel(radius: f64, distance_squared: f64, pixel_focal_length: f32)
         && pixel_focal_length > 0.0
         && projected_limit.is_finite()
         && projected_limit * projected_limit < distance_squared
+}
+
+/// The options edited by the particle hook, borrowed unchanged otherwise.
+fn edited<'a>(
+    options: &'a ParticleOptions,
+    outcome: ParticleOutcome,
+) -> std::borrow::Cow<'a, ParticleOptions> {
+    match outcome {
+        ParticleOutcome::Edit {
+            color,
+            to_color,
+            scale,
+        } => {
+            let mut o = options.clone();
+            o.color = color;
+            o.to_color = to_color;
+            o.scale = scale;
+            std::borrow::Cow::Owned(o)
+        }
+        _ => std::borrow::Cow::Borrowed(options),
+    }
 }
 
 impl ParticleEngine {
@@ -1624,14 +1646,15 @@ impl ParticleEngine {
         override_limiter: bool,
         always_show: bool,
     ) -> bool {
-        if !self.mods_admit(options, &mut p, &mut v, override_limiter, always_show) {
+        let outcome = self.mods_particle(options, &mut p, &mut v, override_limiter, always_show);
+        if outcome == ParticleOutcome::Drop {
             return true;
         }
-        if self.capture(options, p, v) {
+        if self.requested.is_some() && self.capture(&edited(options, outcome), p, v) {
             return true;
         }
         if self.admit_particle_at(p, override_limiter, always_show) {
-            self.create_with_level(level, options, p, v)
+            self.create_with_level(level, &edited(options, outcome), p, v)
         } else {
             true
         }
@@ -1647,21 +1670,22 @@ impl ParticleEngine {
         true
     }
 
-    /// `client_particle_add`, when a mod listens: false drops the particle, as does a
-    /// position or velocity a listener left non-finite.
-    fn mods_admit(
+    fn mods_particle(
         &self,
         options: &ParticleOptions,
         p: &mut [f64; 3],
         v: &mut [f64; 3],
         override_limiter: bool,
         always_show: bool,
-    ) -> bool {
-        let Some(hook) = self.mod_hooks.particle_add else {
-            return true;
+    ) -> ParticleOutcome {
+        let Some(hook) = self.mod_hooks.particle else {
+            return ParticleOutcome::Keep;
         };
-        hook(options, p, v, override_limiter, always_show)
-            && p.iter().chain(v.iter()).all(|x| x.is_finite())
+        let outcome = hook(options, p, v, override_limiter, always_show);
+        if outcome == ParticleOutcome::Drop || !p.iter().chain(v.iter()).all(|x| x.is_finite()) {
+            return ParticleOutcome::Drop;
+        }
+        outcome
     }
 
     /// An option its caller admitted already (`ClientLevel.doAddParticle` admits before it
@@ -1676,12 +1700,13 @@ impl ParticleEngine {
         mut v: [f64; 3],
         override_limiter: bool,
     ) -> bool {
-        if !self.mods_admit(options, &mut p, &mut v, override_limiter, false)
-            || !override_limiter && !self.within_limiter_distance(p)
+        let outcome = self.mods_particle(options, &mut p, &mut v, override_limiter, false);
+        if outcome == ParticleOutcome::Drop || !override_limiter && !self.within_limiter_distance(p)
         {
             return true;
         }
-        self.capture(options, p, v) || self.create_with_level(level, options, p, v)
+        let options = edited(options, outcome);
+        self.capture(&options, p, v) || self.create_with_level(level, &options, p, v)
     }
 
     /// The limiter's 32 blocks around the camera.
@@ -6715,7 +6740,7 @@ mod tests {
         assert!(engine.tracked_explosions.is_empty());
     }
 
-    fn hooked_engine(hook: crate::mod_hooks::ParticleAdd) -> ParticleEngine {
+    fn hooked_engine(hook: crate::mod_hooks::ParticleHook) -> ParticleEngine {
         let mut engine = ParticleEngine::new(
             &ResourceSource::indexed(Default::default()),
             &HashMap::new(),
@@ -6723,7 +6748,7 @@ mod tests {
         );
         engine.seed_randoms(0, 0, 0);
         engine.set_mod_hooks(crate::mod_hooks::ModHooks {
-            particle_add: Some(hook),
+            particle: Some(hook),
         });
         engine
     }
@@ -6735,13 +6760,19 @@ mod tests {
         velocity: &mut [f64; 3],
         _: bool,
         _: bool,
-    ) -> bool {
+    ) -> ParticleOutcome {
         match options.ty {
             ParticleType::Portal => pos[0] += 100.0,
             ParticleType::Cloud => velocity[1] = f64::NAN,
-            _ => return options.ty != ParticleType::Flame,
+            _ => {
+                return if options.ty == ParticleType::Flame {
+                    ParticleOutcome::Drop
+                } else {
+                    ParticleOutcome::Keep
+                };
+            }
         }
-        true
+        ParticleOutcome::Keep
     }
 
     #[test]
@@ -6759,6 +6790,50 @@ mod tests {
         assert_eq!(requested.len(), 1);
         assert_eq!(requested[0].0.ty, ParticleType::Portal);
         assert_eq!(requested[0].1, [101.0, 2.0, 3.0]);
+    }
+
+    /// Moves portals, drops flames and recolours and resizes the rest.
+    fn recolour_hook(
+        options: &ParticleOptions,
+        pos: &mut [f64; 3],
+        velocity: &mut [f64; 3],
+        _: bool,
+        _: bool,
+    ) -> ParticleOutcome {
+        match options.ty {
+            ParticleType::Portal => pos[0] += 100.0,
+            ParticleType::Cloud => velocity[1] = f64::NAN,
+            ParticleType::Flame => return ParticleOutcome::Drop,
+            _ => {}
+        }
+        assert_eq!(*pos, [1.0, 2.0, 3.0]);
+        ParticleOutcome::Edit {
+            color: [0.25, 0.5, 0.75, 1.0],
+            to_color: [1.0, 0.0, 0.5],
+            scale: 2.5,
+        }
+    }
+
+    #[test]
+    fn mod_options_hook_recolours_admitted_particles_only() {
+        let mut engine = hooked_engine(recolour_hook);
+        engine.requested = Some(Vec::new());
+        engine.add(
+            &ParticleOptions::dust([1.0, 0.0, 0.0], 1.0),
+            [1.0, 2.0, 3.0],
+            [0.0; 3],
+        );
+        engine.add(
+            &ParticleOptions::simple(ParticleType::Flame),
+            [1.0, 2.0, 3.0],
+            [0.0; 3],
+        );
+        let requested = engine.requested.take().unwrap();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].0.color, [0.25, 0.5, 0.75, 1.0]);
+        assert_eq!(requested[0].0.to_color, [1.0, 0.0, 0.5]);
+        assert_eq!(requested[0].0.scale, 2.5);
+        assert_eq!(requested[0].1, [1.0, 2.0, 3.0]);
     }
 
     #[test]

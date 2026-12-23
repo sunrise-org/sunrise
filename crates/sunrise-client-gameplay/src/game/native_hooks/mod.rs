@@ -246,6 +246,8 @@ pub mod client_break_progress;
 #[cfg(feature = "client")]
 pub mod client_particle_add;
 #[cfg(feature = "client")]
+pub mod client_particle_options;
+#[cfg(feature = "client")]
 pub mod client_take_item_entity;
 #[cfg(all(test, feature = "client"))]
 mod client_take_item_entity_tests;
