@@ -1825,7 +1825,11 @@ impl crate::game::ServerGame<'_> {
         // the fork's borrow shape), so the host is put back for the match and taken out
         // again on the way through.
         self.server.lan = Some(host);
-        let mut timings = EventTimings::new(sunrise_level::spans::NOTE_MS);
+        let mut timings = std::mem::replace(
+            &mut self.server.event_timings,
+            EventTimings::new(sunrise_level::spans::NOTE_MS),
+        );
+        timings.clear();
         #[derive(Clone, Copy)]
         enum EventCategory {
             Movement,
@@ -2324,10 +2328,13 @@ impl crate::game::ServerGame<'_> {
         if timed && let Some(host) = self.server.lan.as_ref() {
             let elapsed = note_event(host, previous, &mut timings);
             category_spans.add(prev_category.take(), elapsed);
-            for burst in timings.bursts() {
+            for burst in timings.drain_bursts() {
                 sunrise_level::spans::note(burst.ms, || describe_burst(host, &burst));
             }
+        } else {
+            timings.clear();
         }
+        self.server.event_timings = timings;
         #[cfg(test)]
         if DROP_LAN_IN_TICK.with(|drop_once| drop_once.replace(false)) {
             let _ = self.server.lan.take();

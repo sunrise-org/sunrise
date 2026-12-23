@@ -1247,6 +1247,11 @@ pub struct ServerState {
     pub(in crate::game) cart_index: minecarts_server::CartIndex,
     #[allow(dead_code)]
     pub(in crate::game) cart_push_scratch: minecarts_server::CartPushScratch,
+    /// Reused per-tick event timing buckets for `lan_events` slow-step burst notes.
+    pub(in crate::game) event_timings: crate::lan::event_timings::EventTimings<
+        (Option<u32>, Option<String>),
+        crate::lan::event_timings::UseDetail,
+    >,
     /// Negative staged-open identity counter, separate from live protocol IDs.
     pub(in crate::game) staged_menu_open: i32,
     /// Linked containers from a mod menu’s `menu_links`, deduplicated in first-seen order each tick.
@@ -1824,6 +1829,9 @@ impl ServerState {
             mob_boxes_near: std::cell::Cell::default(),
             cart_index: minecarts_server::CartIndex::default(),
             cart_push_scratch: minecarts_server::CartPushScratch::default(),
+            event_timings: crate::lan::event_timings::EventTimings::new(
+                sunrise_level::spans::NOTE_MS,
+            ),
             staged_menu_open: 0,
             link_scratch,
             inside_visited_scratch,
