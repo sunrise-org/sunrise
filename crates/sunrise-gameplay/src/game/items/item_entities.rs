@@ -2,7 +2,6 @@
 use super::*;
 use crate::game::deflect::with_flag;
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
-use sunrise_gameplay_common::game::collision_source::Mover;
 use sunrise_gameplay_common::game::creatures;
 use sunrise_sim::store::{
     base::{BaseFlags, EntityBase, RemovalReason, SHARED_FLAG_ON_FIRE},
@@ -139,9 +138,7 @@ impl crate::game::ServerGame<'_> {
             .expand_towards(state.vel)
             .inflate(Vec3::new(1.0, 1.0, 1.0));
         let mut nearby = Vec::new();
-        let mut obstacles =
-            sunrise_sim::entities::ObstacleGrid::new(self.entity_collisions(lp, Mover::Passive));
-        obstacles.near(reach, &mut nearby);
+        self.passive_entity_collisions_in(lp, reach, &mut nearby);
         let no_physics = merging
             && item.inside_block(
                 id,
@@ -599,9 +596,7 @@ impl crate::game::ServerGame<'_> {
             .expand_towards(state.vel)
             .inflate(Vec3::new(1.0, 1.0, 1.0));
         let mut nearby = Vec::new();
-        let mut obstacles =
-            sunrise_sim::entities::ObstacleGrid::new(self.entity_collisions(lp, Mover::Passive));
-        obstacles.near(reach, &mut nearby);
+        self.passive_entity_collisions_in(lp, reach, &mut nearby);
         let vanilla = self.saved_refuses_damage(lp, id, "minecraft:lava", false);
         // Asked only on a burn tick: `hurtServer` refuses an invulnerable orb.
         let burn_tick = server && state.fire > 0 && state.fire % 20 == 0;
@@ -1850,8 +1845,6 @@ impl crate::game::ServerGame<'_> {
         recipes
     }
 }
-
-use sunrise_gameplay_common::game::collision_source::CollisionSourceGameExt1 as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt1 as _;
 
