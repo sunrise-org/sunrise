@@ -126,6 +126,7 @@ pub(in crate::game) struct CartPushScratch {
     grid: SeenGrid,
     keys: Vec<EntityKey>,
     pushers: Vec<(Vec3, Aabb)>,
+    mob_pushers: Vec<(EntityKey, Vec3, Aabb)>,
     near: Vec<u32>,
 }
 
@@ -2108,31 +2109,39 @@ impl crate::game::ServerGame<'_> {
     }
     /// `AbstractMinecart.push(mob)` from each mob walking into a cart: the cart gets the push and a mob that carries no one a quarter of it back; bats push nothing.
     fn push_carts_from_mobs(&mut self, lp: &mut ServerTurn, scratch: &mut CartPushScratch) {
-        let pushers: Vec<(EntityKey, Vec3, Aabb)> = {
+        let mut pushers = std::mem::take(&mut scratch.mob_pushers);
+        pushers.clear();
+        {
             let at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
             let teams = at.teams_view();
             let store = &lp.common.lv.store;
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .iter()
-                .filter_map(|(key, m)| {
-                    let base = store.base(key).filter(|b| !b.is_removed())?;
-                    (sunrise_sim::mobs::mob_synced_ref(store, key).is_some_and(|s| s.alive())
-                        && m.species() != Species::Bat
-                        && pushable_by(teams.of(Who::Mob(base.id.get())), None, true))
-                    .then(|| (key, base.position(), m.bounds(base)))
-                })
-                .collect()
-        };
-        for (mob, feet, bb) in pushers {
+            for (key, m) in lp.common.lv.bodies.mobs.iter() {
+                if m.species() == Species::Bat {
+                    continue;
+                }
+                let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
+                    continue;
+                };
+                let bb = m.bounds(base);
+                if scratch.grid.candidates(bb, &mut scratch.near) && scratch.near.is_empty() {
+                    continue;
+                }
+                if sunrise_sim::mobs::mob_synced_ref(store, key).is_some_and(|s| s.alive())
+                    && pushable_by(teams.of(Who::Mob(base.id.get())), None, true)
+                {
+                    pushers.push((key, base.position(), bb));
+                }
+            }
+        }
+        for &(mob, feet, bb) in &pushers {
             self.cart_grid_candidates(scratch, bb);
             for k in 0..scratch.near.len() {
                 let cart = scratch.keys[scratch.near[k] as usize];
                 self.mob_pushes_cart(lp, mob, cart, feet, bb);
             }
         }
+        pushers.clear();
+        scratch.mob_pushers = pushers;
     }
     fn mob_pushes_cart(
         &mut self,
