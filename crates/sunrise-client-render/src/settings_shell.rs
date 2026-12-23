@@ -249,6 +249,7 @@ pub(crate) fn page_tab(
     name: &str,
     (has, open, focused): (bool, bool, bool),
     cursor: (f32, f32),
+    draw_open_bg: bool,
 ) {
     let orig_hover = has && ui::hovered(cursor, rect[0], rect[1], rect[2], rect[3]);
     let name_text = Text::literal(name);
@@ -296,19 +297,8 @@ pub(crate) fn page_tab(
     if has {
         crate::widgets::target_as(rect, crate::widgets::Kind::Tab(open));
     }
-    if open {
-        style::fill(
-            batch,
-            atlas,
-            rect,
-            crate::widgets::scale_abgr_alpha(style::open(), alpha),
-        );
-        style::fill(
-            batch,
-            atlas,
-            [px, py, 2.0, ph],
-            crate::widgets::scale_abgr_alpha(style::accent(), alpha),
-        );
+    if open && draw_open_bg {
+        style::open_page(batch, atlas, rect, alpha);
     }
     let color = match label_text_color {
         Some(argb) => crate::widgets::label_abgr_color(has, Some(argb), alpha),
@@ -1582,7 +1572,13 @@ pub(crate) trait Hosted {
         in_world: bool,
         waiting: Option<Capture>,
     );
-    fn draw_contents(&mut self, batch: &mut HudBatch, atlas: &HudAtlas, cursor: (f32, f32));
+    fn draw_contents(
+        &mut self,
+        batch: &mut HudBatch,
+        atlas: &HudAtlas,
+        cursor: (f32, f32),
+        clock: crate::hud_kit::motion::Clock,
+    );
     /// Read-only widget discovery pass: collects widgets without mutating shell state.
     fn collect_widgets(
         &self,
@@ -1604,7 +1600,8 @@ pub(crate) trait Hosted {
     ) {
         self.draw_background(s, batch, atlas, in_world, waiting);
         phases(crate::screen_draw::RenderPhase::Background, batch);
-        self.draw_contents(batch, atlas, cursor);
+        let clock = crate::hud_kit::motion::Clock::new(std::time::Instant::now(), true);
+        self.draw_contents(batch, atlas, cursor, clock);
         phases(crate::screen_draw::RenderPhase::Foreground, batch);
     }
     /// Events a press (or drag with `drag`) produced, for widget tests.
@@ -1769,6 +1766,10 @@ pub(crate) struct Shell<S: Screen> {
     page_first: usize,
     /// The open page is to be scrolled into the page list's view at the next draw.
     reveal_page: bool,
+    /// The last open tab (`page`, `y`, `window.first`), for sliding the highlight when the tab changes.
+    lit_tab: Option<(S::Page, f32, Option<usize>)>,
+    /// Active tab-highlight slide (`from_y`, `to_y`, `started_at`), cleared once settled.
+    tab_slide: Option<(f32, f32, std::time::Instant)>,
 }
 impl<S: Screen + Default> Default for Shell<S> {
     fn default() -> Self {
@@ -1800,6 +1801,8 @@ impl<S: Screen + Default> Default for Shell<S> {
             drawn: None,
             page_first: 0,
             reveal_page: true,
+            lit_tab: None,
+            tab_slide: None,
         }
     }
 }
@@ -1893,6 +1896,8 @@ impl<S: Screen> Shell<S> {
         self.reveal_page = true;
         self.page = Some(page);
         self.path.clear();
+        self.lit_tab = None;
+        self.tab_slide = None;
     }
     #[cfg(test)]
     pub(crate) fn focus_soon(&mut self, row: S::Row) {
@@ -2153,6 +2158,57 @@ impl<S: Screen> Shell<S> {
     fn places(&self, view: &View<S::Page, S::Row>) -> PageList<S::Page> {
         (self.drawn.clone()).unwrap_or_else(|| self.page_list(view, None))
     }
+    /// Tracks tab changes and returns the sliding highlight rect (snapped to GUI px) while in flight.
+    fn update_tab_slide(
+        &mut self,
+        list: &PageList<S::Page>,
+        clock: crate::hud_kit::motion::Clock,
+        tween: crate::hud_kit::motion::Tween,
+    ) -> Option<[f32; 4]> {
+        if list.strip.is_some() || tween.duration.is_zero() {
+            self.tab_slide = None;
+            self.lit_tab = None;
+            return None;
+        }
+        let current = list.lit.and_then(|lit| {
+            list.places
+                .iter()
+                .find(|&&(p, _, part)| p == lit && part == Part::Tab)
+                .map(|&(p, rect, _)| (p, rect))
+        });
+        let Some((lit, rect)) = current else {
+            self.tab_slide = None;
+            self.lit_tab = None;
+            return None;
+        };
+        let win_first = list.window.map(|w| w.first);
+        if let Some((prev_lit, prev_y, prev_win)) = self.lit_tab {
+            if prev_win != win_first {
+                self.tab_slide = None;
+            } else if prev_lit != lit {
+                let start_y = self.tab_slide.map_or(prev_y, |(from_y, to_y, at)| {
+                    tween.lerp(clock, at, from_y, to_y)
+                });
+                if (start_y - rect[1]).abs() > 0.5 && !clock.still {
+                    self.tab_slide = Some((start_y, rect[1], clock.now));
+                } else {
+                    self.tab_slide = None;
+                }
+            } else if let Some((_, to_y, _)) = self.tab_slide
+                && (to_y - rect[1]).abs() > 0.5
+            {
+                self.tab_slide = None;
+            }
+        }
+        self.lit_tab = Some((lit, rect[1], win_first));
+        let (from_y, to_y, at) = self.tab_slide?;
+        if tween.done(clock, at) {
+            self.tab_slide = None;
+            return None;
+        }
+        let y = tween.lerp(clock, at, from_y, to_y).round();
+        Some([rect[0], y, rect[2], rect[3]])
+    }
     /// The page list: each section's line, the collapsed row and each place to pick a page.
     fn draw_pages(
         &self,
@@ -2160,8 +2216,12 @@ impl<S: Screen> Shell<S> {
         atlas: &HudAtlas,
         view: &View<S::Page, S::Row>,
         list: &PageList<S::Page>,
+        sliding: Option<[f32; 4]>,
         cursor: (f32, f32),
     ) {
+        if let Some(slide_rect) = sliding {
+            style::open_page(batch, atlas, slide_rect, 1.0);
+        }
         for (text, rect) in &list.headings {
             heading(batch, atlas, text, *rect);
         }
@@ -2176,9 +2236,7 @@ impl<S: Screen> Shell<S> {
         if let Some((strip, shown)) = &list.strip {
             // The row's page is open: lit as the list's open page is.
             if list.lit == Some(*shown) {
-                let row @ [x, y, _, h] = strip.area;
-                style::fill(batch, atlas, row, style::open());
-                style::fill(batch, atlas, [x, y, 2.0, h], style::accent());
+                style::open_page(batch, atlas, strip.area, 1.0);
             }
             tabs::draw(batch, atlas, strip);
         }
@@ -2188,6 +2246,7 @@ impl<S: Screen> Shell<S> {
                 .find(|p| p.id == page)
                 .map(|p| p.name.clone())
         };
+        let draw_open_bg = sliding.is_none();
         for &(page, rect, part) in &list.places {
             let flags = (
                 self.has(page, view),
@@ -2200,7 +2259,7 @@ impl<S: Screen> Shell<S> {
                 Part::Tab | Part::Shown => name_of(page).unwrap_or_default(),
             };
             match (part, &list.strip) {
-                (Part::Tab, _) => page_tab(batch, atlas, rect, &name, flags, cursor),
+                (Part::Tab, _) => page_tab(batch, atlas, rect, &name, flags, cursor, draw_open_bg),
                 // The shown page's ring goes round the whole row, as a listed page's does.
                 (Part::Shown, Some((strip, _))) => {
                     strip_place(batch, atlas, (rect, strip.area), &name, flags, cursor)
@@ -2663,13 +2722,14 @@ impl<S: Screen> Shell<S> {
         atlas: &HudAtlas,
         cursor: (f32, f32),
         view: &View<S::Page, S::Row>,
+        pages: &PageList<S::Page>,
+        sliding: Option<[f32; 4]>,
         search: &mut ui::EditBox,
-    ) -> PageList<S::Page> {
+    ) {
         let cols = view.cols;
         let current = self.current(view);
         self::mark(batch, atlas, &cols, &lang::get(self.screen.title()));
-        let pages = self.page_list(view, Some(atlas));
-        self.draw_pages(batch, atlas, view, &pages, cursor);
+        self.draw_pages(batch, atlas, view, pages, sliding, cursor);
         side_lines(batch, atlas, &cols, pages.used, &self.screen.side());
         let focused = self.focus == Some(Target::Search);
         search_field(search, batch, atlas, &cols, cursor, focused);
@@ -2739,7 +2799,6 @@ impl<S: Screen> Shell<S> {
             let flags = (self.shows_focus(target), primary);
             foot_button(batch, atlas, rect, &label, cursor, flags, 0.0);
         }
-        pages
     }
 }
 impl<S: Screen + Default> Hosted for Shell<S> {
@@ -2794,13 +2853,22 @@ impl<S: Screen + Default> Hosted for Shell<S> {
         style::panel(batch, atlas, cols.dock, in_world);
         self.frame_draw = Some(view);
     }
-    fn draw_contents(&mut self, batch: &mut HudBatch, atlas: &HudAtlas, cursor: (f32, f32)) {
+    fn draw_contents(
+        &mut self,
+        batch: &mut HudBatch,
+        atlas: &HudAtlas,
+        cursor: (f32, f32),
+        clock: crate::hud_kit::motion::Clock,
+    ) {
         let view = self
             .frame_draw
             .take()
             .expect("shell background before contents");
+        let pages = self.page_list(&view, Some(atlas));
+        let tween = crate::menu_style::get().motion.travel.tween();
+        let sliding = self.update_tab_slide(&pages, clock, tween);
         let mut search = self.search.clone();
-        let pages = self.draw_view(batch, atlas, cursor, &view, &mut search);
+        self.draw_view(batch, atlas, cursor, &view, &pages, sliding, &mut search);
         self.search = search;
         self.drawn = Some(pages);
         if let Some(page) = self.page_opened.take() {
@@ -2821,7 +2889,8 @@ impl<S: Screen + Default> Hosted for Shell<S> {
     ) {
         let view = self.build(s, (batch.width, batch.height));
         let mut search = self.search.clone();
-        let _ = self.draw_view(batch, atlas, cursor, &view, &mut search);
+        let pages = self.page_list(&view, Some(atlas));
+        self.draw_view(batch, atlas, cursor, &view, &pages, None, &mut search);
     }
     fn click_with_outcome(
         &mut self,

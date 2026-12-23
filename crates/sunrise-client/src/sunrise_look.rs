@@ -3,7 +3,9 @@
 //! (`docs/design-system.md`).
 //! Its own module so it can leave the engine crate as a pure file move, for the official
 //! executable to call.
-use sunrise_client::menu_style::{Fonts, MenuStyle, OverlayColours, SettingsColours, Sizes};
+use sunrise_client::menu_style::{
+    Fonts, MenuStyle, Motion, MotionTokens, OverlayColours, SettingsColours, Sizes,
+};
 use sunrise_client_gameplay::theme;
 
 /// Give the engine Sunrise's look; call it once, before the first window opens.
@@ -54,5 +56,15 @@ pub(crate) fn give() {
             semibold: theme::fonts::GEIST_SEMIBOLD,
             mono: theme::fonts::GEIST_MONO,
         }),
+        motion: MotionTokens {
+            quick: Motion {
+                ms: theme::QUICK.ms,
+                curve: theme::QUICK.curve,
+            },
+            travel: Motion {
+                ms: theme::MOVE.ms,
+                curve: theme::MOVE.curve,
+            },
+        },
     });
 }

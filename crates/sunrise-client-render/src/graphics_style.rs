@@ -106,6 +106,21 @@ pub fn ring(batch: &mut HudBatch, atlas: &HudAtlas, [x, y, w, h]: [f32; 4], colo
     batch.fill(atlas, x, y + 1.0, 1.0, h - 2.0, color);
     batch.fill(atlas, x + w - 1.0, y + 1.0, 1.0, h - 2.0, color);
 }
+/// The open page in the page list: a soft plate with the accent's bar beside it.
+pub fn open_page(batch: &mut HudBatch, atlas: &HudAtlas, [x, y, w, h]: [f32; 4], alpha: f32) {
+    fill(
+        batch,
+        atlas,
+        [x, y, w, h],
+        crate::widgets::scale_abgr_alpha(open(), alpha),
+    );
+    fill(
+        batch,
+        atlas,
+        [x, y, 2.0, h],
+        crate::widgets::scale_abgr_alpha(accent(), alpha),
+    );
+}
 /// The plate and the strip under it: vanilla's list background, as options lists draw it.
 pub fn panel(batch: &mut HudBatch, atlas: &HudAtlas, [x, y, w, h]: [f32; 4], in_world: bool) {
     let sprite = if in_world {

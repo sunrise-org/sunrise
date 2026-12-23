@@ -2,10 +2,21 @@
 //! clear of. `hud` empties it each frame and `hud_layers` fills it in before the world's HUD
 //! draws, into `ui.room`.
 use crate::game::ClientGame;
+use sunrise_client::hud_kit::motion::Clock;
 use sunrise_client::hud_kit::room::{Keep, Room};
 use sunrise_client::{boss_overlay, hud_layout, hud_overlays};
 
 impl ClientGame<'_> {
+    /// The settings menus' clock this frame (`hud_kit::motion`): stays live while paused, and
+    /// settles under `SUNRISE_STILL`, a screenshot sequence, or a repro recording or replay.
+    pub(in crate::game::client_side) fn menu_clock(&self) -> Clock {
+        let still = self.common.clock.still()
+            || self.client.screenshot_sequence.0.is_some()
+            || self.client.repro.0.recording_active()
+            || self.client.repro.0.replaying();
+        Clock::new(std::time::Instant::now(), still)
+    }
+
     /// What the HUD shows on a `w` x `h` GUI px view this frame, as keep-outs: the boss bars
     /// while the HUD shows (`show_hud`: not F1), as wide as the bar or its
     /// widest name.

@@ -98,6 +98,7 @@ impl StartupMenu {
             pending,
             ..Default::default()
         };
+        menu.options.motion_still = sunrise_client::clock::FixedStep::default().still();
         menu.root = options.resources.clone();
         if let Some(error) = pack_error {
             menu.options.open_at(false, Page::Packs);

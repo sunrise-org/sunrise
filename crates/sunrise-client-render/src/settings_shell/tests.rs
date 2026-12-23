@@ -1087,3 +1087,137 @@ fn while_searching_the_wheel_passes_over_pages_without_matches() {
     assert_eq!(shell.page_places()[0].0, 1);
     assert_eq!(shell.focused(), Some(Target::Page(1)));
 }
+
+#[test]
+fn tab_highlight_slides_snapped_to_gui_pixels_and_settles() {
+    use crate::hud_kit::motion::{Clock, Tween};
+    use std::time::{Duration, Instant};
+
+    let s = Settings::default();
+    let mut shell = Shell::<Probe>::default();
+    let view = shell.view(&s, SIZE);
+    let mut list = shell.page_list(&view, None);
+    let tab0 = list.places[0].1;
+    let tab1 = list.places[1].1;
+    let tween = Tween::new(Duration::from_millis(240), [0.23, 1.0, 0.32, 1.0]);
+    let t0 = Instant::now();
+
+    list.lit = Some(0);
+    assert_eq!(
+        shell.update_tab_slide(&list, Clock::new(t0, false), tween),
+        None
+    );
+
+    list.lit = Some(1);
+    let start = shell
+        .update_tab_slide(&list, Clock::new(t0, false), tween)
+        .expect("slide starts when switching tabs");
+    assert_eq!(start[1], tab0[1]);
+
+    let mid = shell
+        .update_tab_slide(
+            &list,
+            Clock::new(t0 + Duration::from_millis(60), false),
+            tween,
+        )
+        .expect("slide in flight");
+    assert_eq!(mid[1], mid[1].round());
+    assert!(mid[1] > tab0[1] && mid[1] < tab1[1]);
+
+    let settled = shell.update_tab_slide(
+        &list,
+        Clock::new(t0 + Duration::from_millis(300), false),
+        tween,
+    );
+    assert_eq!(settled, None);
+    assert!(shell.tab_slide.is_none());
+
+    list.lit = Some(0);
+    assert_eq!(
+        shell.update_tab_slide(&list, Clock::new(t0, true), tween),
+        None
+    );
+
+    list.lit = Some(1);
+    let neutral = crate::menu_style::NEUTRAL.motion.travel.tween();
+    assert_eq!(
+        shell.update_tab_slide(&list, Clock::new(t0, false), neutral),
+        None
+    );
+}
+
+#[test]
+fn tab_slide_resets_on_show_scroll_and_resize() {
+    use crate::hud_kit::motion::{Clock, Tween};
+    use std::time::{Duration, Instant};
+
+    let s = Settings::default();
+    let tween = Tween::new(Duration::from_millis(240), [0.23, 1.0, 0.32, 1.0]);
+    let t0 = Instant::now();
+
+    // Shell::show clears any stale tab position so reopening directly on another page does not slide.
+    let mut shell = Shell::<Probe>::default();
+    let view = shell.view(&s, SIZE);
+    let mut list = shell.page_list(&view, None);
+    list.lit = Some(0);
+    shell.update_tab_slide(&list, Clock::new(t0, false), tween);
+    list.lit = Some(1);
+    assert!(
+        shell
+            .update_tab_slide(&list, Clock::new(t0, false), tween)
+            .is_some()
+    );
+    shell.show(1);
+    assert_eq!(
+        shell.update_tab_slide(
+            &list,
+            Clock::new(t0 + Duration::from_millis(60), false),
+            tween
+        ),
+        None
+    );
+
+    // Resizing mid-slide (target tab moves vertically) cancels the slide cleanly.
+    let mut resize_shell = Shell::<Probe>::default();
+    list.lit = Some(0);
+    resize_shell.update_tab_slide(&list, Clock::new(t0, false), tween);
+    list.lit = Some(1);
+    assert!(
+        resize_shell
+            .update_tab_slide(&list, Clock::new(t0, false), tween)
+            .is_some()
+    );
+    list.places[1].1[1] += 18.0;
+    assert_eq!(
+        resize_shell.update_tab_slide(
+            &list,
+            Clock::new(t0 + Duration::from_millis(60), false),
+            tween
+        ),
+        None
+    );
+
+    // Scrolling a PageWindow cancels an in-flight slide instead of interpolating across scroll jumps.
+    let mut flat = Shell::<Flat>::default();
+    let short_view = flat.view(&s, SHORT);
+    let mut short_list = flat.page_list(&short_view, None);
+    assert!(short_list.window.is_some());
+    short_list.lit = Some(0);
+    flat.update_tab_slide(&short_list, Clock::new(t0, false), tween);
+    short_list.lit = Some(1);
+    assert!(
+        flat.update_tab_slide(&short_list, Clock::new(t0, false), tween)
+            .is_some()
+    );
+    if let Some(window) = short_list.window.as_mut() {
+        window.first += 1;
+    }
+    assert_eq!(
+        flat.update_tab_slide(
+            &short_list,
+            Clock::new(t0 + Duration::from_millis(60), false),
+            tween,
+        ),
+        None
+    );
+}
