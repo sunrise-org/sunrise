@@ -79,6 +79,7 @@ impl crate::game::ClientGame<'_> {
                             height: p.height,
                         }),
                         item_frame: None,
+                        leash_knot: None,
                         attachments: None,
                         equipment: None,
                     }

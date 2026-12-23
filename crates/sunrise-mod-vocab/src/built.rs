@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub leash_knot: Option<LeashKnotRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            leash_knot,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            leash_knot: leash_knot.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -604,6 +607,17 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             has_item,
             has_map,
         }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct LeashKnotRenderState {
+    pub fence: [i32; 3],
+}
+impl From<LeashKnotRenderState> for super::LeashKnotRenderState {
+    fn from(v: LeashKnotRenderState) -> Self {
+        let LeashKnotRenderState { fence } = v;
+        Self { fence }
     }
 }
 
