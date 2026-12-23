@@ -110,6 +110,9 @@ mod selection;
 mod subgroup;
 mod writer;
 
+#[cfg(test)]
+mod tests;
+
 pub use nt::spv::*;
 
 pub use mesh_shader::{MeshReturnInfo, MeshReturnMember};
@@ -624,6 +627,10 @@ enum WrappedFunction {
     ConvertFromStd140CompatType {
         r#type: Handle<crate::Type>,
     },
+    ConvertLayout {
+        r#type: Handle<crate::Type>,
+        to_explicit: bool,
+    },
     MatCx2GetColumn {
         r#type: Handle<crate::Type>,
     },
@@ -961,6 +968,9 @@ pub struct Writer {
     cached_constants: crate::FastHashMap<CachedConstant, Word>,
     global_variables: HandleVec<crate::GlobalVariable, GlobalVariable>,
     std140_compat_uniform_types: crate::FastHashMap<Handle<crate::Type>, Std140CompatTypeInfo>,
+    /// Explicit-layout `OpTypeArray`/`OpTypeStruct` variants for dual-use types
+    /// that are also used in storage classes forbidding layout decorations.
+    explicit_layout_types: crate::FastHashMap<Handle<crate::Type>, Word>,
     fake_missing_bindings: bool,
     binding_map: BindingMap,
 

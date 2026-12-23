@@ -262,15 +262,22 @@ impl StatementGraph {
                     image,
                     coordinate,
                     array_index,
-                    fun: _,
+                    ref fun,
                     value,
+                    result,
                 } => {
+                    if let Some(result) = result {
+                        self.emits.push((id, result));
+                    }
                     self.dependencies.push((id, image, "image"));
                     self.dependencies.push((id, coordinate, "coordinate"));
                     if let Some(expr) = array_index {
                         self.dependencies.push((id, expr, "array_index"));
                     }
                     self.dependencies.push((id, value, "value"));
+                    if let crate::AtomicFunction::Exchange { compare: Some(cmp) } = *fun {
+                        self.dependencies.push((id, cmp, "cmp"));
+                    }
                     "ImageAtomic"
                 }
                 S::WorkGroupUniformLoad { pointer, result } => {

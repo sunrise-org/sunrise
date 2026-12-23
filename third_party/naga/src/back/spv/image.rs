@@ -1306,6 +1306,7 @@ impl BlockContext<'_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn write_image_atomic(
         &mut self,
         image: Handle<crate::Expression>,
@@ -1313,6 +1314,7 @@ impl BlockContext<'_> {
         array_index: Option<Handle<crate::Expression>>,
         fun: crate::AtomicFunction,
         value: Handle<crate::Expression>,
+        result: Option<Handle<crate::Expression>>,
         block: &mut Block,
     ) -> Result<(), Error> {
         let image_id = match self.ir_function.originating_global(image) {
@@ -1356,12 +1358,19 @@ impl BlockContext<'_> {
             crate::AtomicFunction::Min => spirv::Op::AtomicUMin,
             crate::AtomicFunction::Max if signed => spirv::Op::AtomicSMax,
             crate::AtomicFunction::Max => spirv::Op::AtomicUMax,
-            crate::AtomicFunction::Exchange { .. } => {
-                return Err(Error::Validation("Exchange atomics are not supported yet"))
+            crate::AtomicFunction::Exchange { compare: None } => spirv::Op::AtomicExchange,
+            crate::AtomicFunction::Exchange { compare: Some(_) } => {
+                return Err(Error::Validation(
+                    "Compare-exchange image atomics are not supported",
+                ))
             }
         };
-        let result_type_id = self.get_expression_type_id(&self.fun_info[value].ty);
+        let result_type_id =
+            self.get_expression_type_id(&self.fun_info[result.unwrap_or(value)].ty);
         let id = self.gen_id();
+        if let Some(result) = result {
+            self.cached[result] = id;
+        }
         let space = crate::AddressSpace::Handle;
         let (semantics, scope) = space.to_spirv_semantics_and_scope();
         let scope_constant_id = self.get_scope_constant(scope as u32);
