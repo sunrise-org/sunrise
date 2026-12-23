@@ -45,13 +45,9 @@ pub fn new_live(catalog: &Arc<Catalog>, entity: &str) -> Result<Live> {
     Ok(LiveAttributes::new(catalog.clone(), entity, &hashes, next).map_err(attribute_error)?)
 }
 
-/// `EquipmentSlotGroup.test`: whether an item modifier of slot `group` applies
-/// in the worn or held `slot`.
-pub fn modifier_applies(group: &str, slot: &str) -> bool {
-    group == slot
-        || group == "any"
-        || (group == "hand" && matches!(slot, "mainhand" | "offhand"))
-        || (group == "armor" && matches!(slot, "feet" | "legs" | "chest" | "head"))
+/// Whether a modifier row applies in `slot`, by the row's explicit slot-group representation.
+pub fn modifier_applies_row(row: &sunrise_items::item_data::ModifierRow, slot: &str) -> bool {
+    row.covers_slot(slot)
 }
 
 fn operation_named(name: &str) -> Operation {
@@ -970,16 +966,16 @@ fn apply_item(
     present: bool,
 ) -> Result<()> {
     let slot_name = sunrise_items::equipment::SLOT_NAMES[slot];
-    for sunrise_items::item_data::ModifierRow {
-        attribute,
-        id,
-        amount,
-        operation,
-        slot: group,
-    } in crate::item_attributes::attribute_modifiers(stack, items).iter()
-    {
-        if modifier_applies(group, slot_name) {
-            set_modifier(map, attribute, id, *amount, operation, present)?;
+    for row in crate::item_attributes::attribute_modifiers(stack, items).iter() {
+        if modifier_applies_row(row, slot_name) {
+            set_modifier(
+                map,
+                &row.attribute,
+                &row.id,
+                row.amount,
+                &row.operation,
+                present,
+            )?;
         }
     }
     Ok(())
@@ -1055,23 +1051,38 @@ mod tests {
     /// Held items apply their main-hand and off-hand modifiers (#4118, #4777).
     #[test]
     fn equipment_modifiers_follow_their_slot_group() {
-        assert!(modifier_applies("mainhand", "mainhand"));
-        assert!(modifier_applies("hand", "mainhand"));
-        assert!(modifier_applies("any", "mainhand"));
-        assert!(!modifier_applies("armor", "mainhand"));
-        assert!(!modifier_applies("mainhand", "head"));
-        assert!(modifier_applies("armor", "chest"));
-        assert!(!modifier_applies("hand", "feet"));
-        assert!(modifier_applies("offhand", "offhand"));
-        assert!(modifier_applies("hand", "offhand"));
-        assert!(modifier_applies("any", "offhand"));
-        assert!(!modifier_applies("armor", "offhand"));
-        assert!(!modifier_applies("mainhand", "offhand"));
-        assert!(!modifier_applies("offhand", "mainhand"));
-        // The body and saddle slots are not armor (`EquipmentSlotGroup.ARMOR`).
-        assert!(modifier_applies("body", "body"));
-        assert!(modifier_applies("saddle", "saddle"));
-        assert!(!modifier_applies("armor", "body"));
-        assert!(modifier_applies("any", "saddle"));
+        let row = |slot: &str, slots: Option<Vec<String>>| {
+            sunrise_items::item_data::ModifierRow::new(
+                "minecraft:armor",
+                "minecraft:test",
+                1.0,
+                "add_value",
+                slot,
+            )
+            .with_slots(slots)
+        };
+        let applies = |group: &str, slot: &str| modifier_applies_row(&row(group, None), slot);
+        assert!(applies("mainhand", "mainhand"));
+        assert!(applies("hand", "mainhand"));
+        assert!(applies("any", "mainhand"));
+        assert!(!applies("armor", "mainhand"));
+        assert!(!applies("mainhand", "head"));
+        assert!(applies("armor", "chest"));
+        assert!(!applies("hand", "feet"));
+        assert!(applies("offhand", "offhand"));
+        assert!(applies("hand", "offhand"));
+        assert!(applies("any", "offhand"));
+        assert!(!applies("armor", "offhand"));
+        assert!(!applies("mainhand", "offhand"));
+        assert!(!applies("offhand", "mainhand"));
+        assert!(applies("body", "body"));
+        assert!(applies("saddle", "saddle"));
+        assert!(applies("armor", "body"));
+        assert!(!applies("armor", "saddle"));
+        assert!(applies("any", "saddle"));
+        let covered = row("curios:ring", Some(vec!["offhand".to_owned()]));
+        assert!(modifier_applies_row(&covered, "offhand"));
+        assert!(!modifier_applies_row(&covered, "chest"));
+        assert!(!modifier_applies_row(&row("curios:ring", None), "chest"));
     }
 }

@@ -5,7 +5,7 @@ pub trait Hooks {
     /// (`ItemStack.addAttributeTooltips`), asked once before its attribute lines are built. Set
     /// `skip_all` to hide every one, push modifier ids (`minecraft:base_attack_damage`, a bare
     /// name is `minecraft:`'s) to `skipped_ids`, or `EquipmentSlotGroup` names (`mainhand`,
-    /// `armor`, `any`) to `skipped_groups`; a slot group with nothing left shows no heading.
+    /// `armor`, `any`, or a hook-local named group) to `skipped_groups`; a slot group with nothing left shows no heading.
     /// Display and resource-query builds skip it when `minecraft:tooltip_display` hides the
     /// attribute modifiers or the entire tooltip. `player` and `player_entity_id` are the local player's, or `None` for
     /// recipe book search and a stack nested in another's tooltip (a crossbow's loaded

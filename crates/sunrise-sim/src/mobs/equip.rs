@@ -174,24 +174,6 @@ pub fn slot_for(equip_slot: Option<&str>) -> Option<Slot> {
     }
 }
 
-/// `EquipmentSlotGroup.test`: whether a modifier the item records for `group`
-/// counts in `slot`.
-fn group_matches(group: &str, slot: Slot) -> bool {
-    match group {
-        "any" => true,
-        "hand" => matches!(slot, Slot::MainHand | Slot::OffHand),
-        "armor" => slot.is_armor(),
-        "mainhand" => slot == Slot::MainHand,
-        "offhand" => slot == Slot::OffHand,
-        "head" => slot == Slot::Head,
-        "chest" => slot == Slot::Chest,
-        "legs" => slot == Slot::Legs,
-        "feet" => slot == Slot::Feet,
-        // `body` and `saddle` are slots this pass never equips into.
-        _ => false,
-    }
-}
-
 /// `ItemAttributeModifiers.compute(attribute, base, slot)`: `base` (the mob's
 /// own attribute value) plus the item's modifiers for `attribute` that apply
 /// in `slot`, in the order the item lists them.
@@ -202,15 +184,14 @@ pub fn attribute_with(
     slot: Slot,
 ) -> f64 {
     let mut value = base;
-    for sunrise_items::item_data::ModifierRow {
-        attribute: kind,
-        amount,
-        operation,
-        slot: group,
-        ..
-    } in modifiers
-    {
-        if kind != attribute || !group_matches(group, slot) {
+    for row in modifiers {
+        let sunrise_items::item_data::ModifierRow {
+            attribute: kind,
+            amount,
+            operation,
+            ..
+        } = row;
+        if kind != attribute || !row.covers_slot(slot.name()) {
             continue;
         }
         value += match operation.as_str() {
@@ -544,6 +525,20 @@ mod tests {
         let damage = |slot| attribute_with(&modifiers, "minecraft:attack_damage", 1.0, slot);
         assert_eq!(damage(Slot::MainHand), 1.0 + 7.0 + 1.0);
         assert_eq!(damage(Slot::OffHand), 2.0);
+        // A named group with hook-local coverage counts only in its slots; a stored named group is inert.
+        let named = [
+            entry("minecraft:armor", 3.0, "add_value", "curios:ring")
+                .with_slots(Some(vec!["offhand".to_owned()])),
+            entry("minecraft:armor", 2.0, "add_value", "curios:charm"),
+        ];
+        assert_eq!(
+            attribute_with(&named, "minecraft:armor", 0.0, Slot::OffHand),
+            3.0
+        );
+        assert_eq!(
+            attribute_with(&named, "minecraft:armor", 0.0, Slot::Chest),
+            0.0
+        );
     }
 
     #[test]

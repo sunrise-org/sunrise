@@ -94,13 +94,6 @@ impl SpeedByType {
     }
 }
 
-fn slot_in_group(group: &str, slot: &str) -> bool {
-    group == slot
-        || group == "any"
-        || (group == "hand" && matches!(slot, "mainhand" | "offhand"))
-        || (group == "armor" && matches!(slot, "feet" | "legs" | "chest" | "head" | "body"))
-}
-
 /// The hand and armor slots, mainhand to head, with their names.
 const GEAR: [(usize, &str); 6] = {
     use sunrise_items::equipment::{CHEST, FEET, HEAD, LEGS, MAINHAND, OFFHAND};
@@ -123,7 +116,7 @@ fn gear_knockback(items: &Items, worn: &[Option<&ItemStack>; 6]) -> Vec<(f64, Op
             continue;
         };
         for row in sunrise_sim::item_attributes::attribute_modifiers(stack, items).iter() {
-            if row.attribute == "minecraft:knockback_resistance" && slot_in_group(&row.slot, slot) {
+            if row.attribute == "minecraft:knockback_resistance" && row.covers_slot(slot) {
                 let op = match operation_named(&row.operation) {
                     1 => Op::AddMultipliedBase,
                     2 => Op::AddMultipliedTotal,
@@ -511,17 +504,7 @@ fn add_before_effects(
 
 #[cfg(test)]
 mod tests {
-    use super::{clear_dirty_attributes, slot_in_group, snapshot_dirty_attributes};
-
-    #[test]
-    fn slot_groups_cover_their_slots() {
-        assert!(slot_in_group("head", "head"));
-        assert!(slot_in_group("armor", "chest"));
-        assert!(!slot_in_group("armor", "mainhand"));
-        assert!(slot_in_group("hand", "offhand"));
-        assert!(slot_in_group("any", "feet"));
-        assert!(!slot_in_group("mainhand", "offhand"));
-    }
+    use super::{clear_dirty_attributes, snapshot_dirty_attributes};
 
     #[test]
     fn dirty_attribute_snapshot_keeps_latch_until_cleared() {

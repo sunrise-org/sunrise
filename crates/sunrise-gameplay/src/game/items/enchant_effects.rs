@@ -2446,16 +2446,16 @@ impl ServerGame<'_> {
             ])
         {
             let Some(stack) = stack else { continue };
-            for sunrise_items::item_data::ModifierRow {
-                attribute: attr,
-                id,
-                amount,
-                operation: op,
-                slot: group,
-            } in self.stations().enchantments.modifier_rows(stack)
-            {
-                if super::equipment_modifier_applies(&group, slot) {
-                    wanted.push((attr, format!("{id}/{slot}"), amount, op));
+            for row in self.stations().enchantments.modifier_rows(stack) {
+                let sunrise_items::item_data::ModifierRow {
+                    attribute: attr,
+                    id,
+                    amount,
+                    operation: op,
+                    ..
+                } = &row;
+                if row.covers_slot(slot) {
+                    wanted.push((attr.clone(), format!("{id}/{slot}"), *amount, op.clone()));
                 }
             }
         }

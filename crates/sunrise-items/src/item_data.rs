@@ -28,8 +28,10 @@ pub struct ModifierRow {
     pub amount: f64,
     /// `add_value`, `add_multiplied_base` or `add_multiplied_total`.
     pub operation: String,
-    /// The `EquipmentSlotGroup` it applies in: `mainhand`, `armor`, `any`...
+    /// The vanilla `EquipmentSlotGroup` name, or a mod-named group (`curios:ring`) added by a hook.
     pub slot: String,
+    /// Hook-local named-group coverage; `None` is stored/default, and a named group with `None` never applies.
+    pub slots: Option<Vec<String>>,
 }
 impl ModifierRow {
     pub fn new(attribute: &str, id: &str, amount: f64, operation: &str, slot: &str) -> Self {
@@ -39,6 +41,27 @@ impl ModifierRow {
             amount,
             operation: operation.to_owned(),
             slot: slot.to_owned(),
+            slots: None,
+        }
+    }
+    /// This row with named-group coverage `slots`.
+    pub fn with_slots(mut self, slots: Option<Vec<String>>) -> Self {
+        self.slots = slots;
+        self
+    }
+    /// Whether this row applies in `slot`; named coverage is hook-local and stored named groups are inert.
+    pub fn covers_slot(&self, slot: &str) -> bool {
+        if let Some(slots) = &self.slots {
+            return slots.iter().any(|covered| covered == slot);
+        }
+        match self.slot.as_str() {
+            "any" => true,
+            "hand" => matches!(slot, "mainhand" | "offhand"),
+            "armor" => matches!(slot, "feet" | "legs" | "chest" | "head" | "body"),
+            "mainhand" | "offhand" | "feet" | "legs" | "chest" | "head" | "body" | "saddle" => {
+                self.slot == slot
+            }
+            _ => false,
         }
     }
 }
@@ -60,6 +83,7 @@ pub fn modifier_rows(tag: &Tag) -> Vec<ModifierRow> {
                 amount: float(e.get("amount"))?,
                 operation: text(e.get("operation"))?,
                 slot: text(e.get("slot")).unwrap_or_else(|| "any".to_owned()),
+                slots: None,
             })
         })
         .collect()

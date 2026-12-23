@@ -268,24 +268,40 @@ pub fn attribute_lines_filtered(
     style: &dyn Fn(&str) -> Option<AttributeStyle>,
 ) -> Vec<(String, u32)> {
     let mut lines = Vec::new();
-    for group in SLOT_GROUPS {
+    // Hook-local named groups display after the vanilla groups; stored named rows are inert and omitted.
+    let mut groups: Vec<&str> = SLOT_GROUPS.to_vec();
+    for row in modifiers {
+        let named = row.slots.as_ref().is_some_and(|slots| !slots.is_empty());
+        if named && !groups.contains(&row.slot.as_str()) {
+            groups.push(&row.slot);
+        }
+    }
+    for group in groups {
         let mut first = true;
-        for sunrise_items::item_data::ModifierRow {
-            attribute,
-            id: modifier,
-            amount,
-            operation,
-            slot,
-        } in modifiers
-        {
-            if slot != group || filter.skips(modifier, slot) || *amount == 0.0 {
+        for row in modifiers {
+            let sunrise_items::item_data::ModifierRow {
+                attribute,
+                id: modifier,
+                amount,
+                operation,
+                slot,
+                ..
+            } = row;
+            let displayable = SLOT_GROUPS.contains(&slot.as_str())
+                || row.slots.as_ref().is_some_and(|slots| !slots.is_empty());
+            if !displayable || slot != group || filter.skips(modifier, slot) || *amount == 0.0 {
                 continue;
             }
             if std::mem::take(&mut first) {
                 lines.push((String::new(), u32::MAX));
                 lines.push((
-                    translate(&format!("item.modifiers.{group}"))
-                        .unwrap_or_else(|| format!("item.modifiers.{group}")),
+                    translate(&format!("item.modifiers.{group}")).unwrap_or_else(|| {
+                        if SLOT_GROUPS.contains(&group) {
+                            format!("item.modifiers.{group}")
+                        } else {
+                            group.to_owned()
+                        }
+                    }),
                     rgba(170, 170, 170, 255),
                 ));
             }
@@ -2711,6 +2727,39 @@ mod tests {
             ),
             ModifierRow::new("minecraft:armor", "mod:plating", 3.0, "add_value", "head"),
         ]
+    }
+
+    #[test]
+    fn a_hook_local_named_group_shows_and_a_stored_named_group_is_omitted() {
+        use sunrise_items::item_data::ModifierRow;
+        let rows = [
+            ModifierRow::new(
+                "minecraft:armor",
+                "curios:ring_bonus",
+                2.0,
+                "add_value",
+                "curios:ring",
+            )
+            .with_slots(Some(vec!["offhand".to_owned()])),
+            ModifierRow::new(
+                "minecraft:luck",
+                "curios:stored",
+                1.0,
+                "add_value",
+                "curios:charm",
+            ),
+        ];
+        let lang = |key: &str| match key {
+            "item.modifiers.curios:ring" => Some("When in Ring Slot:".to_owned()),
+            "attribute.modifier.plus.0" => Some("+%s %s".to_owned()),
+            "attribute.name.armor" => Some("Armor".to_owned()),
+            _ => None,
+        };
+        let lines: Vec<String> = attribute_lines(&rows, None, &lang)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect();
+        assert_eq!(lines, ["", "When in Ring Slot:", "+2 Armor"]);
     }
 
     #[test]

@@ -4,7 +4,8 @@
 //! `item_attribute_modifier` (`ItemAttributeModifierEvent`). Every reader of a
 //! stack's modifiers goes through here.
 use mod_api::{
-    AttributeModifier, AttributeOperation, EquipmentSlotGroup, Identifier, ItemAttributeModifier,
+    AttributeModifier, AttributeOperation, EquipmentSlot, EquipmentSlotGroup, Identifier,
+    ItemAttributeModifier, NamedSlotGroup,
 };
 use std::borrow::Cow;
 use sunrise_items::item_data::ModifierRow;
@@ -65,6 +66,17 @@ const SLOT_GROUPS: [(&str, EquipmentSlotGroup); 11] = [
     ("saddle", EquipmentSlotGroup::Saddle),
 ];
 
+const SLOT_NAMES: [(&str, EquipmentSlot); 8] = [
+    ("mainhand", EquipmentSlot::MainHand),
+    ("offhand", EquipmentSlot::OffHand),
+    ("feet", EquipmentSlot::Feet),
+    ("legs", EquipmentSlot::Legs),
+    ("chest", EquipmentSlot::Chest),
+    ("head", EquipmentSlot::Head),
+    ("body", EquipmentSlot::Body),
+    ("saddle", EquipmentSlot::Saddle),
+];
+
 fn entry(row: &ModifierRow) -> Option<ItemAttributeModifier> {
     let operation = match row.operation.as_str() {
         "add_value" => AttributeOperation::AddValue,
@@ -72,7 +84,25 @@ fn entry(row: &ModifierRow) -> Option<ItemAttributeModifier> {
         "add_multiplied_total" => AttributeOperation::AddMultipliedTotal,
         _ => return None,
     };
-    let slot = SLOT_GROUPS.iter().find(|(name, _)| *name == row.slot)?.1;
+    // Named coverage is hook-local: a stored named row stays kept and inert.
+    let slot = match SLOT_GROUPS.iter().find(|(name, _)| *name == row.slot) {
+        Some((_, group)) => group.clone(),
+        None => EquipmentSlotGroup::Named(NamedSlotGroup::with_coverage(
+            Identifier::parse(&row.slot).ok()?,
+            Some(
+                row.slots
+                    .as_ref()?
+                    .iter()
+                    .filter_map(|name| {
+                        SLOT_NAMES
+                            .iter()
+                            .find(|(slot, _)| slot == name)
+                            .map(|(_, slot)| *slot)
+                    })
+                    .collect(),
+            ),
+        )),
+    };
     let modifier = AttributeModifier::new(Identifier::parse(&row.id).ok()?, row.amount, operation);
     Some(ItemAttributeModifier::new(
         Identifier::parse(&row.attribute).ok()?,
@@ -88,17 +118,38 @@ fn row(entry: &ItemAttributeModifier) -> ModifierRow {
         AttributeOperation::AddMultipliedTotal => "add_multiplied_total",
         _ => unreachable!("AttributeOperation: unhandled variant"),
     };
-    let slot = match SLOT_GROUPS.iter().find(|(_, group)| *group == entry.slot) {
-        Some((name, _)) => name,
-        None => unreachable!("EquipmentSlotGroup: unhandled variant"),
+    let (slot, slots): (String, Option<Vec<String>>) = match &entry.slot {
+        EquipmentSlotGroup::Named(group) => (
+            group.name.to_string(),
+            Some(match &group.slots {
+                Some(slots) => slots
+                    .iter()
+                    .filter_map(|slot| {
+                        SLOT_NAMES
+                            .iter()
+                            .find(|(_, s)| s == slot)
+                            .map(|(name, _)| (*name).to_owned())
+                    })
+                    .collect(),
+                None => SLOT_NAMES
+                    .iter()
+                    .map(|(name, _)| (*name).to_owned())
+                    .collect(),
+            }),
+        ),
+        group => match SLOT_GROUPS.iter().find(|(_, g)| g == group) {
+            Some((name, _)) => ((*name).to_owned(), None),
+            None => unreachable!("EquipmentSlotGroup: unhandled variant"),
+        },
     };
     ModifierRow::new(
         &entry.attribute.to_string(),
         &entry.modifier.id.to_string(),
         entry.modifier.amount,
         operation,
-        slot,
+        &slot,
     )
+    .with_slots(slots)
 }
 
 #[cfg(test)]
@@ -115,7 +166,45 @@ mod tests {
                 assert_eq!(row(&entry(&source).unwrap()), source);
             }
         }
-        let unknown = ModifierRow::new("minecraft:luck", "test:charm", 0.5, "add_value", "pocket");
-        assert!(entry(&unknown).is_none());
+        let named = ModifierRow::new(
+            "minecraft:luck",
+            "test:charm",
+            0.5,
+            "add_value",
+            "curios:ring",
+        )
+        .with_slots(Some(vec!["offhand".to_owned()]));
+        let named_entry = entry(&named).unwrap();
+        assert_eq!(
+            named_entry.slot,
+            EquipmentSlotGroup::Named(NamedSlotGroup::with_coverage(
+                Identifier::parse("curios:ring").unwrap(),
+                Some(vec![EquipmentSlot::OffHand]),
+            ))
+        );
+        assert_eq!(row(&named_entry), named);
+        let stored = ModifierRow::new(
+            "minecraft:luck",
+            "test:charm",
+            0.5,
+            "add_value",
+            "curios:ring",
+        );
+        assert!(entry(&stored).is_none());
+        assert!(!stored.covers_slot("offhand"));
+        let uncovered = row(&ItemAttributeModifier::new(
+            Identifier::parse("minecraft:luck").unwrap(),
+            AttributeModifier::new(
+                Identifier::parse("test:charm").unwrap(),
+                0.5,
+                AttributeOperation::AddValue,
+            ),
+            EquipmentSlotGroup::Named(NamedSlotGroup::uncovered(
+                Identifier::parse("curios:ring").unwrap(),
+            )),
+        ));
+        assert!(uncovered.covers_slot("chest"));
+        let unparseable = ModifierRow::new("minecraft:luck", "test:charm", 0.5, "add_value", "");
+        assert!(entry(&unparseable).is_none());
     }
 }
