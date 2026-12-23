@@ -459,10 +459,11 @@ impl crate::game::ClientGame<'_> {
         self.client.modifiers.control_key()
     }
 
-    /// Real events word the modifiers by their own `ModifiersChanged`; a
-    /// control socket's `key` is synthesized, so it words the bit directly
-    /// and every reader can ask the one live state.
+    /// Word a synthesized modifier bit, keeping it down while another hold owns the key.
     pub(in crate::game::client_side) fn press_modifier_key(&mut self, key: KeyCode, down: bool) {
+        if !down && self.dispatch_owned_by_other_hold(key) {
+            return;
+        }
         sunrise_client_input::modifiers::set_key(
             &mut self.client.modifiers,
             &mut self.client.physical_keys,

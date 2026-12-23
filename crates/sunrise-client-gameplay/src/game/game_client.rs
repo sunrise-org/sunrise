@@ -654,8 +654,8 @@ impl crate::game::ClientGame<'_> {
             self.screen_key_released_on(lp, receiver.as_ref(), key)
         };
         if canceled {
-            if !pressed && source == Source::Keyboard {
-                // Cleanup a physical release without dispatching it to another screen.
+            if !pressed && source == Source::Keyboard && !self.dispatch_owned_by_other_hold(key) {
+                // Cleanup a physical release without dispatching it to another screen. Another raw key still holds this dispatch, so its device key and mapping stay down.
                 self.remove_device_key(&key);
                 self.mapped_key_event(lp, key, false, false)?;
             }
@@ -704,7 +704,8 @@ impl crate::game::ClientGame<'_> {
                     self.preset_editor_title(lp).is_none() && !self.text_field_focused(lp)
                 });
                 self.client.held_key_text.pressed(key, text);
-            } else {
+            } else if !self.dispatch_owned_by_other_hold(key) {
+                // Another raw key still holds this dispatch: its held text stays until that hold releases.
                 self.client.held_key_text.released(key);
             }
         }
@@ -3788,19 +3789,57 @@ impl crate::game::ClientGame<'_> {
             self.client.window_pointer_space.take();
         }
         if let WindowEvent::Focused(false) = event {
-            self.client.modifiers = winit::keyboard::ModifiersState::empty();
-            self.client.physical_keys.clear();
+            // A reset drops every keyboard hold, so retire what each one acquired (mappings and device keys especially) instead of orphaning it: a later release finds no hold and cannot retire it. One hold at a time, so the ownership guards still see the holds that remain — the control socket's holds survive focus loss, and a mapping the socket still owns is never retired by the window's drain.
+            let keyboard_keys: Vec<winit::keyboard::PhysicalKey> = self
+                .client
+                .held_keys
+                .keys()
+                .filter(|(_, source)| *source == sunrise_client::held::Source::Keyboard)
+                .map(|(raw, _)| *raw)
+                .collect();
+            for raw in keyboard_keys {
+                let Some(hold) = self
+                    .client
+                    .held_keys
+                    .remove(&(raw, sunrise_client::held::Source::Keyboard))
+                else {
+                    continue;
+                };
+                if let Err(error) = self.cancelled_key_release(lp, &hold) {
+                    self.common.error = Some(error);
+                }
+            }
             self.client.physical_buttons.clear();
             self.client.gui_margin_buttons.clear();
             self.client.drag_button = None;
             self.client.container_buttons.clear();
-            self.client.screen_state.0.context_menu_input.clear();
+            self.client
+                .screen_state
+                .0
+                .context_menu_input
+                .clear_keyboard();
+            // Surviving Agent holds keep shared physical, modifier and debug state; only unowned state clears.
+            if self.client.held_keys.is_empty() {
+                self.client.modifiers = winit::keyboard::ModifiersState::empty();
+                self.client.physical_keys.clear();
+            } else {
+                let owned: Vec<_> = self
+                    .client
+                    .physical_keys
+                    .iter()
+                    .copied()
+                    .filter(|key| self.dispatch_owned_by_other_hold(*key))
+                    .collect();
+                self.client.physical_keys.retain(|key| owned.contains(key));
+            }
             self.mod_browser_focus_lost();
         }
         if let WindowEvent::ModifiersChanged(m) = event {
             self.update_modifiers(m.state());
         }
-        if let WindowEvent::Focused(false) = event {
+        if let WindowEvent::Focused(false) = event
+            && self.client.held_keys.is_empty()
+        {
             self.update_modifiers(winit::keyboard::ModifiersState::empty());
             self.client.debug_keys.reset();
         }
@@ -3847,15 +3886,18 @@ impl crate::game::ClientGame<'_> {
                 (_, false) => KeyAction::Press,
                 (_, true) => KeyAction::Repeat,
             };
+            // Another raw key still holds this dispatch: the debug latch stays until that hold releases.
+            let debug_held_elsewhere =
+                action == KeyAction::Release && self.dispatch_owned_by_other_hold(key);
             if self.context_menu_key_active()
                 && (self.context_menu_open(lp)
                     || (action != KeyAction::Press
                         && self.context_menu_owns_key(Source::Keyboard, key)))
             {
-                if action == KeyAction::Release {
+                if action == KeyAction::Release && !debug_held_elsewhere {
                     self.debug_key_release_cleanup(key);
                 }
-            } else if self.debug_key(lp, key, action) {
+            } else if !debug_held_elsewhere && self.debug_key(lp, key, action) {
                 return true;
             }
         }
@@ -6349,6 +6391,21 @@ impl crate::game::ClientGame<'_> {
             return Ok(true);
         }
         Ok(false)
+    }
+    /// Retire the screen's latched release state for a `key_pre`-vetoed release, without delivering the release or committing a binding: no mounted widget hears `key_released`, an Options modifier-only binding is not committed, and the credits scroll state is retired. It runs whatever a widget would have handled or an overlay covers, since the press already latched it.
+    pub(in crate::game::client_side) fn screen_key_release_cleanup(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: KeyCode,
+    ) -> Result<()> {
+        match self.client.screen {
+            Screen::Options => {
+                self.client.chat_ui.options.clear_pending_mod_key(key);
+                Ok(())
+            }
+            Screen::Win => self.win_key(lp, key, false).map(|_| ()),
+            _ => Ok(()),
+        }
     }
     #[allow(dead_code)]
     #[inline(always)]

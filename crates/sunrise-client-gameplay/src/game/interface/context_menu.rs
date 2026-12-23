@@ -80,15 +80,18 @@ pub(super) struct ContextMenuInput {
 }
 
 impl ContextMenuInput {
-    pub(super) fn clear(&mut self) {
+    pub(super) fn clear_keyboard(&mut self) {
         if !self.owned_buttons.is_empty() {
-            self.owned_buttons.clear();
+            self.owned_buttons
+                .retain(|(source, _)| *source != MouseSource::User);
         }
         if !self.owned_keys.is_empty() {
-            self.owned_keys.clear();
+            self.owned_keys
+                .retain(|(source, _)| *source != KeySource::Keyboard);
         }
         if !self.unowned_keys.is_empty() {
-            self.unowned_keys.clear();
+            self.unowned_keys
+                .retain(|(source, _)| *source != KeySource::Keyboard);
         }
     }
 
