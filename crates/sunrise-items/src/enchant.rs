@@ -554,6 +554,129 @@ fn parse_entry(
     })
 }
 
+/// Merge registered mod enchantment definitions into the data-loaded file map.
+/// A datapack entry with the same key refuses the load rather than overriding.
+fn merge_registered_enchantment_definitions(
+    files: &mut BTreeMap<String, Value>,
+    declarations: &[mod_vocab::__private::RegisteredEnchantmentDefinition],
+) -> Result<(), String> {
+    for declaration in declarations {
+        let id = &declaration.definition.id;
+        if files.contains_key(id) {
+            return Err(format!(
+                "enchantment {id} is registered by mod {} and also defined by a data pack; remove one definition",
+                declaration.mod_id
+            ));
+        }
+        files.insert(
+            id.clone(),
+            registered_enchantment_definition_json(&declaration.definition),
+        );
+    }
+    Ok(())
+}
+
+/// Vanilla definition object [`parse_entry`] and [`decode_pack_definition`] read.
+fn registered_enchantment_definition_json(definition: &mod_vocab::EnchantmentDefinition) -> Value {
+    let description_key = if definition.description_key.is_empty() {
+        let (namespace, path) = definition
+            .id
+            .split_once(':')
+            .unwrap_or(("", definition.id.as_str()));
+        format!("enchantment.{namespace}.{}", path.replace('/', "."))
+    } else {
+        definition.description_key.clone()
+    };
+    let mut object = serde_json::Map::new();
+    object.insert(
+        "description".into(),
+        serde_json::json!({ "translate": description_key }),
+    );
+    object.insert(
+        "supported_items".into(),
+        Value::Array(
+            definition
+                .supported_items
+                .iter()
+                .cloned()
+                .map(Value::String)
+                .collect(),
+        ),
+    );
+    if let Some(primary_items) = &definition.primary_items {
+        object.insert(
+            "primary_items".into(),
+            Value::Array(primary_items.iter().cloned().map(Value::String).collect()),
+        );
+    }
+    object.insert("weight".into(), Value::from(definition.weight));
+    object.insert("max_level".into(), Value::from(definition.max_level));
+    object.insert("anvil_cost".into(), Value::from(definition.anvil_cost));
+    object.insert(
+        "min_cost".into(),
+        serde_json::json!({
+            "base": definition.min_cost.base,
+            "per_level_above_first": definition.min_cost.per_level_above_first,
+        }),
+    );
+    object.insert(
+        "max_cost".into(),
+        serde_json::json!({
+            "base": definition.max_cost.base,
+            "per_level_above_first": definition.max_cost.per_level_above_first,
+        }),
+    );
+    object.insert(
+        "slots".into(),
+        Value::Array(
+            definition
+                .slots
+                .iter()
+                .copied()
+                .map(|slot| {
+                    Value::String(
+                        match slot {
+                            mod_vocab::EquipmentSlotGroup::Any => "any",
+                            mod_vocab::EquipmentSlotGroup::MainHand => "mainhand",
+                            mod_vocab::EquipmentSlotGroup::OffHand => "offhand",
+                            mod_vocab::EquipmentSlotGroup::Hand => "hand",
+                            mod_vocab::EquipmentSlotGroup::Feet => "feet",
+                            mod_vocab::EquipmentSlotGroup::Legs => "legs",
+                            mod_vocab::EquipmentSlotGroup::Chest => "chest",
+                            mod_vocab::EquipmentSlotGroup::Head => "head",
+                            mod_vocab::EquipmentSlotGroup::Armor => "armor",
+                            mod_vocab::EquipmentSlotGroup::Body => "body",
+                            mod_vocab::EquipmentSlotGroup::Saddle => "saddle",
+                            _ => "any",
+                        }
+                        .into(),
+                    )
+                })
+                .collect(),
+        ),
+    );
+    if !definition.exclusive_set.is_empty() {
+        object.insert(
+            "exclusive_set".into(),
+            Value::Array(
+                definition
+                    .exclusive_set
+                    .iter()
+                    .cloned()
+                    .map(Value::String)
+                    .collect(),
+            ),
+        );
+    }
+    if let Some(effects_json) = &definition.effects_json {
+        object.insert(
+            "effects".into(),
+            serde_json::from_str(effects_json).expect("effects_json validated at registration"),
+        );
+    }
+    Value::Object(object)
+}
+
 /// A composed root's folder (its own `data/` layout) of content mods' enchantments, read only by [`Enchantments::load`].
 pub const ROOT_ONLY_REGISTRIES: &str = "sunrise-root-only-registries";
 
@@ -640,6 +763,12 @@ impl Enchantments {
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         mut files: BTreeMap<String, Value>, // ORDER: RegistryDataLoader enchantment entries, sorted by id
     ) -> crate::Result<Self> {
+        if let Err(error) = merge_registered_enchantment_definitions(
+            &mut files,
+            mod_vocab::__private::enchantment_declarations(),
+        ) {
+            return Err(error.into());
+        }
         if files.values().any(HolderSetBinding::needed) {
             let binding =
                 HolderSetBinding::load(root, overlay, defaults, files.keys().cloned().collect())?;
@@ -3341,6 +3470,141 @@ pub mod tests {
             e.full_name_in(Some(&ru), "minecraft:mending", 1).0,
             "mending"
         );
+    }
+
+    #[cfg(test)]
+    fn demo_gleam_definition() -> mod_vocab::EnchantmentDefinition {
+        let mut definition = mod_vocab::EnchantmentDefinition::new("demo:gleam");
+        definition.supported_items = vec!["minecraft:diamond_sword".into()];
+        definition
+    }
+
+    #[cfg(test)]
+    fn demo_gleam_declaration() -> mod_vocab::__private::RegisteredEnchantmentDefinition {
+        mod_vocab::__private::RegisteredEnchantmentDefinition {
+            mod_id: "demo".into(),
+            definition: demo_gleam_definition(),
+        }
+    }
+
+    #[test]
+    fn registered_enchantment_definition_json_matches_vanilla_shape() {
+        let mut definition = demo_gleam_definition();
+        let json = registered_enchantment_definition_json(&definition);
+        assert_eq!(
+            json["description"],
+            json!({"translate": "enchantment.demo.gleam"})
+        );
+        assert_eq!(json["supported_items"], json!(["minecraft:diamond_sword"]));
+        assert!(json.get("primary_items").is_none());
+        assert_eq!(json["weight"], json!(1));
+        assert_eq!(json["max_level"], json!(1));
+        assert_eq!(json["anvil_cost"], json!(1));
+        assert_eq!(
+            json["min_cost"],
+            json!({"base": 1, "per_level_above_first": 0})
+        );
+        assert_eq!(
+            json["max_cost"],
+            json!({"base": 1, "per_level_above_first": 0})
+        );
+        assert_eq!(json["slots"], json!(["any"]));
+        assert!(json.get("exclusive_set").is_none());
+        assert!(json.get("effects").is_none());
+
+        definition.description_key = "enchantment.demo.custom_gleam".into();
+        definition.primary_items = Some(vec!["minecraft:netherite_sword".into()]);
+        definition.weight = 5;
+        definition.max_level = 3;
+        definition.anvil_cost = 2;
+        definition.min_cost = mod_vocab::EnchantmentCost::new(10, 4);
+        definition.max_cost = mod_vocab::EnchantmentCost::new(20, 8);
+        definition.slots = vec![
+            mod_vocab::EquipmentSlotGroup::MainHand,
+            mod_vocab::EquipmentSlotGroup::OffHand,
+            mod_vocab::EquipmentSlotGroup::Hand,
+            mod_vocab::EquipmentSlotGroup::Feet,
+            mod_vocab::EquipmentSlotGroup::Legs,
+            mod_vocab::EquipmentSlotGroup::Chest,
+            mod_vocab::EquipmentSlotGroup::Head,
+            mod_vocab::EquipmentSlotGroup::Armor,
+            mod_vocab::EquipmentSlotGroup::Body,
+            mod_vocab::EquipmentSlotGroup::Saddle,
+        ];
+        definition.exclusive_set = vec!["minecraft:sharpness".into()];
+        definition.effects_json = Some(r#"{"minecraft:damage":[]}"#.into());
+        let json = registered_enchantment_definition_json(&definition);
+        assert_eq!(
+            json["description"],
+            json!({"translate": "enchantment.demo.custom_gleam"})
+        );
+        assert_eq!(json["primary_items"], json!(["minecraft:netherite_sword"]));
+        assert_eq!(json["weight"], json!(5));
+        assert_eq!(json["max_level"], json!(3));
+        assert_eq!(json["anvil_cost"], json!(2));
+        assert_eq!(
+            json["min_cost"],
+            json!({"base": 10, "per_level_above_first": 4})
+        );
+        assert_eq!(
+            json["max_cost"],
+            json!({"base": 20, "per_level_above_first": 8})
+        );
+        assert_eq!(
+            json["slots"],
+            json!([
+                "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body",
+                "saddle"
+            ])
+        );
+        assert_eq!(json["exclusive_set"], json!(["minecraft:sharpness"]));
+        assert_eq!(json["effects"], json!({"minecraft:damage": []}));
+
+        definition.id = "demo:path/with/slash".into();
+        definition.description_key.clear();
+        let json = registered_enchantment_definition_json(&definition);
+        assert_eq!(
+            json["description"],
+            json!({"translate": "enchantment.demo.path.with.slash"})
+        );
+    }
+
+    #[test]
+    fn merge_inserts_registered_definition_into_empty_files() {
+        let mut files = BTreeMap::new();
+        merge_registered_enchantment_definitions(&mut files, &[demo_gleam_declaration()])
+            .expect("empty files accept a registered definition");
+        assert_eq!(files.len(), 1);
+        assert_eq!(
+            files["demo:gleam"],
+            registered_enchantment_definition_json(&demo_gleam_definition())
+        );
+    }
+
+    #[test]
+    fn merge_refuses_datapack_collision_naming_id_and_mod() {
+        let mut files = BTreeMap::from([(
+            "demo:gleam".into(),
+            json!({"description": {"translate": "enchantment.demo.gleam"}}),
+        )]);
+        let error =
+            merge_registered_enchantment_definitions(&mut files, &[demo_gleam_declaration()])
+                .unwrap_err();
+        assert_eq!(
+            error,
+            "enchantment demo:gleam is registered by mod demo and also defined by a data pack; remove one definition"
+        );
+        assert_eq!(files.len(), 1);
+    }
+
+    #[test]
+    fn merge_with_no_declarations_leaves_files_unchanged() {
+        let original = json!({"description": {"translate": "enchantment.minecraft.sharpness"}});
+        let mut files = BTreeMap::from([("minecraft:sharpness".into(), original.clone())]);
+        merge_registered_enchantment_definitions(&mut files, &[])
+            .expect("no declarations is a no-op");
+        assert_eq!(files.len(), 1);
+        assert_eq!(files["minecraft:sharpness"], original);
     }
 }
 

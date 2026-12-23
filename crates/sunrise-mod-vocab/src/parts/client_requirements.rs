@@ -96,6 +96,11 @@ impl Installed {
                 out.push(("custom stat", id.clone()));
             }
         }
+        for declaration in &self.enchantments {
+            if declaration.mod_id == owner {
+                out.push(("enchantment", declaration.definition.id.clone()));
+            }
+        }
         for attachment in self.synced_attachments(owner) {
             out.push(("synced attachment", attachment));
         }

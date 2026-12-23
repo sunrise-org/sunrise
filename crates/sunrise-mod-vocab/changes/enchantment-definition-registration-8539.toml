@@ -1,0 +1,10 @@
+ids = [
+    "type:EnchantmentDefinition",
+    "type:EnchantmentCost",
+    "handle:EnchantmentDefinition::new",
+    "handle:EnchantmentCost::new",
+    "trait:EnchantmentsRegistrar",
+    "method:EnchantmentsRegistrar::register_enchantment_definition",
+]
+why = "#8539: mods could only read vanilla enchantments. EnchantmentDefinition and EnchantmentsRegistrar let a both-side package declare a data-driven enchantment (id, supported items, weight, costs, slots, exclusive set, optional effects JSON) during Hooks::register, so the definition can join the enchantment registry at world load."
+migrate = "Additive: in Hooks::register, build EnchantmentDefinition::new(\"path\") (or an explicit namespace:path), fill supported_items and the other vanilla fields, and call register_enchantment_definition. Existing mods that only read enchantments compile unchanged."
