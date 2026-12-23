@@ -6126,6 +6126,27 @@ pub(in crate::game) mod sources_tests {
         assert_ne!(key(&files), key(&changed));
         assert_ne!(key(&files), key(&[]));
     }
+
+    /// Startup and the world bind other registries to their conditions; only a load
+    /// that can hold a condition is told apart by them.
+    #[test]
+    fn the_server_sources_key_ignores_conditions_only_for_vanilla_data() {
+        use sunrise_world::conditions::LoadConditions;
+        let files = vec![("recipe/a:b".to_owned(), vec![b"{}".to_vec()])];
+        let key = |conditions: LoadConditions, files: &[(String, Vec<Vec<u8>>)]| {
+            overlay_key(&PackOverlay {
+                conditions: &conditions,
+                files,
+                ..PackOverlay::default()
+            })
+        };
+        let bound = |conditions: LoadConditions| conditions.with_features(["test:feature"]);
+        let vanilla = LoadConditions::vanilla;
+        let modded = || LoadConditions::new(["testmod"]);
+        assert_eq!(key(vanilla(), &[]), key(bound(vanilla()), &[]));
+        assert_ne!(key(vanilla(), &files), key(bound(vanilla()), &files));
+        assert_ne!(key(modded(), &[]), key(bound(modded()), &[]));
+    }
     include!("sulfur_cube_meta_tests.rs");
 }
 
