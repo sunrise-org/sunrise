@@ -4,7 +4,7 @@
 use crate::native_load_context::LoadContext;
 use serde_json::{Map, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
     sync::{
@@ -12,7 +12,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
-use sunrise_core::fast_hash::FxHashMap;
+use sunrise_core::{fast_hash::FxHashMap, nbt::Compound};
 mod component_text;
 pub use component_text::{strip_transient_component_map_tag, strip_transient_component_tag};
 pub use component_text::{
@@ -437,6 +437,9 @@ impl ItemData {
 pub struct ItemDefaults {
     entries: BTreeMap<String, Value>, // LOOKUP
     generation: u64,
+    /// The entries as NBT, built once for every reader of this snapshot
+    /// (`loot::copy::component_defaults`).
+    pub(crate) compounds: OnceLock<Arc<HashMap<String, Compound>>>,
 }
 
 impl ItemDefaults {
@@ -451,6 +454,7 @@ impl ItemDefaults {
         Ok(Self {
             entries,
             generation: next_generation(),
+            compounds: OnceLock::new(),
         })
     }
 
@@ -492,6 +496,7 @@ impl ItemDefaults {
             }
         }
         self.generation = next_generation();
+        self.compounds = OnceLock::new();
     }
 }
 
@@ -542,6 +547,15 @@ mod tests {
             2
         );
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn readers_of_one_snapshot_share_its_component_compounds() {
+        let defaults =
+            super::ItemDefaults::decode(br#"{"a:b":{"minecraft:max_stack_size":16}}"#).unwrap();
+        let first = crate::loot::copy::component_defaults(&defaults).unwrap();
+        let second = crate::loot::copy::component_defaults(&defaults).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
     }
 
     /// A data pack's bounded numbers are refused outside their codec ranges rather than clamped,
