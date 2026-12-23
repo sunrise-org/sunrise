@@ -500,7 +500,54 @@ pub(in crate::game) fn builtin_registries(
     Ok(sunrise_protocol::registry::Builtin::load(&path)?)
 }
 
+/// Validate native component registrations and split them by sync audience.
+///
+/// Every id is checked against invalid ids, built-in component names and duplicates across
+/// both audiences, in registration order, so one id is registered once whatever its sync.
+/// Returns the client-synced ids that get wire IDs and the ids that carry per-stack instance
+/// identity (either audience). Server-only ids are validated and keep their instance identity
+/// but stay off the wire: they get no wire id and are never sent to a client.
+fn partition_component_registrations(
+    entries: Vec<(mod_api::ComponentType, &'static str)>,
+    builtin_names: &[String],
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let mut seen =
+        sunrise_core::fast_hash::FxHashMap::<String, &'static str>::with_capacity_and_hasher(
+            entries.len(),
+            Default::default(),
+        ); // LOOKUP
+    let mut wire_names = Vec::with_capacity(entries.len());
+    let mut instance_identity = Vec::new();
+    for (reg, mod_id) in entries {
+        let id = reg.id;
+        if sunrise_core::identifier::Identifier::parse_namespaced(&id).is_none() {
+            return Err(format!(
+                "mod {mod_id}: invalid native component name {id:?}"
+            ));
+        }
+        if builtin_names.contains(&id) {
+            return Err(format!(
+                "mod {mod_id}: native component {id} conflicts with a built-in data component type"
+            ));
+        }
+        if let Some(first) = seen.insert(id.clone(), mod_id) {
+            return Err(format!(
+                "mod {mod_id}: duplicate native component {id} (already registered by mod {first})"
+            ));
+        }
+        if reg.per_stack_instance_identity {
+            instance_identity.push(id.clone());
+        }
+        if reg.sync == mod_api::ComponentSync::Clients {
+            wire_names.push(id);
+        }
+    }
+    Ok((wire_names, instance_identity))
+}
+
 /// Freeze native component IDs before reading content or opening a connection.
+/// Client-synced types get wire IDs after the built-in component IDs; server-only
+/// types are validated and persisted but get no wire ID, so they are never sent.
 /// With no mod registering any, nothing is installed, which every reader
 /// treats as no custom components, and `registries.json` isn't read.
 pub fn register_components(root: &std::path::Path) -> sunrise_game_data::Result<()> {
@@ -513,42 +560,79 @@ pub fn register_components(root: &std::path::Path) -> sunrise_game_data::Result<
     let types = builtin
         .get("minecraft:data_component_type")
         .ok_or("missing data component registry")?;
-    let mut seen =
-        sunrise_core::fast_hash::FxHashMap::<String, &'static str>::with_capacity_and_hasher(
-            entries.len(),
-            Default::default(),
-        ); // LOOKUP
-    let mut names = Vec::with_capacity(entries.len());
-    let mut instance_identity = Vec::new();
-    for entry in entries {
-        let reg = entry.answer;
-        let id = reg.id;
-        let mod_id = entry.mod_id;
-        if sunrise_core::identifier::Identifier::parse_namespaced(&id).is_none() {
-            return Err(format!("mod {mod_id}: invalid native component name {id:?}").into());
-        }
-        if types.names.contains(&id) {
-            return Err(format!(
-                "mod {mod_id}: native component {id} conflicts with a built-in data component type"
-            )
-            .into());
-        }
-        if let Some(first) = seen.insert(id.clone(), mod_id) {
-            return Err(format!(
-                "mod {mod_id}: duplicate native component {id} (already registered by mod {first})"
-            )
-            .into());
-        }
-        if reg.per_stack_instance_identity {
-            instance_identity.push(id.clone());
-        }
-        names.push(id);
-    }
+    let registrations = entries
+        .into_iter()
+        .map(|entry| (entry.answer, entry.mod_id))
+        .collect();
+    let (names, instance_identity) =
+        partition_component_registrations(registrations, &types.names)?;
     let first = i32::try_from(types.names.len())?;
     sunrise_protocol::item::custom::install(first, names)
         .map_err(|error| format!("invalid native component registration: {error}"))?;
     sunrise_items::item_data::install_instance_identity_components(instance_identity);
     Ok(())
+}
+
+#[cfg(test)]
+mod component_partition_tests {
+    use super::partition_component_registrations;
+    use mod_api::ComponentType;
+
+    #[test]
+    fn server_only_is_validated_and_persisted_but_kept_off_the_wire() {
+        let entries = vec![
+            (ComponentType::new("mymod:synced"), "mymod"),
+            (ComponentType::new("mymod:secret").server_only(), "mymod"),
+            (
+                ComponentType::new("mymod:id")
+                    .server_only()
+                    .per_stack_instance_identity(),
+                "mymod",
+            ),
+            (
+                ComponentType::new("mymod:client_id").per_stack_instance_identity(),
+                "mymod",
+            ),
+        ];
+        let (wire_names, instance_identity) =
+            partition_component_registrations(entries, &[]).unwrap();
+        assert_eq!(
+            wire_names,
+            vec!["mymod:synced".to_owned(), "mymod:client_id".to_owned()]
+        );
+        assert_eq!(
+            instance_identity,
+            vec!["mymod:id".to_owned(), "mymod:client_id".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_duplicate_across_audiences_is_refused_naming_both_mods() {
+        let entries = vec![
+            (ComponentType::new("mymod:thing"), "mymod"),
+            (ComponentType::new("mymod:thing").server_only(), "othermod"),
+        ];
+        let error = partition_component_registrations(entries, &[]).unwrap_err();
+        assert_eq!(
+            error,
+            "mod othermod: duplicate native component mymod:thing (already registered by mod mymod)"
+        );
+    }
+
+    #[test]
+    fn invalid_and_built_in_colliding_ids_are_refused_by_name() {
+        let invalid = vec![(ComponentType::new("bare"), "mymod")];
+        let error = partition_component_registrations(invalid, &[]).unwrap_err();
+        assert_eq!(error, "mod mymod: invalid native component name \"bare\"");
+
+        let colliding = vec![(ComponentType::new("minecraft:damage"), "mymod")];
+        let error = partition_component_registrations(colliding, &["minecraft:damage".to_owned()])
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "mod mymod: native component minecraft:damage conflicts with a built-in data component type"
+        );
+    }
 }
 
 /// Finish every once-only content declaration on the registration thread.

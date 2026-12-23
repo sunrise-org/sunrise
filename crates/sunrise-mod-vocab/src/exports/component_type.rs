@@ -1,1 +1,3 @@
-pub use item::component_type::ComponentType;
+pub use item::component_type::{
+    ComponentCodec, ComponentKey, ComponentKeyError, ComponentSync, ComponentType,
+};
