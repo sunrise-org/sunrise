@@ -7,6 +7,8 @@ mod __private {
     }
 }
 pub use client::entity_renderers::{
-    EntityRenderState, EntityRenderer, EntityRendererRegistry, EntityRenderers,
-    ItemFrameRenderState, LivingRenderState, PaintingRenderState,
+    DisplayPayload, DisplayRenderState, EntityRenderPayload, EntityRenderState,
+    EntityRenderStateBuilder, EntityRenderer, EntityRendererRegistry, EntityRenderers,
+    ItemFrameRenderState, LivingRenderState, PaintingRenderState, ProjectileRenderState,
+    TextDisplayRenderState,
 };

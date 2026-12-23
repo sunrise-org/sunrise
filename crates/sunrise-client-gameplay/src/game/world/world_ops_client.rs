@@ -571,27 +571,13 @@ impl crate::game::ClientGame<'_> {
                     .filter(|s| s.vanilla == sunrise_sim::entities::ExperienceOrb::DIMENSIONS)
                     .and_then(|s| s.size)
                     .unwrap_or(sunrise_sim::entities::ExperienceOrb::DIMENSIONS);
-                let mut entity: mod_api::EntityRenderState =
-                    mod_api::__private::built::EntityRenderState {
-                        id,
-                        partial,
-                        age: o.age as f32 + partial,
-                        yaw: rotation[0],
-                        pitch: rotation[1],
-                        position: at,
-                        size: [width, height],
-                        eye_height,
-                        distance_to_camera_sq: (glam::DVec3::from_array(at) - camera)
-                            .length_squared(),
-                        living: None,
-                        tnt_fuse: None,
-                        orb_value: Some(o.value),
-                        painting: None,
-                        item_frame: None,
-                        attachments: None,
-                        equipment: None,
-                    }
-                    .into();
+                let mut entity =
+                    mod_api::EntityRenderStateBuilder::new(id, partial, at, camera.to_array())
+                        .age(o.age as f32 + partial)
+                        .rotation(rotation[0], rotation[1])
+                        .size([width, height], eye_height)
+                        .payload(mod_api::EntityRenderPayload::ExperienceOrb { value: o.value })
+                        .build();
                 self.apply_render_state_modifiers(
                     lp,
                     "minecraft:experience_orb",

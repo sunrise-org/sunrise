@@ -441,67 +441,6 @@ impl From<PortalShape> for super::PortalShape {
     }
 }
 // exhaustive: the game builds it with a literal; mods only read it
-// no wire: the engine converts this native staging record directly into the render frame.
-pub struct EntityRenderState {
-    pub id: u32,
-    pub partial: f32,
-    pub age: f32,
-    pub yaw: f32,
-    pub pitch: f32,
-    pub position: [f64; 3],
-    pub size: [f32; 2],
-    pub eye_height: f32,
-    pub distance_to_camera_sq: f64,
-    pub living: Option<super::LivingRenderState>,
-    pub tnt_fuse: Option<f32>,
-    pub orb_value: Option<i32>,
-    pub painting: Option<PaintingRenderState>,
-    pub item_frame: Option<ItemFrameRenderState>,
-    pub attachments: Option<super::EntityRenderAttachments>,
-    pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
-}
-impl From<EntityRenderState> for super::EntityRenderState {
-    fn from(v: EntityRenderState) -> Self {
-        let EntityRenderState {
-            id,
-            partial,
-            age,
-            yaw,
-            pitch,
-            position,
-            size,
-            eye_height,
-            distance_to_camera_sq,
-            living,
-            tnt_fuse,
-            orb_value,
-            painting,
-            item_frame,
-            attachments,
-            equipment,
-        } = v;
-        Self {
-            id,
-            partial,
-            age,
-            yaw,
-            pitch,
-            position,
-            size,
-            eye_height,
-            distance_to_camera_sq,
-            living,
-            tnt_fuse,
-            orb_value,
-            painting: painting.map(Into::into),
-            item_frame: item_frame.map(Into::into),
-            attachments,
-            render_data: crate::RenderStateData::default(),
-            equipment,
-        }
-    }
-}
-// exhaustive: the game builds it with a literal; mods only read it
 #[derive(sunrise_mod_api_macros::Wire)]
 pub struct LivingRenderState {
     pub body_rot: f32,
@@ -607,6 +546,136 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
     }
 }
 
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: carries an ItemStack, which crosses separately.
+pub struct ProjectileRenderState {
+    pub item: Option<crate::ItemStack>,
+    pub effect_color: Option<i32>,
+    pub critical: bool,
+    pub in_ground: bool,
+    pub shake: i32,
+    pub dangerous: bool,
+    pub velocity: [f64; 3],
+}
+impl From<ProjectileRenderState> for super::ProjectileRenderState {
+    fn from(v: ProjectileRenderState) -> Self {
+        let ProjectileRenderState {
+            item,
+            effect_color,
+            critical,
+            in_ground,
+            shake,
+            dangerous,
+            velocity,
+        } = v;
+        Self {
+            item,
+            effect_color,
+            critical,
+            in_ground,
+            shake,
+            dangerous,
+            velocity,
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: carries a DisplayPayload, which crosses separately.
+pub struct DisplayRenderState {
+    pub transformation: crate::Transformation,
+    pub billboard: crate::Billboard,
+    pub brightness: Option<[u8; 2]>,
+    pub view_range: f32,
+    pub shadow_radius: f32,
+    pub shadow_strength: f32,
+    pub width: f32,
+    pub height: f32,
+    pub glow_color: Option<i32>,
+    pub kind: DisplayPayload,
+}
+impl From<DisplayRenderState> for super::DisplayRenderState {
+    fn from(v: DisplayRenderState) -> Self {
+        let DisplayRenderState {
+            transformation,
+            billboard,
+            brightness,
+            view_range,
+            shadow_radius,
+            shadow_strength,
+            width,
+            height,
+            glow_color,
+            kind,
+        } = v;
+        Self {
+            transformation,
+            billboard,
+            brightness,
+            view_range,
+            shadow_radius,
+            shadow_strength,
+            width,
+            height,
+            glow_color,
+            kind: kind.into(),
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: carries ItemStack and Text, which cross separately.
+pub enum DisplayPayload {
+    Block(Option<crate::BlockState>),
+    Item {
+        stack: Option<crate::ItemStack>,
+        item_display: crate::ItemDisplayContext,
+    },
+    Text(Box<TextDisplayRenderState>),
+}
+impl From<DisplayPayload> for super::DisplayPayload {
+    fn from(v: DisplayPayload) -> Self {
+        match v {
+            DisplayPayload::Block(block) => Self::Block(block),
+            DisplayPayload::Item { stack, item_display } => Self::Item { stack, item_display },
+            DisplayPayload::Text(text) => Self::Text(Box::new((*text).into())),
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: carries a Text, which crosses separately.
+pub struct TextDisplayRenderState {
+    pub text: crate::Text,
+    pub line_width: i32,
+    pub background: i32,
+    pub opacity: i8,
+    pub text_shadow: bool,
+    pub see_through: bool,
+    pub default_background: bool,
+    pub alignment: crate::TextAlignment,
+}
+impl From<TextDisplayRenderState> for super::TextDisplayRenderState {
+    fn from(v: TextDisplayRenderState) -> Self {
+        let TextDisplayRenderState {
+            text,
+            line_width,
+            background,
+            opacity,
+            text_shadow,
+            see_through,
+            default_background,
+            alignment,
+        } = v;
+        Self {
+            text,
+            line_width,
+            background,
+            opacity,
+            text_shadow,
+            see_through,
+            default_background,
+            alignment,
+        }
+    }
+}
 // exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct ContainerLootFilled<'a> {
