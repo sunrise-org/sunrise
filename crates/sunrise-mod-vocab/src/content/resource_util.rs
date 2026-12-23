@@ -4,8 +4,8 @@ use crate::content::resource::{
     uniform_slots_end,
 };
 use crate::{
-    Capability, Host, HostTransaction, Overanswered, ResourceHandler, ServerHost, StorageSlot,
-    TransactionContext, TransactionError,
+    Capability, Host, HostTransaction, ItemResource, ItemStack, Overanswered, ResourceHandler,
+    ServerHost, StorageSlot, TransactionContext, TransactionError,
 };
 use std::ops::Range;
 
@@ -711,6 +711,291 @@ impl<R> ResourceHandler<R> for VoidingResourceHandler {
             return Err(TransactionError::InvalidContext);
         }
         Ok(0)
+    }
+}
+
+/// A container item context adapted to Sunrise storage traits, from Fabric's
+/// `ContainerItemContext`: a main slot of `ItemResource` and a route for what the main slot does
+/// not take. The motivating case is a bucket exchange: extract the full bucket from the main
+/// slot, then insert the empty bucket into the main slot and the overflow. This slice has only
+/// the main slot and overflow, with no additional slots. Simulation is running in a transaction
+/// and aborting it. Both the main slot and overflow handlers must journal their writes in the
+/// transaction so an abort restores them.
+pub trait ContainerItemContext {
+    /// The main slot, indexed at 0 by the default operations.
+    fn main_slot(&self) -> &dyn ResourceHandler<ItemResource>;
+    /// Inserts up to `amount` of `variant` without prioritising the main slot: after a main
+    /// insertion failed or for its remainder. Returns the amount taken, with the remainder left
+    /// with the caller. A mismatched `tx` is `InvalidContext`. A zero amount is `Ok(0)` and
+    /// touches nothing.
+    fn insert_overflow(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        variant: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>>;
+    /// The variant in the main slot, or `None` when blank. Check it before operating because
+    /// the variant may have changed.
+    fn item_variant(&self, host: &mut dyn ServerHost) -> Option<ItemResource> {
+        self.main_slot().resource(host, 0)
+    }
+    /// How much of the main slot's variant is there, or 0 when blank.
+    fn amount(&self, host: &mut dyn ServerHost) -> u32 {
+        if self.item_variant(host).is_some() {
+            self.main_slot().amount(host, 0)
+        } else {
+            0
+        }
+    }
+    /// Extracts up to `amount` of `variant` from the main slot at index 0. A mismatched `tx` is
+    /// `InvalidContext` before touching the main slot; a zero amount is `Ok(0)`. An overanswer
+    /// is `TransactionError::Aborted(Overanswered)`.
+    fn extract(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        variant: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        if !host.transaction_matches(Some(tx)) {
+            return Err(TransactionError::InvalidContext);
+        }
+        if amount == 0 {
+            return Ok(0);
+        }
+        let extracted = self.main_slot().extract_at(host, tx, 0, variant, amount)?;
+        checked_transfer(extracted, amount).map_err(TransactionError::Aborted)
+    }
+    /// Inserts up to `amount` of `variant` into the main slot at index 0 first, then sends the
+    /// remainder to [`Self::insert_overflow`]. Returns the total taken, with the remainder left
+    /// with the caller. A mismatched `tx` is `InvalidContext`; a zero amount is `Ok(0)`.
+    /// Atomicity is the caller's transaction: aborting it rolls back the main slot and overflow
+    /// writes that journaled in it. Simulation is running in a transaction and aborting it.
+    fn insert(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        variant: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        if !host.transaction_matches(Some(tx)) {
+            return Err(TransactionError::InvalidContext);
+        }
+        if amount == 0 {
+            return Ok(0);
+        }
+        let in_main = self.main_slot().insert_at(host, tx, 0, variant, amount)?;
+        let in_main = checked_transfer(in_main, amount).map_err(TransactionError::Aborted)?;
+        let remainder = amount - in_main;
+        let in_overflow = self.insert_overflow(host, tx, variant, remainder)?;
+        let in_overflow =
+            checked_transfer(in_overflow, remainder).map_err(TransactionError::Aborted)?;
+        Ok(in_main + in_overflow)
+    }
+    /// Exchanges the main slot's current variant for `new_variant`, up to `max_amount`.
+    /// Returns the amount exchanged, or 0 when there is nothing to exchange or the exchange
+    /// cannot happen whole. A mismatched `tx` is `InvalidContext`; a zero `max_amount` or a blank
+    /// main slot is `Ok(0)` touching nothing. Runs in a nested transaction: extract the old
+    /// variant up to `max_amount`, then insert `new_variant` for the same amount. All or nothing:
+    /// if nothing was extracted or the insertion took a different amount, the nested transaction
+    /// aborts and returns `Ok(0)` with no writes kept. Errors from extract or insert propagate
+    /// after the nested abort rolls back.
+    fn exchange(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        new_variant: &ItemResource,
+        max_amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        if !host.transaction_matches(Some(tx)) {
+            return Err(TransactionError::InvalidContext);
+        }
+        if max_amount == 0 {
+            return Ok(0);
+        }
+        let Some(old) = self.item_variant(host) else {
+            return Ok(0);
+        };
+        match host.transaction(|host, tx| {
+            let extracted = self.extract(host, tx, &old, max_amount).map_err(Some)?;
+            if extracted == 0 {
+                return Err(None);
+            }
+            let inserted = self.insert(host, tx, new_variant, extracted).map_err(Some)?;
+            if inserted != extracted {
+                return Err(None);
+            }
+            Ok(extracted)
+        }) {
+            Ok(extracted) => Ok(extracted),
+            Err(TransactionError::Aborted(Some(error))) => Err(error),
+            Err(TransactionError::Aborted(None)) => Ok(0),
+            Err(TransactionError::InvalidContext) => Err(TransactionError::InvalidContext),
+            Err(TransactionError::Unavailable) => Err(TransactionError::Unavailable),
+            Err(TransactionError::CommitRefused) => Err(TransactionError::CommitRefused),
+        }
+    }
+}
+
+/// A container item context that always reports the same variant and amount
+/// (`ConstantContainerContext`). Overflow is accepted and destroyed. Use it to check an API or
+/// simulate an operation, such as fluid extraction from a bucket: committing changes nothing
+/// anywhere. It is not a real inventory and must never be used to create items in committed
+/// gameplay. Exchanging the constant variant for another succeeds up to the constant amount
+/// because extraction is virtual and the new variant is destroyed as overflow.
+#[derive(Clone, Debug, PartialEq, Eq)]
+// no wire: a mod-side context, invoked where it was built; never crosses the boundary.
+#[non_exhaustive]
+pub struct ConstantContainerContext {
+    main: ConstantMainSlot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ConstantMainSlot {
+    variant: Option<ItemResource>,
+    amount: u32,
+}
+
+impl ConstantContainerContext {
+    /// Constant contents copied from `stack`: its variant and count. `stack` is never mutated.
+    pub fn new(stack: &ItemStack) -> Self {
+        Self::of(ItemResource::of(stack), stack.count())
+    }
+
+    /// A constant amount of `variant`; a zero amount is blank.
+    pub fn of(variant: ItemResource, amount: u32) -> Self {
+        let (variant, amount) = if amount == 0 {
+            (None, 0)
+        } else {
+            (Some(variant), amount)
+        };
+        Self {
+            main: ConstantMainSlot { variant, amount },
+        }
+    }
+}
+
+impl ResourceHandler<ItemResource> for ConstantMainSlot {
+    fn size(&self, _: &mut dyn ServerHost) -> usize {
+        1
+    }
+    fn resource(&self, _: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
+        if index == 0 { self.variant.clone() } else { None }
+    }
+    fn amount(&self, _: &mut dyn ServerHost, index: usize) -> u32 {
+        if index == 0 && self.variant.is_some() {
+            self.amount
+        } else {
+            0
+        }
+    }
+    fn capacity(
+        &self,
+        _: &mut dyn ServerHost,
+        index: usize,
+        resource: Option<&ItemResource>,
+    ) -> u32 {
+        if index == 0 && resource.is_none_or(|r| self.variant.as_ref() == Some(r)) {
+            self.amount
+        } else {
+            0
+        }
+    }
+    fn insert_at(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        _: usize,
+        _: &ItemResource,
+        _: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        if !host.transaction_matches(Some(tx)) {
+            return Err(TransactionError::InvalidContext);
+        }
+        Ok(0)
+    }
+    fn extract_at(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        if !host.transaction_matches(Some(tx)) {
+            return Err(TransactionError::InvalidContext);
+        }
+        Ok(if index == 0 && self.variant.as_ref() == Some(resource) {
+            amount.min(self.amount)
+        } else {
+            0
+        })
+    }
+}
+
+impl ContainerItemContext for ConstantContainerContext {
+    fn main_slot(&self) -> &dyn ResourceHandler<ItemResource> {
+        &self.main
+    }
+    fn insert_overflow(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        _: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        if !host.transaction_matches(Some(tx)) {
+            return Err(TransactionError::InvalidContext);
+        }
+        Ok(amount)
+    }
+}
+
+/// A container item context with a main slot and an overflow handler
+/// (`OverflowContainerContext`). The main slot is tried first and the remainder goes to the
+/// overflow handler, such as a player inventory handler, a [`CombinedResourceHandler`] of an
+/// inventory and then a sink, or [`VoidingResourceHandler`] to destroy it. A remainder neither
+/// handler takes stays with the caller. The overflow handler must journal writes in the
+/// transaction for abort rollback, so a drop sink must queue drops for commit instead of
+/// spawning inside the transaction (the vocab ships no drop handler). Simulation is aborting the
+/// transaction.
+// no wire: a mod-side context, invoked where it was built; never crosses the boundary.
+#[non_exhaustive]
+pub struct OverflowContainerContext {
+    main: Box<dyn ResourceHandler<ItemResource>>,
+    overflow: Box<dyn ResourceHandler<ItemResource>>,
+}
+
+impl OverflowContainerContext {
+    /// A context over `main` and `overflow`.
+    pub fn new(
+        main: Box<dyn ResourceHandler<ItemResource>>,
+        overflow: Box<dyn ResourceHandler<ItemResource>>,
+    ) -> Self {
+        Self { main, overflow }
+    }
+}
+
+impl ContainerItemContext for OverflowContainerContext {
+    fn main_slot(&self) -> &dyn ResourceHandler<ItemResource> {
+        self.main.as_ref()
+    }
+    fn insert_overflow(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        variant: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        if !host.transaction_matches(Some(tx)) {
+            return Err(TransactionError::InvalidContext);
+        }
+        if amount == 0 {
+            return Ok(0);
+        }
+        let inserted = self.overflow.insert(host, tx, variant, amount)?;
+        checked_transfer(inserted, amount).map_err(TransactionError::Aborted)
     }
 }
 

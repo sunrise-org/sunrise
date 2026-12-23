@@ -1217,6 +1217,272 @@ fn transfers_and_probes_report_a_refused_scope_on_every_attempt() {
     }
 }
 
+/// A capability handler boxed for a context that owns its handlers.
+struct Boxed(Capability<dyn ResourceHandler<ItemResource>>);
+
+impl ResourceHandler<ItemResource> for Boxed {
+    fn set_max_stack_size(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        limit: u32,
+    ) -> Result<bool, TransactionError<()>> {
+        self.0.set_max_stack_size(host, tx, limit)
+    }
+    fn size(&self, host: &mut dyn ServerHost) -> usize {
+        self.0.size(host)
+    }
+    fn next_transfer_index(
+        &self,
+        host: &mut dyn ServerHost,
+        indices: std::ops::Range<usize>,
+        inserting: Option<&ItemResource>,
+    ) -> Option<usize> {
+        self.0.next_transfer_index(host, indices, inserting)
+    }
+    fn uniform_slots_end(
+        &self,
+        host: &mut dyn ServerHost,
+        indices: std::ops::Range<usize>,
+    ) -> usize {
+        self.0.uniform_slots_end(host, indices)
+    }
+    fn resource(&self, host: &mut dyn ServerHost, index: usize) -> Option<ItemResource> {
+        self.0.resource(host, index)
+    }
+    fn amount(&self, host: &mut dyn ServerHost, index: usize) -> u32 {
+        self.0.amount(host, index)
+    }
+    fn capacity(
+        &self,
+        host: &mut dyn ServerHost,
+        index: usize,
+        resource: Option<&ItemResource>,
+    ) -> u32 {
+        self.0.capacity(host, index, resource)
+    }
+    fn is_valid(&self, host: &mut dyn ServerHost, index: usize, resource: &ItemResource) -> bool {
+        self.0.is_valid(host, index, resource)
+    }
+    fn backing(&self, host: &mut dyn ServerHost, index: usize) -> Option<StorageSlot> {
+        self.0.backing(host, index)
+    }
+    fn insert_at(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        self.0.insert_at(host, tx, index, resource, amount)
+    }
+    fn insert_at_in_range(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        indices: std::ops::Range<usize>,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<(u32, usize), TransactionError<Overanswered>> {
+        self.0
+            .insert_at_in_range(host, tx, indices, resource, amount)
+    }
+    fn extract_at(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        index: usize,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        self.0.extract_at(host, tx, index, resource, amount)
+    }
+    fn insert(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        self.0.insert(host, tx, resource, amount)
+    }
+    fn extract(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        resource: &ItemResource,
+        amount: u32,
+    ) -> Result<u32, TransactionError<Overanswered>> {
+        self.0.extract(host, tx, resource, amount)
+    }
+}
+
+#[test]
+fn constant_context_reports_its_stack_and_exchange_destroys_the_replacement() {
+    let (mut fake, r) = items_host(&["minecraft:stone", "minecraft:dirt"]);
+    let (stone, dirt) = (&r[0], &r[1]);
+    let context = ConstantContainerContext::of(stone.clone(), 3);
+    let host: &mut dyn ServerHost = &mut fake;
+    assert_eq!(context.item_variant(host), Some(stone.clone()));
+    assert_eq!(context.amount(host), 3);
+    assert_eq!(
+        host.transaction(|host, tx| context.exchange(host, tx, dirt, 2)),
+        Ok(2)
+    );
+    assert_eq!(context.item_variant(host), Some(stone.clone()));
+    assert_eq!(context.amount(host), 3);
+    assert_eq!(
+        host.transaction(|host, tx| context.extract(host, tx, stone, 10)),
+        Ok(3)
+    );
+    assert_eq!(
+        host.transaction(|host, tx| context.extract(host, tx, stone, 10)),
+        Ok(3)
+    );
+    assert_eq!(
+        host.transaction(|host, tx| context.insert(host, tx, dirt, 5)),
+        Ok(5)
+    );
+    assert_eq!(context.amount(host), 3);
+    assert_eq!(
+        host.transaction(|host, tx| context.extract(host, tx, dirt, 1)),
+        Ok(0)
+    );
+}
+
+#[test]
+fn constant_context_blank_zero_and_stack_construction() {
+    let (mut fake, r) = items_host(&["minecraft:stone", "minecraft:dirt"]);
+    let (stone, dirt) = (&r[0], &r[1]);
+    let host: &mut dyn ServerHost = &mut fake;
+    let blank = ConstantContainerContext::of(stone.clone(), 0);
+    assert_eq!(blank.item_variant(host), None);
+    assert_eq!(blank.amount(host), 0);
+    assert_eq!(
+        host.transaction(|host, tx| blank.exchange(host, tx, dirt, 1)),
+        Ok(0)
+    );
+    assert_eq!(
+        host.transaction(|host, tx| blank.extract(host, tx, stone, 1)),
+        Ok(0)
+    );
+    let context = ConstantContainerContext::of(stone.clone(), 2);
+    assert_eq!(
+        host.transaction(|host, tx| context.insert(host, tx, dirt, 0)),
+        Ok(0)
+    );
+    assert_eq!(
+        host.transaction(|host, tx| context.extract(host, tx, stone, 0)),
+        Ok(0)
+    );
+    assert_eq!(
+        host.transaction(|host, tx| context.exchange(host, tx, dirt, 0)),
+        Ok(0)
+    );
+    let from_stack = ConstantContainerContext::new(&stone.to_stack(4).unwrap());
+    assert_eq!(from_stack.item_variant(host), Some(stone.clone()));
+    assert_eq!(from_stack.amount(host), 4);
+}
+
+#[test]
+fn overflow_context_routes_remainder_past_a_full_main_slot() {
+    let (mut fake, r) = items_host(&["minecraft:stone", "minecraft:dirt"]);
+    let (stone, dirt) = (&r[0], &r[1]);
+    chest(&mut fake, A, &[Some((stone, 60))]);
+    chest(&mut fake, B, &[None, None]);
+    let context = OverflowContainerContext::new(
+        Box::new(Boxed(items_at(&mut fake, A))),
+        Box::new(Boxed(items_at(&mut fake, B))),
+    );
+    assert_eq!(
+        (&mut fake as &mut dyn ServerHost).transaction(|host, tx| context.insert(host, tx, stone, 10)),
+        Ok(10)
+    );
+    assert_eq!(counts(&fake, A), [64]);
+    assert_eq!(counts(&fake, B), [6, 0]);
+    assert_eq!(
+        (&mut fake as &mut dyn ServerHost).transaction(|host, tx| context.insert(host, tx, dirt, 200)),
+        Ok(64)
+    );
+    assert_eq!(counts(&fake, A), [64]);
+    assert_eq!(counts(&fake, B), [6, 64]);
+}
+
+#[test]
+fn overflow_context_exchange_all_or_nothing_and_simulation_abort() {
+    let (mut fake, r) = items_host(&["minecraft:stone", "minecraft:dirt"]);
+    let (stone, dirt) = (&r[0], &r[1]);
+    chest(&mut fake, A, &[Some((stone, 5))]);
+    chest(&mut fake, B, &[Some((stone, 64))]);
+    let context = OverflowContainerContext::new(
+        Box::new(Boxed(items_at(&mut fake, A))),
+        Box::new(Boxed(items_at(&mut fake, B))),
+    );
+    assert_eq!(
+        (&mut fake as &mut dyn ServerHost).transaction(|host, tx| context.exchange(host, tx, dirt, 3)),
+        Ok(0)
+    );
+    assert_eq!(counts(&fake, A), [5]);
+    assert_eq!(counts(&fake, B), [64]);
+
+    let (mut fake, r) = items_host(&["minecraft:stone", "minecraft:dirt"]);
+    let (stone, dirt) = (&r[0], &r[1]);
+    chest(&mut fake, A, &[Some((stone, 5))]);
+    chest(&mut fake, B, &[None]);
+    let context = OverflowContainerContext::new(
+        Box::new(Boxed(items_at(&mut fake, A))),
+        Box::new(Boxed(items_at(&mut fake, B))),
+    );
+    let simulated: Result<(), _> =
+        (&mut fake as &mut dyn ServerHost).transaction(|host, tx| Err(context.insert(host, tx, stone, 10)));
+    assert_eq!(simulated, Err(TransactionError::Aborted(Ok(10))));
+    assert_eq!(counts(&fake, A), [5]);
+    assert_eq!(counts(&fake, B), [0]);
+    assert_eq!(
+        (&mut fake as &mut dyn ServerHost).transaction(|host, tx| context.insert(host, tx, stone, 10)),
+        Ok(10)
+    );
+    assert_eq!(counts(&fake, A), [15]);
+    assert_eq!(counts(&fake, B), [0]);
+    assert_eq!(
+        (&mut fake as &mut dyn ServerHost).transaction(|host, tx| context.exchange(host, tx, dirt, 3)),
+        Ok(3)
+    );
+    assert_eq!(counts(&fake, A), [12]);
+    assert_eq!(counts(&fake, B), [3]);
+}
+
+#[test]
+fn context_writes_refuse_a_parent_transaction_token() {
+    let (mut fake, r) = items_host(&["minecraft:stone", "minecraft:dirt"]);
+    let (stone, dirt) = (&r[0], &r[1]);
+    let context = ConstantContainerContext::of(stone.clone(), 2);
+    let host: &mut dyn ServerHost = &mut fake;
+    host.transaction(|host, parent| {
+        host.transaction(|host, _| {
+            assert_eq!(
+                context.insert(host, parent, dirt, 1),
+                Err(TransactionError::InvalidContext)
+            );
+            assert_eq!(
+                context.extract(host, parent, stone, 1),
+                Err(TransactionError::InvalidContext)
+            );
+            assert_eq!(
+                context.exchange(host, parent, dirt, 1),
+                Err(TransactionError::InvalidContext)
+            );
+            assert_eq!(
+                context.insert_overflow(host, parent, dirt, 1),
+                Err(TransactionError::InvalidContext)
+            );
+            Ok::<_, ()>(())
+        })
+    })
+    .unwrap();
+}
+
 /// Places what it is given its own way: only its slot-less insert may run.
 struct PlacesItsOwnWay(Rc<RefCell<Vec<u32>>>);
 
