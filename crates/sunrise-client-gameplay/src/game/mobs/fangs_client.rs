@@ -31,19 +31,6 @@ impl ClientGame<'_> {
         alpha: f64,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
     ) {
-        let Some(model) = self.client.entity_models.evoker_fangs.as_ref() else {
-            return;
-        };
-        let Some(r) = self
-            .client
-            .gui
-            .atlas
-            .sprites
-            .get("entity/illager/evoker_fangs")
-            .copied()
-        else {
-            return;
-        };
         let partial = alpha as f32;
         let store = self.client.replica_store.view();
         for (key, f) in lp.common.lv.bodies.fangs.iter() {
@@ -64,6 +51,90 @@ impl ClientGame<'_> {
             if bite == 0.0 {
                 continue;
             }
+            let pos = base.position();
+            let at = [pos.x, pos.y, pos.z];
+            let light = lp.common.lv.world.light(
+                at[0].floor() as i32,
+                at[1].floor() as i32,
+                at[2].floor() as i32,
+            );
+            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+            let resolved = super::native_entity_renderers::evoker_fangs_renderer();
+            if resolved.is_some()
+                || super::native_render_state_modifiers::has_render_state_modifiers(
+                    "minecraft:evoker_fangs",
+                )
+            {
+                let id = wire.get();
+                let at_vec = glam::DVec3::from_array(at);
+                let mut entity: mod_api::EntityRenderState =
+                    mod_api::__private::built::EntityRenderState {
+                        id,
+                        partial,
+                        age: base.tick_count as f32 + partial,
+                        yaw: base.yaw,
+                        pitch: base.pitch,
+                        position: at,
+                        // EntityTypes.EVOKER_FANGS: sized(0.5F, 0.8F), default eyeHeight 0.85 * 0.8.
+                        size: [0.5, 0.8],
+                        eye_height: 0.68,
+                        distance_to_camera_sq: (at_vec - camera).length_squared(),
+                        living: None,
+                        tnt_fuse: None,
+                        orb_value: None,
+                        painting: None,
+                        item_frame: None,
+                        fangs: Some(mod_api::__private::built::FangsRenderState {
+                            bite,
+                            started: f.started,
+                        }),
+                        attachments: None,
+                        equipment: None,
+                    }
+                    .into();
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:evoker_fangs",
+                    None,
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                if let Some(resolved) = resolved {
+                    let block = [
+                        at[0].floor() as i32,
+                        at[1].floor() as i32,
+                        at[2].floor() as i32,
+                    ];
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        &resolved,
+                        &entity,
+                        "minecraft:evoker_fangs",
+                        at_vec - camera,
+                        Some(at_vec),
+                        camera,
+                        None,
+                        block,
+                        packed,
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            let Some(model) = self.client.entity_models.evoker_fangs.as_ref() else {
+                continue;
+            };
+            let Some(r) = self
+                .client
+                .gui
+                .atlas
+                .sprites
+                .get("entity/illager/evoker_fangs")
+                .copied()
+            else {
+                continue;
+            };
             let mut poses = Poses::new(model);
             let amount = (bite * 2.0).min(1.0);
             let amount = 1.0 - amount * amount * amount;
@@ -77,14 +148,6 @@ impl ClientGame<'_> {
             root[6] = pre;
             root[7] = pre;
             root[8] = pre;
-            let pos = base.position();
-            let at = [pos.x, pos.y, pos.z];
-            let light = lp.common.lv.world.light(
-                at[0].floor() as i32,
-                at[1].floor() as i32,
-                at[2].floor() as i32,
-            );
-            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let base_matrix =
                 glam::Mat4::from_translation((glam::DVec3::from_array(at) - camera).as_vec3())
                     * glam::Mat4::from_rotation_y((90.0 - base.yaw) * trig::DEG_TO_RAD)

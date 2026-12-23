@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub fangs: Option<FangsRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            fangs,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            fangs: fangs.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -604,6 +607,18 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             has_item,
             has_map,
         }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: the engine converts this native staging record directly into the render frame.
+pub struct FangsRenderState {
+    pub bite: f32,
+    pub started: bool,
+}
+impl From<FangsRenderState> for super::FangsRenderState {
+    fn from(v: FangsRenderState) -> Self {
+        let FangsRenderState { bite, started } = v;
+        Self { bite, started }
     }
 }
 
