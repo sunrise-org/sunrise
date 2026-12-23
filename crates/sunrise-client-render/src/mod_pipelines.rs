@@ -24,6 +24,8 @@ static REGISTERED_RENDER_TYPES: OnceLock<Vec<RenderSetup>> = OnceLock::new();
 static REGISTERED_MODIFIERS: OnceLock<Vec<PipelineModifier>> = OnceLock::new();
 static PACK_UNIFORMS: OnceLock<HashMap<&'static str, PackUniformType>> = OnceLock::new();
 
+mod item;
+pub use item::{BindingInputs, ItemBindingPlan};
 mod registration;
 
 pub use registration::*;

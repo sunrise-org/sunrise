@@ -11,6 +11,7 @@ use sunrise_client::mesher::Vertex;
 use sunrise_client::screen_effects::{CameraQuads, sampling};
 use sunrise_client::terrain_model;
 use sunrise_client::world_geometry::{self, ModelBatch, WorldGeometry};
+use sunrise_client_render::mod_pipelines::BindingInputs;
 
 /// Drives mod world rendering hooks from `Renderer::draw_frame`'s real visibility, sky, prepare,
 /// pass-stage, and post-world boundaries.
@@ -776,10 +777,9 @@ impl ClientGame<'_> {
             .mod_pipelines
             .writes_depth(slot);
         self.resolve_bindings_against(
-            layout,
+            BindingInputs::Draw(layout, bindings),
             pc_size,
             writes_depth,
-            bindings,
             active_target,
             transients,
             pass_label,
@@ -797,10 +797,9 @@ impl ClientGame<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn resolve_bindings_against(
         &self,
-        layout: &mod_api::BindGroupLayout,
+        inputs: BindingInputs<'_>,
         pc_size: u32,
         writes_depth: bool,
-        bindings: &mod_api::DrawBindings<'_>,
         active_target: Option<(mod_api::FrameTarget, u32)>,
         transients: &[mod_api::RenderTargetDescriptor],
         pass_label: &str,
@@ -813,6 +812,10 @@ impl ClientGame<'_> {
         use sunrise_client::gfx::mod_pipelines::SamplerLayout;
         use sunrise_client::gfx::mod_render_targets::{wgpu_color_format, wgpu_depth_format};
 
+        let (layout, bindings, overlay_slot) = match inputs {
+            BindingInputs::Draw(layout, bindings) => (layout, bindings, None),
+            BindingInputs::Item(plan) => (&plan.layout, &plan.bindings, plan.overlay_slot),
+        };
         if layout.is_empty() && pc_size == 0 {
             if !bindings.entries.is_empty() || bindings.push_constants.is_some() {
                 return Err(PipelineDrawError::InvalidBinding);
@@ -820,7 +823,7 @@ impl ClientGame<'_> {
             return Ok(None);
         }
         // Reject duplicate or unknown entry names in `bindings`.
-        if bindings.entries.len() != layout.entries.len() {
+        if bindings.entries.len() + usize::from(overlay_slot.is_some()) != layout.entries.len() {
             return Err(PipelineDrawError::InvalidBinding);
         }
         let gpu = self
@@ -899,7 +902,17 @@ impl ClientGame<'_> {
         let mut sampler_layout = SamplerLayout::default();
         let mut sampled = 0;
         let mut staged = Vec::with_capacity(layout.entries.len());
-        for decl in &layout.entries {
+        for (slot, decl) in layout.entries.iter().enumerate() {
+            if overlay_slot == Some(slot) {
+                let (view_id, view) = gpu.mod_overlay_texture_view();
+                staged.push(StagedEntry::Texture {
+                    view_id,
+                    view,
+                    mips: None,
+                });
+                sampled += 1;
+                continue;
+            }
             let mut matches = bindings
                 .entries
                 .iter()
@@ -1554,10 +1567,9 @@ impl ClientGame<'_> {
         let mut texel = Vec::new();
         let resolved = self
             .resolve_bindings_against(
-                &built.bind_group_layout,
+                BindingInputs::Draw(&built.bind_group_layout, bindings),
                 0,
                 false,
-                bindings,
                 None,
                 transients,
                 &pass.label,
