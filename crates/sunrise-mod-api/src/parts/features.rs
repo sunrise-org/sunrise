@@ -136,8 +136,8 @@ pub mod tests {
         assert!(registrar.feature_types.is_empty());
     }
 
-    /// Explicit namespaces succeed. A placement modifier type registered twice or without a name
-    /// is refused at startup, naming the mod.
+    /// Explicit namespaces succeed. A placement modifier type registered twice, without a name,
+    /// or with a built-in key is refused at startup, naming the mod.
     #[test]
     pub(crate) fn duplicate_and_invalid_placement_modifier_types_refuse_registration() {
         #[derive(Debug)]
@@ -170,34 +170,61 @@ pub mod tests {
             fn register(&self, r: &mut dyn Registrar, _: &mod_api::RegistrationContext) {
                 r.register_placement_modifier_type("below_sea", BelowSea);
                 r.register_placement_modifier_type("other:below_sea", BelowSea);
+                r.register_placement_modifier_type("minecraft:custom_below_sea", BelowSea);
             }
         }
-        crate::parts::tests::install_parts_fixture(&[ModEntry::new("test", Box::new(Valid))])
-            .unwrap();
-        let types = crate::__private::placement_modifier_type_declarations();
-        assert_eq!(
-            types.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
-            ["test:below_sea", "other:below_sea"]
+        let data = mod_vocab::__private::RegistrationData::new(
+            [(
+                "minecraft:worldgen/placement_modifier_type".into(),
+                vec!["minecraft:count".into()],
+            )]
+            .into(),
+            Default::default(),
+            crate::InstanceDirectory::from_path(std::path::Path::new("unused")).unwrap(),
+            crate::RuntimeEnvironment::new(
+                crate::Dist::Client,
+                "26.3".into(),
+                "test".into(),
+                false,
+            ),
         );
+        crate::load_state::with_test_registration_data(data, || {
+            crate::parts::tests::install_parts_fixture(&[ModEntry::new("test", Box::new(Valid))])
+                .unwrap();
+            let types = crate::__private::placement_modifier_type_declarations();
+            assert_eq!(
+                types.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+                [
+                    "test:below_sea",
+                    "other:below_sea",
+                    "minecraft:custom_below_sea"
+                ]
+            );
 
-        struct Invalid;
-        #[mod_api::__subscriptions]
-        impl Hooks for Invalid {
-            fn register(&self, r: &mut dyn Registrar, _: &mod_api::RegistrationContext) {
-                r.register_placement_modifier_type("below_sea", BelowSea);
-                r.register_placement_modifier_type("below_sea", BelowSea);
-                r.register_placement_modifier_type("", BelowSea);
+            struct Invalid;
+            #[mod_api::__subscriptions]
+            impl Hooks for Invalid {
+                fn register(&self, r: &mut dyn Registrar, _: &mod_api::RegistrationContext) {
+                    r.register_placement_modifier_type("below_sea", BelowSea);
+                    r.register_placement_modifier_type("below_sea", BelowSea);
+                    r.register_placement_modifier_type("", BelowSea);
+                    r.register_placement_modifier_type("minecraft:count", BelowSea);
+                }
             }
-        }
-        let errors = install_parts(
-            &[ModEntry::new("test", Box::new(Invalid))],
-            &crate::parts::tests::rule_schema(),
-            |_| false,
-        )
-        .unwrap_err();
-        assert_eq!(errors.len(), 2, "{errors:?}");
-        assert!(errors[0].contains("test registered placement modifier type test:below_sea twice"));
-        assert!(errors[1].contains("invalid identifier \"test:\""));
+            let errors = install_parts(
+                &[ModEntry::new("test", Box::new(Invalid))],
+                &crate::parts::tests::rule_schema(),
+                |_| false,
+            )
+            .unwrap_err();
+            assert_eq!(errors.len(), 3, "{errors:?}");
+            assert!(
+                errors[0].contains("test registered placement modifier type test:below_sea twice")
+            );
+            assert!(errors[1].contains("invalid identifier \"test:\""));
+            assert!(errors[2]
+                .contains("test registered built-in placement modifier type minecraft:count"));
+        });
     }
 }
 
@@ -290,6 +317,13 @@ impl FeaturesRegistrar for PartRegistrar {
         if self.placement_modifier_types.iter().any(|t| *t.id == *id) {
             self.refused.push(format!(
                 "{} registered placement modifier type {id} twice",
+                self.mod_id
+            ));
+            return;
+        }
+        if self.has_builtin_entry("minecraft:worldgen/placement_modifier_type", &id) {
+            self.refused.push(format!(
+                "{} registered built-in placement modifier type {id}",
                 self.mod_id
             ));
             return;
