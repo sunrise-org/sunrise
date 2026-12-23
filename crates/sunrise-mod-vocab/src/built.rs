@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub end_crystal: Option<EndCrystalRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            end_crystal,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            end_crystal: end_crystal.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -603,6 +606,24 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             rotation,
             has_item,
             has_map,
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+pub struct EndCrystalRenderState {
+    pub show_bottom: bool,
+    pub beam_target: Option<[i32; 3]>,
+}
+impl From<EndCrystalRenderState> for super::EndCrystalRenderState {
+    fn from(v: EndCrystalRenderState) -> Self {
+        let EndCrystalRenderState {
+            show_bottom,
+            beam_target,
+        } = v;
+        Self {
+            show_bottom,
+            beam_target,
         }
     }
 }
