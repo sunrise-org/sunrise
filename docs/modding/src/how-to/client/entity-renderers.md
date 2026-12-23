@@ -1,8 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
-your own renderer. This is the counterpart of
+mod's), primed TNT, experience orbs, paintings, item frames, firework rockets and your own general
+entity types with your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
 view to it, once a frame.
@@ -49,6 +49,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `rocket` | A firework rocket's own frame (`RocketRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,23 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A firework rocket's frame
+
+A firework rocket's state has `rocket: Some(RocketRenderState)`. `age` is `FireworkRocketEntity.life`
+plus the partial tick; `yaw` and `pitch` are 0. The pose stack starts at the rocket's interpolated
+position, not turned. The renderer replaces only the ground-item draw; the spark trail and
+explosion particles stay with the game. Attached rockets are never asked, and an empty stack is
+still asked.
+
+| `RocketRenderState` | Meaning |
+| --- | --- |
+| `stack` | The stack it was launched from, if any. |
+| `angled` | Whether it was shot at an angle. |
+
+Draw `stack` with `draw.item(stack, ItemDisplayContext::Ground, ..)` facing the camera, under
+your own pose; when `angled`, add the vanilla flip pose `pi` around Z, `pi` around Y, then `pi/2`
+around X.
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -244,6 +262,10 @@ Registered renderers draw these routes:
   `item_frame`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- firework rockets (`minecraft:firework_rocket`): the renderer draws instead of the ground-item
+  draw, and reads `rocket`. `age` is ticks lived plus the partial tick; `yaw` and `pitch` are 0.
+  The spark trail and explosion particles stay with the game, and attached rockets are never
+  asked. Without a renderer, the ground-item draw is unchanged.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
