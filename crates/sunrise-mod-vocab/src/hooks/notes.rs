@@ -1539,7 +1539,7 @@ one, where vanilla gives the `by` one.
 - Fluid tanks on a mod block's block entity, in millibuckets (a bucket is a thousand). `r.block_fluids(&block, tanks)` registers `ModFluidTanks`, as `r.block_container(&block, container)` registers slots: each tank's capacity, the
   tanks each face reaches, and which a fill may reach and a drain may take; the tanks' contents live in the entity's saved compound under
   `fluids`, so they survive restarts, and the block's own tick reads them there. Other blocks and mods reach them, and a
-  cauldron's, through the [`FLUIDS` capability](../concepts/capabilities/block-fluids.md).
+  cauldron's, through the [`FLUIDS` capability](../concepts/capabilities/block-fluids.md). Mods porting droplet-measured fluid logic convert with `droplets_from_millibuckets`, `millibuckets_from_droplets`, and `buckets_from_droplets` (81 droplets per millibucket, 81,000 per bucket); conversion is exact or refused with `None`, never rounded, and negative amounts refuse in every direction.
 
 - A content effect's own behaviour belongs to its [`MobEffectPart`](../how-to/entities/effect-ticks.md), not global listeners:
   `MobEffectPart::on_effect_added` (`MobEffect.onEffectAdded`, version 2) runs after `LivingEntity.addEffect` inserts an instance of that effect the entity did not already have (never on reapplications, `forceAddEffect`, load or sync), and `should_apply_effect_tick_this_tick` / `apply_effect_tick` own its tick cadence and action.
