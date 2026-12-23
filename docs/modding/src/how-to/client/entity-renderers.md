@@ -1,7 +1,7 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, fishing bobbers, item frames and your own general entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -48,6 +48,7 @@ impl EntityRenderer for Bolt {
 | `tnt_fuse` | Primed TNT's remaining fuse, in ticks, as vanilla draws it (`fuse - partial + 1`); none for any other entity. |
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
+| `bobber` | A fishing bobber's own frame (`BobberRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
@@ -147,6 +148,21 @@ current facing, not interpolated (it has no previous rotation). `age` is the uns
 
 The variant id (`minecraft:kebab`) is not in the state: a frame allocates nothing, so a renderer
 that needs the variant reads it in a hook and keeps what it read.
+
+### A fishing bobber's frame
+
+A fishing bobber's state has `bobber: Some(BobberRenderState)`. `age` is ticks lived
+plus the partial tick. `yaw` and `pitch` are interpolated to the frame. The pose stack
+starts at the bobber's interpolated position, not turned. The renderer is a replacement
+only: vanilla draws a camera-facing half-block quad at the bobber's position. Without a
+renderer, that quad is unchanged. The fishing line is not part of the draw and stays
+vanilla under a replacement. Own and remote hooks both consult the renderer.
+
+| `BobberRenderState` | Meaning |
+| --- | --- |
+| `owner` | The casting player's network id, or none when unknown on this client. |
+| `hooked_entity` | The hooked entity's network id, or none when nothing is hooked. |
+
 ### An item frame's frame
 
 An item frame or glow item frame's state has `item_frame: Some(ItemFrameRenderState)`. `yaw` and
@@ -235,6 +251,11 @@ Registered renderers draw these routes:
   `painting`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw is
   `Direction.get2DDataValue * 90` and pitch is 0, not interpolated (it has no previous rotation).
   Without a renderer, the quads are unchanged.
+- fishing bobbers (`minecraft:fishing_bobber`): the renderer draws instead of the camera-facing
+  half-block quad at the bobber's position, and reads `bobber`. `age` is ticks lived plus the
+  partial tick. Yaw and pitch are interpolated to the frame. The fishing line is not part of
+  the draw and stays vanilla under a replacement. Own and remote hooks both consult the
+  renderer. Without a renderer, the quad is unchanged.
 - your general entity types (`declare_general_entity`): the renderer is their only look, asked
   through `submit` with each visible row's frozen attachment snapshot. A general type with no
   renderer draws nothing, which is logged once a resource load, naming the type; a failed
