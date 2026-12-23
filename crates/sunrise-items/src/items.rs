@@ -1520,8 +1520,8 @@ impl Items {
         items.block_items = Arc::new(
             facts
                 .states
-                .iter()
-                .map(|state| (state.name.to_string(), state.item.to_string()))
+                .chunk_by(|a, b| a.name == b.name)
+                .map(|states| (states[0].name.to_string(), states[0].item.to_string()))
                 .collect(),
         );
         let path = root.join(MOD_ITEM_BLOCKS);
