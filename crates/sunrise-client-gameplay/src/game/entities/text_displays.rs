@@ -1563,15 +1563,136 @@ impl ClientGame<'_> {
             let Some(d) = self.display_frame_state(key, partial_f32) else {
                 continue;
             };
-            if d.text.is_empty() {
-                continue;
-            }
             let Some(display) = self.display_view(key) else {
                 continue;
             };
             let position = display.render_position(entity_partial);
             let rotation = display.rotation_at(partial_f32);
             let on_fire = display.is_on_fire();
+            // A registered renderer replaces the glyph and background draw, even for empty
+            // text; the blob shadow and name tag stay with their own routes. A see-through
+            // replacement is sorted with the see-through submits, any other replacement
+            // draws in this translucent pass. On failure the vanilla draw below is untouched.
+            let resolved = super::native_entity_renderers::text_display_renderer();
+            if resolved.is_some()
+                || super::native_render_state_modifiers::has_render_state_modifiers(
+                    "minecraft:text_display",
+                )
+            {
+                let id = display.wire as u32;
+                let mut entity = mod_api::__private::built::EntityRenderState {
+                    id,
+                    partial: partial_f32,
+                    age: display.pose.tick_count as f32 + partial_f32,
+                    yaw: rotation[0],
+                    pitch: rotation[1],
+                    position: position.to_array(),
+                    size: [d.width, d.height],
+                    eye_height: 0.0,
+                    distance_to_camera_sq: (position - camera).length_squared(),
+                    living: None,
+                    tnt_fuse: None,
+                    orb_value: None,
+                    painting: None,
+                    item_frame: None,
+                    text_display: Some(mod_api::__private::built::TextDisplayRenderState {
+                        text: sunrise_sim::api_text::to_api_inprocess(&d.text),
+                        transformation: mod_api::Transformation {
+                            translation: d.translation,
+                            left_rotation: d.left_rotation,
+                            scale: d.scale,
+                            right_rotation: d.right_rotation,
+                        },
+                        billboard: mod_api::Billboard::ALL
+                            .get(usize::from(d.billboard))
+                            .copied()
+                            .unwrap_or(mod_api::Billboard::Fixed),
+                        brightness: (d.brightness != -1).then_some([
+                            ((d.brightness >> 4) & 15) as u8,
+                            ((d.brightness >> 20) & 15) as u8,
+                        ]),
+                        view_range: d.view_range,
+                        shadow_radius: d.shadow_radius,
+                        shadow_strength: d.shadow_strength,
+                        width: d.width,
+                        height: d.height,
+                        glow_color: (d.glow_color != -1).then_some(d.glow_color),
+                        line_width: d.line_width,
+                        background: d.background,
+                        opacity: d.opacity,
+                        text_shadow: d.flags & 1 != 0,
+                        see_through: d.flags & 2 != 0,
+                        default_background: d.flags & 4 != 0,
+                        alignment: if d.flags & 8 != 0 {
+                            mod_api::TextAlignment::Left
+                        } else if d.flags & 16 != 0 {
+                            mod_api::TextAlignment::Right
+                        } else {
+                            mod_api::TextAlignment::Center
+                        },
+                    }),
+                    attachments: None,
+                    equipment: None,
+                }
+                .into();
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:text_display",
+                    None,
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                if let Some(resolved) = resolved {
+                    let light = Self::display_light(&lp.common.lv.world, &d, position, on_fire);
+                    let block = [
+                        position.x.floor() as i32,
+                        position.y.floor() as i32,
+                        position.z.floor() as i32,
+                    ];
+                    if d.flags & 2 != 0 {
+                        let st_start = see_through.start();
+                        if self.mod_entity_renderer_geometry_prepared(
+                            lp,
+                            &resolved,
+                            &entity,
+                            "minecraft:text_display",
+                            position - camera,
+                            Some(position),
+                            camera,
+                            None,
+                            block,
+                            light,
+                            see_through.buffer_mut(),
+                        ) {
+                            let offset = position - camera;
+                            let dist_sq = submit_distance_sq(
+                                offset.x as f32,
+                                offset.y as f32,
+                                offset.z as f32,
+                            );
+                            see_through.finish(st_start, dist_sq);
+                            continue;
+                        }
+                    } else if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        &resolved,
+                        &entity,
+                        "minecraft:text_display",
+                        position - camera,
+                        Some(position),
+                        camera,
+                        None,
+                        block,
+                        light,
+                        normal,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            if d.text.is_empty() {
+                continue;
+            }
             let lines = self
                 .client
                 .display_render
