@@ -1,0 +1,8 @@
+ids = [
+    "type:ClientboundPlayPacket",
+    "type:SendPacketsError",
+    "handle:PlayerRef::send_packets",
+    "const:CLIENTBOUND_PRESENTATION_PACKETS",
+]
+why = "Adds PlayerRef::send_packets: send one player a presentation-only allowlist packet list, optionally bundled. Budgets are checked before decode or copy, and enqueue is atomic for root-commit publication."
+migrate = "Nothing to migrate. Prefer a typed call where one exists."

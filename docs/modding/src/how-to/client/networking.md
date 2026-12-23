@@ -530,3 +530,28 @@ For chat and commands, call `send_chat`; the game owns signing. There are no typ
 for chat, signed commands, chat sessions, login/configuration, keep-alive, pong or custom
 payload packets. Registered and engine-reserved custom-payload channels use their payload
 or service API.
+
+## Sending a player vanilla play packets
+
+From the server, `PlayerRef::send_packets(host, packets, bundle)` sends one
+player a list of `ClientboundPlayPacket` values: a packet type name such as
+`minecraft:level_particles`, `minecraft:sound` or `minecraft:system_chat` plus
+the vanilla body, without id, length or compression framing. Packets reach that
+player's client in list order, as the server sends its own; nothing is applied
+on the server. With `bundle` set and at least two packets, the list is wrapped
+in two bundle delimiters so the client applies it in one frame. An empty list
+is accepted, stages nothing and sends nothing.
+
+Only `CLIENTBOUND_PRESENTATION_PACKETS` may be sent, and only in the `minecraft`
+namespace. A connection lifecycle or state-sync packet such as `transfer`,
+`disconnect`, `keep_alive`, `login`, `respawn` or `set_entity_data` refuses with
+`SendPacketsError::NotPresentation`. A non-minecraft name refuses with
+`SendPacketsError::UnknownPacket`. The whole list is checked before the first
+packet goes out, and any refusal sends nothing: `SendPacketsError` names the
+refused packet by index. The count budget, per-frame budget and aggregate budget
+are checked before any body is decoded. A body must decode completely as its
+named packet and re-encode to exactly the submitted bytes. More than 4096
+packets refuses with `SendPacketsError::ListTooLong` before any packet is
+validated, bundled or not. `Ok` means the list was atomically enqueued for
+publication, not delivered. Prefer a typed call where one exists; this surface is
+for presentation the typed API does not cover.

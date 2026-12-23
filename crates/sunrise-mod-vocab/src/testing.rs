@@ -71,7 +71,7 @@ pub use level::{
     FakeTank,
 };
 pub use menus::{FakeMenus, FakeModMenu};
-pub use payloads::FakePayload;
+pub use payloads::{FakePacketList, FakePayload};
 pub use players::{FakePlayer, FakePlayers, GameProfileFixture};
 pub use registries::FakeRegistries;
 pub use services::{FakeCommands, FakeMessages};
@@ -286,12 +286,13 @@ pub struct FakeHost {
     pub commands: FakeCommands,
     /// The message service.
     pub messages: FakeMessages,
-    /// The transaction journal over players, level, opened menus, payload sends, and attachments.
+    /// The transaction journal over players, level, opened menus, payload sends, packet lists, and attachments.
     pub journal: FakeJournal<(
         FakePlayers,
         FakeLevel,
         FakeMenus,
         Vec<FakePayload>,
+        Vec<crate::testing::payloads::FakePacketList>,
         sunrise_mod_runtime::attachments::Attachments,
     )>,
     /// The sounds played in the level, in order. Like the game's, they are sent as they are
@@ -301,6 +302,8 @@ pub struct FakeHost {
     pub game_events: Vec<FakeGameEvent>,
     /// Queued payload sends in order (one per bundle entry), rolled back on transaction abort.
     pub payloads: Vec<FakePayload>,
+    /// Packet lists sent with `PlayerRef::send_packets`, in order, rolled back on transaction abort.
+    pub packets: Vec<crate::testing::payloads::FakePacketList>,
     /// The holders' attachments: a lone map answers for any holder.
     pub attachments: sunrise_mod_runtime::attachments::Attachments,
     /// What the backend reports as the count of aborts that restored anything; a test moves it to model one.
@@ -467,14 +470,16 @@ impl FakeHost {
                     host.level.clone(),
                     host.menus.clone(),
                     host.payloads.clone(),
+                    host.packets.clone(),
                     host.attachments.clone(),
                 )
             },
-            |host, (players, level, menus, payloads, attachments)| {
+            |host, (players, level, menus, payloads, packets, attachments)| {
                 host.players = players;
                 host.level.restore_snapshot(level);
                 host.menus = menus;
                 host.payloads = payloads;
+                host.packets = packets;
                 host.attachments = attachments;
             },
             |host, tx| run(host, tx, slot),

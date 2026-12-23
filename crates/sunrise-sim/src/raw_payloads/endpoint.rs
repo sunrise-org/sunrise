@@ -4,7 +4,10 @@
 //! queues, framing preflight) but nothing about who owns the other end: a solo
 //! client session and a hosted guest both implement [`Output`].
 use super::{Side, Transport, connection::Epoch, encode, encoded_len, pairing::PairingPayload};
-use mod_api::{PayloadBytes, PayloadFrameStage, PayloadId, PayloadSendError, Text};
+use mod_api::{
+    CLIENTBOUND_PRESENTATION_PACKETS, ClientboundPlayPacket, PayloadBytes, PayloadFrameStage,
+    PayloadId, PayloadSendError, SendPacketsError, Text,
+};
 use std::sync::{Arc, Weak};
 use sunrise_protocol::{connection::Framing, frame, payload_negotiation::Phase};
 
@@ -52,6 +55,21 @@ pub trait Admission: Send {
             .map(|(id, _)| id.clone())
             .unwrap_or_else(|| PayloadId("minecraft:bundle_delimiter".into()));
         Err(PayloadSendError::WrongProtocol(id))
+    }
+    /// Reserve a whole list of encoded packet bodies as one atomic
+    /// publication, wrapped in `delimiter` on both sides when one is given.
+    /// Only server play outputs support packet lists.
+    fn prepare_packets(
+        self: Box<Self>,
+        _delimiter: Option<Vec<u8>>,
+        bodies: Vec<(usize, PayloadId, Vec<u8>)>,
+    ) -> Result<Box<dyn PreparedSend>, (usize, PayloadSendError)> {
+        let (index, id) = bodies
+            .into_iter()
+            .next()
+            .map(|(index, id, _)| (index, id))
+            .unwrap_or_else(|| (0, PayloadId("minecraft:bundle_delimiter".into())));
+        Err((index, PayloadSendError::WrongProtocol(id)))
     }
 }
 
@@ -369,6 +387,51 @@ impl Endpoint {
             .prepare_bundle(delimiter, encoded)
             .map(Prepared::Frame)
     }
+    /// Validate a list of clientbound play packets and prepare it as one atomic enqueue.
+    /// Allowlist: only presentation packets are accepted. Budgets run before decode.
+    /// The reservation is atomic enqueue, not delivery.
+    pub fn prepare_packets(
+        &self,
+        epoch: &Arc<Epoch>,
+        packets: &[ClientboundPlayPacket],
+        bundle: bool,
+    ) -> Result<Prepared, SendPacketsError> {
+        if packets.len() > PACKET_BUNDLE_LIMIT {
+            return Err(SendPacketsError::ListTooLong { len: packets.len() });
+        }
+        if self.side() != Side::Server {
+            return Err(SendPacketsError::Client);
+        }
+        if !epoch.active() || epoch.phase != Phase::Play {
+            return Err(SendPacketsError::NoConnection);
+        }
+        if packets.is_empty() {
+            return Ok(Prepared::Frame(Box::new(EmptyPrepared)));
+        }
+        let admission = self
+            .output
+            .admit(epoch.phase, &PayloadId(packets[0].id.to_string()))
+            .map_err(|error| map_send_error(error, 0))?;
+        check_packet_budgets(admission.framing(), admission.capacity(), packets, bundle)?;
+        let encoded = validate_packets(&|channel| epoch.peer.local.owns(channel), packets)?;
+        let delimiter = (bundle && encoded.len() >= 2).then(|| {
+            sunrise_protocol::packets::play::Clientbound::BundleDelimiter(
+                sunrise_protocol::packets::Empty,
+            )
+            .encode()
+        });
+        admission
+            .prepare_packets(
+                delimiter,
+                encoded
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (id, body))| (i, id, body))
+                    .collect(),
+            )
+            .map(Prepared::Frame)
+            .map_err(|(index, error)| map_send_error(error, index))
+    }
     /// A `Droppable` send takes no reservation: it is bounded by its own queue. Frame limits
     /// still refuse here, so no waiting send can fail framing later.
     fn prepare_droppable(
@@ -408,6 +471,47 @@ impl Endpoint {
         self.output.disconnect(&reason);
     }
 }
+fn check_packet_budgets(
+    framing: Framing,
+    capacity: usize,
+    packets: &[ClientboundPlayPacket],
+    bundle: bool,
+) -> Result<(), SendPacketsError> {
+    let mut aggregate: usize = if bundle && packets.len() >= 2 { 4 } else { 0 };
+    for (index, packet) in packets.iter().enumerate() {
+        let id = match packet.id.namespace() {
+            "minecraft" => sunrise_protocol::ids::play::clientbound::NAMES
+                .iter()
+                .position(|name| *name == packet.id.path()),
+            _ => None,
+        };
+        let id_len = match id {
+            Some(position) if position < 128 => 1,
+            Some(_) => 2,
+            None => 5,
+        };
+        let encoded = packet
+            .body
+            .len()
+            .checked_add(id_len)
+            .ok_or(SendPacketsError::Backpressure)?;
+        preflight(
+            framing,
+            capacity,
+            encoded,
+            &PayloadId(packet.id.to_string()),
+        )
+        .map_err(|error| map_send_error(error, index))?;
+        aggregate = aggregate
+            .checked_add(encoded)
+            .ok_or(SendPacketsError::Backpressure)?;
+    }
+    if aggregate > capacity {
+        return Err(SendPacketsError::Backpressure);
+    }
+    Ok(())
+}
+
 fn preflight(
     framing: Framing,
     capacity: usize,
@@ -435,4 +539,195 @@ fn preflight(
         return Err(PayloadSendError::Backpressure);
     }
     Ok(())
+}
+
+/// Vanilla's per-bundle packet limit (`BundlerInfo.BUNDLE_SIZE_LIMIT`).
+pub const PACKET_BUNDLE_LIMIT: usize = 4096;
+
+/// The reservation for an accepted empty packet list: publishes nothing.
+struct EmptyPrepared;
+impl PreparedSend for EmptyPrepared {
+    fn publish(self: Box<Self>) -> Result<(), PayloadSendError> {
+        Ok(())
+    }
+}
+
+fn map_send_error(error: PayloadSendError, index: usize) -> SendPacketsError {
+    match error {
+        PayloadSendError::Backpressure => SendPacketsError::Backpressure,
+        PayloadSendError::FrameTooLarge { size, limit, .. } => {
+            SendPacketsError::FrameTooLarge { index, size, limit }
+        }
+        _ => SendPacketsError::NoConnection,
+    }
+}
+
+/// Check every packet and return the encoded bodies (id varint plus body).
+/// A body must decode completely as its named packet and re-encode to
+/// exactly the submitted bytes, so a tolerant decoder dropping part of a
+/// body cannot pass.
+fn validate_packets(
+    owns_channel: &dyn Fn(&str) -> bool,
+    packets: &[ClientboundPlayPacket],
+) -> Result<Vec<(PayloadId, Vec<u8>)>, SendPacketsError> {
+    use sunrise_core::vanilla_bytes::Writer;
+    use sunrise_protocol::{
+        buf::{Codec, Ident, Reader},
+        ids::play::clientbound as ids,
+        packets::{custom_payload, play::Clientbound},
+    };
+    let mut encoded = Vec::with_capacity(packets.len());
+    for (index, packet) in packets.iter().enumerate() {
+        let id = match packet.id.namespace() {
+            "minecraft" => ids::NAMES.iter().position(|name| *name == packet.id.path()),
+            _ => None,
+        }
+        .ok_or_else(|| SendPacketsError::UnknownPacket {
+            index,
+            id: packet.id.clone(),
+        })? as i32;
+        if !CLIENTBOUND_PRESENTATION_PACKETS.contains(&packet.id.path()) {
+            return Err(SendPacketsError::NotPresentation {
+                index,
+                id: packet.id.clone(),
+            });
+        }
+        if id == ids::CUSTOM_PAYLOAD {
+            let mut reader = Reader::new(&packet.body);
+            let channel =
+                Ident::read(&mut reader).map_err(|_| SendPacketsError::InvalidBody { index })?;
+            if owns_channel(&channel) || custom_payload::is_reserved_channel(&channel) {
+                return Err(SendPacketsError::ProtectedPayload {
+                    index,
+                    channel: PayloadId(channel),
+                });
+            }
+            if reader.remaining() > custom_payload::CLIENTBOUND_LIMIT {
+                return Err(SendPacketsError::InvalidBody { index });
+            }
+        } else {
+            let decoded = Clientbound::decode(id, &packet.body)
+                .map_err(|_| SendPacketsError::InvalidBody { index })?;
+            if matches!(decoded, Clientbound::Unknown(..)) {
+                return Err(SendPacketsError::UnknownPacket {
+                    index,
+                    id: packet.id.clone(),
+                });
+            }
+            let reencoded = decoded
+                .try_encode()
+                .map_err(|_| SendPacketsError::InvalidBody { index })?;
+            let mut expected = Writer::new();
+            expected.varint(id);
+            expected.bytes(&packet.body);
+            if reencoded != expected.data {
+                return Err(SendPacketsError::InvalidBody { index });
+            }
+        }
+        let mut body = Writer::new();
+        body.varint(id);
+        body.bytes(&packet.body);
+        encoded.push((PayloadId(packet.id.to_string()), body.data));
+    }
+    Ok(encoded)
+}
+
+#[cfg(test)]
+mod packet_list_tests {
+    use super::*;
+    use mod_api::Identifier;
+
+    fn packet(name: &str, body: Vec<u8>) -> ClientboundPlayPacket {
+        ClientboundPlayPacket::new(Identifier::parse(name).unwrap(), body)
+    }
+    fn no_own(_: &str) -> bool {
+        false
+    }
+    /// `minecraft:clear_titles` carries one boolean byte.
+    fn clear_titles() -> ClientboundPlayPacket {
+        packet("minecraft:clear_titles", vec![1])
+    }
+
+    #[test]
+    fn valid_list_encodes_in_order() {
+        let encoded = validate_packets(&no_own, &[clear_titles(), clear_titles()]).unwrap();
+        assert_eq!(encoded.len(), 2);
+        assert!(encoded.iter().all(|(_, body)| body.ends_with(&[1])));
+    }
+
+    #[test]
+    fn not_presentation_packet_refuses_whole_list_at_its_index() {
+        let list = [clear_titles(), packet("minecraft:transfer", Vec::new())];
+        assert!(matches!(
+            validate_packets(&no_own, &list).unwrap_err(),
+            SendPacketsError::NotPresentation { index: 1, id } if id.path() == "transfer"
+        ));
+        for name in [
+            "minecraft:bundle_delimiter",
+            "minecraft:start_configuration",
+            "minecraft:disconnect",
+            "minecraft:keep_alive",
+            "minecraft:login",
+            "minecraft:respawn",
+            "minecraft:set_entity_data",
+        ] {
+            assert!(matches!(
+                validate_packets(&no_own, &[packet(name, Vec::new())]).unwrap_err(),
+                SendPacketsError::NotPresentation { index: 0, id } if id.path() == name.strip_prefix("minecraft:").unwrap()
+            ));
+        }
+    }
+
+    #[test]
+    fn unknown_and_non_minecraft_packets_refuse() {
+        for name in ["minecraft:no_such_packet", "example:clear_titles"] {
+            assert!(matches!(
+                validate_packets(&no_own, &[packet(name, Vec::new())]).unwrap_err(),
+                SendPacketsError::UnknownPacket { index: 0, .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn packet_budget_refuses_oversized_and_aggregate() {
+        let oversized = [
+            clear_titles(),
+            packet("minecraft:clear_titles", vec![0; 3_000_000]),
+        ];
+        assert!(matches!(
+            check_packet_budgets(Framing::Network(None), usize::MAX, &oversized, false),
+            Err(SendPacketsError::FrameTooLarge { index: 1, .. })
+        ));
+        let aggregate = [
+            packet("minecraft:clear_titles", vec![0; 600]),
+            packet("minecraft:clear_titles", vec![0; 600]),
+        ];
+        assert_eq!(
+            check_packet_budgets(Framing::Memory, 1000, &aggregate, false),
+            Err(SendPacketsError::Backpressure)
+        );
+    }
+
+    #[test]
+    fn truncated_and_overlong_bodies_refuse_as_invalid() {
+        // Missing the boolean, and a boolean plus a trailing byte.
+        for body in [Vec::new(), vec![1, 0]] {
+            assert_eq!(
+                validate_packets(&no_own, &[packet("minecraft:clear_titles", body)]).unwrap_err(),
+                SendPacketsError::InvalidBody { index: 0 }
+            );
+        }
+    }
+
+    #[test]
+    fn protected_custom_payload_channel_refuses() {
+        // Channel identifier "sunrise:perf" is engine-reserved; body is the
+        // length-prefixed identifier plus no payload.
+        let mut body = vec![12];
+        body.extend_from_slice(b"sunrise:perf");
+        assert!(matches!(
+            validate_packets(&no_own, &[packet("minecraft:custom_payload", body)]).unwrap_err(),
+            SendPacketsError::ProtectedPayload { index: 0, .. }
+        ));
+    }
 }

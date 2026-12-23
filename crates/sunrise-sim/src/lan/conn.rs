@@ -950,48 +950,76 @@ impl PlayerSender {
             cost,
         })
     }
-    /// Prepare a complete bundle (opening delimiter, `bodies`, closing delimiter) without
-    /// publishing it. Dropping the result cancels its reserved credit.
+    /// Prepare a complete bundle (opening delimiter, `bodies`, closing delimiter) without publishing it; dropping the result cancels its reserved credit.
     pub fn prepare_bundle(
         &self,
         delimiter: Vec<u8>,
         bodies: Vec<(&PayloadId, Vec<u8>)>,
     ) -> Result<PreparedBundle, PayloadSendError> {
+        self.prepare_packets(
+            Some(delimiter),
+            bodies
+                .into_iter()
+                .enumerate()
+                .map(|(index, (id, body))| (index, id.clone(), body))
+                .collect(),
+        )
+        .map_err(|(_, e)| e)
+    }
+    /// Prepare a complete packet list without publishing it, wrapped in `delimiter` on both sides when one is given; dropping the result cancels its reserved credit.
+    pub fn prepare_packets(
+        &self,
+        delimiter: Option<Vec<u8>>,
+        bodies: Vec<(usize, PayloadId, Vec<u8>)>,
+    ) -> Result<PreparedBundle, (usize, PayloadSendError)> {
         let To::Pool(outbox, _) = &self.to else {
-            return Err(PayloadSendError::Disconnected);
+            return Err((0, PayloadSendError::Disconnected));
         };
         if !outbox.alive() {
-            return Err(PayloadSendError::Disconnected);
+            return Err((0, PayloadSendError::Disconnected));
         }
-        let open = self
-            .framing
-            .contents_owned(delimiter)
-            .map_err(|e| PayloadSendError::EncodeFailed(e.to_string()))?;
-        let close = open.clone();
         let mut packets = Vec::with_capacity(bodies.len() + 2);
-        let open_cost = io_pool::charge(open.capacity())
-            .checked_add(512)
-            .ok_or(PayloadSendError::Backpressure)?;
-        let mut total_cost = open_cost;
-        packets.push((open, open_cost));
-        for (id, body) in bodies {
+        let mut total_cost = 0usize;
+        if let Some(delimiter) = delimiter {
+            let open = self
+                .framing
+                .contents_owned(delimiter)
+                .map_err(|e| (0, PayloadSendError::EncodeFailed(e.to_string())))?;
+            let close = open.clone();
+            let open_cost = io_pool::charge(open.capacity())
+                .checked_add(512)
+                .ok_or((0, PayloadSendError::Backpressure))?;
+            total_cost = open_cost;
+            packets.push((open, open_cost));
+            let close_cost = io_pool::charge(close.capacity());
+            total_cost = total_cost
+                .checked_add(close_cost)
+                .ok_or((0, PayloadSendError::Backpressure))?;
+            packets.push((close, close_cost));
+        }
+        // The closing delimiter stays last: bodies insert before it.
+        let insert_at = packets.len().saturating_sub(1);
+        let mut body_packets = Vec::with_capacity(bodies.len());
+        for (body_index, id, body) in bodies {
             let bytes = self
                 .framing
                 .contents_owned(body)
-                .map_err(|e| frame_payload_error(id, e))?;
+                .map_err(|e| (body_index, frame_payload_error(&id, e)))?;
             let cost = io_pool::charge(bytes.capacity());
             total_cost = total_cost
                 .checked_add(cost)
-                .ok_or(PayloadSendError::Backpressure)?;
-            packets.push((bytes, cost));
+                .ok_or((body_index, PayloadSendError::Backpressure))?;
+            body_packets.push((bytes, cost));
         }
-        let close_cost = io_pool::charge(close.capacity());
-        total_cost = total_cost
-            .checked_add(close_cost)
-            .ok_or(PayloadSendError::Backpressure)?;
-        packets.push((close, close_cost));
+        if packets.is_empty() {
+            packets = body_packets;
+        } else {
+            let close = packets.remove(insert_at);
+            packets.extend(body_packets);
+            packets.push(close);
+        }
         if !self.reserve_with_hold_flush(total_cost) {
-            return Err(PayloadSendError::Backpressure);
+            return Err((0, PayloadSendError::Backpressure));
         }
         Ok(PreparedBundle {
             sender: self.clone(),
@@ -1342,6 +1370,15 @@ impl crate::raw_payloads::Admission for SenderAdmission {
     ) -> Result<Box<dyn crate::raw_payloads::PreparedSend>, PayloadSendError> {
         self.sender
             .prepare_bundle(delimiter, bodies)
+            .map(|prepared| Box::new(prepared) as Box<dyn crate::raw_payloads::PreparedSend>)
+    }
+    fn prepare_packets(
+        self: Box<Self>,
+        delimiter: Option<Vec<u8>>,
+        bodies: Vec<(usize, PayloadId, Vec<u8>)>,
+    ) -> Result<Box<dyn crate::raw_payloads::PreparedSend>, (usize, PayloadSendError)> {
+        self.sender
+            .prepare_packets(delimiter, bodies)
             .map(|prepared| Box::new(prepared) as Box<dyn crate::raw_payloads::PreparedSend>)
     }
 }

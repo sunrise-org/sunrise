@@ -34,6 +34,18 @@ pub trait PayloadsBackendMut {
         player: PlayerRef,
         bundle: &PayloadBundle,
     ) -> Result<PayloadAccepted, PayloadSendError>;
+    /// Side: server. Presentation allowlist `CLIENTBOUND_PRESENTATION_PACKETS` only; no lifecycle/state-sync.
+    /// Whole list checked before first packet; refusal sends nothing, index named; body decode+re-encode exact.
+    /// 4096 count cap bundled or not before validation; per-frame and aggregate budgets before decode/copy.
+    /// Empty accepted sends and stages nothing; `bundle` wraps 2+ in delimiters, single never wrapped.
+    /// `Ok` is atomic enqueue for root-commit publication, not delivery; abort/closing publishes nothing.
+    /// Prefer a typed call where one exists.
+    fn player_send_packets(
+        &mut self,
+        player: PlayerRef,
+        packets: &[ClientboundPlayPacket],
+        bundle: bool,
+    ) -> Result<(), SendPacketsError>;
 }
 
 /// The group sends, methods of the server host: no one player is their receiver.
