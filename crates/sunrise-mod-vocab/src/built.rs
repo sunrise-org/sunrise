@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub falling_block: Option<FallingBlockRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            falling_block,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            falling_block: falling_block.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -604,6 +607,18 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             has_item,
             has_map,
         }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+pub struct FallingBlockRenderState {
+    pub block: Option<crate::BlockState>,
+    pub start_pos: [i32; 3],
+}
+impl From<FallingBlockRenderState> for super::FallingBlockRenderState {
+    fn from(v: FallingBlockRenderState) -> Self {
+        let FallingBlockRenderState { block, start_pos } = v;
+        Self { block, start_pos }
     }
 }
 

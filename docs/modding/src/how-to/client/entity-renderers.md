@@ -1,7 +1,7 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, falling blocks and your own general entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -49,6 +49,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `falling_block` | A falling block's own frame (`FallingBlockRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,18 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A falling block's frame
+
+A falling block's state has `falling_block: Some(FallingBlockRenderState)`. The renderer is asked
+only after vanilla visibility checks pass, so a block vanilla hides inside the block it is becoming
+is never asked about (vanilla visibility wins). The renderer replaces the baked model plus its tint
+and model-offset finishing, which stay vanilla-only; on failure vanilla draws unchanged.
+
+| `FallingBlockRenderState` | Meaning |
+| --- | --- |
+| `block` | The carried block state (`FallingBlockEntity.blockState`); none only when it has no mod-facing mapping. |
+| `start_pos` | The `DATA_START_POS` cell the fall started from, which selects weighted block models. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -244,6 +257,10 @@ Registered renderers draw these routes:
   `item_frame`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- falling blocks (`minecraft:falling_block`): the renderer draws instead of the baked model plus
+  its tint and model-offset finishing, and reads `falling_block`. It is asked only after vanilla
+  visibility checks pass, so a block vanilla hides inside the block it is becoming is never asked
+  about; on failure vanilla draws unchanged.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
