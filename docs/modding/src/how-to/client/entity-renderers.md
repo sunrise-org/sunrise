@@ -1,8 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
-your own renderer. This is the counterpart of
+mod's), primed TNT, experience orbs, paintings, item frames, hurting projectiles and your own
+general entity types with your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
 view to it, once a frame.
@@ -49,6 +49,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `projectile` | A vanilla projectile's own frame (`ProjectileRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,21 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A projectile's frame
+
+A hurting projectile's state has `projectile: Some(ProjectileRenderState)`. One shape serves
+every vanilla projectile kind; fields a kind does not have stay empty. `yaw` and `pitch` are
+the projectile's current rotation, not interpolated.
+
+| `ProjectileRenderState` | Meaning |
+| --- | --- |
+| `item` | The stack it flies as (`Fireball.getItem`); none for kinds with no item. |
+| `effect_color` | A tipped arrow's potion effect colour; none for every other kind. |
+| `critical` | `AbstractArrow.isCritArrow`; false for kinds that are not arrows. |
+| `in_ground` | `AbstractArrow.inGround`; false for kinds that never stick. |
+| `shake` | `AbstractArrow.shakeTime`; 0 for kinds that never stick. |
+| `dangerous` | `WitherSkull.isDangerous`, the blue skull; false for every other kind. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -244,8 +260,14 @@ Registered renderers draw these routes:
   `item_frame`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- hurting projectiles (`minecraft:small_fireball`, `minecraft:fireball`,
+  `minecraft:shulker_bullet`, `minecraft:wither_skull`, `minecraft:wind_charge`,
+  `minecraft:breeze_wind_charge`): the renderer draws instead of the vanilla model, item or
+  sprite, and reads `projectile`. Fire flames, the glow outline and trail particles stay
+  with the route. Without a renderer, that geometry is unchanged.
 
-Registrations for other known entity families, including boats, displays, vanilla projectiles, the
+Registrations for other known entity families, including boats, displays, arrows and the dragon
+fireball, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
 routes of their own), are retained without changing their drawing.
 

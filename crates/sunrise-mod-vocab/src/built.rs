@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub projectile: Option<ProjectileRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            projectile,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            projectile: projectile.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -603,6 +606,36 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             rotation,
             has_item,
             has_map,
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: the engine converts this native staging record directly into the render frame; the stack is a native ItemStack.
+pub struct ProjectileRenderState {
+    pub item: Option<crate::ItemStack>,
+    pub effect_color: Option<i32>,
+    pub critical: bool,
+    pub in_ground: bool,
+    pub shake: i32,
+    pub dangerous: bool,
+}
+impl From<ProjectileRenderState> for super::ProjectileRenderState {
+    fn from(v: ProjectileRenderState) -> Self {
+        let ProjectileRenderState {
+            item,
+            effect_color,
+            critical,
+            in_ground,
+            shake,
+            dangerous,
+        } = v;
+        Self {
+            item,
+            effect_color,
+            critical,
+            in_ground,
+            shake,
+            dangerous,
         }
     }
 }

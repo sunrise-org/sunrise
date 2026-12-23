@@ -588,6 +588,7 @@ impl crate::game::ClientGame<'_> {
                         orb_value: Some(o.value),
                         painting: None,
                         item_frame: None,
+                        projectile: None,
                         attachments: None,
                         equipment: None,
                     }

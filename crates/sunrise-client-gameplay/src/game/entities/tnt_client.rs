@@ -88,6 +88,7 @@ impl ClientGame<'_> {
                         orb_value: None,
                         painting: None,
                         item_frame: None,
+                        projectile: None,
                         attachments: None,
                         equipment: None,
                     }
