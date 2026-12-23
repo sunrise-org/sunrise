@@ -63,7 +63,7 @@ impl Hooks for SignTextMod {
 
 fn sign_of(entity: Option<BlockEntity>) -> sunrise_level::signs_data::SignData {
     match entity {
-        Some(BlockEntity::Sign(sign)) => sign,
+        Some(BlockEntity::Sign(sign)) => *sign,
         entity => panic!("expected a sign, got {entity:?}"),
     }
 }
@@ -163,7 +163,7 @@ fn a_mod_chooses_a_new_content_signs_text() {
                 saved.front.lines[0] = "Saved".into();
                 let tag = sunrise_sim::save::block_entity_encode::encode(
                     (1, 64, 1),
-                    &BlockEntity::Sign(saved.clone()),
+                    &BlockEntity::Sign(Box::new(saved.clone())),
                     BOARD,
                     &Default::default(),
                 );

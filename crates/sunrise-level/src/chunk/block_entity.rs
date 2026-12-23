@@ -52,7 +52,7 @@ pub enum BlockEntity {
     Furnace(Furnace),
     Brewing(Box<BrewingStand>),
     /// Signs and hanging signs (`SignBlockEntity`).
-    Sign(SignData),
+    Sign(Box<SignData>),
     /// `JukeboxBlockEntity`: the record and its `JukeboxSongPlayer`.
     Jukebox(Jukebox),
     /// `BeaconBlockEntity`.
@@ -69,7 +69,7 @@ pub enum BlockEntity {
     /// custom name of the golem it was (`createStatue`).
     CopperGolemStatue(Compound),
     /// `CrafterBlockEntity`.
-    Crafter(Crafter),
+    Crafter(Box<Crafter>),
     /// `SpawnerBlockEntity` (`crate::mobs::spawner`).
     Spawner(Box<Spawner>),
     /// `TrialSpawnerBlockEntity` (`crate::mobs::trial_spawner`).

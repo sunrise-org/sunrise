@@ -1515,7 +1515,7 @@ fn crafter_block_entity_round_trips() {
     crafter.crafting_ticks = 3;
     let tag = block_entity_encode::encode(
         (7, 8, 9),
-        &crate::containers::BlockEntity::Crafter(crafter),
+        &crate::containers::BlockEntity::Crafter(Box::new(crafter)),
         "minecraft:crafter",
         &Default::default(),
     );
@@ -1541,7 +1541,7 @@ fn crafter_triggered_keeps_the_whole_int() {
         };
         let tag = block_entity_encode::encode(
             (0, 0, 0),
-            &crate::containers::BlockEntity::Crafter(crafter),
+            &crate::containers::BlockEntity::Crafter(Box::new(crafter)),
             "minecraft:crafter",
             &Default::default(),
         );

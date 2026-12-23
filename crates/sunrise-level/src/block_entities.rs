@@ -2512,7 +2512,7 @@ mod tests {
 
     #[test]
     fn container_candidates_summary_matches_full_scan_across_all_mutations_and_loans() {
-        let sign = || BlockEntity::Sign(crate::signs_data::SignData::default());
+        let sign = || BlockEntity::Sign(Box::default());
         let mod_be = || {
             BlockEntity::Mod(Box::new(crate::chunk::block_entity::ModBlockEntity::new(
                 "test:container".into(),

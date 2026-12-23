@@ -345,7 +345,7 @@ pub(in crate::game) mod tests {
                 .lv
                 .world
                 .block_entities
-                .insert(key, BlockEntity::Crafter(crafter));
+                .insert(key, BlockEntity::Crafter(Box::new(crafter)));
             crate::game::server_side::native_item_places::tests::open_to_lan(game, lp);
             let (mut player, _output) =
                 sunrise_gameplay_common::game::server_side::native_sound_refs::tests::guest(

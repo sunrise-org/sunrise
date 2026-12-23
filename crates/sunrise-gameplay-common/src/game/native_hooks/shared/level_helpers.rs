@@ -521,12 +521,14 @@ pub fn block_entity_for_block(
                 ..Default::default()
             }
         });
-        return Some(BlockEntity::Sign(sunrise_level::signs_data::SignData {
-            hanging: form.hanging,
-            front: text.clone(),
-            back: text,
-            ..Default::default()
-        }));
+        return Some(BlockEntity::Sign(Box::new(
+            sunrise_level::signs_data::SignData {
+                hanging: form.hanging,
+                front: text.clone(),
+                back: text,
+                ..Default::default()
+            },
+        )));
     }
     BlockEntity::for_block(name)
 }
