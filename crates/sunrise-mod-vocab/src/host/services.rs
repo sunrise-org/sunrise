@@ -61,6 +61,16 @@ pub trait ClientSession {
         unimplemented!("ClientSession::client_server")
     }
     /// Side: client.
+    /// The disconnect bound to the active Disconnected screen, or None after replacement.
+    fn client_last_disconnect(&self) -> Option<ClientDisconnect> {
+        unimplemented!("ClientSession::client_last_disconnect")
+    }
+    /// Side: client.
+    /// Queue one bounded reconnect to the bound screen's ordinary, non-transfer target.
+    fn client_reconnect(&self) -> bool {
+        false
+    }
+    /// Side: client.
     /// A shared snapshot of the applied language code, not a pending options selection.
     /// None outside a logged-in client world. The snapshot can outlive the host borrow
     /// and does not change when a different language is applied. Read `ClientHost::is_paused`

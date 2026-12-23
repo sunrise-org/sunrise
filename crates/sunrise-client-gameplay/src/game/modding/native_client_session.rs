@@ -40,6 +40,61 @@ impl crate::game::ClientGame<'_> {
         })
     }
 
+    /// The disconnect bound to the active Disconnected screen, if that screen still shows.
+    pub(in crate::game) fn native_client_last_disconnect(
+        &self,
+    ) -> Option<mod_api::ClientDisconnect> {
+        let owner = self.bound_disconnect()?;
+        Some(mod_api::ClientDisconnect::new(
+            mod_api::Text::literal(owner.screen_reason.plain()),
+            owner
+                .server
+                .as_ref()
+                .map(|server| sunrise_client_lib::net::shown_address(&server.address)),
+            owner.kind,
+        ))
+    }
+
+    /// The owner only while its exact Disconnected screen is the active screen.
+    fn bound_disconnect(&self) -> Option<&crate::game::client_side::DisconnectOwner> {
+        let owner = self.client.disconnect_owner.as_ref()?;
+        let showing = matches!(
+            self.client.title.0.as_ref().map(|title| &title.mode),
+            Some(sunrise_client_lib::title::Mode::Multiplayer(
+                sunrise_client_lib::multiplayer::Screen::Disconnected { reason, .. }
+            )) if *reason == owner.screen_reason
+        );
+        showing.then_some(owner)
+    }
+
+    /// Queue a bounded reconnect to the bound screen's ordinary target.
+    pub(in crate::game) fn native_client_reconnect(&self) -> bool {
+        let Some(owner) = self.bound_disconnect() else {
+            return false;
+        };
+        if owner.transfer || owner.queued.get() {
+            return false;
+        }
+        let Some(server) = owner.server.as_ref() else {
+            return false;
+        };
+        if sunrise_client_lib::net::shown_address(&server.address) != server.address {
+            return false;
+        }
+        // Never override the Extras retry slot, and never queue before the shared due time.
+        let extras_busy = matches!(
+            self.client.title.0.as_ref().map(|title| &title.mode),
+            Some(sunrise_client_lib::title::Mode::Multiplayer(
+                sunrise_client_lib::multiplayer::Screen::Disconnected { retry: Some(_), .. }
+            ))
+        );
+        if extras_busy || owner.due.is_none_or(|due| std::time::Instant::now() < due) {
+            return false;
+        }
+        owner.queued.set(true);
+        true
+    }
+
     /// A snapshot of the applied language code, not a pending options selection.
     /// None outside a logged-in client world.
     pub(in crate::game) fn native_client_language(&self) -> Option<Arc<str>> {

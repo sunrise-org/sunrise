@@ -1,3 +1,4 @@
+pub use client::client_session::{ClientDisconnect, ClientDisconnectKind};
 pub use client::client_session::{
     BlockBreakingState, ClientBossBarEntry, ClientFishingHook, ClientFrameStats, ClientServer,
     ClientSessionReadError, ClientTabList, ClientTabListEntry, ClientTitles, ItemUse,

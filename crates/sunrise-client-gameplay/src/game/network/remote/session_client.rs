@@ -200,10 +200,24 @@ impl crate::game::ClientGame<'_> {
             return Err(err);
         }
         if had_integrated && reason.is_none() {
+            self.client.disconnect_owner = None;
+            self.client.pending_disconnect = None;
             self.show_title(lp, title);
             self.capture(lp, false);
             return Ok(());
         }
+        // Bind the owner to this exact screen; any other exit clears stale state.
+        self.client.disconnect_owner = match (&reason, self.client.pending_disconnect.take()) {
+            (Some(reason), Some(pending)) => Some(crate::game::client_side::DisconnectOwner {
+                screen_reason: reason.clone(),
+                server: pending.server,
+                kind: pending.kind,
+                transfer: pending.transfer,
+                due: pending.due,
+                queued: std::cell::Cell::new(false),
+            }),
+            _ => None,
+        };
         title.mode = sunrise_client::title::Mode::Multiplayer(match reason {
             Some(reason) => sunrise_client::multiplayer::Screen::Disconnected {
                 reason,
@@ -947,6 +961,7 @@ impl crate::game::ClientGame<'_> {
         self.connection_left(sunrise_hooks::connection::Left::Transferred);
         self.leave_server(lp, None)?;
         self.connection_starts(&opening.session.address, &opening.session.name, false);
+        self.client.connection_transfer = true;
         self.install_remote_session(lp, opening, false, false)
     }
     /// Disconnect and return to the multiplayer screen (DisconnectedScreen).
