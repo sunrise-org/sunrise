@@ -1138,12 +1138,14 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             _ => return Ok(None),
         };
         let items = self.items();
-        let Some(mut ingredient) = sunrise_sim::crafting::Ingredient::parse(&json, items) else {
+        let Some(ingredient) = sunrise_sim::crafting::Ingredient::parse(&json, items) else {
             return Ok(None);
         };
-        let known: Vec<String> = std::mem::take(&mut ingredient.order)
-            .into_iter()
+        let known: Vec<String> = ingredient
+            .order
+            .iter()
             .filter(|item| items.get(item).is_some())
+            .cloned()
             .collect();
         Ok((ingredient.items.is_empty() || !known.is_empty()).then(|| Ingredient::of(known)))
     }

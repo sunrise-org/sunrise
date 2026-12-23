@@ -491,7 +491,7 @@ impl Book {
     /// of ghost slots and the overlay).
     pub fn items_of(&self, ingredient: &Ingredient) -> Vec<String> {
         ingredient.shown.as_ref().map_or_else(
-            || ingredient.order.clone(),
+            || ingredient.order.as_ref().clone(),
             |stacks| stacks.iter().map(|stack| stack.item.to_string()).collect(),
         )
     }
@@ -2493,7 +2493,7 @@ mod tests {
         book.use_server_entries(&[tnt], &names(&tags));
         let entry = &book.entries[book.entry_of_display(10).unwrap()];
         assert_eq!(entry.id, "server:10");
-        assert_eq!(entry.requirements()[0].order, ["minecraft:diamond"]);
+        assert_eq!(*entry.requirements()[0].order, ["minecraft:diamond"]);
     }
     #[test]
     fn the_entries_taken_join_the_group_of_the_ones_kept() {
@@ -2798,9 +2798,9 @@ mod tests {
             crate::recipe_book::Book::default().items_of(&ingredient),
             ["minecraft:diamond"]
         );
-        assert_eq!(ingredient.order, ["minecraft:apple"]);
+        assert_eq!(*ingredient.order, ["minecraft:apple"]);
         let placement = crate::crafting::Placement::of(vec![Some(ingredient)], None);
-        assert_eq!(placement.ingredients[0].order, ["minecraft:apple"]);
+        assert_eq!(*placement.ingredients[0].order, ["minecraft:apple"]);
         // 26.3 TagSlotDisplay carries an item HolderSet, including the # prefix.
         let tags = Items::for_tests(std::collections::HashMap::from([(
             "minecraft:planks".into(),

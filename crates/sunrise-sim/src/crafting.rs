@@ -3402,7 +3402,7 @@ mod tests {
             &items)
         .unwrap();
         // The tag's items come from a HashSet: their order is not fixed.
-        let mut all = union.order.clone();
+        let mut all = union.order.to_vec();
         all.sort();
         assert_eq!(
             all,
@@ -3417,13 +3417,13 @@ mod tests {
             &json(r##"{"type":"neoforge:intersection","children":["#minecraft:planks","minecraft:oak_planks"]}"##),
             &items)
         .unwrap();
-        assert_eq!(both.order, ["minecraft:oak_planks"]);
+        assert_eq!(*both.order, ["minecraft:oak_planks"]);
         // Difference: the base without the subtracted.
         let no_oak = Ingredient::parse(
             &json(r##"{"type":"neoforge:difference","base":"#minecraft:planks","subtracted":"minecraft:oak_planks"}"##),
             &items)
         .unwrap();
-        assert_eq!(no_oak.order, ["minecraft:birch_planks"]);
+        assert_eq!(*no_oak.order, ["minecraft:birch_planks"]);
         // An empty intersection and an unknown kind fail the file, as today.
         let empty = Ingredient::parse(
             &json(
