@@ -180,6 +180,7 @@ pub(in crate::game) fn basic_entity_render_state(
         orb_value: None,
         painting: None,
         item_frame: None,
+        minecart: None,
         attachments: None,
         equipment: None,
     }
@@ -492,6 +493,7 @@ mod tests {
             orb_value: None,
             painting: None,
             item_frame: None,
+            minecart: None,
             attachments: None,
             equipment: None,
         }
