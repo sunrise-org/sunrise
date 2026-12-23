@@ -1448,6 +1448,9 @@ pub struct GroupPublication {
     file: SaveFile,
     region: usize,
     state: GroupState,
+    sync_region: bool,
+    #[cfg(test)]
+    gate: Option<Arc<IoGate>>,
 }
 
 enum GroupState {
@@ -1497,6 +1500,11 @@ impl GroupPublication {
 
     /// Group step 1's force, without the world lock: each staged region file, pinned payload and folder once, before any intent names them.
     pub fn force_staged(group: &mut [Self], regions: &[&mut RegionFile]) {
+        if !group.first().is_some_and(|entry| entry.sync_region) {
+            return;
+        }
+        #[cfg(test)]
+        let gate = group.first().and_then(|entry| entry.gate.clone());
         let mut files = BTreeMap::<usize, Option<io::Error>>::new(); // LOOKUP
         let mut folders = BTreeMap::<PathBuf, Option<io::Error>>::new(); // LOOKUP
         for entry in group.iter() {
@@ -1514,6 +1522,11 @@ impl GroupPublication {
         }
         // ORDER-FREE: sorted keys
         for (&at, failed) in &mut files {
+            #[cfg(test)]
+            if let Err(error) = gate_pass(&gate, GatePoint::RecordForce) {
+                *failed = Some(error);
+                continue;
+            }
             *failed = regions[at].sync_all().err();
         }
         for entry in group.iter_mut() {
@@ -1543,7 +1556,7 @@ impl GroupPublication {
         }
     }
 
-    /// Group steps 4 and 5, without the world lock: every submitted header installed, each region file and folder forced once, then each record verified.
+    /// Group steps 4 and 5, without the world lock: every submitted header installed, each region file and folder forced once when syncing, then each record verified.
     pub fn install_and_force(group: &mut [Self], regions: &mut [&mut RegionFile]) {
         let mut files = BTreeMap::<usize, Option<io::Error>>::new(); // LOOKUP
         for entry in group.iter_mut() {
@@ -1565,16 +1578,24 @@ impl GroupPublication {
             }
         }
         let mut folders = BTreeMap::<PathBuf, Option<io::Error>>::new(); // LOOKUP
-        // ORDER-FREE: sorted keys
-        for (&at, failed) in &mut files {
-            *failed = regions[at].sync_all().err();
-            folders
-                .entry(parent_folder(regions[at].path()))
-                .or_default();
-        }
-        // ORDER-FREE: sorted keys
-        for (folder, failed) in &mut folders {
-            *failed = region::sync_dir(folder).err();
+        #[cfg(test)]
+        let gate = group.first().and_then(|entry| entry.gate.clone());
+        if group.first().is_some_and(|entry| entry.sync_region) {
+            // ORDER-FREE: sorted keys
+            for (&at, failed) in &mut files {
+                #[cfg(test)]
+                let gated = gate_pass(&gate, GatePoint::RecordForce).err();
+                #[cfg(not(test))]
+                let gated: Option<io::Error> = None;
+                *failed = gated.or_else(|| regions[at].sync_all().err());
+                folders
+                    .entry(parent_folder(regions[at].path()))
+                    .or_default();
+            }
+            // ORDER-FREE: sorted keys
+            for (folder, failed) in &mut folders {
+                *failed = region::sync_dir(folder).err();
+            }
         }
         for entry in group.iter_mut() {
             let at = entry.region;
@@ -1775,17 +1796,19 @@ impl WorldOwnership {
         region: &mut RegionFile,
         change: RegionChange<'_>,
         candidate: Option<PublicationCandidate>,
+        sync_region: bool,
     ) -> Published {
         self.publisher()
-            .publish_region(file, region, change, candidate)
+            .publish_region(file, region, change, candidate, sync_region)
     }
 
     pub fn stage_group(
         &mut self,
         inputs: Vec<GroupInput<'_>>,
         regions: &mut [&mut RegionFile],
+        sync_region: bool,
     ) -> Vec<GroupPublication> {
-        self.publisher().stage_group(inputs, regions)
+        self.publisher().stage_group(inputs, regions, sync_region)
     }
 
     pub fn submit_group(
@@ -2562,6 +2585,7 @@ impl<'a> Publisher<'a> {
         region: &mut RegionFile,
         change: RegionChange<'_>,
         candidate: Option<PublicationCandidate>,
+        sync_region: bool,
     ) -> Published {
         if let Err(e) = self.resolve_pending_update() {
             return self.rolled_back(file, e.kind());
@@ -2717,17 +2741,20 @@ impl<'a> Publisher<'a> {
                 len: 0,
             },
         };
-        self.commit(Request {
-            id,
-            target,
-            old,
-            prepared,
-            occurrences,
-            obligations,
-            canonical,
-            cached: Some(region),
-            staged,
-        })
+        self.commit(
+            Request {
+                id,
+                target,
+                old,
+                prepared,
+                occurrences,
+                obligations,
+                canonical,
+                cached: Some(region),
+                staged,
+            },
+            sync_region,
+        )
     }
 
     /// Group steps 1 and 2: predecessors settled, each region admitted once, then every record fenced, staged unforced and pinned; one input per record, in order.
@@ -2735,6 +2762,7 @@ impl<'a> Publisher<'a> {
         &mut self,
         inputs: Vec<GroupInput<'_>>,
         regions: &mut [&mut RegionFile],
+        sync_region: bool,
     ) -> Vec<GroupPublication> {
         if let Err(error) = self.resolve_pending_update() {
             return inputs
@@ -2743,6 +2771,9 @@ impl<'a> Publisher<'a> {
                     state: GroupState::done(self.rollback_of(&input.file, error.kind())),
                     file: input.file,
                     region: input.region,
+                    sync_region,
+                    #[cfg(test)]
+                    gate: self.log.log.gate.clone(),
                 })
                 .collect();
         }
@@ -2777,6 +2808,9 @@ impl<'a> Publisher<'a> {
                     file,
                     region: at,
                     state,
+                    sync_region,
+                    #[cfg(test)]
+                    gate: self.log.log.gate.clone(),
                 }
             })
             .collect()
@@ -3315,21 +3349,24 @@ impl<'a> Publisher<'a> {
                 return self.rolled_back(file, e.kind());
             }
         };
-        self.commit(Request {
-            id,
-            target,
-            old,
-            prepared,
-            occurrences,
-            obligations,
-            canonical,
-            cached: None,
-            staged: None,
-        })
+        self.commit(
+            Request {
+                id,
+                target,
+                old,
+                prepared,
+                occurrences,
+                obligations,
+                canonical,
+                cached: None,
+                staged: None,
+            },
+            true,
+        )
     }
 
     /// Steps 3 to 8 for a prepared publication.
-    fn commit(&mut self, mut request: Request<'_>) -> Published {
+    fn commit(&mut self, mut request: Request<'_>, sync_region: bool) -> Published {
         let id = request.id;
         let file = request.target.file.clone();
         let refusal = {
@@ -3381,8 +3418,11 @@ impl<'a> Publisher<'a> {
             request
                 .canonical
                 .install(&request.prepared, id, 0, request.cached.as_deref_mut())?;
-            self.record_force_gate()?;
-            request.canonical.force(request.cached.as_deref())?;
+            let force = sync_region || matches!(&request.canonical, Canonical::File { .. });
+            if force {
+                self.record_force_gate()?;
+                request.canonical.force(request.cached.as_deref())?;
+            }
             if !request.canonical.matches(&request.prepared)? {
                 return Err(io::Error::other("the prepared generation did not verify"));
             }

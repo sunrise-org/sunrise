@@ -457,6 +457,7 @@ fn publish_region_batch(
     outstanding: &Outstanding,
     folder: Folder,
     resolved: &[(&QueuedWrite, Record)],
+    sync_region: bool,
 ) -> RegionWriteOutcome {
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -577,8 +578,13 @@ fn publish_region_batch(
                     break;
                 }
                 let change = change_of(writes[at].as_ref(), timestamp);
-                let published =
-                    world.publish_region(&file, &mut *regions[region], change, candidate);
+                let published = world.publish_region(
+                    &file,
+                    &mut *regions[region],
+                    change,
+                    candidate,
+                    sync_region,
+                );
                 results[at] = Some(Ok(published));
                 next += 1;
                 continue;
@@ -601,7 +607,7 @@ fn publish_region_batch(
                 candidate: candidates[*at].take(),
             })
             .collect();
-        let mut group = world.stage_group(inputs, &mut regions);
+        let mut group = world.stage_group(inputs, &mut regions, sync_region);
         drop(world);
         GroupPublication::force_staged(&mut group, &regions);
         let Ok(mut world) = binding.world.lock() else {
@@ -946,6 +952,14 @@ impl SaveReporting {
     }
 }
 
+/// The unbound writer's sync step under `sync-chunk-writes`: off skips `sync_data`.
+fn gated_sync(
+    sync: bool,
+    sync_data: impl Fn(&fs::File) -> std::io::Result<()> + Send + 'static,
+) -> impl Fn(&fs::File) -> std::io::Result<()> + Send + 'static {
+    move |file| if sync { sync_data(file) } else { Ok(()) }
+}
+
 impl SaveDir {
     pub(super) fn report_record_failure(
         &self,
@@ -1127,8 +1141,9 @@ impl SaveDir {
     ) -> Result<()> {
         if !records.is_empty() {
             let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
+            let sync = self.sync_chunk_writes;
             let writer = writer.get_or_insert_with(|| {
-                self.start_writer(fs::File::sync_data, RegionFile::sync_all)
+                self.start_writer(gated_sync(sync, fs::File::sync_data), RegionFile::sync_all)
             });
             let binding = self.outstanding.binding();
             if folder == Folder::Entities
@@ -1225,8 +1240,10 @@ impl SaveDir {
     pub fn flush_later(&self) -> Result<mpsc::Receiver<std::io::Result<()>>> {
         let _ticket = self.admit()?;
         let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
-        let writer = writer
-            .get_or_insert_with(|| self.start_writer(fs::File::sync_data, RegionFile::sync_all));
+        let sync = self.sync_chunk_writes;
+        let writer = writer.get_or_insert_with(|| {
+            self.start_writer(gated_sync(sync, fs::File::sync_data), RegionFile::sync_all)
+        });
         let (send, receive) = mpsc::channel();
         writer
             .send
@@ -1250,6 +1267,7 @@ impl SaveDir {
         );
         let pending = self.pending.clone();
         let outstanding = self.outstanding.clone();
+        let sync_region = self.sync_chunk_writes;
         #[cfg(test)]
         self.lifecycle.note_writer_started();
         // Callbacks have run before handoff; the writer owns region I/O and completion.
@@ -1368,6 +1386,7 @@ impl SaveDir {
                                 &outstanding,
                                 kind,
                                 &resolved,
+                                sync_region,
                             ),
                             None => write_region_records(storage, &records, &sync_data),
                         };
@@ -1664,7 +1683,7 @@ mod tests {
             return ownership
                 .lock()
                 .unwrap()
-                .publish_region(file, &mut region, RegionChange::Put(&record), None)
+                .publish_region(file, &mut region, RegionChange::Put(&record), None, true)
                 .outcome;
         }
         let mut regions = [&mut region];
@@ -1674,7 +1693,10 @@ mod tests {
             change: RegionChange::Put(&record),
             candidate: None,
         }];
-        let mut group = ownership.lock().unwrap().stage_group(inputs, &mut regions);
+        let mut group = ownership
+            .lock()
+            .unwrap()
+            .stage_group(inputs, &mut regions, true);
         GroupPublication::force_staged(&mut group, &regions);
         ownership
             .lock()
@@ -2345,6 +2367,64 @@ mod tests {
     }
 
     #[test]
+    fn sync_chunk_writes_off_skips_sync_data_and_still_writes() {
+        // The gate itself: off never reaches sync_data, on always does.
+        let dir = tempfile::tempdir().unwrap();
+        let file = fs::File::create(dir.path().join("probe")).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = calls.clone();
+        let counting = move |file: &fs::File| {
+            counted.fetch_add(1, Ordering::Relaxed);
+            file.sync_data()
+        };
+        gated_sync(false, counting.clone())(&file).unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        gated_sync(true, counting)(&file).unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+
+        // The production path with the setting off still writes the record.
+        let mut save = SaveDir::new(
+            dir.path().to_path_buf(),
+            LevelShape::OVERWORLD,
+            Some(Default::default()),
+        );
+        save.set_sync_chunk_writes(false);
+        super::super::chunk_disk_tests::context(&save);
+        let record = NamedTag {
+            name: "".into(),
+            tag: Tag::compound([("marker", Tag::Int(7))]),
+        };
+        save.write_records("region", vec![((0, 0), Some(record.clone()))], false)
+            .unwrap();
+        save.wait_for_writes(&save.admit().unwrap()).unwrap();
+        let read = save.read_record("region", 0, 0).expect("record written");
+        assert_eq!(read.tag.get("marker"), Some(&Tag::Int(7)));
+        drop(save);
+
+        // The bound dedicated writer: a record-force failure gate must never fire.
+        let bound_dir = tempfile::tempdir().unwrap();
+        let gate = IoGate::fail(GatePoint::RecordForce, 1, std::io::ErrorKind::Other);
+        let ownership = gated(bound_dir.path(), &gate);
+        let root = root::RootHandle::bound(bound_dir.path().to_path_buf(), ownership);
+        let level_storage = root
+            .level_storage(sunrise_core::level_key::LevelKey::OVERWORLD)
+            .unwrap();
+        let mut bound = SaveDir::new_bound(&level_storage, LevelShape::OVERWORLD, None);
+        bound.mark_server_owned();
+        bound.set_sync_chunk_writes(false);
+        super::super::chunk_disk_tests::context(&bound);
+        bound
+            .write_records("region", vec![((0, 0), Some(record))], false)
+            .unwrap();
+        bound.wait_for_writes(&bound.admit().unwrap()).unwrap();
+        assert_eq!(gate.injected(), 0, "bound region force ran with sync off");
+        let read = bound
+            .read_record("region", 0, 0)
+            .expect("bound record written");
+        assert_eq!(read.tag.get("marker"), Some(&Tag::Int(7)));
+    }
+
+    #[test]
     fn first_region_write_does_not_disappear_from_admitted_snapshot() {
         let dir = tempfile::tempdir().unwrap();
         let ownership = WorldOwnership::open(dir.path()).unwrap().shared();
@@ -2397,6 +2477,7 @@ mod tests {
             &mut region,
             RegionChange::Put(&prepared.record),
             None,
+            true,
         );
         assert!(matches!(published.outcome, WriteOutcome::Durable { .. }));
         drop(region);
@@ -2564,7 +2645,10 @@ mod tests {
             change: RegionChange::Put(&prepared.record),
             candidate: None,
         }];
-        let mut group = ownership.lock().unwrap().stage_group(inputs, &mut regions);
+        let mut group = ownership
+            .lock()
+            .unwrap()
+            .stage_group(inputs, &mut regions, true);
         GroupPublication::force_staged(&mut group, &regions);
         ownership
             .lock()
@@ -2622,8 +2706,13 @@ mod tests {
             let mut region = RegionFile::open_writable(&path, true).unwrap();
             let old = [chunk(1), chunk(2)];
             for (x, record) in (0..).zip(&old) {
-                let published =
-                    world.publish_region(&file(x), &mut region, RegionChange::Put(record), None);
+                let published = world.publish_region(
+                    &file(x),
+                    &mut region,
+                    RegionChange::Put(record),
+                    None,
+                    true,
+                );
                 assert!(matches!(published.outcome, WriteOutcome::Durable { .. }));
             }
             let new = [chunk(10), chunk(20)];
@@ -2637,7 +2726,7 @@ mod tests {
                     candidate: None,
                 })
                 .collect();
-            let mut group = world.stage_group(inputs, &mut regions);
+            let mut group = world.stage_group(inputs, &mut regions, true);
             GroupPublication::force_staged(&mut group, &regions);
             world.submit_group(&mut group, &mut regions);
             if installed {
