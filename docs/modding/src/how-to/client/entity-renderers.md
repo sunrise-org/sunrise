@@ -1,8 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
-your own renderer. This is the counterpart of
+mod's), primed TNT, experience orbs, paintings, item frames, ominous item spawners and your own
+general entity types with your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
 view to it, once a frame.
@@ -49,6 +49,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `ominous_item_spawner` | An ominous item spawner's own frame (`OminousItemSpawnerRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,21 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### An ominous item spawner's frame
+
+An ominous item spawner's state has `ominous_item_spawner: Some(OminousItemSpawnerRenderState)`.
+`yaw` and `pitch` are 0. `age` is the tick count plus the partial tick. The pose stack starts at
+the spawner's position (not interpolated), not turned. Replacement only: redraw the stack with
+`draw.item(stack, ItemDisplayContext::Ground, ..)` under your own pose. Vanilla scale is
+`min(age, 50) / 50`, full size from age 50, and spin is `age * 40` degrees about Y. Vanilla draws
+1 to 5 offset cluster copies by count; `draw.item` draws one, so a redrawn stack looks like a
+single item unless you draw extra copies yourself. An empty held stack still asks the renderer,
+with `stack: None`. The ominous spawning particles are not part of the draw and keep firing.
+
+| `OminousItemSpawnerRenderState` | Meaning |
+| --- | --- |
+| `stack` | The held stack; none when empty or unconvertible. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -244,6 +260,9 @@ Registered renderers draw these routes:
   `item_frame`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- ominous item spawners (`minecraft:ominous_item_spawner`): the renderer draws instead of the
+  held item's cluster draw, and reads `ominous_item_spawner`. `age` is the tick count plus the
+  partial tick; yaw and pitch are 0. Without a renderer, that geometry is unchanged.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
