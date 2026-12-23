@@ -139,3 +139,13 @@ Pure world and player reads (`LevelRef::state_for_placement`, `PlayerRef::clone_
 `PlayerRef::has_item_cooldown`, `LevelRef::is_raining_at`, `PlayerRef::may_use_item_at`, and
 `Tags::registry_tag`) are available on both sides through `&dyn Host`. See the rustdoc on `ClientHost`
 and `Host` for exact parameter and error contracts.
+
+## Controller glyphs
+
+`ClientHost::client_controller_glyph` maps an input prompt action to the glyph to show: a vanilla mapping
+name such as `key.jump`, a mod mapping as `owner:id`, or a menu job such as `menu:confirm`. It asks the
+`controller_glyph` collect hook and returns the first valid provider answer. With no answer, a vanilla
+mapping falls back to its binding's translated label, so a prompt shows the keyboard label it would show
+today; unknown or unbound actions and unanswered menu jobs read `None`. Providers implement the hook on
+`Hooks` and push `ControllerGlyph` answers in priority order. A query made from inside a provider
+skips provider dispatch and falls back to the keyboard label.

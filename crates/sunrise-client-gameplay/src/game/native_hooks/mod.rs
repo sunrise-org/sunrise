@@ -162,6 +162,8 @@ pub(in crate::game) mod compute_fov_modifier;
 
 pub(in crate::game) mod component_hover;
 
+pub(in crate::game) mod controller_glyph;
+
 pub(in crate::game) mod client_tick_pre;
 
 pub(in crate::game) mod client_tick_post;
