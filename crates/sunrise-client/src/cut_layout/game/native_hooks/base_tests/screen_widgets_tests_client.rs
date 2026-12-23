@@ -5821,3 +5821,55 @@ fn screen_focus_names_the_focused_child() {
         },
     );
 }
+
+/// Per-screen instance identity (#8514): minted on open, stable across a
+/// window resize and widget rebuild, `None` once closed, and distinct on
+/// reopen and for an overlay over the screen.
+#[test]
+#[ignore = "daily"]
+fn current_screen_instance_mints_stable_across_resize_and_distinct_on_reopen() {
+    use mod_api::prelude::ScreensClientHost;
+    with_mods(Vec::new().into(), || {
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (_event_loop, win_id) = attach_offscreen_window(game, lp);
+                let read =
+                    |game: &sunrise_client_gameplay::game::ClientGame<'_>,
+                     lp: &sunrise_client_gameplay::game::ClientTurn| {
+                        ScreensClientHost::current_screen_instance(&game.at_ref(lp))
+                    };
+                game.client.screen = Screen::Playing;
+                assert_eq!(read(game, lp), None);
+                game.set_screen(lp, Screen::Inventory);
+                game.observe_screen(lp);
+                let first = read(game, lp).expect("inventory instance");
+                game.handle_window_event(
+                    lp,
+                    &NoLoop,
+                    win_id,
+                    WindowEvent::Resized(PhysicalSize::new(800, 600)),
+                    InputOrigin::User,
+                );
+                game.observe_screen(lp);
+                assert_eq!(read(game, lp), Some(first));
+                game.set_screen(lp, Screen::Playing);
+                game.observe_screen(lp);
+                assert_eq!(read(game, lp), None);
+                game.set_screen(lp, Screen::Inventory);
+                game.observe_screen(lp);
+                let second = read(game, lp).expect("reopened inventory instance");
+                assert_ne!(second, first);
+                game.open_screen_overlay(lp, "link_prompt", |game, _lp| {
+                    game.client.link_prompt = Some("https://example.com".into());
+                });
+                let overlay = read(game, lp).expect("overlay instance");
+                assert_ne!(overlay, second);
+                game.client.link_prompt = None;
+                game.observe_screen(lp);
+                let revealed = read(game, lp).expect("revealed inventory instance");
+                assert_ne!(revealed, overlay);
+                assert_ne!(revealed, second);
+            });
+        });
+    });
+}

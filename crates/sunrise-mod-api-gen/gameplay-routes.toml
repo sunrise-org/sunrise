@@ -3642,6 +3642,7 @@ client = [
     "RecipesHost::known_recipes",
     "RecipesHost::recipe_book_category",
     "ScreensClientHost::close_screen",
+    "ScreensClientHost::current_screen_instance",
     "ScreensClientHost::mod_screen_close",
     "ScreensClientHost::mod_screen_open",
     "ScreensClientHost::mod_screen_open_child",

@@ -973,6 +973,37 @@ pub struct ScreenId {
     pub id: String,
 }
 
+/// Identity of one open screen instance, minted when a screen opens and
+/// invalidated when it closes (`ClientHost::current_screen_instance`).
+///
+/// Compare it only for equality: the same value means the same opening of a
+/// screen, surviving resize and widget rebuilds, and a different value means
+/// a different opening, even of the same screen kind. A mod keys per-screen
+/// state by this value (for example a recipe overlay that resets on a new
+/// inventory opening but survives resize) instead of by screen kind, which
+/// leaks state across reopen. The value is opaque, session-scoped, and never
+/// persisted; it says nothing about which screen it names, so read
+/// [`ScreenView::id`] or `ClientHost::observed_screen_id` for the kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+// no wire: local client screen-instance identity, minted and compared in-process.
+pub struct ScreenInstanceId(u64);
+
+impl ScreenInstanceId {
+    /// Build an instance identity from an engine-assigned raw id.
+    // hidden: only the engine and its test doubles mint screen instance identities.
+    #[doc(hidden)]
+    pub const fn from_raw(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    /// Read the engine-assigned raw id.
+    // hidden: only the engine maps instance identities back to its screen state.
+    #[doc(hidden)]
+    pub const fn raw(self) -> u64 {
+        self.0
+    }
+}
+
 /// The sign the sign editor is on (`ScreensClientHost::sign_editor`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 // exhaustive: the game builds it with a literal; mods only read it

@@ -307,6 +307,15 @@ pub struct FakeHost {
     pub transaction_abort_epoch: u64,
     /// Whether this fake is the client's host (`Host::is_client_side`); a server's by default.
     pub client_side: bool,
+    /// Identity of the fake's open screen instance, read through
+    /// `ScreensClientHost::current_screen_instance`; `None` while no fake
+    /// screen is open. Mint and close it with
+    /// [`FakeHost::open_screen_instance`] and [`FakeHost::close_screen_instance`]
+    /// so a mod test sees the game's mint, stable-read, and invalidation
+    /// semantics.
+    pub screen_instance: Option<crate::ScreenInstanceId>,
+    /// Next raw screen instance identity the fake mints.
+    next_screen_instance: u64,
     /// Open world folder returned by [`crate::prelude::ConfigServerHost::world_dir`] (`None` until set; never created on disk).
     pub world_dir: Option<std::path::PathBuf>,
     scratch: scratch::FakeScratch,
@@ -316,6 +325,22 @@ impl FakeHost {
     /// A host with an empty overworld, no players and no mods loaded.
     pub fn new() -> Self {
         Self::default()
+    }
+    /// Open a fake screen, minting a fresh instance identity distinct from
+    /// every earlier opening, and return it. Opening over an open fake
+    /// screen replaces it, as the game's screen transition does.
+    pub fn open_screen_instance(&mut self) -> crate::ScreenInstanceId {
+        self.next_screen_instance = self.next_screen_instance.wrapping_add(1);
+        let instance = crate::ScreenInstanceId::from_raw(self.next_screen_instance);
+        self.screen_instance = Some(instance);
+        instance
+    }
+
+    /// Close the fake screen, invalidating its instance identity:
+    /// `current_screen_instance` reads `None` until the next opening, which
+    /// mints a different value.
+    pub fn close_screen_instance(&mut self) {
+        self.screen_instance = None;
     }
     /// Freeze the current load's entity-type table after declaring the fake world's entities.
     /// Includes requested mod keys, the player type and every kind in this host's level.
@@ -757,7 +782,12 @@ impl crate::prelude::ConfigServerHost for FakeHost {
 }
 crate::impl_server_host_areas!(FakeHost, except(config, mod_state, payloads, services));
 impl ClientHost for FakeHost {}
-crate::impl_client_host_areas!(FakeHost);
+impl crate::prelude::ScreensClientHost for FakeHost {
+    fn current_screen_instance(&self) -> Option<crate::ScreenInstanceId> {
+        self.screen_instance
+    }
+}
+crate::impl_client_host_areas!(FakeHost, except(screens));
 
 impl Backend for FakeHost {}
 impl crate::LevelHost for FakeHost {
@@ -1663,3 +1693,7 @@ mod player_authority_tests;
 #[cfg(test)]
 #[path = "testing/host_side_tests.rs"]
 mod host_side_tests;
+
+#[cfg(test)]
+#[path = "testing/screen_instance_tests.rs"]
+mod screen_instance_tests;
