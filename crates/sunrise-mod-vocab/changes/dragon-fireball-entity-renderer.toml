@@ -1,0 +1,3 @@
+ids = ["type:EntityRenderState"]
+why = "Dragon fireballs read the registered entity renderer table (#1296): a renderer for minecraft:dragon_fireball draws in place of the camera-facing sprite, and EntityRenderState gains dragon_fireball, the velocity frame. Some for a dragon fireball, none for every other family. The breath trail and burst particles stay with the route. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; dragon_fireball is None unless the entity is a dragon fireball."
