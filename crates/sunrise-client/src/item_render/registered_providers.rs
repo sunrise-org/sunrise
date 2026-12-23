@@ -620,6 +620,7 @@ pub(super) fn decode_definition_without_specials(
     let item_model_ref: &ItemModelLoader<'_> = &item_model;
     let range_property_ref: &RangePropertyLoader<'_> = &range_property;
     let select_property_ref: &SelectPropertyLoader<'_> = &select_property;
+    let component_codec = sunrise_sim::item_models::component_select_codec();
     let decoders = ItemModelDecoders {
         special: None,
         tint: providers.tint.is_some().then_some(tint_ref),
@@ -632,6 +633,7 @@ pub(super) fn decode_definition_without_specials(
             .select_property
             .is_some()
             .then_some(select_property_ref),
+        component_codec: Some(&component_codec),
     };
     ClientItem::from_json_with_decoders(text, &decoders)
 }

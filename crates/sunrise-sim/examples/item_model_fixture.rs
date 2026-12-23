@@ -186,25 +186,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         json!({"row":"components","names":DATA_COMPONENT_TYPES.to_vec()})
     )?;
+    let component_codec = sunrise_sim::item_models::component_select_codec();
+    let decoders = ItemModelDecoders {
+        component_codec: Some(&component_codec),
+        ..Default::default()
+    };
     let items_dir = root.join("assets/minecraft/items");
     let mut files: Vec<_> = fs::read_dir(&items_dir)?.collect::<Result<_, _>>()?;
     files.sort_by_key(|f| f.file_name());
     for file in files {
         let name = file.file_name().to_string_lossy().into_owned();
         let id = format!("minecraft:{}", name.trim_end_matches(".json"));
-        let ok = match ClientItem::from_json(&fs::read_to_string(file.path())?) {
-            Ok(item) => {
-                models.definitions.insert(id, item);
-                true
-            }
-            Err(_) => false,
-        };
+        let ok =
+            match ClientItem::from_json_with_decoders(&fs::read_to_string(file.path())?, &decoders)
+            {
+                Ok(item) => {
+                    models.definitions.insert(id, item);
+                    true
+                }
+                Err(_) => false,
+            };
         writeln!(output, "{}", json!({"row":"decode","name":name,"ok":ok}))?;
     }
     for line in BufReader::new(File::open(format!("{}.definitions", args[3]))?).lines() {
         let row: Value = serde_json::from_str(&line?)?;
         let name = row["name"].as_str().unwrap();
-        let ok = match ClientItem::from_json(row["json"].as_str().unwrap()) {
+        let ok = match ClientItem::from_json_with_decoders(row["json"].as_str().unwrap(), &decoders)
+        {
             Ok(item) => {
                 models
                     .definitions

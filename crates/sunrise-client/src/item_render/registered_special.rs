@@ -225,6 +225,7 @@ impl ItemRenderer {
         let item_model_ref: &ItemModelLoader<'_> = &item_model;
         let range_property_ref: &RangePropertyLoader<'_> = &range_property;
         let select_property_ref: &SelectPropertyLoader<'_> = &select_property;
+        let component_codec = sunrise_sim::item_models::component_select_codec();
         let decoders = ItemModelDecoders {
             special: providers.special.is_some().then_some(special_ref),
             tint: providers.tint.is_some().then_some(tint_ref),
@@ -237,6 +238,7 @@ impl ItemRenderer {
                 .select_property
                 .is_some()
                 .then_some(select_property_ref),
+            component_codec: Some(&component_codec),
         };
         ClientItem::from_json_with_decoders(text, &decoders)
     }

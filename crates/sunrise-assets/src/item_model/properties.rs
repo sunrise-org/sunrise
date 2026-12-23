@@ -1,8 +1,9 @@
 use super::json::non_negative;
 use super::{
-    DisplayContext, ItemModelDecoders, RegisteredRangeProperty, RegisteredSelectProperty,
-    RegisteredTintSource, Result, SwitchCaseValue, boolean, component_predicate, component_type,
-    float, foreign, get, ident, object, opaque, required, rgb, string,
+    ComponentSelectCodec, DisplayContext, ItemModelDecoders, RegisteredRangeProperty,
+    RegisteredSelectProperty, RegisteredTintSource, Result, SwitchCaseValue, boolean,
+    component_predicate, component_type, float, foreign, get, ident, object, opaque, required, rgb,
+    string,
 };
 use crate::json::{DecodeError, error as err};
 use serde_json::{Map, Value};
@@ -137,6 +138,19 @@ impl ConditionProperty {
     }
 }
 
+#[derive(Clone)]
+pub struct SharedComponentCodec(pub(super) Arc<dyn ComponentSelectCodec>);
+impl std::fmt::Debug for SharedComponentCodec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SharedComponentCodec")
+    }
+}
+impl PartialEq for SharedComponentCodec {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum SelectProperty {
     /// Bound by `register_select_item_model_property`, read via [`super::ItemEnv::item_model_select_property`].
@@ -154,7 +168,10 @@ pub enum SelectProperty {
     },
     ContextEntityType,
     ContextDimension,
-    Component(String),
+    Component {
+        component: String,
+        codec: Option<SharedComponentCodec>,
+    },
 }
 impl SelectProperty {
     /// True when this select property reads only the stack's components and display context.
@@ -165,7 +182,7 @@ impl SelectProperty {
             | Self::TrimMaterial
             | Self::BlockState(_)
             | Self::DisplayContext
-            | Self::Component(_) => true,
+            | Self::Component { .. } => true,
             Self::Registered(_)
             | Self::MainHand
             | Self::LocalTime { .. }
@@ -205,7 +222,18 @@ impl SelectProperty {
             },
             "minecraft:context_entity_type" => Self::ContextEntityType,
             "minecraft:context_dimension" => Self::ContextDimension,
-            "minecraft:component" => Self::Component(component_type(required(m, "component")?)?),
+            "minecraft:component" => {
+                let component = component_type(required(m, "component")?)?;
+                if let Some(codec) = decoders.component_codec
+                    && !codec.is_persistent(&component)
+                {
+                    return Err(err("Component can't be serialized"));
+                }
+                Self::Component {
+                    component,
+                    codec: decoders.component_codec.cloned().map(SharedComponentCodec),
+                }
+            }
             _ => return Err(err("unknown select property")),
         }))
     }
@@ -232,7 +260,7 @@ impl SelectProperty {
                 DisplayContext::by_name(&s).ok_or_else(|| err("invalid display context"))?;
                 Value::String(s)
             }
-            Self::Component(_) => v.clone(),
+            Self::Component { .. } => v.clone(),
         }))
     }
 }

@@ -293,6 +293,25 @@ fn decode_json_int(value: &JsonValue) -> Result<i32, String> {
     })
 }
 
+/// Decode a single persistent data component from JSON (`JsonOps`) into its canonical [`Value`].
+pub fn decode_component_json(
+    id: &str,
+    value: &JsonValue,
+    is_native: &dyn Fn(&str) -> bool,
+) -> Result<Value, String> {
+    let id = source::identifier(id)?;
+    if types::builtin_component_id(&id).is_none() && !is_native(&id) {
+        return Err(format!("unknown component type {id}"));
+    }
+    if !is_persistent(&id) {
+        return Err(format!("{id} has no persistent codec"));
+    }
+    let tag = prepare_component_json(&id, value, is_native)?;
+    let result = source::from_component_tag_with_dyn(&id, &tag, is_native);
+    discard_tag(tag);
+    result
+}
+
 /// Decode and re-encode a `DataComponentPatch` (`DataComponentPatch.CODEC`) over `JsonOps`.
 pub fn normalize_template_patch_json(
     components: &Map<String, JsonValue>,
@@ -1408,5 +1427,164 @@ mod tests {
                 "components": {"minecraft:custom_name": "Hi"}
             })
         );
+    }
+
+    #[test]
+    fn decode_component_json_matches_vanilla_select_codecs() {
+        let no_native = |_: &str| false;
+        let decode = |id: &str, v: JsonValue| decode_component_json(id, &v, &no_native);
+
+        // Text type discriminator stays distinct and list shorthand keeps empty root.
+        let as_text = decode(
+            "minecraft:custom_name",
+            json!({"type": "text", "text": "A", "translate": "item.minecraft.stick"}),
+        )
+        .unwrap();
+        let as_translatable = decode(
+            "minecraft:custom_name",
+            json!({"type": "translatable", "text": "A", "translate": "item.minecraft.stick"}),
+        )
+        .unwrap();
+        assert_ne!(as_text, as_translatable);
+        assert_eq!(
+            decode("minecraft:custom_name", json!({"text": "", "extra": ["a"]})).unwrap(),
+            decode("minecraft:custom_name", json!(["", "a"])).unwrap()
+        );
+        assert_ne!(
+            decode("minecraft:custom_name", json!(["", "a"])).unwrap(),
+            decode("minecraft:custom_name", json!("a")).unwrap()
+        );
+
+        // List-valued lore succeeds as a list and rejects a bare string.
+        assert!(decode("minecraft:lore", json!("One")).is_err());
+        assert!(decode("minecraft:lore", json!(["One", "Two"])).is_ok());
+
+        // Written book applies defaults and rejects missing required fields.
+        assert_eq!(
+            decode(
+                "minecraft:written_book_content",
+                json!({"title": "Guide", "author": "Steve", "pages": ["Hi"]}),
+            )
+            .unwrap(),
+            decode(
+                "minecraft:written_book_content",
+                json!({
+                    "title": {"raw": "Guide"},
+                    "author": "Steve",
+                    "generation": 0,
+                    "pages": [{"raw": "Hi"}],
+                    "resolved": false
+                }),
+            )
+            .unwrap()
+        );
+        assert!(
+            decode(
+                "minecraft:written_book_content",
+                json!({"author": "Steve", "pages": []}),
+            )
+            .is_err()
+        );
+
+        // Jukebox playable matches bare song identifiers and rejects inline objects.
+        assert_eq!(
+            decode("minecraft:jukebox_playable", json!("13")).unwrap(),
+            decode("minecraft:jukebox_playable", json!("minecraft:13")).unwrap()
+        );
+        assert!(
+            decode(
+                "minecraft:jukebox_playable",
+                json!({"song": "minecraft:13"})
+            )
+            .is_err()
+        );
+
+        // Entity data accepts SNBT strings, normalizes id, and preserves NBT numeric tags.
+        assert_eq!(
+            decode("minecraft:entity_data", json!("{id:\"frog\",Silent:1b}")).unwrap(),
+            decode(
+                "minecraft:entity_data",
+                json!({"id": "minecraft:frog", "Silent": true}),
+            )
+            .unwrap()
+        );
+        assert_ne!(
+            decode("minecraft:entity_data", json!("{id:\"frog\",Silent:1b}")).unwrap(),
+            decode("minecraft:entity_data", json!("{id:\"frog\",Silent:1}")).unwrap()
+        );
+
+        // Tooltip display compares hidden_components as a set.
+        assert_eq!(
+            decode(
+                "minecraft:tooltip_display",
+                json!({"hidden_components": ["damage", "minecraft:lore", "lore"]}),
+            )
+            .unwrap(),
+            decode(
+                "minecraft:tooltip_display",
+                json!({"hidden_components": ["lore", "minecraft:damage"]}),
+            )
+            .unwrap()
+        );
+
+        // Custom model data normalizes RGB triples to opaque ARGB ints (ARGB.colorFromFloat).
+        assert_eq!(
+            decode(
+                "minecraft:custom_model_data",
+                json!({"colors": [[1.0, 0.0, 0.0]]}),
+            )
+            .unwrap(),
+            decode("minecraft:custom_model_data", json!({"colors": [-65536]})).unwrap()
+        );
+        assert_ne!(
+            decode(
+                "minecraft:custom_model_data",
+                json!({"colors": [[1.0, 0.0, 0.0]]}),
+            )
+            .unwrap(),
+            decode("minecraft:custom_model_data", json!({"colors": [0xFF0000]})).unwrap()
+        );
+
+        // Use effects, food, consumable, and trim defaults match explicit forms.
+        assert_eq!(
+            decode("minecraft:use_effects", json!({})).unwrap(),
+            decode(
+                "minecraft:use_effects",
+                json!({"can_sprint": false, "interact_vibrations": true, "speed_multiplier": 0.2}),
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            decode("minecraft:food", json!({"nutrition": 4, "saturation": 2.0})).unwrap(),
+            decode(
+                "minecraft:food",
+                json!({"nutrition": 4, "saturation": 2.0, "can_always_eat": false}),
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            decode("minecraft:consumable", json!({})).unwrap(),
+            decode(
+                "minecraft:consumable",
+                json!({
+                    "consume_seconds": 1.6,
+                    "animation": "eat",
+                    "sound": "minecraft:entity.generic.eat",
+                    "has_consume_particles": true,
+                    "on_consume_effects": []
+                }),
+            )
+            .unwrap()
+        );
+        assert!(
+            decode(
+                "minecraft:trim",
+                json!({"material": {"palette_id": "gold", "description": "Gold"}, "pattern": "coast"}),
+            )
+            .is_ok()
+        );
+
+        // Transient components are rejected.
+        assert!(decode("minecraft:creative_slot_lock", json!({})).is_err());
     }
 }
