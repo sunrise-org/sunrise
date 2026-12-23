@@ -6,7 +6,7 @@ use crate::game::native_hooks::base::screen_widgets_tests::send_mouse_button;
 use crate::game::native_hooks::base::screen_widgets_tests::send_scroll;
 use crate::game::native_hooks::base::screen_widgets_tests::take_log;
 use mod_api::ScreenOpening;
-use mod_api::client::widgets::{Button, ButtonSprites, TextField, WidgetTooltip};
+use mod_api::client::widgets::{Button, ButtonSprites, ScreenChildKind, TextField, WidgetTooltip};
 use mod_api::prelude::ScreensClientHost as _;
 use mod_api::{
     ClientHost, DrawContext, Flow, Hooks, ModEntry, ScreenCharTypedPostEvent,
@@ -5820,4 +5820,151 @@ fn screen_focus_names_the_focused_child() {
             });
         },
     );
+}
+
+#[test]
+#[ignore = "daily"]
+fn dialog_text_value_setter_fills_fields_without_submitting() {
+    if run_fresh_cases(
+        "cut_layout::game::client_side::native_hooks_client::base::screen_widgets_tests::dialog_text_value_setter_fills_fields_without_submitting",
+        "SUNRISE_DIALOG_TEXT_SETTER_CHILD",
+        &["window"],
+    ) {
+        return;
+    }
+
+    struct DialogFieldMod {
+        ids: Arc<Mutex<Vec<ScreenWidgetId>>>,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+
+    #[mod_api::__subscriptions]
+    impl Hooks for DialogFieldMod {
+        fn screen_init_post(&self, _host: &dyn ClientHost, event: &mut ScreenInitPostEvent<'_>) {
+            if event.screen.id != "dialog" || !self.ids.lock().unwrap().is_empty() {
+                return;
+            }
+            let change_log = self.log.clone();
+            let field =
+                TextField::new([40.0, 80.0, 80.0, 18.0], 8).on_change(move |_text, _host| {
+                    change_log.lock().unwrap().push("mounted_change".to_owned());
+                });
+            let field_id = event.widgets.add_text_field(field);
+            let readonly_id = event
+                .widgets
+                .add_text_field(TextField::new([40.0, 104.0, 80.0, 18.0], 8).editable(false));
+            self.ids.lock().unwrap().extend([field_id, readonly_id]);
+        }
+    }
+
+    let ids = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mods: Arc<[ModEntry]> = vec![ModEntry::new(
+        "dialog_text_setter_mod",
+        Box::new(DialogFieldMod {
+            ids: ids.clone(),
+            log: log.clone(),
+        }),
+    )]
+    .into();
+
+    with_mods(mods, || {
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                let (_event_loop, _win_id) = attach_offscreen_window(game, lp);
+
+                let dialog = sunrise_command::snbt::parse_fully(
+                    r#"{type:"minecraft:notice",title:"Login",after_action:"none",inputs:[{type:"minecraft:text",key:"user",label:"User",max_length:8},{type:"minecraft:text",key:"pass",label:"Pass",max_length:4},{type:"minecraft:boolean",key:"agree",label:"Agree"},{type:"minecraft:number_range",key:"level",label:"Level",start:0.0f,end:10.0f,initial:5.0f}],action:{label:"Submit",action:{type:"minecraft:dynamic/run_command",template:"login $(user) $(pass)"}}}"#,
+                )
+                .unwrap();
+                game.show_dialog(lp, &dialog);
+                game.observe_screen(lp);
+
+                let mounted_ids = ids.lock().unwrap().clone();
+                assert_eq!(mounted_ids.len(), 2, "mounted id and read-only id");
+                let (user_id, pass_id, checkbox_id, slider_id, submit_id) = {
+                    let mut host = game.at(lp);
+                    let widgets = host.screen_widgets().unwrap();
+                    let children = widgets.children();
+                    let mounted_text = children
+                        .iter()
+                        .filter(|c| mounted_ids.contains(&c.id))
+                        .inspect(|c| assert_eq!(c.kind, ScreenChildKind::TextField))
+                        .count();
+                    assert_eq!(mounted_text, 2, "mounted fields are TextFields");
+                    let engine_text = children
+                        .iter()
+                        .filter(|c| !mounted_ids.contains(&c.id) && c.kind == ScreenChildKind::TextField)
+                        .count();
+                    assert_eq!(engine_text, 2, "two dialog text inputs");
+                    let find_msg = |needle: &str| {
+                        children
+                            .iter()
+                            .find(|c| {
+                                c.message
+                                    .as_ref()
+                                    .is_some_and(|m| format!("{m:?}").contains(needle))
+                            })
+                            .unwrap_or_else(|| panic!("Dialog exposes {needle}"))
+                    };
+                    let user = find_msg("User");
+                    let pass = find_msg("Pass");
+                    assert_eq!(user.kind, ScreenChildKind::TextField);
+                    assert_eq!(pass.kind, ScreenChildKind::TextField);
+                    let checkbox = children
+                        .iter()
+                        .find(|c| c.kind == ScreenChildKind::Checkbox)
+                        .expect("Dialog exposes Agree checkbox");
+                    let slider = children
+                        .iter()
+                        .find(|c| c.kind == ScreenChildKind::Slider)
+                        .expect("Dialog exposes Level slider");
+                    let submit = find_msg("Submit");
+                    assert_eq!(submit.kind, ScreenChildKind::Button);
+                    (user.id, pass.id, checkbox.id, slider.id, submit.id)
+                };
+
+                assert!(game.at(lp).screen_widgets().unwrap().set_text_value(user_id, "alice"));
+                assert!(game.at(lp).screen_widgets().unwrap().set_text_value(pass_id, "secretpw"));
+                assert!(!game.at(lp).screen_widgets().unwrap().set_text_value(submit_id, "x"));
+                assert!(!game.at(lp).screen_widgets().unwrap().set_text_value(checkbox_id, "x"));
+                assert!(!game.at(lp).screen_widgets().unwrap().set_text_value(slider_id, "x"));
+                assert!(!game.at(lp).screen_widgets().unwrap().set_text_value(ScreenWidgetId::from_raw(999_999), "x"));
+
+                assert!(game.dialog_open(), "setting text must not submit the dialog");
+                let input_value = |key: &str| {
+                    game.dialog_status()["open"]["inputs"]
+                        .as_array()
+                        .expect("dialog inputs")
+                        .iter()
+                        .find(|input| input["key"] == key)
+                        .unwrap_or_else(|| panic!("dialog input {key}"))["value"]
+                        .clone()
+                };
+                assert_eq!(input_value("user"), "alice");
+                assert_eq!(input_value("pass"), "secr", "max_length truncates");
+
+                assert!(game.at(lp).screen_widgets().unwrap().set_text_value(mounted_ids[0], "mounted-value-over"));
+                assert!(
+                    !log.lock().unwrap().iter().any(|entry| entry == "mounted_change"),
+                    "set_text_value must not fire on_change"
+                );
+                assert!(!game.at(lp).screen_widgets().unwrap().set_text_value(mounted_ids[1], "x"));
+
+                assert!(game.at(lp).screen_widgets().unwrap().set_text_value(pass_id, ""));
+                assert_eq!(input_value("pass"), "");
+                assert!(game.at(lp).screen_widgets().unwrap().set_text_value(pass_id, "pw"));
+                assert_eq!(input_value("pass"), "pw");
+
+                assert!(game.at(lp).screen_widgets().unwrap().press(submit_id));
+
+                game.close_dialogs();
+                game.observe_screen(lp);
+                let mut host = game.at(lp);
+                if let Some(widgets) = host.screen_widgets() {
+                    assert!(!widgets.set_text_value(user_id, "x"), "stale id after close");
+                }
+            });
+        });
+    });
 }

@@ -1437,6 +1437,46 @@ impl ClientGame<'_> {
         false
     }
 
+    /// Write a whole value into a dialog text input by its bound native action tag
+    /// (`EditBox.setValue` / `MultiLineEditBox.setValue`), for `ScreenWidgets::set_text_value`.
+    /// Focus, selection state of other inputs, and submitted values stay untouched until an
+    /// action refreshes them from the fields. A multiline value that would overflow the line
+    /// limit is refused whole.
+    pub(in crate::game) fn set_dialog_text_value(&mut self, tag: u64, value: &str) -> bool {
+        if tag >> 32 != 3
+            || self.client.dialogs.0.warning
+            || self.client.dialogs.0.waiting.is_some()
+        {
+            return false;
+        }
+        let input = (tag & 0xFFFF_FFFF) as usize;
+        let Some(mut open) = self.client.dialogs.0.open.take() else {
+            return false;
+        };
+        let done = match open.fields.get_mut(input) {
+            Some(Some(Field::Line(edit))) => {
+                if edit.editable {
+                    edit.set_value(value);
+                    true
+                } else {
+                    false
+                }
+            }
+            Some(Some(Field::Multi(edit))) => {
+                let max = match open.dialog.inputs.get(input).map(|i| &i.control) {
+                    Some(Control::Text { max_length, .. }) => (*max_length).max(0) as usize,
+                    _ => usize::MAX,
+                };
+                let expected = ui::utf16_prefix(value, max);
+                edit.set_value(&self.client.gui.atlas.font, &expected);
+                edit.value() == expected
+            }
+            _ => false,
+        };
+        self.client.dialogs.0.open = Some(open);
+        done
+    }
+
     /// Directly activate the selected Dialog child by its bound native action tag without
     /// coordinate re-hit-testing (never falling through to `Part::Line` text clicks or siblings).
     /// `capture_drag` is true only for a live primary-button pointer press, so a programmatic

@@ -2,6 +2,7 @@
 pub use crate::client::widgets::{
     Button, ButtonSprites, ButtonState, Checkbox, ContextMenuAction, ContextMenuEntry, CycleButton,
     IconLayout, ImageWidget, MultiLineTextWidget, ResizableImageWidget, ScreenChild,
+    ScreenChildKind,
 };
 pub use crate::client::widgets::{
     ScreenWidget, ScreenWidgetId, ScreenWidgets, ScrollPanel, SelectionList, Slider,

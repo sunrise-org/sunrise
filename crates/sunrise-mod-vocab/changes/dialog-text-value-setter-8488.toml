@@ -1,0 +1,3 @@
+ids = ["method:ScreenWidgets::set_text_value", "type:ScreenChildKind", "type:client::widgets::ScreenChild.kind"]
+why = "#8488 a client mod fills a server dialog text field it can already see and press buttons on, for example a saved login password, and can tell text fields from buttons, checkboxes and sliders through ScreenChild.kind instead of guessing."
+migrate = "Additive for callers; rebuild against the new SDK. ScreenWidgets implementers must add set_text_value. Use live ClientHost::screen_widgets() for dialog fields; staging registrar sets only mounted fields. No value read-back."
