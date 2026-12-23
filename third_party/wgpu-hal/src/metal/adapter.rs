@@ -60,6 +60,14 @@ impl super::Adapter {
     pub fn raw_device(&self) -> &ProtocolObject<dyn MTLDevice> {
         &self.shared.device
     }
+
+    /// Retains this adapter's native device in the audited Metal-Rust FFI wrapper.
+    /// This preserves object identity; the adapter queue still uses the legacy API.
+    pub fn metal_rust_device(&self) -> metal_rust_ffi::Device {
+        // SAFETY: `shared.device` is a live retained MTLDevice. The wrapper retains
+        // the same object and remains thread-bound; no Send/Sync contract is added.
+        unsafe { metal_rust_ffi::Device::from_mtl_device(&self.shared.device) }
+    }
 }
 
 impl crate::Adapter for super::Adapter {
@@ -114,6 +122,7 @@ impl crate::Adapter for super::Adapter {
                 queue: super::Queue {
                     shared: Arc::new(QueueShared {
                         raw: queue,
+                        metal4: super::Metal4Interop::new(&self.shared.device),
                         command_buffer_created_not_submitted: atomic::AtomicUsize::new(0),
                         pending_waits: Mutex::new(Vec::new()),
                         pending_signals: Mutex::new(Vec::new()),
