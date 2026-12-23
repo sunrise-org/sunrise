@@ -7,6 +7,7 @@ use sunrise_core::{
     geometry::{Vec3, trig::DEG_TO_RAD},
     position::BlockPos,
 };
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_sim::mobs::OldLiving;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::thrown_trident::{HALF, ThrownTrident};
@@ -91,7 +92,7 @@ impl ClientGame<'_> {
                 at,
             })
         });
-        self.draw_tridents(lp, camera, live, out);
+        self.draw_tridents(lp, camera, live, out, true);
     }
     fn draw_tridents<'a>(
         &self,
@@ -99,6 +100,7 @@ impl ClientGame<'_> {
         camera: glam::DVec3,
         tridents: impl Iterator<Item = TridentDraw<'a>>,
         out: &mut Vec<Vertex>,
+        consult: bool,
     ) {
         let model = &self.client.trident_model;
         let uv = self
@@ -143,6 +145,74 @@ impl ClientGame<'_> {
                     l,
                     out,
                 );
+            }
+            if consult {
+                let resolved = super::native_entity_renderers::trident_renderer();
+                if resolved.is_some()
+                    || super::native_render_state_modifiers::has_render_state_modifiers(
+                        "minecraft:trident",
+                    )
+                {
+                    let t = draw.trident;
+                    let at_vec = glam::DVec3::from_array(draw.at);
+                    let mut entity_state: mod_api::EntityRenderState =
+                        mod_api::__private::built::EntityRenderState {
+                            id: draw.wire,
+                            partial: draw.partial,
+                            age: t.life as f32 + draw.partial,
+                            yaw: draw.yaw,
+                            pitch: draw.pitch,
+                            position: draw.at,
+                            size: [2.0 * HALF as f32, 2.0 * HALF as f32],
+                            eye_height: 0.13,
+                            distance_to_camera_sq: (at_vec - camera).length_squared(),
+                            living: None,
+                            tnt_fuse: None,
+                            orb_value: None,
+                            painting: None,
+                            item_frame: None,
+                            trident: Some(mod_api::__private::built::TridentRenderState {
+                                stack: (t.stack.count > 0)
+                                    .then(|| t.stack.try_into_api().ok())
+                                    .flatten(),
+                                in_ground: t.in_ground,
+                                shake: t.shake,
+                            }),
+                            attachments: None,
+                            equipment: None,
+                        }
+                        .into();
+                    self.apply_render_state_modifiers(
+                        lp,
+                        "minecraft:trident",
+                        None,
+                        (draw.wire != 0).then_some(draw.wire),
+                        &mut entity_state,
+                    );
+                    if let Some(resolved) = resolved {
+                        let packed = (u32::from(l >> 4) * 16) | ((u32::from(l & 15) * 16) << 8);
+                        let block = [
+                            draw.at[0].floor() as i32,
+                            draw.at[1].floor() as i32,
+                            draw.at[2].floor() as i32,
+                        ];
+                        if self.mod_entity_renderer_geometry_prepared(
+                            lp,
+                            &resolved,
+                            &entity_state,
+                            "minecraft:trident",
+                            at_vec - camera,
+                            Some(at_vec),
+                            camera,
+                            None,
+                            block,
+                            packed,
+                            out,
+                        ) {
+                            continue;
+                        }
+                    }
+                }
             }
             let (Some(model), Some(uv)) = (model, uv) else {
                 continue;
@@ -241,7 +311,8 @@ impl ClientGame<'_> {
                 }),
                 _ => None,
             });
-        self.draw_tridents(lp, camera, taken, out);
+        // pickup particles never consult the renderer table.
+        self.draw_tridents(lp, camera, taken, out, false);
     }
     pub(in crate::game) fn client_in_rain(
         &self,
