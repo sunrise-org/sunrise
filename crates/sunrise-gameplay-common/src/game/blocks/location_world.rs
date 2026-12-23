@@ -92,7 +92,7 @@ impl World for LevelLocation<'_> {
         structures_reaching_in(self.world, &|| self.refs.end.locator(), p, &|_| true)
             .into_iter()
             .filter(|(_, piece)| *piece)
-            .map(|(name, _)| name)
+            .map(|(name, _)| name.to_string())
             .collect()
     }
     fn block_state(&self, [x, y, z]: [i32; 3]) -> Option<&sunrise_world::chunk::BlockState> {

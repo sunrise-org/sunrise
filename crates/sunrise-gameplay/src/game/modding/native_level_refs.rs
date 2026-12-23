@@ -286,7 +286,7 @@ impl<'g> ServerGame<'g> {
             )
             .into_iter()
             .filter(|(_, in_piece)| !piece || *in_piece)
-            .map(|(name, _)| name)
+            .map(|(name, _)| name.to_string())
             .collect(),
         )
     }

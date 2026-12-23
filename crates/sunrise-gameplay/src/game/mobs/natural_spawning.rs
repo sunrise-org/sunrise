@@ -39,7 +39,7 @@ use sunrise_sim::mobs::{
     spawn_selection::{
         self, Category, Counted, Heightmap, NaturalLevel, PlayerSquares, SpawnBuffers,
         SpawnCluster, SpawnCost, SpawnPlayer, SpawnRequest, SpawnState, StructureAt,
-        StructureSpawns,
+        StructureSpawns, StructuresAt,
     },
 };
 use sunrise_sim::save::ownership::Uuid;
@@ -1496,18 +1496,12 @@ impl NaturalLevel for GameLevel<'_, '_> {
         self.biome(x, y, z).map_or(0.1, |b| b.creature_probability)
     }
     #[inline]
-    fn structures_at(
-        &self,
-        x: i32,
-        y: i32,
-        z: i32,
-        wanted: &dyn Fn(&str) -> bool,
-    ) -> Vec<StructureAt> {
+    fn structures_at(&self, x: i32, y: i32, z: i32, wanted: &dyn Fn(&str) -> bool) -> StructuresAt {
         if self
             .chunk_at(x >> 4, z >> 4)
             .is_none_or(|c| c.structure_refs.is_empty())
         {
-            return Vec::new();
+            return StructuresAt::new();
         }
         self.game
             .structures_reaching_where(&self.lp.common, [x, y, z], wanted)
