@@ -1027,6 +1027,32 @@ amplifier changes and removed with the effect, however it ends (expiry, milk, `/
 no such attribute gets none. The modifiers are saved and synced as the entity's others are, and a potion's "When
 Applied:" lines list them, for the potion's own effects and its `custom_effects`.
 
+A code mod declares the same effect in `Hooks::register` with
+`registrar.declare_mob_effect("glow", MobEffectDefinition::new(EffectCategory::Beneficial, 0x94A061))`,
+which returns the `EffectKey` for `mob_effect_part`. `with_sort_order` and
+`with_attribute_modifier(MobEffectAttributeModifier::new(...))` set the optional fields. The same
+refusals apply: a duplicate (including one already in content JSON), a built-in effect, and a wrong
+side. Only `side = "both"` packages may declare. Instant effects are not declarable yet.
+
+```rust,ignore
+fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
+    let glow = r
+        .declare_mob_effect(
+            "glow",
+            MobEffectDefinition::new(EffectCategory::Beneficial, 0x94A061)
+                .with_sort_order(10)
+                .with_attribute_modifier(MobEffectAttributeModifier::new(
+                    "minecraft:movement_speed",
+                    "ruby:effect/glow_speed",
+                    0.2,
+                    AttributeOperation::AddMultipliedTotal,
+                )),
+        )
+        .unwrap();
+    let _ = r.mob_effect_part(&glow, Glow);
+}
+```
+
 It is the effect `<id>:<name>`: `/effect give @s ruby:glow 30` gives it, saves and mobs keep it, and it reaches LAN and
 dedicated server players who run the same mods (its network id follows vanilla's). Its name is the translation
 `effect.<id>.<name>` from the mod's `assets/<id>/lang/`, its icon `assets/<id>/textures/mob_effect/<name>.png` (18x18,

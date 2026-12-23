@@ -571,6 +571,7 @@ impl DeclarationFailures {
             let key = match refusal.kind {
                 DeclarationKind::Block => "sunrise.mods.declaration.block",
                 DeclarationKind::Item => "sunrise.mods.declaration.item",
+                DeclarationKind::MobEffect => "sunrise.mods.declaration.mob_effect",
             };
             let detail = match &refusal.error {
                 DeclarationError::RegistrationClosed { id } => {
@@ -695,6 +696,49 @@ pub fn native_declared() -> std::borrow::Cow<'static, NativeDeclared> {
                 batch.items.push(bucket.validate_local().unwrap());
             }
             batch.fluids.push(fluid);
+        }
+        use sunrise_mod_package::content::{
+            EffectAttributeModifier, EffectCategory, MobEffect, ModifierOperation,
+        };
+        for declaration in mod_api::__private::mob_effect_declarations() {
+            let category = match declaration.definition.category {
+                mod_api::EffectCategory::Beneficial => EffectCategory::Beneficial,
+                mod_api::EffectCategory::Harmful => EffectCategory::Harmful,
+                mod_api::EffectCategory::Neutral => EffectCategory::Neutral,
+                _ => unreachable!("EffectCategory: unhandled variant"),
+            };
+            let attribute_modifiers = declaration
+                .definition
+                .attribute_modifiers
+                .iter()
+                .map(|modifier| EffectAttributeModifier {
+                    attribute: modifier.attribute.clone(),
+                    id: modifier.id.clone(),
+                    amount: modifier.amount,
+                    operation: match modifier.operation {
+                        mod_api::AttributeOperation::AddValue => ModifierOperation::AddValue,
+                        mod_api::AttributeOperation::AddMultipliedBase => {
+                            ModifierOperation::AddMultipliedBase
+                        }
+                        mod_api::AttributeOperation::AddMultipliedTotal => {
+                            ModifierOperation::AddMultipliedTotal
+                        }
+                        _ => unreachable!("AttributeOperation: unhandled variant"),
+                    },
+                })
+                .collect();
+            declared
+                .batches
+                .entry(declaration.mod_id)
+                .or_default()
+                .effects
+                .push(MobEffect {
+                    id: declaration.id.clone(),
+                    category,
+                    color: declaration.definition.color,
+                    sort_order: declaration.definition.sort_order,
+                    attribute_modifiers,
+                });
         }
         declared
     };

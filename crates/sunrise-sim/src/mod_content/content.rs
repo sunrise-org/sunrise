@@ -820,6 +820,7 @@ pub struct DeclaredContent {
     pub items: Vec<LocalDeclaration<Item>>,
     pub types: Vec<BlockEntityType>,
     pub fluids: Vec<FluidLook>,
+    pub effects: Vec<MobEffect>,
 }
 
 /// Join code declarations to their manifest owner, even when no files were admitted.
@@ -914,6 +915,29 @@ pub fn accept_declared(
                 ));
             }
         }
+        for (index, effect) in batch.effects.iter().enumerate() {
+            let effect_id = effect.id.as_str();
+            let other_id = mods
+                .iter()
+                .find(|m| m.content.effects.iter().any(|e| e.id == effect_id))
+                .map(|m| m.id.as_str())
+                .or_else(|| {
+                    batch.effects[..index]
+                        .iter()
+                        .any(|earlier| earlier.id == effect_id)
+                        .then_some(id)
+                });
+            if let Some(other_id) = other_id {
+                errors.push(DeclarationRefusal::new(
+                    id,
+                    DeclarationKind::MobEffect,
+                    DeclarationError::Rejected {
+                        id: effect_id.to_owned(),
+                        reason: format!("declared twice (already declared by mod {other_id})"),
+                    },
+                ));
+            }
+        }
         if already_refused || errors.len() != before {
             continue;
         }
@@ -952,6 +976,7 @@ pub fn accept_declared(
                 None => target.fluids.push(fluid.clone()),
             }
         }
+        target.effects.extend_from_slice(&batch.effects);
     }
     match namespace_error {
         Some(error) => Err(error.into()),

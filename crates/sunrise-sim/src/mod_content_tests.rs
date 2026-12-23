@@ -8279,6 +8279,93 @@ fn accept_declared_refuses_host_duplicates_of_served_content_and_keeps_served_re
 }
 
 #[test]
+fn accept_declared_lands_code_mob_effects_and_refuses_duplicates() {
+    use sunrise_mod_package::content::{
+        Content, EffectAttributeModifier, EffectCategory, MobEffect, ModifierOperation,
+    };
+    let glow = |id: &str| MobEffect {
+        id: id.into(),
+        category: EffectCategory::Beneficial,
+        color: 0x94A061,
+        sort_order: Some(3),
+        attribute_modifiers: vec![EffectAttributeModifier {
+            attribute: "minecraft:movement_speed".into(),
+            id: "glow:effect/glow_speed".into(),
+            amount: 0.2,
+            operation: ModifierOperation::AddMultipliedTotal,
+        }],
+    };
+    let mut mods = Vec::new();
+    let batches = BTreeMap::from([(
+        "glow",
+        DeclaredContent {
+            effects: vec![glow("glow:glow")],
+            ..Default::default()
+        },
+    )]);
+    let mut errors = Vec::new();
+    accept_declared(&mut mods, &batches, &[], &BTreeSet::new(), &mut errors).unwrap();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(mods.len(), 1);
+    assert_eq!(mods[0].id, "glow");
+    assert_eq!(mods[0].content.effects, vec![glow("glow:glow")]);
+
+    let other = BTreeMap::from([(
+        "other",
+        DeclaredContent {
+            effects: vec![glow("glow:glow")],
+            ..Default::default()
+        },
+    )]);
+    accept_declared(&mut mods, &other, &[], &BTreeSet::new(), &mut errors).unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].kind, DeclarationKind::MobEffect);
+    assert_eq!(
+        errors[0].error,
+        DeclarationError::Rejected {
+            id: "glow:glow".into(),
+            reason: "declared twice (already declared by mod glow)".into(),
+        }
+    );
+    assert_eq!(mods.len(), 1);
+    assert_eq!(mods[0].content.effects, vec![glow("glow:glow")]);
+
+    let mut json = Content::declared("ruby");
+    json.effects.push(glow("ruby:stun"));
+    let mut json_mods = vec![ContentMod {
+        id: "ruby".into(),
+        content: json,
+        jars: Vec::new(),
+    }];
+    let json_dup = BTreeMap::from([(
+        "ruby",
+        DeclaredContent {
+            effects: vec![glow("ruby:stun")],
+            ..Default::default()
+        },
+    )]);
+    let mut json_errors = Vec::new();
+    accept_declared(
+        &mut json_mods,
+        &json_dup,
+        &[],
+        &BTreeSet::new(),
+        &mut json_errors,
+    )
+    .unwrap();
+    assert_eq!(json_errors.len(), 1, "{json_errors:?}");
+    assert_eq!(json_errors[0].kind, DeclarationKind::MobEffect);
+    assert_eq!(
+        json_errors[0].error,
+        DeclarationError::Rejected {
+            id: "ruby:stun".into(),
+            reason: "declared twice (already declared by mod ruby)".into(),
+        }
+    );
+    assert_eq!(json_mods[0].content.effects, vec![glow("ruby:stun")]);
+}
+
+#[test]
 fn spawn_rule_sets_the_valid_spawn_flags_of_every_declared_state() {
     use crate::mobs::data::{STURDY_TOP, VALID_SPAWN, VALID_SPAWN_ICE, VALID_SPAWN_LEAVES};
     let all = u32::from(VALID_SPAWN | VALID_SPAWN_LEAVES | VALID_SPAWN_ICE);

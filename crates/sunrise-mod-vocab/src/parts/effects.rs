@@ -41,10 +41,125 @@ pub(crate) fn resolved_effects() -> &'static OnceLock<sunrise_mod_runtime::regis
     installed().map_or(&EMPTY, |installed| &installed.effects)
 }
 
+/// Native declaration of a mob (status) effect.
+///
+/// Mirrors the content declaration `data/<ns>/sunrise/mob_effect/<path>.json`.
+/// Behaviour attaches via `Registrar::mob_effect_part`. Instant effects are not
+/// part of this definition (no engine field; content JSON has none either).
+/// The icon is `assets/<ns>/textures/mob_effect/<path>.png` and the name is
+/// `effect.<ns>.<path>`, as for content effects.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct MobEffectDefinition {
+    /// Effect category: beneficial, harmful, or neutral.
+    pub category: crate::EffectCategory,
+    /// RGB color in `0x000000..=0xFFFFFF`.
+    pub color: u32,
+    /// Optional sort order among effects. `None` leaves the default.
+    pub sort_order: Option<i32>,
+    /// Attribute modifiers applied while the effect is active.
+    pub attribute_modifiers: Vec<MobEffectAttributeModifier>,
+}
+
+impl MobEffectDefinition {
+    /// A definition with `category` and `color`, no sort order, and no modifiers.
+    pub fn new(category: crate::EffectCategory, color: u32) -> Self {
+        Self {
+            category,
+            color,
+            sort_order: None,
+            attribute_modifiers: Vec::new(),
+        }
+    }
+
+    /// Sets the sort order.
+    pub fn with_sort_order(mut self, sort_order: i32) -> Self {
+        self.sort_order = Some(sort_order);
+        self
+    }
+
+    /// Appends an attribute modifier.
+    pub fn with_attribute_modifier(mut self, modifier: MobEffectAttributeModifier) -> Self {
+        self.attribute_modifiers.push(modifier);
+        self
+    }
+}
+
+/// One attribute modifier carried by a declared mob effect.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct MobEffectAttributeModifier {
+    /// Attribute id as `namespace:path`.
+    pub attribute: String,
+    /// Modifier id as `namespace:path`.
+    pub id: String,
+    /// Amount at amplifier 0, scaled by `amplifier + 1`.
+    pub amount: f64,
+    /// How `amount` combines with the attribute's base value.
+    pub operation: crate::AttributeOperation,
+}
+
+impl MobEffectAttributeModifier {
+    /// A modifier for `attribute` with `id`, `amount`, and `operation`.
+    pub fn new(
+        attribute: impl Into<String>,
+        id: impl Into<String>,
+        amount: f64,
+        operation: crate::AttributeOperation,
+    ) -> Self {
+        Self {
+            attribute: attribute.into(),
+            id: id.into(),
+            amount,
+            operation,
+        }
+    }
+}
+
+/// Engine-side record of a declared mob effect.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MobEffectDeclaration {
+    /// Declaring mod id.
+    pub mod_id: &'static str,
+    /// Qualified effect id (`namespace:path`).
+    pub id: String,
+    /// Declared definition.
+    pub definition: MobEffectDefinition,
+}
+
+/// Installed mob effect declarations, in registration order.
+pub fn mob_effect_declarations() -> &'static [MobEffectDeclaration] {
+    installed().map_or(&[], |installed| &installed.mob_effects)
+}
+
 /// Registrar operations for effects.
 pub trait EffectsRegistrar {
     /// Request an effect by registry ID. A missing effect in the complete registry refuses load.
     fn effect_key(&mut self, id: &str) -> crate::EffectKey;
+    /// Declare a mob effect: a bare `path` uses the calling mod's namespace, while an
+    /// explicit `namespace:path` keeps that namespace.
+    ///
+    /// Registration is allowed only during [`Hooks::register`](crate::Hooks::register).
+    /// Ids freeze before worlds open and join `minecraft:mob_effect` after vanilla.
+    /// Those ids are network ids, so only `side = "both"` packages may declare,
+    /// including a served namespace supplier.
+    ///
+    /// A duplicate (from any mod), a built-in effect, an invalid id, a color above
+    /// `0xFFFFFF`, or a malformed, duplicate-attribute, or non-finite modifier
+    /// refuses with [`DeclarationError`](crate::DeclarationError) and refuses
+    /// installation even if the returned error is ignored.
+    ///
+    /// Returns the [`EffectKey`](crate::EffectKey) that [`effect_key`](Self::effect_key)
+    /// gives for the same id, for [`Registrar::mob_effect_part`](crate::Registrar::mob_effect_part).
+    /// Declaring the same id also in content JSON refuses at content load. The
+    /// translation key is `effect.<ns>.<path>`, like vanilla.
+    fn declare_mob_effect(
+        &mut self,
+        path: &str,
+        definition: MobEffectDefinition,
+    ) -> Result<crate::EffectKey, crate::DeclarationError>;
     /// Attach first-insertion and tick behaviour to an effect declared by this package, by a content package it
     /// serves (`served_by`), or by an active dependency.
     /// An absent package with an active optional dependency row skips its Parts; other unknown
