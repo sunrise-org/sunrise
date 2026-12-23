@@ -1,9 +1,10 @@
 //! `ThrownItemRenderer`: a thrown potion, experience bottle or content mod's thrown type drawn as
-//! its item, facing the camera; or, for a thrown type a mod registered a renderer for
-//! (`register_entity_renderers`), drawn by that renderer instead.
+//! its item, facing the camera; or a splash or lingering potion, or a thrown type a mod
+//! registered a renderer for (`register_entity_renderers`), drawn by that renderer instead.
 use crate::game::ClientGame;
 use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::mesher::Vertex;
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 use sunrise_sim::store::key::EntityKey;
 
@@ -32,6 +33,9 @@ impl ClientGame<'_> {
         let id = wire.get();
         let resolved = match &a.kind {
             ProjectileKind::Thrown(t) => super::native_entity_renderers::thrown_renderer(t),
+            ProjectileKind::Potion(_, lingering) => {
+                super::native_entity_renderers::potion_renderer(*lingering)
+            }
             _ => None,
         };
         let entity_type = a.kind.id();
@@ -56,6 +60,17 @@ impl ClientGame<'_> {
                 eye_height,
                 camera,
             );
+            if matches!(a.kind, ProjectileKind::Potion(..)) {
+                entity.potion = Some(
+                    mod_api::__private::built::PotionRenderState {
+                        stack: a
+                            .drawn_item()
+                            .filter(|stack| stack.count > 0)
+                            .and_then(|stack| stack.try_into_api().ok()),
+                    }
+                    .into(),
+                );
+            }
             self.apply_render_state_modifiers(lp, entity_type, None, Some(id), &mut entity);
             if let Some(resolved) = resolved {
                 let block = at.map(|x| x.floor() as i32);
