@@ -1,8 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
-your own renderer. This is the counterpart of
+mod's), primed TNT, experience orbs, paintings, item frames, boats, chest boats and rafts, and
+your own general entity types with your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
 view to it, once a frame.
@@ -49,6 +49,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `boat` | A boat, chest boat or raft's own frame (`BoatRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,27 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A boat's frame
+
+A boat, chest boat or raft's state has `boat: Some(BoatRenderState)`. `yaw` is the interpolated
+heading and `pitch` the boat's pitch. `age` is the tick count plus the partial tick. The pose
+stack starts at the boat's interpolated position, not turned. Replacement only: redraw the hull
+under your own pose. Vanilla turns it by `180 - yaw` about Y, lifts it 0.375, rocks it about X
+by `sin(hurt) * hurt * damage / 10 * hurt_dir` degrees while `hurt` is positive, wobbles it
+about the axis (1, 0, 1) by `bubble_angle` degrees when not under water, then scales (-1, -1, 1)
+and turns 90 degrees about Y; the paddles pose from `rowing_time`. The water patch that hides
+the water inside the hull is route finishing and still draws after a replacement hull (never
+for a raft or under water). Passengers and the blob shadow are not part of the draw.
+
+| `BoatRenderState` | Meaning |
+| --- | --- |
+| `hurt` | `hurtTime - partial`: ticks of hurt wobble left, at or below 0 when not wobbling. |
+| `damage` | `damage - partial`, floored at 0: how hard the last hit was. |
+| `hurt_dir` | `hurtDir`: the wobble's sign, 1 or -1. |
+| `bubble_angle` | `bubbleAngle`, in degrees: the bubble-column wobble at the frame. |
+| `rowing_time` | `rowingTime` per side (left, right): the paddle phase, 0 when not paddling. |
+| `under_water` | `isUnderWater`: the bubble wobble and water patch are off. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -244,8 +266,13 @@ Registered renderers draw these routes:
   `item_frame`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- boats, chest boats and rafts (the 22 `minecraft:<wood>_boat`, `minecraft:<wood>_chest_boat`,
+  `minecraft:bamboo_raft` and `minecraft:bamboo_chest_raft` types): the renderer draws instead
+  of the hull and reads `boat`. `age` is the tick count plus the partial tick; yaw is the
+  interpolated heading. The water patch still draws as route finishing. Without a renderer,
+  that geometry is unchanged.
 
-Registrations for other known entity families, including boats, displays, vanilla projectiles, the
+Registrations for other known entity families, including displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
 routes of their own), are retained without changing their drawing.
 
