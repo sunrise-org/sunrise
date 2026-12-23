@@ -1344,6 +1344,8 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         });
         self.game_event(pos, "minecraft:block_change");
     }
+    /// `CrafterBlock.neighborChanged`: the block state and the block entity's
+    /// flag change in the same step.
     pub(crate) fn crafter_neighbor_changed(&mut self, pos: BlockPos, state: BlockStateId) {
         let b = self.b;
         let trigger = self.has_neighbor_signal(pos);
@@ -1351,6 +1353,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         if trigger && !triggered {
             self.schedule_tick(pos, b.block(state), 4);
             self.set_block(pos, b.table.set_bool(state, b.props.triggered, true), 2);
+            self.level.set_crafter_triggered(pos, true);
         } else if !trigger && triggered {
             let next = b.table.set_bool(
                 b.table.set_bool(state, b.props.triggered, false),
@@ -1358,6 +1361,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 false,
             );
             self.set_block(pos, next, 2);
+            self.level.set_crafter_triggered(pos, false);
         }
     }
     /// `TargetBlock.onProjectileHit` for a projectile that hit `face` of the

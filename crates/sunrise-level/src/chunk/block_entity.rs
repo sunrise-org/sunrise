@@ -231,9 +231,6 @@ pub struct Crafter {
     /// only at 1 ([`Crafter::is_triggered`]).
     pub triggered: i32,
     pub crafting_ticks: i32,
-    /// The block state's `triggered` when last ticked (not saved): the block
-    /// entity flag follows it only when it changes (`CrafterBlock.neighborChanged`).
-    pub state_triggered: Option<bool>,
 }
 impl Crafter {
     /// `CrafterBlockEntity.isTriggered`: `containerData.get(9) == 1`.

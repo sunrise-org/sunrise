@@ -1689,6 +1689,14 @@ impl LevelAccess for GameLevel<'_> {
             powered,
         )
     }
+    #[inline]
+    fn set_crafter_triggered(&mut self, pos: BlockPos, triggered: bool) {
+        if let Some(BlockEntity::Crafter(crafter)) =
+            self.world.block_entities.get_mut(&(pos.x, pos.y, pos.z))
+        {
+            crafter.triggered = i32::from(triggered);
+        }
+    }
     /// `PotentSulfurBlockEntity.resetCountdown`.
     #[inline]
     fn reset_potent_sulfur_countdown(&mut self, pos: BlockPos) {

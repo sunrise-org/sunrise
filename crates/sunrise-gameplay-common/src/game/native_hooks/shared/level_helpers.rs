@@ -193,6 +193,11 @@ impl GameLevel<'_> {
         if let Some(mode) = placed.properties.get("mode") {
             entity.take_state_mode(mode);
         }
+        // `CrafterBlock.newBlockEntity` takes `triggered` from the initial block state.
+        if let BlockEntity::Crafter(crafter) = &mut entity {
+            let triggered = placed.properties.get("triggered");
+            crafter.triggered = i32::from(triggered.is_some_and(|value| value == "true"));
+        }
         Some(entity)
     }
 

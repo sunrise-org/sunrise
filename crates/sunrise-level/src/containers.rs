@@ -545,11 +545,7 @@ impl StockItemContainer {
                 speed: 1.0,
                 recipes_used: HashMap::new(),
             }),
-            // CrafterBlock.newBlockEntity copies the placed state's flag.
-            Self::Crafter => BlockEntity::Crafter(Crafter {
-                state_triggered: Some(false),
-                ..Crafter::default()
-            }),
+            Self::Crafter => BlockEntity::Crafter(Crafter::default()),
             Self::Brewing => BlockEntity::Brewing(Box::new(crate::brewing::BrewingStand::new())),
             Self::Jukebox => BlockEntity::Jukebox(Jukebox::default()),
             Self::Shelf => BlockEntity::Shelf(Box::default()),
