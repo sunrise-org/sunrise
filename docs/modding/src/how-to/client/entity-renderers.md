@@ -1,7 +1,7 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, dropped items and your own general entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -49,6 +49,7 @@ impl EntityRenderer for Bolt {
 | `orb_value` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `item` | A dropped item's own frame (`ItemRenderState`, below); none for any other entity. |
 | `attachments` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,25 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A dropped item's frame
+
+A dropped item's state has `item: Some(ItemRenderState)`. `age` is ticks lived plus the partial
+tick, and `yaw` and `pitch` are 0. The pose stack starts at the item's interpolated position, not
+turned.
+
+| `ItemRenderState` | Meaning |
+| --- | --- |
+| `stack` | The carried stack; none when the stack is empty or cannot be converted, and the renderer is still asked. |
+| `bob_offset` | The offset vanilla adds to the bob and spin phase (`ItemEntity.bobOffset`). |
+| `despawn_in` | Ticks until the item despawns; none when it never despawns. |
+
+The renderer replaces the vanilla dropped item draw only. Redraw the item with
+`draw.item(stack, ItemDisplayContext::Ground, ..)` under your own pose. Vanilla's bob is
+`sin(age / 10 + bob_offset) * 0.1 + 0.1` when the item bobs, and its spin is `age / 20 + bob_offset`
+radians about Y; apply them yourself if you want the vanilla look. The cluster copies and the model
+ground offset are vanilla-only, and one `draw.item` call is one copy. Pickup particles never consult
+the renderer.
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -244,6 +264,10 @@ Registered renderers draw these routes:
   `item_frame`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- dropped items (`minecraft:item`): the renderer draws in place of the vanilla dropped item draw,
+  and reads `item`. `age` is ticks lived plus the partial tick, and `yaw` and `pitch` are 0. The
+  pose stack starts at the item's interpolated position, not turned. Without a renderer, the
+  dropped item draw is unchanged.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through

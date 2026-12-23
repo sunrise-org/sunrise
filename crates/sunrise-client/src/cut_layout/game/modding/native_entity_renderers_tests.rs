@@ -140,6 +140,15 @@ fn a_registration_for_an_unknown_entity_type_is_refused_by_name() {
 }
 
 #[test]
+fn a_registered_dropped_item_resolves_to_its_slot() {
+    let (table, unknown) = resolve(&["minecraft:item"]);
+    assert!(table.item().is_some());
+    assert_eq!(unknown, Vec::<String>::new());
+    let (table, _) = resolve(&[]);
+    assert!(table.item().is_none());
+}
+
+#[test]
 fn a_registration_for_a_vanilla_type_is_kept_silently() {
     let (_, unknown) = resolve(&["minecraft:oak_boat"]);
     assert_eq!(unknown, Vec::<String>::new());

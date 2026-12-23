@@ -457,6 +457,7 @@ pub struct EntityRenderState {
     pub orb_value: Option<i32>,
     pub painting: Option<PaintingRenderState>,
     pub item_frame: Option<ItemFrameRenderState>,
+    pub item: Option<ItemRenderState>,
     pub attachments: Option<super::EntityRenderAttachments>,
     pub equipment: Option<Box<[Option<crate::ItemStack>; 4]>>,
 }
@@ -477,6 +478,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting,
             item_frame,
+            item,
             attachments,
             equipment,
         } = v;
@@ -495,6 +497,7 @@ impl From<EntityRenderState> for super::EntityRenderState {
             orb_value,
             painting: painting.map(Into::into),
             item_frame: item_frame.map(Into::into),
+            item: item.map(Into::into),
             attachments,
             render_data: crate::RenderStateData::default(),
             equipment,
@@ -603,6 +606,27 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
             rotation,
             has_item,
             has_map,
+        }
+    }
+}
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: the engine converts this native staging record directly into the render frame.
+pub struct ItemRenderState {
+    pub stack: Option<crate::ItemStack>,
+    pub bob_offset: f32,
+    pub despawn_in: Option<f32>,
+}
+impl From<ItemRenderState> for super::ItemRenderState {
+    fn from(v: ItemRenderState) -> Self {
+        let ItemRenderState {
+            stack,
+            bob_offset,
+            despawn_in,
+        } = v;
+        Self {
+            stack,
+            bob_offset,
+            despawn_in,
         }
     }
 }
