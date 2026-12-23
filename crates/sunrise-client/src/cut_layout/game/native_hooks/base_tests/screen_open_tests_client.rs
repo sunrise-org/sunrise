@@ -482,6 +482,7 @@ fn replacing_opening_of_an_overlay_opens_the_mods_screen() {
                     pages: Vec::new(),
                     page: 0,
                     lectern: None,
+                    book: None,
                 },
             );
             assert!(game.client.book.is_none());

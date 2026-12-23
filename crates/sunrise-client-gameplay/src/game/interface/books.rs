@@ -63,6 +63,8 @@ pub enum BookScreen {
         pages: Vec<Text>,
         page: usize,
         lectern: Option<(i32, i32, i32)>,
+        /// The open menu's book stack, retained for the client lectern read.
+        book: Option<ItemStack>,
     },
 }
 impl BookScreen {
@@ -252,6 +254,7 @@ impl ClientGame<'_> {
                 pages: view_pages(stack.data()),
                 page: 0,
                 lectern: None,
+                book: Some(stack.clone()),
             },
             _ => return None,
         })
@@ -858,6 +861,7 @@ impl ClientGame<'_> {
                 pages,
                 page,
                 lectern: Some(key),
+                book: Some(book.clone()),
             },
         );
         true
@@ -949,6 +953,7 @@ impl ClientGame<'_> {
                 pages,
                 page,
                 lectern,
+                ..
             }) => serde_json::json!({
                 "page": page, "pages": pages.len(), "lectern": lectern.map(|k| [k.0, k.1, k.2]),
             }),
@@ -971,18 +976,21 @@ impl ClientGame<'_> {
                 pages: Vec::new(),
                 page: 0,
                 lectern: Some(key),
+                book: None,
             },
         );
     }
     /// `LecternScreen.bookChanged`: the menu's book slot.
-    pub(in crate::game::client_side) fn remote_lectern_book(&mut self, book: Option<ItemStack>) {
+    pub(in crate::game::client_side) fn remote_lectern_book(&mut self, stack: Option<ItemStack>) {
         if let Some(BookScreen::View {
             lectern: Some(_),
             pages,
             page,
+            book: book_field,
         }) = self.client.book.as_mut()
         {
-            *pages = view_pages(book.as_ref().and_then(ItemStack::data));
+            *book_field = stack.clone();
+            *pages = view_pages(stack.as_ref().and_then(ItemStack::data));
             *page = (*page).min(pages.len().saturating_sub(1));
         }
     }
@@ -992,6 +1000,7 @@ impl ClientGame<'_> {
             lectern: Some(_),
             pages,
             page,
+            ..
         }) = self.client.book.as_mut()
         {
             *page = (value.max(0) as usize).min(pages.len().saturating_sub(1));
@@ -1221,6 +1230,7 @@ impl ClientGame<'_> {
                 pages,
                 page,
                 lectern,
+                ..
             }) => {
                 let (page, count, lectern) = (*page, pages.len(), *lectern);
                 // The text's click event first, then the buttons.
@@ -1679,6 +1689,7 @@ impl ClientGame<'_> {
                 pages,
                 page,
                 lectern,
+                ..
             } => {
                 widgets::begin_screen(|| {
                     let text = pages.get(*page).map(Text::plain).unwrap_or_default();
@@ -1789,6 +1800,7 @@ pub(in crate::game) mod pause_tests {
             pages: Vec::<Text>::new(),
             page: 0,
             lectern,
+            book: None,
         }
     }
 

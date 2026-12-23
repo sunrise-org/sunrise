@@ -1,0 +1,3 @@
+ids = ["handle:ClientLectern::new", "method:ClientSession::client_lectern", "type:ClientLectern"]
+why = "Adds a client lectern read shaped like what a vanilla client is sent: has_book from the block state, plus the book and page of an open lectern menu."
+migrate = "Additive. Read it on the client; it is None outside a logged-in client world and when no lectern block is at the position, and book/page are None while no menu is open there."

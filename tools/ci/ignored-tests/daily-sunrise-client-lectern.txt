@@ -1,0 +1,2 @@
+# Client lectern read from block state and open menu (#8365), from the prepared resources.
+sunrise-client-gameplay game::client_side::native_client_session::tests::lectern_read_follows_block_state_and_open_menu lib daily resources

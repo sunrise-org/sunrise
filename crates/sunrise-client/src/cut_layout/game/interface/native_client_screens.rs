@@ -220,6 +220,7 @@ pub(crate) mod client_screen_tests {
                         pages: Vec::new(),
                         page: 0,
                         lectern: None,
+                        book: None,
                     },
                 );
                 assert!(game.client.book.is_some());

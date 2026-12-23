@@ -2289,6 +2289,7 @@ fn screen_render_post_fires_for_overlay_screens_and_suppresses_covered_screen() 
                             pages: Vec::new(),
                             page: 0,
                             lectern: None,
+                            book: None,
                         },
                     );
                     let _ = game.hud(lp, [320, 240]);

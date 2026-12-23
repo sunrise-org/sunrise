@@ -662,6 +662,7 @@ fn mod_screen_open_replaces_vanilla_screens_overlays_and_mod_screens() {
                         pages: Vec::new(),
                         page: 0,
                         lectern: None,
+                        book: None,
                     },
                 );
                 assert!(game.screen_over_playing());
