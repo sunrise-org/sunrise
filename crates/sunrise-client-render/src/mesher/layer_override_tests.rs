@@ -51,6 +51,7 @@ fn mesh(
         leaf_culling: LeafCullingMode::Off,
         hidden_states: &[],
         part_tables: Default::default(),
+        model_data: &[],
     };
     mesher.mesh(&region, 0)
 }

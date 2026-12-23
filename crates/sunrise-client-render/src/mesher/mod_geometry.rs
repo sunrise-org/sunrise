@@ -48,6 +48,10 @@ pub fn register_section_geometry(renderers: Vec<Arc<dyn SectionGeometry>>) -> bo
         .is_ok()
 }
 
+/// The mod block entity model data snapshotted for one mesh job, by world position; `None` when
+/// empty, with no heap allocation.
+pub type ModelData = Option<Arc<[([i32; 3], Arc<mod_api::Compound>)]>>;
+
 /// Whether any mod renderer is registered, so the game prepares the block values its `level`
 /// reads.
 pub fn has_section_geometry() -> bool {

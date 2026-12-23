@@ -16,6 +16,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use sunrise_client::streaming::ViewedMeshing;
+use sunrise_core::nbt::Tag;
 use sunrise_level::chunk_streamer::take_resent_column;
 use sunrise_level::{
     chunk::known_block_state,
@@ -232,11 +233,42 @@ impl ViewedWorld {
             infos.retain(|info| (info.packed_xz, i32::from(info.y)) != (packed_xz, y));
         }
         self.world.block_entities.remove(&(x, y, z));
+        self.world.block_entities.forget_model_data(&(x, y, z));
+    }
+
+    /// Publishes model data at `pos`: a non-empty compound, otherwise forgotten.
+    pub(super) fn publish_model_data(&mut self, pos: [i32; 3], tag: &Tag) {
+        let key = (pos[0], pos[1], pos[2]);
+        if let Tag::Compound(fields) = tag
+            && !fields.is_empty()
+        {
+            self.world
+                .block_entities
+                .publish_model_data_tag(key, fields);
+        } else {
+            self.world.block_entities.forget_model_data(&key);
+        }
+    }
+
+    /// Publishes model data from chunk infos carried by `LevelChunkWithLight`.
+    pub(super) fn publish_model_data_infos(&mut self, infos: Vec<([i32; 3], Tag)>) {
+        for (pos, tag) in infos {
+            self.publish_model_data(pos, &tag);
+        }
     }
 
     /// The column `key` goes, or is sent again: so do its block entities.
     fn unload_block_entities(&mut self, key: (i32, i32)) {
         self.block_entities.remove(&key);
+        let positions: Vec<_> = self
+            .world
+            .block_entities
+            .model_data_in(key)
+            .map(|(pos, _)| *pos)
+            .collect();
+        for pos in positions {
+            self.world.block_entities.forget_model_data(&pos);
+        }
         self.world.block_entities.unload_column(key);
     }
 

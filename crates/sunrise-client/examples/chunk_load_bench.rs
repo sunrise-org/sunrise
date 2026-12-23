@@ -255,6 +255,7 @@ fn mesher<'a>(context: &'a WorkerContext, seed: i64) -> Mesher<'a> {
         leaf_culling: LeafCullingMode::Off,
         hidden_states: &[],
         part_tables: Default::default(),
+        model_data: &[],
         assets: &context.chunk.assets,
         render: &context.mesh.render,
         tables: &context.mesh.tables,

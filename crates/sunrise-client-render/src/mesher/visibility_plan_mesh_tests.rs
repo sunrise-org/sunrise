@@ -75,6 +75,7 @@ fn mesh_region(
         leaf_culling: LeafCullingMode::Off,
         hidden_states: &f.hidden_states,
         part_tables: Default::default(),
+        model_data: &[],
     };
     let mut scratch = MeshScratch::default();
     mesher.mesh_planned(region, 0, SectionMesh::default(), &mut scratch, plan, 0)
@@ -377,6 +378,7 @@ fn without_a_plan_meshes_are_byte_identical() {
         leaf_culling: LeafCullingMode::Off,
         hidden_states: &[],
         part_tables: Default::default(),
+        model_data: &[],
     };
     let mut scratch = MeshScratch::default();
     let before = mesher.mesh_reusing(&region, 0, SectionMesh::default(), &mut scratch);

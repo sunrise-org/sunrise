@@ -169,6 +169,7 @@ pub(crate) fn shaped_mesh(compact: bool) -> SectionMesh {
     let mut mesher = Mesher {
         hidden_states: &[],
         part_tables: Default::default(),
+        model_data: &[],
         nether_shading: false,
         shader_pack_lighting: false,
         separate_ao: false,
@@ -377,6 +378,7 @@ fn terrain_source_cpu_multipart_and_waterlogged_faces_keep_their_owner() {
     let mut mesher = Mesher {
         hidden_states: &[],
         part_tables: Default::default(),
+        model_data: &[],
         nether_shading: false,
         shader_pack_lighting: false,
         separate_ao: false,
@@ -468,6 +470,7 @@ fn a_folder_without_connected_texture_rules_meshes_exactly_as_before() {
         let mut mesher = Mesher {
             hidden_states: &[],
             part_tables: Default::default(),
+            model_data: &[],
             nether_shading: false,
             shader_pack_lighting: false,
             separate_ao: false,

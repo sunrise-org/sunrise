@@ -224,8 +224,10 @@ impl MeshStreamer {
         region: &Arc<Region>,
         first: bool,
         visibility: Option<Lease>,
+        model_data: crate::mesher::ModelData,
     ) {
         let mut settings = self.mesh_settings();
+        settings.model_data = model_data;
         if let Some(lease) = visibility {
             let context = self.mesh_shared.context.read().unwrap().clone();
             self.section_visibility.pending.push(VisibilityRequest {

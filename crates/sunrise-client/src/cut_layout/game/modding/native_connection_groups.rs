@@ -2779,6 +2779,7 @@ mod tests {
             leaf_culling: LeafCullingMode::Off,
             hidden_states: &[],
             part_tables: Default::default(),
+            model_data: &[],
         };
         check(&mut game, &mut mesher, &mut MeshScratch::default());
     }

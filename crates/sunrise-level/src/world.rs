@@ -907,6 +907,14 @@ impl World {
             );
         }
     }
+    /// Mark the sections whose model data footprint holds `(x, y, z)` for remeshing: a mesh
+    /// job snapshots the published model data of its section expanded by one block
+    /// (`BlockAndTintGetter::model_data`), so only the containing section and its border
+    /// neighbours can read a change there.
+    pub fn mark_model_data_dirty(&mut self, x: i32, y: i32, z: i32) {
+        let layout = self.layout();
+        self.mark_remesh_at(x, y, z, layout.min_y(), layout.sections() as i32, false);
+    }
     /// Read the mod-published connection cell at `(x, y, z)`: the empty cell if unset, unloaded
     /// or out of height.
     #[inline]
@@ -1428,6 +1436,17 @@ impl World {
                 );
             }
         }
+        // Published model data on the dropped column's border was read by surviving
+        // neighbour sections; they remesh without it.
+        let border: Vec<_> = self
+            .block_entities
+            .model_data_in(key)
+            .map(|(pos, _)| *pos)
+            .filter(|pos| matches!(pos.0 & 15, 0 | 15) || matches!(pos.2 & 15, 0 | 15))
+            .collect();
+        for (x, y, z) in border {
+            self.mark_remesh_at(x, y, z, chunk.min_y(), chunk.sections.len() as i32, false);
+        }
         self.retain_border(key, &chunk);
         Some(chunk)
     }
@@ -1890,6 +1909,79 @@ mod tests {
                 assert_eq!(world.dirty_sections.len(), 8);
             }
         }
+    }
+
+    /// A model data change marks only the sections whose expanded footprint holds it: the
+    /// containing section alone in the interior, and its border neighbours at a corner.
+    #[test]
+    fn model_data_dirty_marks_only_the_expanded_section_footprint() {
+        let mut world = World::new(BlockStateId(0), 0);
+        for key in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            world
+                .chunks
+                .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
+        }
+        let sy = (70 - MIN_Y) >> 4;
+        world.mark_model_data_dirty(3, 70, 3);
+        assert_eq!(world.dirty_sections.len(), 1);
+        assert!(world.dirty_sections.contains(&(0, sy, 0)));
+        world.dirty_sections.clear();
+        // Local (15, 15, 15): four columns, this section and the one above.
+        let y = MIN_Y + sy * 16 + 15;
+        world.mark_model_data_dirty(15, y, 15);
+        assert_eq!(world.dirty_sections.len(), 8);
+        for column in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            for section in [sy, sy + 1] {
+                assert!(
+                    world
+                        .dirty_sections
+                        .contains(&(column.0, section, column.1))
+                );
+            }
+        }
+    }
+
+    /// Published model data follows the client lifecycle: insert, update merge, replacement,
+    /// removal, column unload, and a viewed record with no materialised entity.
+    #[test]
+    fn model_data_publishes_updates_and_drops_on_replace_remove_unload() {
+        use crate::chunk::block_entity::{BlockEntity, ModBlockEntity, ModBlockEntityFields};
+        use sunrise_core::nbt::{Compound, Tag};
+        let mut world = World::new(BlockStateId(0), 0);
+        let pos = (2, 70, 2);
+        let mut fields = ModBlockEntityFields::default();
+        fields.nbt.insert("arms".into(), Tag::Int(3));
+        fields.nbt.insert("Items".into(), Tag::List(Vec::new()));
+        let entity = BlockEntity::Mod(Box::new(ModBlockEntity::new("test:cable".into(), fields)));
+        world.block_entities.insert(pos, entity);
+        let data = world.block_entities.model_data_at(&pos).unwrap();
+        assert_eq!(data.get_str("arms"), Some(&Tag::Int(3)));
+        assert_eq!(data.get_str("Items"), None);
+        // An update tag merges into the client copy, then republishes.
+        if let Some(BlockEntity::Mod(m)) = world.block_entities.get_mut(&pos) {
+            m.merge_update_tag(&Compound::from([("arms".into(), Tag::Int(4))]));
+        }
+        world.block_entities.refresh_model_data(&pos);
+        assert_eq!(
+            world
+                .block_entities
+                .model_data_at(&pos)
+                .unwrap()
+                .get_str("arms"),
+            Some(&Tag::Int(4))
+        );
+        // Replacement by a vanilla entity, removal and unload each drop it.
+        world
+            .block_entities
+            .replace(pos, BlockEntity::Chest(vec![None; 27]));
+        assert!(world.block_entities.model_data_at(&pos).is_none());
+        world
+            .block_entities
+            .publish_model_data_tag(pos, &Compound::from([("arms".into(), Tag::Int(5))]));
+        assert!(world.block_entities.model_data_at(&pos).is_some());
+        world.block_entities.unload_column((0, 0));
+        assert!(world.block_entities.model_data_at(&pos).is_none());
+        assert!(!world.block_entities.has_model_data());
     }
 
     /// A connected texture's `above` test reads two cells up, so a write on the second layer of a

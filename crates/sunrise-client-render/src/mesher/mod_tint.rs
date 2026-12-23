@@ -401,6 +401,15 @@ impl BlockAndTintGetter for Region<'_, '_, '_> {
         .get(resolver, x & 15, y & 15, z & 15);
         0xFF00_0000 | rgb
     }
+    fn model_data(&self, pos: [i32; 3]) -> Option<&mod_api::Compound> {
+        self.tints
+            .borrow()
+            .model_data
+            .iter()
+            .find(|(at, _)| *at == pos)
+            .map(|(_, data)| data.as_ref())
+    }
+
     fn min_y(&self) -> i32 {
         self.tints.borrow().region[1][1].map_or(crate::chunk::MIN_Y, |c| c.min_y())
     }

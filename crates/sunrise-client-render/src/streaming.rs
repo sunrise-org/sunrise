@@ -72,6 +72,11 @@ pub struct MeshSettings {
     /// The colours mods' tint sources gave the section's extra models, asked when the job was
     /// scheduled (`Mesher::prepare_attached_tints`), with the resources used to prepare them.
     pub(super) attached_tints: Option<(Arc<WorkerContext>, Arc<crate::mesher::AttachedTints>)>,
+    /// The mod block entity model data snapshotted for this job's expanded section footprint:
+    /// what the mesher's `model_data` answers. `None` when empty, no heap allocation, when no
+    /// section geometry renderer or custom tint source is registered or the world holds no
+    /// mod block entities there.
+    pub(super) model_data: crate::mesher::ModelData,
 }
 
 /// Opaque inline mesh-worker job payload stored directly in the shared priority queue.
@@ -190,9 +195,11 @@ impl AuxiliaryJobs for MeshJobs {
                     self.shared.context.read().unwrap().clone()
                 };
                 let recycled = self.shared.meshes.lock().unwrap().take();
+                let model_data = settings.model_data.as_deref().unwrap_or(&[]);
                 let mesh = mesh_section(
                     &context,
                     &settings,
+                    model_data,
                     faces,
                     mesh_scratch,
                     &region,
@@ -520,6 +527,48 @@ impl MeshStreamer {
             self.meshed.remove(&(x, z));
         }
         self.chunks.forget_columns(world, gone);
+    }
+    /// The published mod block entity model data inside `section`'s expanded footprint: its
+    /// 3x3 columns' block entities from one block below to one block above the section, cloning
+    /// only the published `Arc`s. `None` when no section geometry renderer or custom block tint
+    /// source is registered, the world holds no mod block entities, or none are in the footprint.
+    pub(super) fn model_data_snapshot(
+        world: &World,
+        section: (i32, i32, i32),
+    ) -> crate::mesher::ModelData {
+        if !(crate::mesher::has_section_geometry()
+            || crate::mesher::has_custom_block_tint_sources())
+            || !world.block_entities.has_model_data()
+        {
+            return None;
+        }
+        Self::collect_model_data(world, section)
+    }
+    /// The published model data entries inside `section`'s expanded footprint (one block past
+    /// each face, from the 3x3 columns around its column), cloning only the `Arc`s.
+    pub(super) fn collect_model_data(
+        world: &World,
+        section: (i32, i32, i32),
+    ) -> crate::mesher::ModelData {
+        let (sx, sy, sz) = section;
+        let min_y = world.layout().min_y();
+        let (x0, x1) = (sx * 16 - 1, sx * 16 + 17);
+        let (z0, z1) = (sz * 16 - 1, sz * 16 + 17);
+        let (y0, y1) = (min_y + sy * 16 - 1, min_y + sy * 16 + 17);
+        let mut data = Vec::new();
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                for (pos, compound) in world.block_entities.model_data_in((sx + dx, sz + dz)) {
+                    if (x0..x1).contains(&pos.0)
+                        && (y0..y1).contains(&pos.1)
+                        && (z0..z1).contains(&pos.2)
+                    {
+                        data.push(([pos.0, pos.1, pos.2], compound.clone()));
+                    }
+                }
+            }
+        }
+        (!data.is_empty()).then(|| data.into())
     }
     fn region(world: &World, x: i32, z: i32, allow_missing: bool) -> Option<Arc<Region>> {
         let mut region: Region = Default::default();
@@ -910,7 +959,8 @@ impl MeshStreamer {
                 self.mesh_jobs += 1;
                 let region = region
                     .get_or_insert_with(|| Self::region(world, x, z, true).expect("centre chunk"));
-                self.submit_mesh(key, region, first, visibility);
+                let model_data = Self::model_data_snapshot(world, key);
+                self.submit_mesh(key, region, first, visibility, model_data);
             }
         }
         self.chunks.finish_update_cover();
@@ -1048,6 +1098,33 @@ mod tests {
         assert!(!world.dirty_sections.contains(&(400, 0, 0)));
         assert!(streaming.waiting.contains(&(400, 0, 0)));
         assert!(!streaming.waiting.contains(&(300, 0, 0)));
+    }
+
+    /// The snapshot is `None` unsubscribed (no allocation, no clone), and collection is
+    /// bounded to the section expanded by one block.
+    #[test]
+    fn model_data_snapshot_is_none_unsubscribed_and_bounded_to_the_expanded_section() {
+        let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
+        let min_y = world.layout().min_y();
+        let tag =
+            sunrise_core::nbt::Compound::from([("arms".into(), sunrise_core::nbt::Tag::Int(3))]);
+        for pos in [
+            (2, min_y + 4, 2),
+            (-1, min_y + 4, 2),
+            (20, min_y + 4, 2),
+            (2, min_y + 40, 2),
+        ] {
+            world.block_entities.publish_model_data_tag(pos, &tag);
+        }
+        let mut got: Vec<_> = MeshStreamer::collect_model_data(&world, (0, 0, 0))
+            .unwrap()
+            .iter()
+            .map(|(pos, _)| *pos)
+            .collect();
+        got.sort_unstable();
+        assert_eq!(got, [[-1, min_y + 4, 2], [2, min_y + 4, 2]]);
+        assert!(MeshStreamer::collect_model_data(&world, (5, 0, 5)).is_none());
+        assert!(MeshStreamer::model_data_snapshot(&world, (0, 0, 0)).is_none());
     }
 
     #[test]

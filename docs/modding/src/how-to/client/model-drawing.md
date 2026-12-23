@@ -408,6 +408,25 @@ fn client_tick_pre(&self, host: &mut dyn ClientHost, _: &mut ClientTickPreEvent)
 }
 ```
 
+## Block entity model data in the chunk mesh
+
+Section geometry renderers and block tint sources run on the meshing workers, where block
+entities themselves are not part of the region they read. What they can read is the model
+data snapshot: `level.model_data(pos)` answers the mod block entity data at `pos` as the
+client holds it, its saved fields without `id`, `x`, `y`, `z` and `Items`, or `None` where
+no mod block entity data was published there. A cable host whose arms live in its block
+entity, or a wall panel whose skin lives there, draws from that data in the chunk mesh,
+with terrain lighting and culling, instead of every frame through a block entity renderer.
+
+The data is published immutable when a client block entity loads, updates, is replaced or
+unloads, in the player's level and in viewed levels alike. A mesh job snapshots the
+published data of its section expanded by one block, so a renderer may read its own blocks
+and the border neighbours a connection reaches. It is a snapshot, not live data: when an
+update tag changes a mod block entity, the sections whose footprint holds it are marked
+for remeshing and the next mesh reads the new data. A tag sent again unchanged marks
+nothing. Vanilla block entities keep their existing draw paths, and no snapshot is taken
+when no section geometry renderer or custom block tint source is registered.
+
 ## Persistent groups
 
 Group methods take either the live client host or the scoped client setup or published

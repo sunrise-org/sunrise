@@ -16,6 +16,7 @@ pub(super) type Faces = Option<(Arc<MeshTables>, FaceVisibility)>;
 pub(super) fn mesh_section(
     context: &WorkerContext,
     settings: &MeshSettings,
+    model_data: &[([i32; 3], Arc<mod_api::Compound>)],
     faces: &mut Faces,
     scratch: &mut MeshScratch,
     region: &Region,
@@ -26,7 +27,7 @@ pub(super) fn mesh_section(
         Some((tables, visibility)) if Arc::ptr_eq(&tables, &context.mesh.tables) => visibility,
         _ => context.mesh.tables.visibility.clone(),
     };
-    let mut mesher = section_mesher(context, settings, visibility);
+    let mut mesher = section_mesher(context, settings, model_data, visibility);
     let region = borrow(region);
     scratch.attached_tints = settings
         .attached_tints
@@ -52,6 +53,7 @@ pub(super) fn mesh_section(
 fn section_mesher<'a>(
     context: &'a WorkerContext,
     settings: &'a MeshSettings,
+    model_data: &'a [([i32; 3], Arc<mod_api::Compound>)],
     visibility: FaceVisibility,
 ) -> Mesher<'a> {
     Mesher {
@@ -69,6 +71,7 @@ fn section_mesher<'a>(
         leaf_culling: settings.leaf_culling,
         hidden_states: &context.mesh.hidden_states,
         part_tables: &context.mesh.part_tables,
+        model_data,
         assets: &context.chunk.assets,
         render: &context.mesh.render,
         tables: &context.mesh.tables,
@@ -110,7 +113,8 @@ impl TintPreparation {
             Some((tables, visibility)) if Arc::ptr_eq(&tables, &context.mesh.tables) => visibility,
             _ => context.mesh.tables.visibility.clone(),
         };
-        let mut mesher = section_mesher(context, settings, visibility);
+        let model_data = settings.model_data.as_deref().unwrap_or(&[]);
+        let mut mesher = section_mesher(context, settings, model_data, visibility);
         let colors = mesher.prepare_attached_tints(
             &borrow(region),
             sy,
@@ -144,6 +148,7 @@ impl MeshStreamer {
             leaf_culling: self.leaf_culling,
             visibility: None,
             attached_tints: None,
+            model_data: None,
         }
     }
 }
