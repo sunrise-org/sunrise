@@ -1130,8 +1130,10 @@ impl crate::game::ClientGame<'_> {
             }
             return match key {
                 KeyCode::Escape => {
-                    self.play_audio_button_click(lp);
-                    self.death_confirm_answer(lp, false)?;
+                    // MC-254668: Escape dismisses the dialog and returns
+                    // to the death screen; it does not answer no, which
+                    // respawns.
+                    self.death_confirm_dismiss(lp);
                     Ok(true)
                 }
                 KeyCode::Tab => {
@@ -1205,6 +1207,20 @@ impl crate::game::ClientGame<'_> {
             }
             _ => Ok(false),
         }
+    }
+    /// Dismissing the confirm screen: Escape closes the dialog and returns
+    /// to the death screen without answering it, so the player stays dead
+    /// (MC-254668). The explicit answers still go through
+    /// `death_confirm_answer`.
+    pub(in crate::game::client_side) fn death_confirm_dismiss(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
+        self.client.chat_ui.death_confirm = None;
+        // Back to a fresh death screen: no button focused, so a following
+        // Enter cannot respawn by accident.
+        self.client.death_focus = None;
+        self.play_audio_button_click(lp);
     }
     /// The confirm screen's answer: yes leaves the world, no respawns
     /// (`DeathScreen.handleExitToTitleScreen`'s callback).
