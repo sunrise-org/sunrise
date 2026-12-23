@@ -3272,6 +3272,18 @@ kind = "shared_trait"
 lp = "shared"
 owner = "::sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt7<'_>"
 
+[host.server."EntityStanceBackend::entity_animation_controller_state"]
+borrow = "shared"
+kind = "shared_trait"
+lp = "shared"
+owner = "::sunrise_gameplay_common::game::native_entity_state_common::NativeEntityStateCommonGameExt1<'_>"
+
+[host.client."EntityStanceBackend::entity_animation_controller_state"]
+borrow = "shared"
+kind = "shared_trait"
+lp = "shared"
+owner = "::sunrise_gameplay_common::game::native_entity_state_common::NativeEntityStateCommonGameExt1<'_>"
+
 [host.server."EntityStanceBackend::entity_armor_stand_flags"]
 borrow = "shared"
 kind = "shared_trait"

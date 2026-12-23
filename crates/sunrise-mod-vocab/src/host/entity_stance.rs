@@ -72,6 +72,19 @@ pub trait EntityStanceBackend {
     /// for a kept mob. None for a kind with no sitting test (players included), a stale handle, or
     /// an entity whose body the client doesn't keep.
     fn entity_is_sitting(&self, entity: EntityRef) -> Option<bool>;
+    /// Side: both.
+    /// The entity's animation controller state: the playing animation's key,
+    /// its tick position and length, speed, and whether it loops or is
+    /// paused. Controllers are attached by a library mod (the GeckoLib-shaped
+    /// built-in library), not registered with the engine, so this reads
+    /// `None` for an entity with no controller attached, which today is every
+    /// entity, and for a stale handle. The read runs only when a mod calls
+    /// it; nothing ticks or scans for it.
+    #[decline_unavailable]
+    fn entity_animation_controller_state(
+        &self,
+        entity: EntityRef,
+    ) -> Option<AnimationControllerState>;
 }
 /// The handles' writes of the `entity_stance` area, implemented by the game and reached through [`BackendMut`].
 // hidden: a handle's backend, reached through `Backend`; mods call the handle, never this trait

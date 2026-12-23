@@ -283,6 +283,14 @@ fn is_sitting_reads_each_mobs_own_test() {
                 mod_api::Incarnation::ENTITY,
             );
             assert_eq!(game.entity_is_sitting(lp, stale), None);
+            // No animation controller is attached to any entity yet, so the
+            // state read is None for a live mob and for a stale handle alike.
+            assert_eq!(
+                game.entity_animation_controller_state(lp, entity),
+                None,
+                "no controller attached"
+            );
+            assert_eq!(game.entity_animation_controller_state(lp, stale), None);
         });
     });
 }

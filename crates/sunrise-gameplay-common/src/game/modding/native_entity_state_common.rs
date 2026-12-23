@@ -116,6 +116,22 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         })
     }
 
+    /// The entity's animation controller state. No controller is attached to
+    /// any entity yet: controllers belong to the GeckoLib-shaped built-in
+    /// library (#1033), which will answer this read from its own state when
+    /// it lands. Until then a live handle and a stale handle both read
+    /// `None`, the documented no-controller answer; resolving the handle
+    /// first keeps the stale case on the same path every other entity read
+    /// takes. Nothing runs per tick for this read.
+    fn entity_animation_controller_state(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        entity: EntityRef,
+    ) -> Option<mod_api::AnimationControllerState> {
+        self.native_entity_read_target(lp, entity)?;
+        None
+    }
+
     /// Whether the entity touched water at its last fluid update
     /// (`Entity.isInWater`): players and mobs.
     fn entity_is_in_water(

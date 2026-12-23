@@ -179,6 +179,28 @@ pub struct ArmorStandFlags {
     pub marker: bool,
 }
 
+/// The current state of an entity's animation controller, as
+/// `EntityRef::animation_controller_state` reads it: which animation is
+/// playing and where it is. A controller is attached by a library mod (the
+/// GeckoLib-shaped built-in library of #1033), never by the engine, so an
+/// entity with no controller reads `None` rather than a default state.
+#[derive(Clone, Debug, PartialEq, sunrise_mod_api_macros::Wire)]
+// exhaustive: the game builds it with a literal; mods only read it
+pub struct AnimationControllerState {
+    /// The playing animation's key (`mymod:walk`).
+    pub animation: Identifier,
+    /// The animation's current position, in ticks from its start.
+    pub tick: f32,
+    /// The animation's full length, in ticks.
+    pub length_ticks: f32,
+    /// The playback speed multiplier; 1.0 is the authored speed.
+    pub speed: f32,
+    /// Whether the animation loops back to its start at its end.
+    pub looping: bool,
+    /// Whether playback is paused at `tick`.
+    pub paused: bool,
+}
+
 /// A persistent entity UUID in the same bit order as the value from `EntityRef::uuid`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, sunrise_mod_api_macros::Wire)]
 // exhaustive: a UUID is exactly one public 128-bit value
