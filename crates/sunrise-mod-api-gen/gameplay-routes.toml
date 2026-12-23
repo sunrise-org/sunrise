@@ -577,6 +577,11 @@ borrow = "shared"
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_components::NativeComponentsGameExt1<'_>"
 
+[host.client."ItemsHost::food_properties"]
+borrow = "shared"
+kind = "shared_trait"
+owner = "::sunrise_gameplay_common::game::native_components::NativeComponentsGameExt1<'_>"
+
 [host.client."ItemsHost::item_compost_chance"]
 borrow = "shared"
 kind = "shared_trait"
@@ -1958,6 +1963,11 @@ kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_components::NativeComponentsGameExt1<'_>"
 
 [host.server."ItemsHost::jukebox_song"]
+borrow = "shared"
+kind = "shared_trait"
+owner = "::sunrise_gameplay_common::game::native_components::NativeComponentsGameExt1<'_>"
+
+[host.server."ItemsHost::food_properties"]
 borrow = "shared"
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_components::NativeComponentsGameExt1<'_>"

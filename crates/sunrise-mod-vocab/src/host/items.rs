@@ -56,6 +56,15 @@ pub trait ItemsHost {
     #[decline_unavailable]
     fn jukebox_song(&self, stack: &ItemStack) -> Option<JukeboxSongInfo>;
     /// Side: both.
+    /// A stack's effective food properties (`FoodProperties` from its `minecraft:food`
+    /// component, the prototype's unless the stack overrides or removes it, plus the
+    /// `minecraft:consumable` eat seconds and apply-effects entries with their chances):
+    /// the read an AppleSkin style preview of the held or hovered stack renders from.
+    /// `None` where the stack is not food, its food component is removed, or the host
+    /// cannot answer; never panics on an unknown item.
+    #[decline_unavailable]
+    fn food_properties(&self, stack: &ItemStack) -> Option<FoodPropertiesView>;
+    /// Side: both.
     /// Item `item`'s cooking-fuel burn time in ticks (`FuelValues.burnDuration` of its `cooking_fuel`
     /// component, the data pack's context int provider resolved), None where it is no fuel. Every
     /// condition in the provider reads false here, while the furnace evaluates `block/fast_cooking`

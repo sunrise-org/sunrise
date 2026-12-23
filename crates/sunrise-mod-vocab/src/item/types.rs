@@ -161,6 +161,70 @@ impl JukeboxSongInfo {
     }
 }
 
+/// One status effect a food may apply when eaten (`ApplyStatusEffectsConsumeEffect`
+/// flattened): the effect, its duration and amplifier, and the chance the whole
+/// apply-effects entry fires. AppleSkin style previews render one row per entry.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct FoodEffectView {
+    /// Mob effect registry name (`minecraft:regeneration`).
+    pub effect: Identifier,
+    /// Duration in game ticks (`MobEffectInstance.duration`).
+    pub duration_ticks: i32,
+    /// Amplifier (`MobEffectInstance.amplifier`); 0 is level I.
+    pub amplifier: i32,
+    /// Chance in 0.0..=1.0 that this effect applies (`ApplyStatusEffectsConsumeEffect.probability`).
+    pub chance: f32,
+}
+impl FoodEffectView {
+    /// Construct one possible food effect.
+    pub fn new(effect: Identifier, duration_ticks: i32, amplifier: i32, chance: f32) -> Self {
+        Self {
+            effect,
+            duration_ticks,
+            amplifier,
+            chance,
+        }
+    }
+}
+
+/// A stack's effective food properties (`FoodProperties` plus the consumable timing
+/// and apply-effects entries), read through `ItemsHost::food_properties` for held or
+/// hovered stack previews. `saturation` is vanilla's saturation modifier: eating adds
+/// `nutrition * saturation * 2.0` saturation, capped at the food level.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct FoodPropertiesView {
+    /// Hunger points restored (`FoodProperties.nutrition`).
+    pub nutrition: i32,
+    /// Saturation modifier (`FoodProperties.saturation`); see `saturation_gain`.
+    pub saturation: f32,
+    /// Whether it can be eaten at full hunger (`FoodProperties.canAlwaysEat`).
+    pub always_edible: bool,
+    /// Seconds the eat takes (`Consumable.consumeSeconds`); 1.6, vanilla's default, when the stack has no consumable component.
+    pub eat_seconds: f32,
+    /// Status effects eating may apply, in component order; other on-consume effects (teleport, remove effects, sounds, mod effects) are not represented.
+    pub effects: Vec<FoodEffectView>,
+}
+impl FoodPropertiesView {
+    /// Construct a food properties view.
+    pub fn new(nutrition: i32, saturation: f32, always_edible: bool, eat_seconds: f32, effects: Vec<FoodEffectView>) -> Self {
+        Self {
+            nutrition,
+            saturation,
+            always_edible,
+            eat_seconds,
+            effects,
+        }
+    }
+    /// Saturation points eating adds before the food-level cap: `nutrition * saturation * 2.0`.
+    pub fn saturation_gain(&self) -> f32 {
+        self.nutrition as f32 * self.saturation * 2.0
+    }
+}
+
 /// One armor slot of an `ArmorHurtEvent`: the piece in `slot`, the durability
 /// damage vanilla works out for it (`damage`, `max(1, hit / 4)`) and the damage it
 /// takes (`new_damage`, starts equal; a mod may change it, below 1 for none; the
