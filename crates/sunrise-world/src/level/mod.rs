@@ -1610,6 +1610,18 @@ pub trait GameplayStateSource {
 
 /// Immutable vanilla block-behaviour tables. Build once with [`Behaviours::load`].
 pub struct Behaviours {
+    tables: Arc<BlockTables>,
+    occlusion_cache: RwLock<FxHashMap<(i32, i32, u8), bool>>, // LOOKUP
+    growth: growth::Growth,
+    /// The open world's NeoForge block data maps.
+    block_maps: block_maps::Slot,
+    /// The open world's fluid interactions: vanilla's two lava rules and the mods' entries.
+    fluid_interactions: fluid_interactions::Slot,
+}
+
+/// What the prepared resources say about every block, the same for each world and
+/// thread of one resource set, so gameplay and world generation share one copy.
+pub struct BlockTables {
     pub table: StateTable,
     pub props: Props,
     pub named: Named,
@@ -1627,12 +1639,41 @@ pub struct Behaviours {
     liquid_blocks: FluidBlockBindings,
     /// Uncached (position- or block-entity-dependent) collision shapes.
     dynamic: FxHashMap<BlockStateId, crate::dynamic_support::DynamicSupport>, // LOOKUP
-    occlusion_cache: RwLock<FxHashMap<(i32, i32, u8), bool>>, // LOOKUP
-    growth: growth::Growth,
-    /// The open world's NeoForge block data maps.
-    block_maps: block_maps::Slot,
-    /// The open world's fluid interactions: vanilla's two lava rules and the mods' entries.
-    fluid_interactions: fluid_interactions::Slot,
+}
+
+impl std::ops::Deref for Behaviours {
+    type Target = BlockTables;
+    fn deref(&self) -> &BlockTables {
+        &self.tables
+    }
+}
+
+/// Tests edit the tables of the instance they built.
+#[cfg(test)]
+impl std::ops::DerefMut for Behaviours {
+    fn deref_mut(&mut self) -> &mut BlockTables {
+        Arc::get_mut(&mut self.tables).expect("a test edits tables it does not share")
+    }
+}
+
+impl From<BlockTables> for Behaviours {
+    fn from(tables: BlockTables) -> Self {
+        Self::from(Arc::new(tables))
+    }
+}
+
+impl From<Arc<BlockTables>> for Behaviours {
+    fn from(tables: Arc<BlockTables>) -> Self {
+        let behaviours = Self {
+            tables,
+            occlusion_cache: Default::default(),
+            growth: Default::default(),
+            block_maps: Default::default(),
+            fluid_interactions: Default::default(),
+        };
+        behaviours.install_vanilla_fluid_interactions();
+        behaviours
+    }
 }
 
 impl Behaviours {
