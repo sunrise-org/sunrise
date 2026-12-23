@@ -1825,11 +1825,14 @@ impl crate::game::ServerGame<'_> {
         };
         effects.apply_and_clear(&mut access);
         let at = access.motion.pos;
-        if access
-            .game
-            .rain_falls_on(&*access.lp, at, access.item.bounds_at(at).max_position().y)
+        if *access.motion.fire > 0
+            && access.game.rain_falls_on(
+                &*access.lp,
+                at,
+                access.item.bounds_at(at).max_position().y,
+            )
         {
-            *access.motion.fire = (*access.motion.fire).min(0);
+            *access.motion.fire = 0;
         }
         if !access.is_on_fire() {
             if burning_before {
