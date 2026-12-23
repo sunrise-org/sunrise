@@ -1,8 +1,11 @@
 //! What mobs read from the level: block solidity, ray clipping for line of
 //! sight (`ClipContext.Block.COLLIDER`), sky visibility, light-dependent
 //! values and the positions of other entities.
-use super::{MobWorld, Seen, Who, data};
-use crate::blocks::{BlockFacts, Fluid, VisualShape};
+use super::{Mob, MobWorld, Seen, Who, data};
+use crate::{
+    blocks::{BlockFacts, Fluid, VisualShape},
+    store::base::EntityBase,
+};
 use std::sync::LazyLock;
 use sunrise_core::{
     biome::BiomeZoom,
@@ -808,6 +811,27 @@ impl MobWorld<'_> {
         let mut scene = self.collision_scene(None);
         self.collision
             .collision_shape(&mut scene, state, p)
+            .ok()?
+            .bounds()
+    }
+    /// `getCollisionShape(level, p, CollisionContext.of(mob))` bounds, relative
+    /// to the block: scaffolding and the like answer for the mob's height.
+    pub(crate) fn collision_bounds_in_context(
+        &self,
+        mob: &Mob,
+        base: &EntityBase,
+        p: [i32; 3],
+    ) -> Option<sunrise_core::geometry::Aabb> {
+        let tags = self.items.map(|items| items.entity_type_tags.as_ref());
+        let (context, subject) = mob.support_collision(base, tags);
+        let mut scene = self.collision_scene(Some(subject));
+        self.collision
+            .collision_shape_with_context(
+                &mut scene,
+                self.world.block(p[0], p[1], p[2]),
+                BlockPos::new(p[0], p[1], p[2]),
+                &context,
+            )
             .ok()?
             .bounds()
     }

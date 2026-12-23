@@ -33,35 +33,35 @@ Fox.FoxPanicGoal.shouldPanic	inline	crates/sunrise-sim/src/mobs/fox.rs::register
 Fox.FoxPounceGoal.canContinueToUse	inline	crates/sunrise-sim/src/mobs/fox.rs::Pounce::can_continue	target alive, still in the air or tilted 15 degrees, not faceplanted
 Fox.FoxStrollThroughVillageGoal.canFoxMove	port	crates/sunrise-sim/src/mobs/fox.rs::can_fox_move	not sleeping, sitting or defending, and no target; fox.rs::can_move is Fox.canMove, a different test
 Frog.defineSynchedData	port	crates/sunrise-sim/src/store/classes_generated.rs::class_spec	the class's synched slots are generated from the vanilla class (store/classes_generated.rs, FrogC)
-Frog.getTongueTarget	inline	crates/sunrise-sim/src/mobs/frog.rs::ShootTongue::tick	gap: minor: the target lives in Frog.State; FrogLookControl.resetXRotOnTick has no frog case, so the head pitch is zeroed while the tongue is out
+Frog.getTongueTarget	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::shoot_tongue_tick	the synched tongue target is read through the species slot; gap: minor: FrogLookControl.resetXRotOnTick has no frog case, so the head pitch is zeroed while the tongue is out
 Frog.get	port	crates/sunrise-sim/src/mobs/finalize.rs::species_variant_component	frog/variant component
 Frog.applyImplicitComponent	port	crates/sunrise-sim/src/entity_nbt.rs::apply_item_components	the `minecraft:frog/variant` name sets the variant (WARM over TEMPERATE)
-Frog.customServerAiStep	port	crates/sunrise-sim/src/mobs/frog.rs::server_ai_step	the attackables sensor and memory timers; the activities run as goals
+Frog.customServerAiStep	port	crates/sunrise-sim/src/mobs/animal_brain.rs::tick_until_birth	the frog brain then updateActivity run inside serverAiStep after navigation, with the frog sensors on the brain tick
 Frog.getBreedOffspring	port	crates/sunrise-sim/src/mobs/goals.rs::Breed::tick	the mother becomes pregnant with frogspawn instead of a baby
-Frog.spawnChildFromBreeding	port	crates/sunrise-sim/src/mobs/goals.rs::Breed::tick	the mother takes IS_PREGNANT (frog.rs::set_pregnant) instead of a baby, and the LaySpawn goal then lays the frogspawn on the water
+Frog.spawnChildFromBreeding	port	crates/sunrise-sim/src/mobs/animal_brain.rs::B::tick_or_stop	the brain AnimalMakeLove sets IS_PREGNANT (frog.rs::set_pregnant) instead of spawning a baby; the LaySpawn activity then lays the frogspawn
 Frog.addAdditionalSaveData	skip:java		adds no fields of its own; Animal and AgeableMob write the rest, and LivingEntity's Brain carries IS_PREGNANT under `Brain.memories`, written by entity_nbt::mob_to_nbt
 Frog.readAdditionalSaveData	skip:java		as above; the pregnancy comes back through the Brain memory in entity_nbt::mob_from_nbt
 Frog.finalizeSpawn	port	crates/sunrise-sim/src/mobs/finalize.rs::Ctx::finalize	variant by biome (live spawns set it in spawning.rs::finalize from biome.frog); the long jump cooldown it sets has no user
 Frog.createAttributes	skip:data		attributes come from entity-types.json
 Frog.checkFrogSpawnRules	port	crates/sunrise-sim/src/mobs/spawn_rules.rs::check_spawn_rules	frogs_spawnable_on below and bright enough
-Frog.FrogNodeEvaluator.getStart	missing		minor: frogs use the plain ground navigation, so a frog in water does not start its path at the box corner
+Frog.FrogNodeEvaluator.getStart	missing		minor: the amphibious evaluator starts at the box corner with floor(minY + 0.5); the frog's override uses floor(minY)
 Frog.FrogNodeEvaluator.getPathType	missing		minor: blocks above #frog_prefer_jump_to (lily pad, dripleaf) are not treated as open path nodes
-Frog.FrogPathNavigation.canCutCorner	port	crates/sunrise-sim/src/mobs/nav.rs::Navigation::can_cut_corner	with the frog on the amphibious finder the corners it refuses are the generic set (fire, damage, walkable doors), which is the frog's own three
+Frog.FrogPathNavigation.canCutCorner	port	crates/sunrise-sim/src/mobs/nav.rs::Mob::follow_the_path	refuses to skip water-border nodes in addition to the generic path-type exclusions
 Frog.FrogPathNavigation.createPathFinder	port	crates/sunrise-sim/src/mobs/frog.rs::register	amphibious navigation with the frog's prefersShallowSwimming (water below sea level - 10 costs more)
-FrogAi.initCoreActivity	inline	crates/sunrise-sim/src/mobs/frog.rs::register	AnimalPanic(2.0) is the Panic goal; look and move sinks are the controls
-FrogAi.initIdleActivity	inline	crates/sunrise-sim/src/mobs/frog.rs::register	gap: minor: Croak, stroll and look at player (6 blocks), the 1.25 food tempt (unless pregnant) and the mate search; no TryFindLand
-FrogAi.initSwimActivity	inline	crates/sunrise-sim/src/mobs/frog.rs::register	gap: minor: no separate swim activity: Float and the land stroll stand in, no random swim at 0.75 or find-land
-FrogAi.initLaySpawnActivity	port	crates/sunrise-sim/src/mobs/frog.rs::register	the LaySpawn goal, added in place of the activity
-FrogAi.initJumpActivity	port	crates/sunrise-sim/src/mobs/frog.rs::register	the LongJump goal, added in place of the activity
-FrogAi.initTongueActivity	inline	crates/sunrise-sim/src/mobs/frog.rs::register	ShootTongue goal at priority 2 with the attack-target checks inside it
+FrogAi.initCoreActivity	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::frog_package	AnimalPanic(2.0), LookAtTargetSink(45,90), MoveToTargetSink(150,250) and the two countdowns, in priority order
+FrogAi.initIdleActivity	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::frog_package	SetEntityLookTargetSometimes, AnimalMakeLove, FollowTemptation 1.25, StartAttacking, TryFindLand(6,1.0) and the weighted RunOne
+FrogAi.initSwimActivity	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::frog_package	SetEntityLookTargetSometimes, FollowTemptation, StartAttacking, TryFindLand(8,1.5) and the ordered TRY_ALL gate with random swim, land stroll, look-target walk and stay-in-water
+FrogAi.initLaySpawnActivity	port	crates/sunrise-sim/src/mobs/animal_brain.rs::frog_package	laying-spawn activity with TryFindLandNearLiquid, TryLaySpawnOnFluidNearLand and the idle RunOne
+FrogAi.initJumpActivity	port	crates/sunrise-sim/src/mobs/animal_brain.rs::frog_package	the long-jump activity over the shared LongJump state machine
+FrogAi.initTongueActivity	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::frog_package	StopAttackingIfTargetInvalid and ShootTongue at priorities 0 and 1, gated on ATTACK_TARGET present
 FrogAi.isAcceptableLandingSpot	port	crates/sunrise-sim/src/mobs/frog.rs::acceptable_landing	land on `frog_prefer_jump_to`, a trapdoor, or next to water
 FrogVariants.bootstrap	skip:data		variant registry; the biome to variant choice is BiomeFacts.frog
 FrogVariants.register	skip:data		registry registration
-ShootTongue.checkExtraStartConditions	inline	crates/sunrise-sim/src/mobs/frog.rs::ShootTongue::can_use	path check with the unreachable memory, not croaking; the sensor only offers edible targets
-ShootTongue.canStillUse	inline	crates/sunrise-sim/src/mobs/frog.rs::ShootTongue::can_continue	phase not done, no panic, target alive, 100 tick timeout
-ShootTongue.eatEntity	inline	crates/sunrise-sim/src/mobs/frog.rs::ShootTongue::tick	CatchAnimation arm: frog eat sound at 2.0, then the frog's attack on the target
-ShootTongue.canPathfindToTarget	inline	crates/sunrise-sim/src/mobs/frog.rs::ShootTongue::can_use	a path to the target that ends within 1.75 blocks
-ShootTongue.addUnreachableTargetToMemory	inline	crates/sunrise-sim/src/mobs/frog.rs::ShootTongue::can_use	up to 5 ids kept 100 ticks in Frog.State.unreachable
+ShootTongue.checkExtraStartConditions	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::FrogBehavior::try_start	path check with the unreachable memory, not croaking; the sensor only offers edible targets
+ShootTongue.canStillUse	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::FrogBehavior::tick_or_stop	phase not done, no panic, target present, 100 tick timeout
+ShootTongue.eatEntity	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::shoot_tongue_tick	CatchAnimation arm: frog eat sound at 2.0, then the frog's attack on the target
+ShootTongue.canPathfindToTarget	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::FrogBehavior::try_start	a path to the target that ends within 1.75 blocks
+ShootTongue.addUnreachableTargetToMemory	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::add_unreachable_target	up to 5 targets kept 100 ticks in the UNREACHABLE_TONGUE_TARGETS memory
 Tadpole.customServerAiStep	port	crates/sunrise-sim/src/mobs/animal_brain.rs::tadpole_package	the tadpole brain package: panic 2.0 in the core activity, look at players, the food tempt and the stroll actions, run beside the AbstractFish goals aquatic.rs::register adds
 Tadpole.addAdditionalSaveData	port	crates/sunrise-sim/src/entity_nbt/mob_write.rs::mob_to_nbt	Age and AgeLocked
 Tadpole.readAdditionalSaveData	port	crates/sunrise-sim/src/entity_nbt/mob_load.rs::mob_from_nbt	Age and AgeLocked
