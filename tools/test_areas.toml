@@ -446,6 +446,8 @@ paths = [
   "crates/sunrise-shader*", "crates/sunrise-hdr/*", "crates/sunrise-client-gameplay/src/game/world/packs/*",
   "crates/sunrise-client-gameplay/src/game/entities/pickups.rs", "crates/sunrise-client-gameplay/src/game/interface/item_draw.rs",
   "crates/sunrise-client-gameplay/src/game/modding/native_block_model_properties.rs",
+  "crates/sunrise-client-gameplay/src/game/runtime/loading_screen*.rs", "crates/sunrise-client-gameplay/src/game/runtime/ui_core_shader_tests.rs",
+  "tools/test_lightmap_parity.py",
   "crates/sunrise-client-gameplay/src/game/interface/block_screen_effect_draw_tests.rs",
   "crates/sunrise-client-gameplay/src/game/interface/client_reload/texture_atlases.rs",
 ]
@@ -464,6 +466,9 @@ cargo = [
   { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::packs::overlay_gate_tests::" },
   { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::packs::reload_overlay_deadline_tests::" },
   { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::item_draw::tests::pickup_particle_keeps_the_item_model_resolved_when_it_was_taken" },
+  { package = "sunrise-client-render", target = "lib", filter = "gfx::core_lightmap::" }, { package = "sunrise-client-render", target = "lib", filter = "custom_lightmap::" },
+  { package = "sunrise-client-gameplay", target = "lib", filter = "game::ui_core_shader_tests::" },
+  { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::loading_screen_tests::" },
   { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::block_screen_effect_draw_tests::" },
   { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::client_reload::texture_atlases::tests::" },
   { package = "sunrise-client-render", target = "test:standard_pack_gpu_entities", filter = "" },
@@ -479,7 +484,7 @@ harnesses = [
   "interaction_input", "game_loop", "mipmap", "sprite_animation", "gui_sprite_scaling", "resource_pack", "pack_*", "server_resource_pack",
   "translucency", "block_tint", "face_visibility", "breaking_model", "crack_feedback", "stack_foil", "text_*",
   "float_text", "potion_effect_icon", "hdr_auto_flip", "environment_*", "level_environment_reads", "world_border*",
-  "world_options", "squid_client", "cursor_death", "interaction_*", "view_direction", "displays", "glint", "visibility",
+  "world_options", "squid_client", "cursor_death", "interaction_*", "view_direction", "displays", "glint", "lightmap", "visibility",
 ]
 lan = [
   "tab", "self", "nametags", "names", "titles", "chat", "hud", "sidebar", "border", "particles", "sparks", "swings",
