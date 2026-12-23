@@ -3577,6 +3577,8 @@ client = [
     "EntityDamageBackend::entity_damage_cooldown_time",
     "EntityDamageBackend::entity_invulnerable_time",
     "EntityDataClientBackend::entity_client_nbt",
+    "EntityDataClientBackend::entity_villager_level",
+    "EntityDataClientBackend::entity_villager_profession",
     "EntityFireFrostClientBackendMut::entity_set_client_fire_immunity",
     "EntityLifetimeBackend::entity_is_alive",
     "EntityPhysicsClientBackendMut::entity_push",
