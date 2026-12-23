@@ -12,6 +12,22 @@ use std::ops::Range;
 /// Several handlers as one (`CombinedResourceHandler`): their indices one after another, the
 /// first handler's from 0. An insert or extract without an index asks each handler in turn, so
 /// each places it its own way.
+///
+/// Indices are numbered in construction order, with each backing handler's size sampled once.
+/// Slot-less insert and extract visit the backing handlers in construction order; a handler
+/// accepting zero or refusing a resource does not stop later handlers. Partial totals are
+/// returned and the remainder stays with the caller.
+///
+/// There is no separate simulate call. Simulation is running the transfer in a transaction that
+/// is then aborted, which restores the journaled backing state. A later commit replays the same
+/// call and may move less if the backing state changed in between, reporting the actual total.
+/// Nested combined handlers behave as their flattened construction order. An empty combined
+/// handler has size 0 and accepts and extracts nothing.
+///
+/// Listing the same backing storage twice aliases its indices, and because both entries see the
+/// same state a transfer cannot double-count its capacity or contents, so prefer listing it once.
+/// Zero-amount insert and extract, indexed or not, are no-ops that do not touch backing handlers.
+/// `set_max_stack_size` forwards to every backing handler.
 // no wire: a mod-side handler, invoked where it was built; never crosses the boundary.
 #[non_exhaustive]
 pub struct CombinedResourceHandler<R> {
@@ -33,6 +49,12 @@ impl<R> CombinedResourceHandler<R> {
             })
             .collect();
         Self { handlers, size }
+    }
+
+    /// The backing handlers in construction order: the order slot-less transfers visit them
+    /// and their indices are numbered in.
+    pub fn handlers(&self) -> impl ExactSizeIterator<Item = &dyn ResourceHandler<R>> {
+        self.handlers.iter().map(|(handler, _)| handler.as_ref())
     }
 
     /// The handler `index` falls in, and the index within it.
@@ -73,6 +95,14 @@ impl<R> CombinedResourceHandler<R> {
         if !host.transaction_matches(Some(tx)) {
             return Err(TransactionError::InvalidContext);
         }
+        if amount == 0 {
+            let next = if indices.is_empty() {
+                indices.end
+            } else {
+                indices.start + 1
+            };
+            return Ok((0, next));
+        }
         let Some((handler, relative)) = self.locate_range(indices.clone()) else {
             return Ok((0, indices.end));
         };
@@ -87,6 +117,25 @@ impl<R> ResourceHandler<R> for CombinedResourceHandler<R> {
     /// The handlers' original sizes added up; `usize::MAX` at most.
     fn size(&self, _: &mut dyn ServerHost) -> usize {
         self.size
+    }
+    fn set_max_stack_size(
+        &self,
+        host: &mut dyn ServerHost,
+        tx: &TransactionContext,
+        limit: u32,
+    ) -> Result<bool, TransactionError<()>> {
+        if !host.transaction_matches(Some(tx)) {
+            return Err(TransactionError::InvalidContext);
+        }
+        let mut all_true = !self.handlers.is_empty();
+        // A false after an earlier true leaves that earlier write in the caller's transaction,
+        // so aborting undoes it.
+        for (handler, _) in &self.handlers {
+            if !handler.set_max_stack_size(host, tx, limit)? {
+                all_true = false;
+            }
+        }
+        Ok(all_true)
     }
     fn next_transfer_index(
         &self,
@@ -151,6 +200,9 @@ impl<R> ResourceHandler<R> for CombinedResourceHandler<R> {
         if !host.transaction_matches(Some(tx)) {
             return Err(TransactionError::InvalidContext);
         }
+        if amount == 0 {
+            return Ok(0);
+        }
         self.locate(index).map_or(Ok(0), |(handler, at)| {
             handler.insert_at(host, tx, at, resource, amount)
         })
@@ -166,6 +218,9 @@ impl<R> ResourceHandler<R> for CombinedResourceHandler<R> {
     ) -> Result<u32, TransactionError<Overanswered>> {
         if !host.transaction_matches(Some(tx)) {
             return Err(TransactionError::InvalidContext);
+        }
+        if amount == 0 {
+            return Ok(0);
         }
         self.locate(index).map_or(Ok(0), |(handler, at)| {
             handler.insert_at_from_hopper(host, tx, at, resource, amount, source_ticked_game_time)
@@ -203,6 +258,9 @@ impl<R> ResourceHandler<R> for CombinedResourceHandler<R> {
     ) -> Result<u32, TransactionError<Overanswered>> {
         if !host.transaction_matches(Some(tx)) {
             return Err(TransactionError::InvalidContext);
+        }
+        if amount == 0 {
+            return Ok(0);
         }
         self.locate(index).map_or(Ok(0), |(handler, at)| {
             handler.extract_at(host, tx, at, resource, amount)

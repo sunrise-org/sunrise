@@ -126,6 +126,279 @@ fn combined_indices_do_not_shift_when_a_child_changes_size() {
 }
 
 #[test]
+fn a_combined_handler_visits_in_order_past_a_refusal_and_extracts_across_handlers() {
+    let oxygen = Chemical("test:oxygen");
+    let first = Tanks::new(vec![Some((oxygen.clone(), 100))]);
+    let second = Tanks::new(vec![None]);
+    let third = Tanks::new(vec![None]);
+    let host: &mut dyn ServerHost = &mut FakeHost::new();
+    let combined = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(first.clone()) as Box<dyn ResourceHandler<Chemical>>,
+            Box::new(second.clone()),
+            Box::new(third.clone()),
+        ],
+    );
+    assert_eq!(combined.handlers().len(), 3);
+    assert_eq!(
+        combined
+            .handlers()
+            .map(|handler| handler.size(host))
+            .collect::<Vec<_>>(),
+        [1, 1, 1]
+    );
+    let went = host.transaction(|host, tx| combined.insert(host, tx, &HYDROGEN, 150));
+    assert_eq!(went, Ok(150));
+    assert_eq!(first.held(), vec![Some((oxygen, 100))]);
+    assert_eq!(second.held(), vec![Some((HYDROGEN, 100))]);
+    assert_eq!(third.held(), vec![Some((HYDROGEN, 50))]);
+    let came = host.transaction(|host, tx| combined.extract(host, tx, &HYDROGEN, 120));
+    assert_eq!(came, Ok(120));
+    assert_eq!(second.held(), vec![None]);
+    assert_eq!(third.held(), vec![Some((HYDROGEN, 30))]);
+}
+
+#[test]
+fn an_empty_combined_handler_is_empty_and_refuses_to_set_a_stack_limit() {
+    let host: &mut dyn ServerHost = &mut FakeHost::new();
+    let combined = CombinedResourceHandler::<Chemical>::new(
+        host,
+        vec![] as Vec<Box<dyn ResourceHandler<Chemical>>>,
+    );
+    assert_eq!(combined.size(host), 0);
+    let went = host.transaction(|host, tx| combined.insert(host, tx, &HYDROGEN, 10));
+    assert_eq!(went, Ok(0));
+    let came = host.transaction(|host, tx| combined.extract(host, tx, &HYDROGEN, 10));
+    assert_eq!(came, Ok(0));
+    let limit = host.transaction(|host, tx| combined.set_max_stack_size(host, tx, 64));
+    assert_eq!(limit, Ok(false));
+}
+
+#[test]
+fn zero_amount_transfers_do_not_touch_a_backing_handler() {
+    struct Untouchable;
+    impl ResourceHandler<Chemical> for Untouchable {
+        fn size(&self, _: &mut dyn ServerHost) -> usize {
+            1
+        }
+        fn resource(&self, _: &mut dyn ServerHost, _: usize) -> Option<Chemical> {
+            None
+        }
+        fn amount(&self, _: &mut dyn ServerHost, _: usize) -> u32 {
+            0
+        }
+        fn capacity(&self, _: &mut dyn ServerHost, _: usize, _: Option<&Chemical>) -> u32 {
+            100
+        }
+        fn insert_at(
+            &self,
+            _: &mut dyn ServerHost,
+            _: &TransactionContext,
+            _: usize,
+            _: &Chemical,
+            _: u32,
+        ) -> Result<u32, TransactionError<Overanswered>> {
+            panic!("zero amount touched a backing handler");
+        }
+        fn extract_at(
+            &self,
+            _: &mut dyn ServerHost,
+            _: &TransactionContext,
+            _: usize,
+            _: &Chemical,
+            _: u32,
+        ) -> Result<u32, TransactionError<Overanswered>> {
+            panic!("zero amount touched a backing handler");
+        }
+    }
+    let host: &mut dyn ServerHost = &mut FakeHost::new();
+    let combined = CombinedResourceHandler::new(
+        host,
+        vec![Box::new(Untouchable) as Box<dyn ResourceHandler<Chemical>>],
+    );
+    let done = host.transaction(|host, tx| {
+        assert_eq!(combined.insert(host, tx, &HYDROGEN, 0), Ok(0));
+        assert_eq!(combined.extract(host, tx, &HYDROGEN, 0), Ok(0));
+        assert_eq!(combined.insert_at(host, tx, 0, &HYDROGEN, 0), Ok(0));
+        assert_eq!(combined.extract_at(host, tx, 0, &HYDROGEN, 0), Ok(0));
+        assert_eq!(
+            combined.insert_at_in_range(host, tx, 0..1, &HYDROGEN, 0),
+            Ok((0, 1))
+        );
+        Ok::<(), TransactionError<Overanswered>>(())
+    });
+    assert_eq!(done, Ok(()));
+}
+
+#[test]
+fn a_combined_handler_simulates_by_abort_and_commits_the_actual_total() {
+    let (mut fake, r) = items_host(&["minecraft:stone"]);
+    let stone = &r[0];
+    chest(&mut fake, A, &[None]);
+    chest(&mut fake, B, &[None]);
+    let first = items_at(&mut fake, A);
+    let second = items_at(&mut fake, B);
+    let host: &mut dyn ServerHost = &mut fake;
+    let combined = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(first) as Box<dyn ResourceHandler<ItemResource>>,
+            Box::new(second),
+        ],
+    );
+    let simulated: Result<(), _> =
+        host.transaction(|host, tx| Err(combined.insert(host, tx, stone, 100)));
+    assert_eq!(simulated, Err(TransactionError::Aborted(Ok(100))));
+    assert_eq!(counts(&fake, A), [0]);
+    assert_eq!(counts(&fake, B), [0]);
+    let host: &mut dyn ServerHost = &mut fake;
+    let went = host.transaction(|host, tx| combined.insert(host, tx, stone, 100));
+    assert_eq!(went, Ok(100));
+    assert_eq!(counts(&fake, A), [64]);
+    assert_eq!(counts(&fake, B), [36]);
+    let host: &mut dyn ServerHost = &mut fake;
+    let simulated: Result<(), _> =
+        host.transaction(|host, tx| Err(combined.insert(host, tx, stone, 40)));
+    assert_eq!(simulated, Err(TransactionError::Aborted(Ok(28))));
+    assert_eq!(counts(&fake, B), [36]);
+    let host: &mut dyn ServerHost = &mut fake;
+    let went = host.transaction(|host, tx| combined.insert_at(host, tx, 1, stone, 20));
+    assert_eq!(went, Ok(20));
+    let host: &mut dyn ServerHost = &mut fake;
+    let went = host.transaction(|host, tx| combined.insert(host, tx, stone, 40));
+    assert_eq!(went, Ok(8));
+    assert_eq!(counts(&fake, A), [64]);
+    assert_eq!(counts(&fake, B), [64]);
+
+    let (mut fake, r) = items_host(&["minecraft:stone"]);
+    let stone = &r[0];
+    chest(&mut fake, A, &[None]);
+    let first = items_at(&mut fake, A);
+    let second = items_at(&mut fake, A);
+    let host: &mut dyn ServerHost = &mut fake;
+    let combined = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(first) as Box<dyn ResourceHandler<ItemResource>>,
+            Box::new(second),
+        ],
+    );
+    let simulated: Result<(), _> =
+        host.transaction(|host, tx| Err(combined.insert(host, tx, stone, 100)));
+    assert_eq!(simulated, Err(TransactionError::Aborted(Ok(64))));
+    assert_eq!(counts(&fake, A), [0]);
+    let host: &mut dyn ServerHost = &mut fake;
+    let went = host.transaction(|host, tx| combined.insert(host, tx, stone, 100));
+    assert_eq!(went, Ok(64));
+    assert_eq!(counts(&fake, A), [64]);
+}
+
+#[test]
+fn a_combined_handler_forwards_the_stack_limit_and_aborts_nested_writes() {
+    let (mut fake, r) = items_host(&["minecraft:stone"]);
+    let stone = &r[0];
+    chest(&mut fake, A, &[None]);
+    chest(&mut fake, B, &[None]);
+    let first = items_at(&mut fake, A);
+    let second = items_at(&mut fake, B);
+    let host: &mut dyn ServerHost = &mut fake;
+    let combined = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(first) as Box<dyn ResourceHandler<ItemResource>>,
+            Box::new(second),
+        ],
+    );
+    let host: &mut dyn ServerHost = &mut fake;
+    let limited = host.transaction(|host, tx| combined.set_max_stack_size(host, tx, 16));
+    assert_eq!(limited, Ok(true));
+    let host: &mut dyn ServerHost = &mut fake;
+    let went = host.transaction(|host, tx| combined.insert(host, tx, stone, 64));
+    assert_eq!(went, Ok(32));
+    assert_eq!(counts(&fake, A), [16]);
+    assert_eq!(counts(&fake, B), [16]);
+
+    let (mut fake, r) = items_host(&["minecraft:stone"]);
+    let stone = &r[0];
+    chest(&mut fake, A, &[None]);
+    let first = items_at(&mut fake, A);
+    let host: &mut dyn ServerHost = &mut fake;
+    let combined = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(first) as Box<dyn ResourceHandler<ItemResource>>,
+            Box::new(EmptyResourceHandler) as Box<dyn ResourceHandler<ItemResource>>,
+        ],
+    );
+    let host: &mut dyn ServerHost = &mut fake;
+    let refused: Result<(), _> =
+        host.transaction(|host, tx| Err(combined.set_max_stack_size(host, tx, 16)));
+    assert_eq!(refused, Err(TransactionError::Aborted(Ok(false))));
+    let host: &mut dyn ServerHost = &mut fake;
+    let went = host.transaction(|host, tx| combined.insert_at(host, tx, 0, stone, 64));
+    assert_eq!(went, Ok(64));
+    assert_eq!(counts(&fake, A), [64]);
+}
+
+#[test]
+fn nested_and_duplicate_combined_handlers_preserve_order_and_partial_totals() {
+    let host: &mut dyn ServerHost = &mut FakeHost::new();
+    let duplicate = Tanks::new(vec![None]);
+    let combined = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(duplicate.clone()) as Box<dyn ResourceHandler<Chemical>>,
+            Box::new(duplicate.clone()),
+        ],
+    );
+    assert_eq!(combined.size(host), 2);
+    let went = host.transaction(|host, tx| combined.insert(host, tx, &HYDROGEN, 150));
+    assert_eq!(went, Ok(100));
+    assert_eq!(duplicate.held(), vec![Some((HYDROGEN, 100))]);
+    let came = host.transaction(|host, tx| combined.extract(host, tx, &HYDROGEN, 150));
+    assert_eq!(came, Ok(100));
+    assert_eq!(duplicate.held(), vec![None]);
+
+    let first = Tanks::new(vec![None]);
+    let second = Tanks::new(vec![None]);
+    let third = Tanks::new(vec![None]);
+    let inner = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(first.clone()) as Box<dyn ResourceHandler<Chemical>>,
+            Box::new(second.clone()),
+        ],
+    );
+    let outer = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(inner) as Box<dyn ResourceHandler<Chemical>>,
+            Box::new(third.clone()),
+        ],
+    );
+    let went = host.transaction(|host, tx| outer.insert(host, tx, &HYDROGEN, 250));
+    assert_eq!(went, Ok(250));
+    assert_eq!(outer.amount(host, 0), 100);
+    assert_eq!(outer.amount(host, 1), 100);
+    assert_eq!(outer.amount(host, 2), 50);
+
+    let left = Tanks::new(vec![None]);
+    let right = Tanks::new(vec![None]);
+    let partial = CombinedResourceHandler::new(
+        host,
+        vec![
+            Box::new(left.clone()) as Box<dyn ResourceHandler<Chemical>>,
+            Box::new(right.clone()),
+        ],
+    );
+    let went = host.transaction(|host, tx| partial.insert(host, tx, &HYDROGEN, 250));
+    assert_eq!(went, Ok(200));
+    let came = host.transaction(|host, tx| partial.extract(host, tx, &HYDROGEN, 250));
+    assert_eq!(came, Ok(200));
+}
+
+#[test]
 fn ranged_checks_constructor_bounds_and_maps_the_single_index() {
     let host = &mut FakeHost::new();
     let tanks = Tanks::new(vec![Some((HYDROGEN, 10)), Some((HYDROGEN, 21))]);

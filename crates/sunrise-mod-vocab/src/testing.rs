@@ -1173,6 +1173,25 @@ impl crate::prelude::LevelTickingBackendMut for FakeHost {
     fn with_level_random(&mut self, _: LevelRef, _: crate::RandomDraw<'_>) {}
 }
 impl crate::prelude::ItemsBackendMut for FakeHost {
+    fn container_set_stack_limit(
+        &mut self,
+        at: BlockSide,
+        limit: u32,
+        tx: &TransactionContext,
+    ) -> bool {
+        if !self.journal.matches(Some(tx)) || !(1..=99).contains(&limit) {
+            return false;
+        }
+        let Some(items) = self
+            .level
+            .standing_mut(at.level, at.pos)
+            .and_then(|standing| standing.items.as_mut())
+        else {
+            return false;
+        };
+        items.limit = limit;
+        true
+    }
     fn container_insert(
         &mut self,
         at: BlockSide,
