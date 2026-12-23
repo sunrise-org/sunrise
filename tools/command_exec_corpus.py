@@ -1565,6 +1565,59 @@ def lava_cauldron_entity_contacts():
                        f'/forceload remove {x0} {z0} {x0 + 15} {z0 + 31}')
 
 
+def cauldron_extinguish_entity_contacts():
+    """LayeredCauldronBlock.entityInside on orbs, falling blocks, boats and minecarts (#7665).
+
+    Each stands in its own full cauldron on a stone floor, saved burning (Fire:300s): an experience orb on the
+    cauldron's floor, a NoGravity falling block hanging in it, a boat and a minecart, first in water cauldrons and
+    then in powder snow cauldrons. The EXTINGUISH effect puts each out, and its runBefore callback, which sees the
+    entity still burning, lowers a water cauldron one level and turns a powder snow cauldron into a water cauldron
+    one level lower. Last, an unlit boat in a water cauldron and an unlit minecart in a powder snow cauldron, which
+    leave their cauldrons full. Read after summoning, after one tick and after two: whether each is still there,
+    its Fire, and which cauldron and level stands in its cell.
+    """
+    x0, y0, z0 = 4384, 300, 4224
+    chunk = [[x0 >> 4, z0 >> 4]]
+    burning, hanging = ',Fire:300s', ',BlockState:{Name:"minecraft:sand"},Time:1,NoGravity:1b'
+    subjects = []
+    for block in ('water_cauldron', 'powder_snow_cauldron'):
+        subjects += [('experience_orb', '25', ',Value:1' + burning, block),
+                     ('falling_block', '5', hanging + burning, block),
+                     ('oak_boat', '25', burning, block),
+                     ('minecart', '25', burning, block)]
+    subjects += [('oak_boat', '25', '', 'water_cauldron'), ('minecart', '25', '', 'powder_snow_cauldron')]
+    states = ['water_cauldron[level=3]', 'water_cauldron[level=2]', 'water_cauldron[level=1]',
+              'powder_snow_cauldron[level=3]', 'cauldron']
+    ops = setup('/weather clear') + [
+        cmd(f'/forceload add {x0} {z0}', False), {'op': 'wait_chunks', 'chunks': chunk},
+        {'op': 'settle', 'required_chunks': chunk},
+        cmd(f'/fill {x0} {y0 - 1} {z0} {x0 + 15} {y0 - 1} {z0 + 15} stone', expect_result=256)]
+    where = {}
+    for n, (kind, dy, body, block) in enumerate(subjects, 1):
+        x, z = x0 + 3 * ((n - 1) % 4 + 1), z0 + 2 + 3 * ((n - 1) // 4)
+        where[n] = (x, z)
+        ops.append(cmd(f'/setblock {x} {y0} {z} minecraft:{block}[level=3]', expect_result=1))
+        ops.append(cmd(f'/summon {kind} {x}.5 {y0}.{dy} {z}.5 {{UUID:[I;12522,0,{n},1]{body}}}', expect_result=1))
+
+    def reads():
+        for n in range(1, len(subjects) + 1):
+            entity = f'000030ea-0000-0000-0000-{n:04x}00000001'
+            x, z = where[n]
+            ops.append(cmd(f'/execute if entity {entity}'))
+            ops.append(cmd(f'/execute as {entity} run data get entity @s Fire'))
+            for state in states:
+                ops.append(cmd(f'/execute if block {x} {y0} {z} minecraft:{state}'))
+
+    reads()
+    for _ in range(2):
+        ops.append({'op': 'tick', 'n': 1})
+        reads()
+    return ops + setup(f'/kill @e[type=!player,x={x0},y={y0 - 8},z={z0},dx=16,dy=24,dz=16]',
+                       f'/fill {x0} {y0} {z0} {x0 + 15} {y0} {z0 + 15} air',
+                       f'/fill {x0} {y0 - 1} {z0} {x0 + 15} {y0 - 1} {z0 + 15} air',
+                       f'/forceload remove {x0} {z0}')
+
+
 def vehicle_rain():
     """Entity.applyEffectsFromBlocks' clearFire in rain (isInRain) for boats and minecarts.
 
@@ -10014,6 +10067,7 @@ def groups():
         ('vehicle ground and fall', vehicle_ground_and_fall()),
         ('vehicle saved ground and fall', vehicle_saved_ground_and_fall()),
         ('lava cauldron entity contacts', lava_cauldron_entity_contacts()),
+        ('cauldron extinguish entity contacts', cauldron_extinguish_entity_contacts()),
         ('vehicle rain', vehicle_rain()),
         ('cart fire block', cart_fire_block()),
         ('tnt cart lava fuse', tnt_cart_lava_fuse()),
