@@ -15,9 +15,11 @@ impl ClientGame<'_> {
     pub fn handle_waypoint(&mut self, packet: &TrackedWaypoint) {
         self.client.waypoints.apply(packet);
     }
-    /// A new connection or world starts with no waypoints.
+    /// A new connection or world starts with no waypoints and no experience-bar pins.
     pub fn clear_waypoints(&mut self) {
         self.client.waypoints = ClientWaypoints::default();
+        self.client.experience_bar_pins.borrow_mut().clear();
+        self.client.experience_bar_pin_active.set(false);
     }
     /// `LocalPlayer.setExperienceValues`: a change of progress shows the
     /// experience bar for 100 ticks, except the first one
@@ -66,7 +68,63 @@ impl ClientGame<'_> {
             self.mount_jumping(lp),
             self.can_hurt_player(lp),
             self.experience_recent(lp),
+            self.experience_bar_pinned(),
         )
+    }
+    /// Whether any enabled mod's experience-bar pin is in force.
+    fn experience_bar_pinned(&self) -> bool {
+        let mut pins = self.client.experience_bar_pins.borrow_mut();
+        if pins.is_empty() {
+            return false;
+        }
+        let epoch = mod_api::__private::mods_switched();
+        if epoch == self.client.experience_bar_pin_epoch.get() {
+            return self.client.experience_bar_pin_active.get();
+        }
+        pins.retain(|owner| self.common.mods.code_owner_enabled(owner));
+        let active = !pins.is_empty();
+        self.client.experience_bar_pin_active.set(active);
+        self.client.experience_bar_pin_epoch.set(epoch);
+        active
+    }
+    /// `Hud.nextContextualInfoState` as a mod reads it, pin included:
+    /// `Empty` outside a client world.
+    pub(in crate::game) fn current_contextual_bar(
+        &self,
+        lp: &crate::game::ClientTurn,
+    ) -> mod_api::ContextualBar {
+        use sunrise_client::locator_bar::ContextualBar as Bar;
+        if !self.common.native_window() || lp.common.pl.player.is_none() {
+            return mod_api::ContextualBar::Empty;
+        }
+        match self.contextual_bar(lp) {
+            Bar::Empty => mod_api::ContextualBar::Empty,
+            Bar::Experience => mod_api::ContextualBar::Experience,
+            Bar::Locator => mod_api::ContextualBar::Locator,
+            Bar::JumpableVehicle => mod_api::ContextualBar::JumpableVehicle,
+        }
+    }
+    /// A mod's experience-bar pin, recorded against the calling mod.
+    pub(in crate::game) fn set_experience_bar_pinned(&mut self, pinned: bool) -> bool {
+        if !self.common.native_window() {
+            return false;
+        }
+        let Some(owner) = mod_api::content::crash::current_native_mod() else {
+            return false;
+        };
+        let mut pins = self.client.experience_bar_pins.borrow_mut();
+        pins.retain(|held| *held != owner);
+        if pinned {
+            pins.push(owner);
+        }
+        let active = pins
+            .iter()
+            .any(|owner| self.common.mods.code_owner_enabled(owner));
+        self.client.experience_bar_pin_active.set(active);
+        self.client
+            .experience_bar_pin_epoch
+            .set(mod_api::__private::mods_switched());
+        true
     }
     /// `LocalPlayer.jumpableVehicle` as a handle: the mount whose jump bar `contextual_bar` shows.
     pub(in crate::game) fn jumpable_vehicle(

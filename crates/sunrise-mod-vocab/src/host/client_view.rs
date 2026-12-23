@@ -174,9 +174,16 @@ pub trait ClientViewClientHost {
     /// Side: client.
     /// Whether the server tracks any waypoint for this client
     /// (`ClientWaypointManager.hasWaypoints`), the waypoints the locator bar draws. The HUD's
-    /// contextual bar reads the same fact. Which bar the HUD shows is not exposed: vanilla's
-    /// `Hud.nextContextualInfoState` is private.
+    /// contextual bar reads the same fact. Which bar the HUD shows is
+    /// [`Self::current_contextual_bar`].
     fn has_waypoints(&self) -> bool;
+    /// Which contextual bar the HUD shows above the hotbar now (`Hud.nextContextualInfoState`): the jump bar while a controlled jumpable mount charges, recharges, or is ridden with no tracked waypoints, else the experience bar while a pin is in force or experience changed in the last 100 ticks, else the locator bar while the server tracks waypoints, else the experience bar in survival and adventure, else `Empty`; `Empty` outside a client world, and this reports the choice the `minecraft:contextual_info_bar` layer body branches on (pin included), not whether the HUD is drawn (F1 and visibility gates still apply). Side: client.
+    fn current_contextual_bar(&self) -> ContextualBar {
+        ContextualBar::Empty
+    }
+    /// Pins the experience bar as the contextual bar for the calling mod while `pinned` is true, or releases the calling mod's pin with `false`, as if `Hud.willPrioritizeExperienceInfo` were always true (the level number draws as for the recent-change bar), without touching experience gain, the 100-tick window or locator tracking; each mod holds its own pin and releasing the last returns to the vanilla choice at once, the pin never beats the jump bar (suppressed while the player controls a jumpable mount, effective again on dismount) and is inert in creative and spectator where there is no experience bar; the pin is session-scoped, cleared on disconnect, transfer and world replacement, and disabling the owning mod drops it, re-enabling does not restore it and the mod pins again; returns `false`, recording nothing, when the call is not a mod's or not on the client window, and `true` means the calling mod's pin state was recorded, not that the experience bar is showing now. Call it from a tick or setup when the setting changes, not from a draw hook. Side: client.
+    #[decline_unavailable]
+    fn set_experience_bar_pinned(&mut self, pinned: bool) -> bool;
     /// Side: client.
     /// The ticks left before the local player's next block starts breaking
     /// (`MultiPlayerGameMode.destroyDelay`): 5 after a block breaks or creative's instant break

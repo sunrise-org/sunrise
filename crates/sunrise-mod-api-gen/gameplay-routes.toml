@@ -3563,6 +3563,7 @@ client = [
     "ClientViewClientHost::camera",
     "ClientViewClientHost::camera_entity",
     "ClientViewClientHost::crosshair_target",
+    "ClientViewClientHost::current_contextual_bar",
     "ClientViewClientHost::jump_riding_scale",
     "ClientViewClientHost::jumpable_vehicle",
     "ClientViewClientHost::local_item_use",

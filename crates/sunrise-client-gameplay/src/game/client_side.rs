@@ -1778,6 +1778,12 @@ pub struct ClientState {
     pub spectated_post_effect_active: bool,
     /// `LocalPlayer.experienceDisplayStartTick`: (last progress, seen a change, tick).
     pub(in crate::game::client_side) experience_display: (f32, bool, u64),
+    /// Calling-mod ids pinning the experience bar (`set_experience_bar_pinned`).
+    pub(in crate::game) experience_bar_pins: std::cell::RefCell<Vec<&'static str>>,
+    /// Whether an enabled pinned mod keeps the experience bar up.
+    pub(in crate::game) experience_bar_pin_active: std::cell::Cell<bool>,
+    /// `mod_api::__private::mods_switched` epoch the pin cache was computed at.
+    pub(in crate::game) experience_bar_pin_epoch: std::cell::Cell<u64>,
     pub(in crate::game::client_side) boat_models: boats_client::BoatModels,
     /// EndCrystalModel's baked layer.
     pub(in crate::game::client_side) crystal_model: Option<sunrise_client::mobs::Part>,
@@ -2486,6 +2492,9 @@ impl ClientState {
             spectated_post_effect: None,
             spectated_post_effect_active: false,
             experience_display: Default::default(),
+            experience_bar_pins: std::cell::RefCell::new(Vec::new()),
+            experience_bar_pin_active: std::cell::Cell::new(false),
+            experience_bar_pin_epoch: std::cell::Cell::new(0),
             boat_models: prepared.boat_models,
             crystal_model: prepared.crystal_model,
             cushion_model: prepared.cushion_model,
