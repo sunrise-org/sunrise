@@ -63,6 +63,10 @@ impl crate::game::ServerGame<'_> {
             source_candidates.extend(self.player_candidates(lp, s, alive_only));
         }
         let source_dim = lp.common.lv.dim();
+        // EntitySelectorParser.getSelector: dx, dy, dz or a distance maximum give the search box
+        // `EntitySelector.addEntities` walks the entity sections with.
+        let boxed =
+            s.delta.iter().any(Option::is_some) || s.distance.is_some_and(|(_, hi)| hi.is_some());
         // A selector with a spatial constraint reaches the level the command
         // runs in only; an unbounded one reaches every loaded level
         // (EntitySelector.findEntities).
@@ -79,11 +83,12 @@ impl crate::game::ServerGame<'_> {
                     candidates.append(&mut source_candidates);
                 }
                 if s.kind != 's' {
-                    if s.kind == 'e' && matches!(s.sort, Sort::Arbitrary) && !s.world_limited() {
-                        candidates.extend(g.global_selector_candidates(lp, alive_only));
+                    // The sorts are stable, so this order also breaks their ties.
+                    candidates.extend(if boxed {
+                        g.section_selector_candidates(lp, alive_only)
                     } else {
-                        candidates.extend(g.level_candidates(lp, alive_only));
-                    }
+                        g.global_selector_candidates(lp, alive_only)
+                    });
                 }
                 g.native_selector_kept(lp, s, candidates, origin)
             });
@@ -115,3 +120,7 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+
+#[cfg(test)]
+#[path = "selector_order_tests.rs"]
+mod selector_order_tests;

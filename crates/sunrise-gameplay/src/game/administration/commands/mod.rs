@@ -47,7 +47,7 @@ use sunrise_gameplay_common::game::api_values::block_edit::block_predicate_match
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::store::{
     base::BaseFlags, entity_store::SyncBits, key::EntityKey, occupant::ServerOccupant,
-    owner::ServerTarget,
+    owner::ServerTarget, section_index::unpack_section,
 };
 use sunrise_world::registry::BlockStateId;
 
@@ -259,45 +259,52 @@ impl crate::game::ServerGame<'_> {
             })
             .collect()
     }
-    /// `EntityLookup.getEntities`: insertion order for the joined families in
-    /// unbounded arbitrary queries. Spatial queries keep their existing path;
-    /// their section membership order is a separate traversal.
-    /// With only the `Entity::isAlive` ones when `alive_only` (`@e` and `@n`).
+    /// [`level_candidates`](Self::level_candidates) in `EntityLookup.getEntities` order, the
+    /// order the entities were added to the level: a selector with no search box.
     pub(in crate::game) fn global_selector_candidates(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         alive_only: bool,
     ) -> Vec<Target> {
-        let original = self.level_candidates(lp, alive_only);
-        let mut remaining = FxHashMap::<Target, usize>::default(); // LOOKUP: counts candidates
-        let mut by_id = FxHashMap::<i32, Target>::default(); // LOOKUP: finds candidates by id
-        for target in &original {
-            *remaining.entry(*target).or_default() += 1;
-            if let Some(id) = target.non_player_entity_id() {
-                by_id.entry(id).or_insert(*target);
-            }
-        }
-        let mut ordered = Vec::with_capacity(original.len());
+        let mut candidates = self.level_candidates(lp, alive_only);
+        let added: FxHashMap<i32, usize> = lp // LOOKUP: each entity's place in the lookup
+            .common
+            .lv
+            .store
+            .iter_live_lookup_order()
+            .enumerate()
+            .map(|(at, (_, base))| (base.id.wire(), at))
+            .collect();
+        candidates.sort_by_cached_key(|target| {
+            target
+                .non_player_entity_id()
+                .and_then(|id| added.get(&id).copied())
+                .unwrap_or(usize::MAX)
+        });
+        candidates
+    }
+
+    /// [`level_candidates`](Self::level_candidates) in `EntitySectionStorage.getEntities` order, a
+    /// selector with a search box: sections by x, then by z and y as their packed keys sort
+    /// (negative after non-negative), each in the order its entities joined it.
+    pub(in crate::game) fn section_selector_candidates(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        alive_only: bool,
+    ) -> Vec<Target> {
+        let mut candidates = self.level_candidates(lp, alive_only);
         let store = &lp.common.lv.store;
-        for occupant in store.tick_list().iter_live() {
-            if let ServerOccupant::Entity(key) = occupant
-                && let Some(base) = store.base(key)
-                && let Some(&target) = by_id.get(&base.id.wire())
-                && let Some(count) = remaining.get_mut(&target)
-                && *count > 0
-            {
-                *count -= 1;
-                ordered.push(target);
-            }
-        }
-        for target in original {
-            let count = remaining.get_mut(&target).expect("an original candidate");
-            if *count > 0 {
-                *count -= 1;
-                ordered.push(target);
-            }
-        }
-        ordered
+        candidates.sort_by_cached_key(|target| {
+            target
+                .entity_id()
+                .and_then(|id| entity_key_of(store, id))
+                .and_then(|key| store.sections().section_of(ServerOccupant::Entity(key)))
+                .map_or((i32::MAX, u32::MAX, u32::MAX, u32::MAX), |seat| {
+                    let section = unpack_section(seat.section);
+                    (section.x, section.z as u32, section.y as u32, seat.at)
+                })
+        });
+        candidates
     }
 
     /// `ServerLevel.getEntityOrPart` for a part: the `EnderDragonPart` of the

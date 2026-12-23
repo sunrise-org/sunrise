@@ -1,0 +1,4 @@
+# The order entity selectors list entities in (prepared resources).
+sunrise-gameplay game::server_side::commands_server::selectors::selector_order_tests::a_search_box_lists_by_section_and_no_box_by_addition_with_ties_keeping_that_order lib daily resources
+sunrise-gameplay game::server_side::commands_server::selectors::selector_order_tests::every_entity_kind_on_one_spot_is_listed_in_the_order_it_was_added lib daily resources
+sunrise-gameplay game::server_side::commands_server::selectors::selector_order_tests::items_on_one_spot_keep_their_order_across_ticks_merges_and_respawns lib daily resources
