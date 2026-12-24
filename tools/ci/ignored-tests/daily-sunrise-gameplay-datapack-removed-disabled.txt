@@ -1,0 +1,2 @@
+sunrise-gameplay game::server_side::functions::tests::reload_forgets_a_disabled_pack_whose_folder_is_gone lib daily game-boot
+sunrise-gameplay game::server_side::functions::tests::world_open_forgets_a_disabled_pack_whose_folder_is_gone lib daily game-boot

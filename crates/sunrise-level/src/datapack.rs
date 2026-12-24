@@ -885,6 +885,20 @@ pub fn for_recreate(world: &Path) -> (Option<PathBuf>, Vec<String>) {
     });
     (dir, selected)
 }
+/// The body of `<world>/datapacks.json` for `enabled`, a selection out of the whole repository
+/// `available`: every other available pack is disabled (`MinecraftServer.getSelectedPacks`), so
+/// a pack that is gone leaves the saved lists.
+pub fn selection_json<'a>(
+    available: impl Iterator<Item = &'a str>,
+    enabled: &[String],
+    vanilla_disabled: bool,
+) -> String {
+    let disabled: Vec<&str> = available
+        .filter(|id| !enabled.iter().any(|on| on == id))
+        .chain(vanilla_disabled.then_some("vanilla"))
+        .collect();
+    serde_json::json!({ "enabled": enabled, "disabled": disabled }).to_string()
+}
 /// Whether the world's `datapacks.json` lists the built-in `vanilla` pack as
 /// disabled (`DataPackConfig` keeps it in `Disabled`).
 pub fn vanilla_disabled(world: &Path) -> bool {
@@ -3082,6 +3096,37 @@ mod tests {
         );
         assert!(store.function_tags["demo:unknown"].is_empty());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_removed_pack_leaves_the_saved_disabled_list() {
+        let world = temp_folder().unwrap();
+        let add = |name: &str| {
+            let dir = world.join("datapacks").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("pack.mcmeta"),
+                r#"{"pack":{"description":"removed"}}"#,
+            )
+            .unwrap();
+        };
+        add("gone");
+        add("kept");
+        std::fs::write(
+            world.join("datapacks.json"),
+            r#"{"enabled":[],"disabled":["file/gone","file/kept"]}"#,
+        )
+        .unwrap();
+        std::fs::remove_dir_all(world.join("datapacks").join("gone")).unwrap();
+        let packs = discover(&world);
+        let enabled = enabled_ids(&world, &packs, &[]);
+        let saved = selection_json(packs.iter().map(|p| p.id.as_str()), &enabled, false);
+        assert_eq!(saved, r#"{"disabled":["file/kept"],"enabled":[]}"#);
+        std::fs::write(world.join("datapacks.json"), saved).unwrap();
+        add("gone");
+        let selected = enabled_ids(&world, &discover(&world), &[]);
+        std::fs::remove_dir_all(world).unwrap();
+        assert_eq!(selected, ["file/gone"]);
     }
 
     #[test]

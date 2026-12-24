@@ -423,6 +423,16 @@ impl crate::game::ServerGame<'_> {
             self.server.fns.0.schedule_loaded = true;
             self.load_schedule();
         }
+        // World open (`configurePackRepository`) and `/reload` (`reloadResources`) save the
+        // selection over the packs that exist now. A world with no saved one has nothing to drop.
+        if self
+            .server
+            .session
+            .root()
+            .is_ok_and(|root| root.exists(&rel_path("datapacks.json")))
+        {
+            self.save_datapack_settings();
+        }
         Ok((stack, terrain))
     }
     /// `CommandFunction.parseCommand`: compile ordinary lines without running them.
@@ -501,21 +511,15 @@ impl crate::game::ServerGame<'_> {
         self.sync_function_registries();
     }
     pub fn save_datapack_settings(&self) {
-        let disabled: Vec<&str> = self
-            .server
-            .fns
-            .0
-            .packs
-            .iter()
-            .filter(|p| !self.server.fns.0.enabled.contains(&p.id))
-            .map(|p| p.id.as_str())
-            .chain(self.server.cmds.0.vanilla_disabled.then_some("vanilla"))
-            .collect();
-        let json = serde_json::json!({"enabled": self.server.fns.0.enabled, "disabled": disabled});
+        let json = datapack::selection_json(
+            self.server.fns.0.packs.iter().map(|p| p.id.as_str()),
+            &self.server.fns.0.enabled,
+            self.server.cmds.0.vanilla_disabled,
+        );
         let Ok(root) = self.server.session.root() else {
             return;
         };
-        let _ = root.write_bytes_atomic(&rel_path("datapacks.json"), json.to_string().as_bytes());
+        let _ = root.write_bytes_atomic(&rel_path("datapacks.json"), json.as_bytes());
     }
     pub fn sync_function_registries(&mut self) {
         self.sync_schedule_registry();
@@ -2028,6 +2032,71 @@ mod tests {
                     game.server.fns.0.enabled.last().map(String::as_str),
                     Some("file/b")
                 );
+            });
+        });
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Whether the world's `datapacks.json` lists `id` as disabled.
+    fn saved_disabled(root: &std::path::Path, id: &str) -> bool {
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join("datapacks.json")).unwrap()).unwrap();
+        saved["disabled"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|disabled| disabled == id)
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn reload_forgets_a_disabled_pack_whose_folder_is_gone() {
+        use crate::game::native_entity_refs::tests::with_game;
+        let root = datapack_world("datapack-reload-removed", &["gone", "kept"]);
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                open_datapack_world(game, lp, &root);
+                assert!(game.run_command(lp, "datapack disable \"file/gone\""));
+                assert!(game.run_command(lp, "datapack disable \"file/kept\""));
+                std::fs::remove_dir_all(root.join("datapacks").join("gone")).unwrap();
+                assert!(game.run_command(lp, "reload"));
+                assert!(!saved_disabled(&root, "file/gone"));
+                assert!(saved_disabled(&root, "file/kept"));
+                add_datapack(&root, "gone");
+                assert!(game.run_command(lp, "reload"));
+                let enabled = &game.server.fns.0.enabled;
+                assert!(enabled.contains(&"file/gone".to_owned()));
+                assert!(!enabled.contains(&"file/kept".to_owned()));
+            });
+        });
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn world_open_forgets_a_disabled_pack_whose_folder_is_gone() {
+        use crate::game::native_entity_refs::tests::with_game;
+        let root = datapack_world("datapack-open-removed", &["gone", "kept"]);
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                open_datapack_world(game, lp, &root);
+                assert!(game.run_command(lp, "datapack disable \"file/gone\""));
+                assert!(game.run_command(lp, "datapack disable \"file/kept\""));
+            });
+        });
+        std::fs::remove_dir_all(root.join("datapacks").join("gone")).unwrap();
+        with_game(|game| {
+            game.with_turn(|game, lp| open_datapack_world(game, lp, &root));
+        });
+        assert!(!saved_disabled(&root, "file/gone"));
+        assert!(saved_disabled(&root, "file/kept"));
+        add_datapack(&root, "gone");
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                open_datapack_world(game, lp, &root);
+                let enabled = &game.server.fns.0.enabled;
+                assert!(enabled.contains(&"file/gone".to_owned()));
+                assert!(!enabled.contains(&"file/kept".to_owned()));
             });
         });
         let _ = std::fs::remove_dir_all(root);
