@@ -1358,14 +1358,19 @@ impl GameLevel<'_> {
         }
         let entity = from.row(&self.world.block_entities, key);
         let name = self.facts.get(old).name.clone();
-        // BaseContainerBlockEntity.preRemoveSideEffects: Containers.dropContents
-        // visits every declared slot, even if its empty storage hasn't been materialized.
+        // BlockEntity.preRemoveSideEffects: Containers.dropContents of a `Container` visits every
+        // declared slot, even if its empty storage hasn't been materialized. Slots that are only
+        // an item handler are the mod's to drop.
         let kind = if let Some(BlockEntity::Mod(m)) = entity
             && let Some(container) = self.world.block_entities.mod_container(old.0)
         {
-            PreRemove::Contents {
-                slots: container.slots.max(m.items.len()),
-                furnace: false,
+            if container.handler_only {
+                PreRemove::Nothing
+            } else {
+                PreRemove::Contents {
+                    slots: container.slots.max(m.items.len()),
+                    furnace: false,
+                }
             }
         } else {
             removal::pre_remove(&name)

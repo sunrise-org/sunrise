@@ -1509,6 +1509,19 @@ Empty keeps the top-level `Items`. The nested compounds keep their other fields.
 is written as `Items: []` at the path, unless loot is pending or a non-compound field blocks the path.
 Ctrl + Pick Block leaves the empty list out of the item's data.
 
+Two flags, both `false` by default, say how the block entity differs from a Java
+`BaseContainerBlockEntity`:
+
+- `silent_set_item`: its `setItem` leaves out `setChanged()`, as a hopper's does. `/item` and
+  `/loot replace` then write a slot without updating comparators or marking the chunk unsaved.
+- `handler_only`: it is no Java `Container`; the slots only back its menu, `ITEMS` and `STORAGE`.
+  `/item`, `/loot` and `execute if items` answer that the block is not a container, and breaking the
+  block drops nothing: drop the contents from `pre_remove_side_effects`.
+
+```rust,ignore
+ModContainer { slots: 5, ..Default::default() }.with_handler_only(true)
+```
+
 Registration refuses an empty key, more than 8 keys, a first key the engine owns (`id`, `x`, `y`,
 `z`, `components`, `keepPacked`, `lock`, `CustomName`, `LootTable`, `LootTableSeed`,
 `sunrise:published_shapes`, `sunrise:attachments`, `sunrise:stack_limit`) and a path nested under

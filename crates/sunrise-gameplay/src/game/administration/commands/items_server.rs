@@ -22,6 +22,10 @@ use sunrise_world::loot::visit::VisitStack;
 #[path = "items/slot_sources_server.rs"]
 pub(in crate::game) mod slot_sources;
 
+#[cfg(test)]
+#[path = "mod_container_command_tests.rs"]
+mod mod_container_command_tests;
+
 impl crate::game::ServerGame<'_> {
     /// The command source's position, which an item modifier's ORIGIN is.
     fn command_origin(&self, lp: &ServerTurn) -> [f64; 3] {
@@ -134,6 +138,13 @@ impl crate::game::ServerGame<'_> {
                 .get(lp.common.lv.world.block(p[0], p[1], p[2]))
                 .name,
         ) == "minecraft:hopper";
+        let silent_mod_container = lp
+            .common
+            .lv
+            .world
+            .block_entities
+            .mod_container(lp.common.lv.world.block(p[0], p[1], p[2]).0)
+            .is_some_and(|c| c.silent_set_item);
         match lp.common.lv.world.block_entities.get_mut(&key) {
             Some(BlockEntity::Furnace(f)) if i == 0 => {
                 // `AbstractFurnaceBlockEntity.setItem`: only calls `setChanged()`
@@ -173,13 +184,17 @@ impl crate::game::ServerGame<'_> {
             }
             Some(BlockEntity::Mod(m)) => {
                 *m.item_slot_mut(i) = stack;
+                // A `setItem` that omits `setChanged()`, as the hopper's below:
+                // neither wakes comparators nor marks the chunk unsaved.
+                if silent_mod_container {
+                    return true;
+                }
             }
             Some(BlockEntity::Chest(slots)) if is_hopper => {
                 // `HopperBlockEntity.setItem`: writes the slot without calling
-                // `setChanged()`, so adjacent comparators do not re-read until
-                // another update arrives.
+                // `setChanged()`, so neither adjacent comparators nor chunk
+                // dirty tracking (`markUnsaved`) are triggered.
                 slots[i] = stack;
-                lp.common.lv.world.modified.insert((p[0] >> 4, p[2] >> 4));
                 return true;
             }
             Some(entity) => entity.slots_mut()[i] = stack,

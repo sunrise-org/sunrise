@@ -362,7 +362,8 @@ impl Containers<'_> {
             });
         }
         let entity = self.world.block_entities.get(&pos)?;
-        // A mod's block entity is a container when its block says so.
+        // A mod's block entity is a container when its block says so. One that is only an item
+        // handler is reached here too, as NeoForge's `getContainerOrHandlerAt` does.
         if matches!(entity, BlockEntity::Mod(_)) {
             let container = Arc::clone(self.world.block_entities.mod_container(state.0)?);
             return Some(View {
@@ -722,9 +723,14 @@ impl Containers<'_> {
         };
         ask.ask_take(pos, entity, index, stack, face)
     }
+    /// The `Container` that `AbstractContainerMenu.getRedstoneSignalFromBlockEntity` reads: not a
+    /// mod's slots declared for its item handler only.
     pub(in crate::game) fn comparator_view(&self, pos: Pos) -> Option<View> {
         self.view(pos, true)
-            .filter(|v| !matches!(v.kind, Kind::Composter(_)))
+            .filter(|v| {
+                !matches!(v.kind, Kind::Composter(_))
+                    && v.container.as_ref().is_none_or(|c| !c.handler_only)
+            })
             .or_else(|| self.saved_pot_view(pos))
     }
     /// Comparator signal of stored slots, without materializing deferred loot.
@@ -840,9 +846,9 @@ fn valid_resident_position(world: &sunrise_level::world::World, [x, y, z]: [i32;
 /// block declared, with the mod block entity `entity` resident there, where `side` reaches a fill
 /// or a drain (none: every side does). `Some(None)` where the game has none, and `None` where
 /// that cannot be told: a mod block entity is resident but the declared-buffer table is not
-/// built. The table is built only by the server's block entity pass, so a client view, or a
-/// server before its first pass, cannot resolve the game's buffer. The one rule for both
-/// acquisition (the server's `energy_amount`) and presence ([`builtin_energy`]).
+/// built. The table is built when a server level opens and never on a client, whose view cannot
+/// resolve the game's buffer. The one rule for both acquisition (the server's `energy_amount`) and presence
+/// ([`builtin_energy`]).
 #[inline]
 pub fn mod_energy_buffer<'w>(
     world: &'w World,

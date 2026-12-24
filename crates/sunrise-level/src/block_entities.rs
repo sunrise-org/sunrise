@@ -559,7 +559,7 @@ impl BlockEntities {
         self.mod_energy = Some(energy);
     }
     /// Whether the energy buffer table is built (`set_mod_energy`), even an empty one: until
-    /// then (always on a client, and on a server before its first block entity pass),
+    /// then (always on a client, and on a server level that has not opened),
     /// [`Self::mod_energy`] cannot tell a block with no buffer.
     pub fn has_mod_energy_table(&self) -> bool {
         self.mod_energy.is_some()

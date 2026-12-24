@@ -4675,6 +4675,10 @@ impl crate::game::ServerGame<'_> {
         let levels = &mut self.server.levels.0;
         levels.announce(dim);
         levels.open_incarnation(dim);
+        // A frozen level runs no block entity pass, and its commands read the mod containers.
+        if in_place {
+            self.ensure_block_entity_tables(lp);
+        }
         self.init_custom_spawners(lp, dim);
         self.native_level_load(lp, dim.id());
         // An opening lifetime publishes its load only when `publish_open` commits it.
