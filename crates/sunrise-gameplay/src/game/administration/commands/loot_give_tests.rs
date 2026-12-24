@@ -143,3 +143,21 @@ fn give_still_drops_what_does_not_fit() {
         assert_eq!(item_entities(lp), 1, "/give drops its overflow");
     });
 }
+
+#[test]
+#[ignore = "daily"]
+fn loot_mine_missing_table_uses_block_display_name() {
+    with_full_players(|game, lp| {
+        assert!(game.run_command(lp, "setblock 4 64 4 minecraft:bedrock"));
+        let (air_msg, air_res) = run(game, lp, "loot give @s mine 4 65 4");
+        assert_eq!(
+            (air_msg.as_deref(), air_res),
+            (Some("Block Air has no loot table"), 0)
+        );
+        let (bedrock_msg, bedrock_res) = run(game, lp, "loot give @s mine 4 64 4");
+        assert_eq!(
+            (bedrock_msg.as_deref(), bedrock_res),
+            (Some("Block Bedrock has no loot table"), 0)
+        );
+    });
+}

@@ -178,7 +178,15 @@ impl crate::game::ServerGame<'_> {
                 let Some(table) =
                     world_items!(self).block_loot_table(self.common.pack.assets.registry, state)
                 else {
-                    return Err(err("commands.drop.no_loot_table.block", &[&name]));
+                    let block_name =
+                        sunrise_gameplay_common::game::native_block_states::description_id(
+                            "block", &name,
+                        )
+                        .map_or_else(|| Text::literal(name), |key| Text::translate(&key, &[]));
+                    return Err(CommandError::new(Text::translate(
+                        "commands.drop.no_loot_table.block",
+                        &[block_name],
+                    )));
                 };
                 let tool = self.tool_stack(lp, ctx)?;
                 let key = (p[0], p[1], p[2]);
