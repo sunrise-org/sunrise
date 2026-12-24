@@ -432,8 +432,14 @@ impl MotionWorld<'_, '_, '_> {
     /// (it never sets xxa/zza). Only the delta movement stays, for knockback
     /// and later move validation.
     pub fn server_travel(&mut self) -> Result<()> {
+        self.server_travel_pose().map(|_| ())
+    }
+    /// [`Self::server_travel`], returning the `(position, bounds)` reached
+    /// after `LivingEntity.aiStep`'s `travel` and before `tickPlayer`'s
+    /// `absSnapTo`: where `LivingEntity.pushEntities` runs on the server copy.
+    pub fn server_travel_pose(&mut self) -> Result<(Vec3, Aabb)> {
         let p = &mut *self.player;
-        let (position, ground, collision) = (p.position, p.ground, p.collision);
+        let (position, bounds, ground, collision) = (p.position, p.bounds(), p.ground, p.collision);
         let (history, fall_distance, steps) = (p.history.clone(), p.fall_distance, p.steps);
         let events = p.events.len();
         p.drop_tiny_velocity();
@@ -442,6 +448,11 @@ impl MotionWorld<'_, '_, '_> {
         let travelled = self.player_travel(Vec3::ZERO);
         let p = &mut *self.player;
         p.server_copy = false;
+        let pose = if travelled.is_ok() {
+            (p.position, p.bounds())
+        } else {
+            (position, bounds)
+        };
         (p.position, p.ground, p.collision) = (position, ground, collision);
         (p.history, p.fall_distance, p.steps) = (history, fall_distance, steps);
         // The wall hit is the server's own: its sound and damage events stay.
@@ -457,7 +468,7 @@ impl MotionWorld<'_, '_, '_> {
         if travelled.is_err() {
             p.set_velocity(velocity);
         }
-        Ok(())
+        Ok(pose)
     }
     /// `LivingEntity.checkAutoSpinAttack`: the first living entity in the
     /// box swept this tick takes the hit and ends the spin, bouncing the

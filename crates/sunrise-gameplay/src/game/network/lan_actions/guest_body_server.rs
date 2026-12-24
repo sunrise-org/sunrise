@@ -748,9 +748,26 @@ impl crate::game::ServerGame<'_> {
             };
             events.append(&mut player.events);
             player.carry_client_movement(tick_movement);
+            let fallback = (player.position, player.bounds());
             let side = server_game_side!(lp; game);
-            let _ = motion_world!(lp; game, side, player).server_travel();
+            let (travelled_pos, travelled_bb) = motion_world!(lp; game, side, player)
+                .server_travel_pose()
+                .unwrap_or(fallback);
             game.finish_guest_damage(lp);
+            // `LivingEntity.aiStep` runs `pushEntities` before `Player.aiStep`
+            // touches entities; `ServerPlayer.pushEntities` itself gates on
+            // `tickRateManager().runsNormally()`.
+            if body
+                && !riding
+                && lp
+                    .common
+                    .pl
+                    .player
+                    .as_ref()
+                    .is_some_and(|p| !p.health.dead_or_dying())
+            {
+                game.push_carts_from_guest(lp, travelled_pos, travelled_bb);
+            }
             // Player.aiStep's entity contacts run with the player's body,
             // even when the level and its mobs are frozen. Flush their damage
             // events and marked velocity through the existing guest path.

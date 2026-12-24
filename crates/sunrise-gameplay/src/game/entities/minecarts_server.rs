@@ -2019,7 +2019,8 @@ impl crate::game::ServerGame<'_> {
         self.swing_arm(lp);
         true
     }
-    /// `AbstractMinecart.push` from each player walking into a cart (`LivingEntity.pushEntities`), then from each mob.
+    /// `AbstractMinecart.push` from the local player and mobs (`LivingEntity.pushEntities`).
+    /// Guests push carts during their own `guest_server_tick` after the carts' tick.
     pub fn push_carts(&mut self, lp: &mut ServerTurn) {
         if lp.common.lv.bodies.carts.is_empty() {
             return;
@@ -2032,30 +2033,6 @@ impl crate::game::ServerGame<'_> {
         {
             scratch.pushers.push((p.position, p.bounds()));
         }
-        if let Some(host) = self.server.lan.as_ref() {
-            let players = crate::game::server_side::players::ServerPlayersRef::new(
-                &self.server.players,
-                &lp.common.pl,
-                &lp.pl,
-            );
-            let level = lp.lv.hub_level();
-            for g in host
-                .hub
-                .guests
-                .iter()
-                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
-                .filter(|g| {
-                    host.hub.here(level, g)
-                        && g.loaded
-                        && !g.body.death.dead
-                        && !g.spectator()
-                        && self.server_player_vehicle_id(lp, g.row.player).is_none()
-                })
-            {
-                let [x, y, z] = g.position();
-                scratch.pushers.push((Vec3::new(x, y, z), g.bounds()));
-            }
-        }
         let has_mobs = !lp.common.lv.bodies.mobs.is_empty();
         if !scratch.pushers.is_empty() || has_mobs {
             scratch.rebuild(&lp.common.lv.store, &lp.common.lv.bodies.carts);
@@ -2064,7 +2041,7 @@ impl crate::game::ServerGame<'_> {
                 self.cart_grid_candidates(&mut scratch, bb);
                 for k in 0..scratch.near.len() {
                     let cart = scratch.keys[scratch.near[k] as usize];
-                    self.player_pushes_cart(lp, cart, feet, bb);
+                    let _ = self.player_pushes_cart(lp, cart, feet, bb);
                 }
             }
             scratch.pushers = pushers;
@@ -2076,6 +2053,35 @@ impl crate::game::ServerGame<'_> {
         }
         self.server.cart_push_scratch = scratch;
     }
+    /// `LivingEntity.pushEntities` -> `AbstractMinecart.push(player)` for the
+    /// acting guest at its post-travel server-copy pose (`feet`, `bb`): runs
+    /// after the carts' tick in `guest_server_tick` when the level runs
+    /// normally and applies the quarter recoil cart-by-cart to the server
+    /// copy's velocity.
+    pub(in crate::game::server_side) fn push_carts_from_guest(
+        &mut self,
+        lp: &mut ServerTurn,
+        feet: Vec3,
+        bb: Aabb,
+    ) {
+        if !self.common.clock.runs_normally() || lp.common.lv.bodies.carts.is_empty() {
+            return;
+        }
+        let mut scratch = std::mem::take(&mut self.server.cart_push_scratch);
+        scratch.near.clear();
+        scratch.rebuild(&lp.common.lv.store, &lp.common.lv.bodies.carts);
+        self.cart_grid_candidates(&mut scratch, bb);
+        for k in 0..scratch.near.len() {
+            let cart = scratch.keys[scratch.near[k] as usize];
+            if let Some((xa, za)) = self.player_pushes_cart(lp, cart, feet, bb)
+                && let Some(p) = lp.common.pl.player.as_mut()
+            {
+                p.velocity = p.velocity.add_vector(Vec3::new(xa / 4.0, 0.0, za / 4.0));
+            }
+        }
+        scratch.near.clear();
+        self.server.cart_push_scratch = scratch;
+    }
     /// Fill `scratch.near` with the grid's carts that may meet `bb`, or every cart when the grid cannot say.
     fn cart_grid_candidates(&self, scratch: &mut CartPushScratch, bb: Aabb) {
         if !scratch.grid.candidates(bb, &mut scratch.near) {
@@ -2083,21 +2089,28 @@ impl crate::game::ServerGame<'_> {
             scratch.near.extend(0..scratch.keys.len() as u32);
         }
     }
-    /// `AbstractMinecart.push(player)`: the cart loses the push, the player's own copy is not touched.
-    fn player_pushes_cart(&mut self, lp: &mut ServerTurn, cart: EntityKey, feet: Vec3, bb: Aabb) {
+    /// `AbstractMinecart.push(player)`: returns the `(xa, za)` impulse applied
+    /// to the cart so the caller can apply the quarter recoil to the player.
+    fn player_pushes_cart(
+        &mut self,
+        lp: &mut ServerTurn,
+        cart: EntityKey,
+        feet: Vec3,
+        bb: Aabb,
+    ) -> Option<(f64, f64)> {
         let (Some(base), Some(bounds)) = (
             lp.common.lv.store.base(cart),
             lp.common.lv.store.bounds(cart),
         ) else {
-            return;
+            return None;
         };
         if !bb.intersects(bounds) {
-            return;
+            return None;
         }
         let (mut xa, mut za) = (feet.x - base.position().x, feet.z - base.position().z);
         let dd = xa * xa + za * za;
         if dd < f64::from(1.0e-4f32) {
-            return;
+            return None;
         }
         let d = dd.sqrt();
         let pow = (1.0 / d).min(1.0);
@@ -2105,6 +2118,7 @@ impl crate::game::ServerGame<'_> {
         za = za / d * pow * f64::from(0.1f32) * 0.5;
         let v = base.velocity;
         self.put_body_velocity(lp, cart, Vec3::new(v.x - xa, v.y, v.z - za));
+        Some((xa, za))
     }
     /// `AbstractMinecart.push(mob)` from each mob walking into a cart: the cart gets the push and a mob that carries no one a quarter of it back; bats push nothing.
     fn push_carts_from_mobs(&mut self, lp: &mut ServerTurn, scratch: &mut CartPushScratch) {
@@ -2717,6 +2731,10 @@ impl crate::game::ServerGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 #[path = "minecarts/minecart_tnt_tests_server.rs"]
 pub mod minecart_tnt_tests;
+
+#[cfg(test)]
+#[path = "minecarts/cart_push_recoil_tests.rs"]
+mod cart_push_recoil_tests;
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
 

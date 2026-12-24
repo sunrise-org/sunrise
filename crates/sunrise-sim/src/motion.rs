@@ -3306,14 +3306,14 @@ mod tests {
                 resources,
                 health: &resources.health,
             }
-            .server_travel()
+            .server_travel_pose()
             .unwrap()
         };
         // A knockback on the ground (vanilla's server sends 0.21840 0.27516
         // after a zombie's hit): ground friction, then gravity and drag.
         player.ground.on_ground = true;
         player.velocity = Vec3::new(-0.4, 0.3608, 0.0);
-        travel(&mut player);
+        let _ = travel(&mut player);
         assert!(
             (player.velocity.x + 0.2184).abs() < 1e-6,
             "{:?}",
@@ -3326,6 +3326,21 @@ mod tests {
         );
         assert_eq!(player.position, at);
         assert!(player.ground.on_ground);
+        // `server_travel_pose` reports the post-travel position/bounds before
+        // `absSnapTo` restores `player.position` (where `pushEntities` runs).
+        player.velocity = Vec3::new(0.0, 0.0, -0.0125);
+        let (pose, bb) = travel(&mut player);
+        assert!((pose.z - (at.z - 0.0125)).abs() < 1e-6, "{pose:?}");
+        assert!(
+            (bb.min_position().z - (at.z - 0.0125 - 0.3)).abs() < 1e-6,
+            "{bb:?}"
+        );
+        assert_eq!(player.position, at);
+        assert!(
+            (player.velocity.z + 0.0125 * 0.546).abs() < 1e-6,
+            "{:?}",
+            player.velocity
+        );
         // Falling onto the ground hurts no one on the server's copy, and leaves
         // the fall to the client's moves.
         let health = player.health.health();
