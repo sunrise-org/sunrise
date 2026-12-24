@@ -149,10 +149,16 @@ impl crate::game::ServerGame<'_> {
             }
             return;
         }
+        let remaining_before = item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
         self.tick_used_item_effects(lp, slot, ticks, &stack, &info);
         // Re-read the counter after onUseTick: a Part can extend or shorten
-        // the use through LivingRef. Never release a bow on this path.
-        if item_use_common::ticks_left(lp.common.pl.use_duration, ticks.saturating_add(1)) <= 0
+        // the use through LivingRef. An item whose own duration is 0 (such as
+        // an eye of ender or a zero-duration mod item) counts down from 0 into
+        // negative numbers without completing, matching Java's
+        // `--useItemRemaining == 0`.
+        let remaining_after =
+            item_use_common::ticks_left(lp.common.pl.use_duration, ticks.saturating_add(1));
+        if (remaining_after == 0 || (remaining_before > 0 && remaining_after < 0))
             && lp.common.pl.using == Some((slot, ticks.saturating_add(1)))
             && &*stack.item != "minecraft:crossbow"
         {
@@ -220,7 +226,7 @@ impl crate::game::ServerGame<'_> {
             self.tick_bundle(lp, slot, ticks);
             return;
         }
-        if self.mod_use(lp, stack) {
+        if self.mod_use_item(lp, stack) {
             self.tick_mod_use(lp, slot, ticks, stack);
             return;
         }

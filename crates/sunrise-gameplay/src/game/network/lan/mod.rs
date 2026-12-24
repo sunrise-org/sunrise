@@ -2600,7 +2600,7 @@ impl crate::game::ServerGame<'_> {
         self.lan_finish_track_pass(lp);
     }
 
-    /// Readies the level's K9 pass while guests or tracked rows exist (true): transient attributes, riders, the vehicle players' own passengers, the integrated range scale and the mods' effect particles; otherwise drains the idle stream.
+    /// Readies the level's K9 pass while guests or tracked rows exist (true): the guests' living flags, transient attributes, riders, the vehicle players' own passengers, the integrated range scale and the mods' effect particles; otherwise drains the idle stream.
     fn lan_prepare_track_pass(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> bool {
         let Some(host) = self.server.lan.as_mut() else {
             return false;
@@ -2609,6 +2609,9 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.store.drain_tracker_stream().for_each(drop);
             return false;
         }
+        // `LivingEntity.startUsingItem` writes DATA_LIVING_ENTITY_FLAGS at once, so `ChunkMap.tick` sends
+        // it this tick, with the slots: copy them before the pass reads them, not after it.
+        self.lan_living_flags();
         self.sync_level_mob_transient_attributes(lp);
         let console_rider = self.console_rider_body(lp);
         if let Some(host) = self.server.lan.as_mut() {
@@ -3161,7 +3164,6 @@ impl crate::game::ServerGame<'_> {
         self.flush_hook_pulls(lp);
         self.flush_lan_particles(lp);
         self.lan_flush_effects(lp);
-        self.lan_living_flags();
     }
 
     pub fn lan_guest_joined(
@@ -4338,6 +4340,10 @@ thread_local! {
 
 #[cfg(test)]
 mod admission_tests;
+
+#[cfg(test)]
+#[path = "living_flags_tests.rs"]
+mod living_flags_tests;
 
 #[cfg(test)]
 #[path = "join_admission_tests.rs"]

@@ -1,0 +1,2 @@
+# A player's living entity flags leave in the server tick the item use starts or stops (game data).
+sunrise-gameplay game::server_side::lan::living_flags_tests::drawing_and_releasing_a_bow_tells_the_living_flags_in_that_tick lib daily resources

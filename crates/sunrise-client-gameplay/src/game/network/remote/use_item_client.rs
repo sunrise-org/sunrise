@@ -77,7 +77,7 @@ impl crate::game::ClientGame<'_> {
         // A drawn bow, a charging crossbow, a raised shield...: held until
         // the button lets go.
         if self.held_until_released(lp, &stack) {
-            if self.mod_use(lp, &stack) || self.blocks_attacks(lp, &stack).is_some() {
+            if self.mod_use_item(lp, &stack) || self.blocks_attacks(lp, &stack).is_some() {
                 self.with_item_slot_prediction(lp, |g, lp| {
                     g.item_on_use_tick(lp, &stack, ticks);
                 });
