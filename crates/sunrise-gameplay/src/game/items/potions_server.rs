@@ -1400,7 +1400,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let eye = self.common.eye_position(&lp.common).unwrap_or_default();
-        lp.common.pl.using = None;
+        self.clear_using_item(lp);
         self.send_use_item_complete(lp);
         let consumable = self.consumable(stack);
         if let Some(consumable) = &consumable {

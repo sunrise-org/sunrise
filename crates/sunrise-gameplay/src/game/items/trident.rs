@@ -165,9 +165,13 @@ impl crate::game::ServerGame<'_> {
                     p.velocity.z + f64::from(zd * scale),
                 );
                 // Player.startAutoSpinAttack(20, 8, stack).
+                let was_spinning = p.auto_spin_attack_ticks > 0;
                 p.auto_spin_attack_ticks = 20;
                 p.auto_spin_attack_dmg = 8.0;
                 p.auto_spin_attack_item = spin_stack;
+                if !was_spinning {
+                    lp.pl.presence.living_flags_dirty = true;
+                }
             }
             // `player.move(SELF, (0, 1.1999999, 0))` when on the ground: the player's own move
             // (LocalPlayer.move, through the move gate, #2414), which stops at a ceiling and whose

@@ -75,11 +75,27 @@ impl crate::game::ServerGame<'_> {
             self.server_play_sound("minecraft:item.spyglass.stop_using", at, 1.0, 1.0);
         }
     }
+    /// Clears `lp.common.pl.using`, marking `DATA_LIVING_ENTITY_FLAGS` dirty when a use was active
+    /// (`LivingEntity.stopUsingItem` -> `setLivingEntityFlag(1, false)` -> `SynchedEntityData.set`).
+    pub(in crate::game) fn take_using_item(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Option<(usize, u32)> {
+        let prev = lp.common.pl.using.take();
+        if prev.is_some() {
+            lp.pl.presence.living_flags_dirty = true;
+        }
+        prev
+    }
+    pub(in crate::game) fn clear_using_item(&self, lp: &mut crate::game::server_side::ServerTurn) {
+        let _ = self.take_using_item(lp);
+    }
     pub(in crate::game) fn server_on_start_using_item(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
     ) {
+        lp.pl.presence.living_flags_dirty = true;
         self.use_vibration(lp, stack, "minecraft:item_interact_start");
         self.server.crossbow_sounds = [false; 2];
     }
@@ -104,7 +120,7 @@ impl crate::game::ServerGame<'_> {
         // An emptied hand is a used-up stack (`/clear`, a broken shield): its
         // `useItem` is empty too, so the use ends without a vibration.
         let Some(stack) = self.common.stack_in(&lp.common, slot).cloned() else {
-            lp.common.pl.using = None;
+            self.clear_using_item(lp);
             lp.common.pl.use_start = Default::default();
             return;
         };
@@ -126,14 +142,14 @@ impl crate::game::ServerGame<'_> {
         }
         let hand_changed = self.use_hand_changed(lp, slot);
         if !self.server_acting_use(lp) || hand_changed {
-            lp.common.pl.using = None;
+            self.clear_using_item(lp);
             self.release_used_item(lp, &stack, ticks, hand_changed);
             return;
         }
         // ServerPlayer.updateUsingItem: USING_ITEM every tick of the use.
         self.trigger_using_item(lp, &stack);
         let Some(info) = self.items().get(&stack.item).cloned() else {
-            lp.common.pl.using = None;
+            self.clear_using_item(lp);
             return;
         };
         let going_on = self.use_item_ticked(lp, &stack, ticks);
@@ -225,7 +241,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let Some(consumable) = self.consumable(stack) else {
-            lp.common.pl.using = None;
+            self.clear_using_item(lp);
             return;
         };
         // ItemStack.onUseTick: Consumable.shouldEmitParticlesAndSounds with
@@ -301,7 +317,7 @@ impl crate::game::ServerGame<'_> {
         }) {
             Some(stack) => self.stop_using_item(lp, &stack),
             None => {
-                lp.common.pl.using = None;
+                self.clear_using_item(lp);
                 lp.common.pl.use_start = Default::default();
             }
         }
@@ -382,7 +398,7 @@ impl crate::game::ServerGame<'_> {
         hand: Hand,
         time_left: i32,
     ) {
-        lp.common.pl.using = None;
+        self.clear_using_item(lp);
         lp.common.pl.use_start = Default::default();
         self.use_vibration(lp, stack, "minecraft:item_interact_finish");
         self.stopped_using(lp, stack, Some(self.own_entity_id(lp)), hand, time_left);

@@ -406,6 +406,9 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
     }
 
     fn local_player_sync_use_item(&mut self, _at: ClientOccupant) {
+        if !self.is_local() {
+            return;
+        }
         let Value::Byte(flags) = self.entry.2 else {
             return;
         };
@@ -423,6 +426,8 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
             lp.common.pl.use_start =
                 sunrise_gameplay_common::game::item_use_common::UseStart::of(stack);
             game.side_reset_client_item_use(lp);
+        } else if using.is_some() && lp.common.pl.using.is_none() {
+            lp.common.pl.use_start = Default::default();
         }
     }
 

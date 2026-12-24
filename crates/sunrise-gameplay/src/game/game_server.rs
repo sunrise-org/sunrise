@@ -897,7 +897,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.mining = None;
         self.server_set_acting_attack(lp, false);
         self.server_set_acting_use(lp, false);
-        lp.common.pl.using = None;
+        self.clear_using_item(lp);
         lp.common.pl.sleeping = Some(head);
         lp.common.pl.sleep_timer = 0;
         lp.pl.woke_from = None;

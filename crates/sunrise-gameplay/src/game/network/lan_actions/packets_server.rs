@@ -1112,7 +1112,7 @@ impl crate::game::ServerGame<'_> {
                         g.player_on_equip(lp, "mainhand", old_main, main.as_ref());
                         match used {
                             Some(stack) => g.stop_using_item(lp, &stack),
-                            None => lp.common.pl.using = None,
+                            None => g.clear_using_item(lp),
                         }
                     });
                     if mod_api::__private::listened(mod_api::HookId::PlayerSwapWithEquipmentSlot) {
