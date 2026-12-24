@@ -48,8 +48,31 @@ pub(crate) mod tests {
                         .get(key)
                         .unwrap()
                         .equipment_stacks()[6],
-                    Some(armor)
+                    Some(armor.clone())
                 );
+                // The armor stayed in its slot: only a stack the menu puts there is a
+                // guaranteed drop (`Mob.createEquipmentSlotContainer`).
+                let preserved = |lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                    let horse = lp.common.lv.bodies.mobs.get(key).unwrap();
+                    ["saddle", "body"]
+                        .map(|slot| sunrise_sim::mobs::drops::is_preserved(horse, slot))
+                };
+                assert_eq!(preserved(lp), [false, false]);
+                // The saddle from the first inventory slot, then the armor off and on again.
+                let mut menu = game.mount_engine_menu(lp, 12, 0).unwrap();
+                menu.load_slot(2, Some(ItemStack::new("minecraft:saddle", 1)));
+                for (slot, expected) in [
+                    (2, [false, false]),
+                    (0, [true, false]),
+                    (1, [true, false]),
+                    (1, [true, true]),
+                ] {
+                    let at = sunrise_gameplay_common::game::SideGame::at_ref(&*game, &*lp);
+                    let env = game.menu_env(lp, &at);
+                    let _ = menu.click(&env, slot, 0, Input::Pickup);
+                    game.lan_mount_store(lp, 12, 0, &menu);
+                    assert_eq!(preserved(lp), expected, "slot {slot}");
+                }
             });
         });
     }

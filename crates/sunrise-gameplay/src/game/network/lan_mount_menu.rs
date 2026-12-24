@@ -485,9 +485,19 @@ impl crate::game::ServerGame<'_> {
         let Some(m) = self.mob_object_mut(lp, mob) else {
             return;
         };
+        // Mob.createEquipmentSlotContainer, setTheItem: a stack put in the slot is a
+        // guaranteed drop. One that stays there through the click keeps its chance.
+        let new_saddle = saddle.is_some() && saddle != m.saddle_item();
         m.set_saddle(saddle);
+        if new_saddle {
+            m.set_guaranteed_drop(sunrise_items::equipment::SADDLE);
+        }
         if let Some(body) = body {
+            let new_body = body.is_some() && body.as_ref() != m.extra.body_stack();
             m.extra.set_body_stack(body);
+            if new_body {
+                m.set_guaranteed_drop(sunrise_items::equipment::BODY);
+            }
         }
         if !items.is_empty() {
             self.server_journal_entity(lp, mob);

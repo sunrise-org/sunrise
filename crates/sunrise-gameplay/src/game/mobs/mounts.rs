@@ -516,7 +516,9 @@ impl ServerGame<'_> {
         let silent = synced.silent();
         let mut chest_placed = false;
         let sound = if item == "minecraft:saddle" && tamed && !m.extra.saddled() {
+            // Equippable.equipOnTarget: setItemSlot, then setGuaranteedDrop.
             m.set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
+            m.set_guaranteed_drop(sunrise_items::equipment::SADDLE);
             // Camel.getSaddleSound (the equip sound of a camel's saddle).
             Some(match species {
                 Species::Camel => "minecraft:entity.camel.saddle",
@@ -526,6 +528,8 @@ impl ServerGame<'_> {
         } else if wears_body && tamed && m.extra.body_id().is_none() {
             m.extra
                 .set_body_stack(held.map(|s| ItemStack { count: 1, ..s }));
+            // AbstractHorse.equipBodyArmor: setItemSlotAndDropWhenKilled.
+            m.set_guaranteed_drop(sunrise_items::equipment::BODY);
             Some("minecraft:entity.horse.armor")
         } else if item == "minecraft:chest"
             && matches!(species, Species::Donkey | Species::Mule)
@@ -625,6 +629,7 @@ impl ServerGame<'_> {
             let pos = base.position().components();
             if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
                 m.set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
+                m.set_guaranteed_drop(sunrise_items::equipment::SADDLE);
             }
             self.server_play_sound(sound, at, 1.0, 1.0);
             self.consume_held(lp);

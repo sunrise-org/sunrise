@@ -4438,7 +4438,9 @@ pub fn apply_item_components(
     if m.species() == crate::mobs::Species::SulfurCube
         && let Some(body) = components.template_stack("minecraft:sulfur_cube_content")
     {
+        // SulfurCube.setSulfurCubeContent: setItemSlotAndDropWhenKilled.
         m.extra.set_body_stack(Some(body));
+        m.set_guaranteed_drop(sunrise_items::equipment::BODY);
     }
     if let Some(data) = components.other("minecraft:bucket_entity_data") {
         if let Some(v) = number(data.get("Age")) {

@@ -4516,6 +4516,7 @@ impl crate::game::ServerGame<'_> {
                 body.damage = held_damage.max(0) as u32;
                 body.extra = held_extra;
                 m.extra.set_body_stack(Some(body));
+                m.set_guaranteed_drop(sunrise_items::equipment::BODY);
                 consume = true;
                 eat = Some((Cow::Borrowed("item.armor.equip_wolf"), 1.0, 1.0));
                 equip_event = Some(true);

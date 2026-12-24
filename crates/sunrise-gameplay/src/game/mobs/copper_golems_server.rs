@@ -209,7 +209,7 @@ impl ServerGame<'_> {
         {
             m.set_saddle(Some(ItemStack::new(item, 1)));
             // OfferFlowerGoal.stop: Mob.setGuaranteedDrop(antenna).
-            sunrise_sim::mobs::finalize::set_drop_chance(m, sunrise_items::equipment::SADDLE, 2.0);
+            m.set_guaranteed_drop(sunrise_items::equipment::SADDLE);
         }
     }
     /// `ContainerOpenersCounter.recheckOpeners` every five ticks.

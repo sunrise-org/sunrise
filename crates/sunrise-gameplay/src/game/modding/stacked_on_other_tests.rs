@@ -1378,6 +1378,19 @@ pub(in crate::game) mod families {
                     assert_snapshot(window, &[], None);
                 }
 
+                // What a rolled-back click puts in a slot takes its guaranteed drop back too.
+                let new_saddle = ItemStack::new("minecraft:saddle", 1);
+                game.storage_scope(lp, |game, lp, _| {
+                    let body = Some(Some(armor.clone()));
+                    game.mount_store(lp, 61, Some(new_saddle.clone()), body, Vec::new());
+                    let horse = lp.common.lv.bodies.mobs.get(horse).unwrap();
+                    assert!(sunrise_sim::mobs::drops::is_preserved(horse, "saddle"));
+                    ((), false)
+                });
+                assert_eq!(equipment(lp), (Some(saddle.clone()), Some(armor.clone())));
+                let kept = &lp.common.lv.bodies.mobs.get(horse).unwrap().extra;
+                assert!(kept.drop_chances.is_none());
+
                 // An answer that passes hook validation can still be refused by the slot.
                 // Reopen the same mount with the same wire ID before settling the refusal:
                 // the replacement generation must not receive a second window's reply.

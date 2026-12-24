@@ -30,15 +30,18 @@ impl crate::game::CommonGame<'_> {
 }
 
 /// `Mob.dropPreservedEquipment`: the guaranteed drops in `EquipmentSlot`
-/// order, the carried stack (main hand) then the antenna flower (saddle),
-/// taken off the golem.
+/// order, the carried stack (main hand) then the antenna flower (saddle) a
+/// golem was given, taken off the golem. An antenna item without a guaranteed
+/// chance (a `/summon`'s) stays.
 pub fn golem_preserved_equipment(m: &mut Mob) -> Vec<ItemStack> {
     let mut stacks = Vec::new();
     if let Some(stack) = held(m).cloned() {
         set_held(m, None);
         stacks.push(stack);
     }
-    if let Some(antenna) = m.saddle_item() {
+    if sunrise_sim::mobs::drops::is_preserved(m, "saddle")
+        && let Some(antenna) = m.saddle_item()
+    {
         m.set_saddle(None);
         stacks.push(antenna);
     }

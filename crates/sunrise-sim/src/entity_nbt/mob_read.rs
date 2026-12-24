@@ -387,7 +387,9 @@ fn mob_from_nbt_at(
     ) {
         // The old `Saddle` flag, when `equipment` held none.
         if flag(tag, "Saddle") && m.saddle_item().is_none() {
+            // SaddleEquipmentSlotFix gives that saddle the guaranteed chance.
             m.set_saddle(Some(crate::items::ItemStack::new("minecraft:saddle", 1)));
+            m.set_guaranteed_drop(sunrise_items::equipment::SADDLE);
         }
     }
     if crate::mobs::equine::is_equine(m.species()) {
