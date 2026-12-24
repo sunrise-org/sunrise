@@ -1371,6 +1371,21 @@ impl crate::game::ServerGame<'_> {
         if previous == state {
             return Ok(false);
         }
+        // `LevelChunk.setBlockState`: writing any air state into a section that
+        // already holds only air is a no-op (`return null` -> `setBlock` false).
+        // Checking `is_air(previous)` first avoids scanning the section on
+        // non-air-to-air clears such as `/fill ... air` over solid blocks.
+        let facts = self.common.res.facts();
+        if facts.is_air(previous)
+            && facts.is_air(state)
+            && lp
+                .common
+                .lv
+                .world
+                .section_has_only_air(pos[0], pos[1], pos[2], |s| facts.is_air(s))
+        {
+            return Ok(false);
+        }
         self.ensure_stateful_entity_table(lp);
         self.sculk_prepare(lp);
         // A different block replaces the block entity (Level.setBlock).

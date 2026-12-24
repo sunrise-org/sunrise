@@ -136,4 +136,75 @@ fn cave_air_and_void_air_are_air_to_the_command_filters() {
     });
 }
 
+#[test]
+#[ignore = "daily"]
+fn setblock_and_fill_air_variants_fail_in_all_air_section() {
+    let mut resources = None;
+    let mut fixture = server_game(&mut resources);
+    let game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        assert!(game.run_command(lp, "forceload add 0 0"));
+        assert!(game.run_command(lp, "tick freeze"));
+
+        let (air, cave_air, void_air) = {
+            let registry = &game.pack.assets.registry;
+            let id = |name: &str| registry.default_state(name).unwrap();
+            (
+                id("minecraft:air"),
+                id("minecraft:cave_air"),
+                id("minecraft:void_air"),
+            )
+        };
+
+        // Section y=208..=223 starts all air: writing cave_air or void_air is a no-op
+        // (`LevelChunk.setBlockState` returns null when `section.hasOnlyAir() && state.isAir()`).
+        assert!(
+            !game.run_command(lp, "setblock 4 210 4 minecraft:cave_air"),
+            "setblock cave_air in all-air section should fail"
+        );
+        assert_eq!(lp.common.lv.world.block(4, 210, 4), air);
+
+        assert!(
+            !game.run_command(lp, "setblock 4 210 4 minecraft:void_air"),
+            "setblock void_air in all-air section should fail"
+        );
+        assert_eq!(lp.common.lv.world.block(4, 210, 4), air);
+
+        assert!(
+            !game.run_command(lp, "fill 4 210 4 5 210 5 minecraft:cave_air"),
+            "fill cave_air in all-air section should fail"
+        );
+        assert_eq!(lp.common.lv.world.block(4, 210, 4), air);
+
+        // Once any non-air block exists in that section, cave_air and void_air can be placed.
+        assert!(game.run_command(lp, "setblock 0 208 0 minecraft:stone"));
+        assert!(
+            game.run_command(lp, "setblock 4 210 4 minecraft:cave_air"),
+            "setblock cave_air in non-empty section should succeed"
+        );
+        assert_eq!(lp.common.lv.world.block(4, 210, 4), cave_air);
+        assert!(
+            game.run_command(lp, "setblock 4 210 5 minecraft:void_air"),
+            "setblock void_air in non-empty section should succeed"
+        );
+        assert_eq!(lp.common.lv.world.block(4, 210, 5), void_air);
+
+        // Removing the sole non-air block makes the section all-air again (even before
+        // palette compaction), so writing air variants fails again.
+        assert!(game.run_command(lp, "setblock 0 208 0 minecraft:air"));
+        assert!(
+            !game.run_command(lp, "setblock 5 210 5 minecraft:cave_air"),
+            "setblock cave_air after clearing last solid block should fail"
+        );
+        assert_eq!(lp.common.lv.world.block(5, 210, 5), air);
+    });
+}
+
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

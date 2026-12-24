@@ -1263,6 +1263,33 @@ impl World {
     pub fn block_with_chunk(&self, x: i32, y: i32, z: i32, chunk: Option<&Chunk>) -> BlockStateId {
         chunk.map_or(self.air, |chunk| chunk.block(x & 15, y, z & 15))
     }
+
+    /// `LevelChunkSection.hasOnlyAir`: whether every cell in the 16x16x16 section
+    /// containing `(x, y, z)` satisfies `is_air`. Returns `false` if the column or
+    /// section is absent.
+    pub fn section_has_only_air(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+        is_air: impl Fn(BlockStateId) -> bool,
+    ) -> bool {
+        let Some(chunk) = self.chunk_at(x >> 4, z >> 4) else {
+            return false;
+        };
+        let Ok(index) = usize::try_from((y - chunk.min_y()) >> 4) else {
+            return false;
+        };
+        let Some(section) = chunk.sections.get(index) else {
+            return false;
+        };
+        if !section.blocks.is_global() && !section.blocks.maybe_has(|v| !is_air(BlockStateId(v))) {
+            return true;
+        }
+        let mut states = [0u32; 4096];
+        section.unpack(&mut states);
+        states.iter().all(|&v| is_air(BlockStateId(v)))
+    }
     /// Reads all six cardinal neighbours of `(x, y, z)` in `Direction::ALL`
     /// order (`Down`, `Up`, `North`, `South`, `West`, `East`) using a single
     /// chunk and section lookup whenever `(x, y, z)` is interior to its section.
