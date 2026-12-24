@@ -1943,6 +1943,26 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         }
     }
 
+    /// `LevelChunk.removeBlockEntity` of a block entity the write at `pos` kept but its new block is
+    /// not valid for: it goes now, and the commit runs none of its removal side effects.
+    fn journal_discard_block_entity(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        pos: Pos,
+    ) {
+        self.journal_block_entity(lp, pos);
+        let world = &mut lp.common.lv.world;
+        world.block_entities.remove(&pos);
+        world.block_names.remove(&pos);
+        world.forget_block_entity_source_unmodified(pos);
+        self.side_tx_invalidate_placement_hopper(lp, pos);
+        let level = LevelKey::of(&lp.common.lv);
+        if let Some(journal) = self.common_mut().transactions.level_mut(level) {
+            // No row to give back or to drop from; an earlier write's stays the first.
+            journal.removed_block_entities.entry(pos).or_insert(None);
+        }
+    }
+
     /// Stages the block entity of the block just written at `pos`; the write must be the last one queued.
     fn journal_stage_block_entity(
         &mut self,

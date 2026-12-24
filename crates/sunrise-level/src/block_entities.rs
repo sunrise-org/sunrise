@@ -836,6 +836,22 @@ impl BlockEntities {
     pub fn taken_type(&self, pos: &Pos) -> Option<TakenType> {
         self.out.get(pos).map(|taken| taken.kind)
     }
+    /// `BlockEntity.isValidBlockState` of the block entity at `pos` for block `name`
+    /// ([`BlockEntity::fits`]), one taken out for its own tick included; false when there is
+    /// none.
+    pub fn fits_at(&self, pos: &Pos, name: &str) -> bool {
+        match (self.map.get(pos), self.taken_type(pos)) {
+            (Some(entity), _) => entity.fits(name),
+            (None, Some(TakenType::Container(id) | TakenType::Vanilla(id))) => {
+                BlockEntity::type_fits(id, name)
+            }
+            // An unregistered type has no blocks to check it against.
+            (None, Some(TakenType::Mod(kind))) => kind
+                .and_then(mod_api::__private::block_entity_type_name)
+                .is_none_or(|id| BlockEntity::type_fits(id, name)),
+            (None, None) => false,
+        }
+    }
     /// Every block entity of chunk `chunk`, in no order; one taken out is listed too.
     pub fn in_chunk(&self, chunk: (i32, i32)) -> impl Iterator<Item = &Pos> {
         self.columns.get(&chunk).into_iter().flatten()

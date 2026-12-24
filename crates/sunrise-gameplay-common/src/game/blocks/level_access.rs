@@ -105,9 +105,15 @@ impl LevelAccess for GameLevel<'_> {
         self.world.block_entities.stateful_entity(state.0)
     }
     #[inline]
-    fn ensure_block_entity(&mut self, pos: BlockPos, state: BlockStateId) {
+    fn ensure_block_entity(&mut self, pos: BlockPos, old: BlockStateId, state: BlockStateId) {
         let key = (pos.x, pos.y, pos.z);
-        if !self.world.block_entities.stateful_entity(state.0)
+        let b = self.behaviours;
+        if b.block(old) != b.block(state) && b.keeps_block_entity(old, state) {
+            if self.world.keeps_block_entity_at(b, key, old, state) {
+                return;
+            }
+            self.discard_entity(pos, old);
+        } else if !self.world.block_entities.stateful_entity(state.0)
             || self.world.block_entities.get(&key).is_some()
         {
             return;

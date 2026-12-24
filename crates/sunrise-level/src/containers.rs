@@ -744,6 +744,20 @@ impl BlockEntity {
             _ => {}
         }
     }
+    /// [`Self::fits`] by type ID alone, for an entity that is not at hand: whether a block entity
+    /// whose [`Self::id`] is `id` belongs under `name`'s block.
+    pub fn type_fits(id: &str, name: &str) -> bool {
+        if crate::block_entity_types::additional_valid(name, id)
+            || (!name.starts_with("minecraft:")
+                && crate::block_entity_types::valid(name, id) == Some(true))
+        {
+            return true;
+        }
+        match crate::block_entity_types::type_for(name) {
+            Some(kind) => kind == id,
+            None => Self::for_block(name).is_some_and(|entity| entity.id() == id),
+        }
+    }
     /// `BlockEntity.isValidBlockState`: whether this kind of entity belongs
     /// under `name`'s block — vanilla keeps a set block's existing entity
     /// only when its type is in the block's set, and drops it for the
@@ -1587,6 +1601,43 @@ mod template_scope_tests {
             Some("minecraft:shulker_box")
         );
         assert!(!is_chest_block("mymod:shell"));
+    }
+
+    /// A block entity taken out for its own tick answers `isValidBlockState` by its type as it
+    /// does at hand.
+    #[test]
+    fn a_taken_block_entity_fits_the_blocks_it_fits_at_hand() {
+        use crate::block_entities::BlockEntities;
+        let _scoped = scope(declared_templates());
+        let pos = (1, 64, 1);
+        for (own, name, fits) in [
+            ("minecraft:chest", "minecraft:chest", true),
+            ("minecraft:chest", "mymod:crate", true),
+            ("mymod:crate", "minecraft:chest", true),
+            (
+                "minecraft:copper_chest",
+                "minecraft:exposed_copper_chest",
+                true,
+            ),
+            ("minecraft:chest", "minecraft:hopper", false),
+            ("minecraft:chest", "minecraft:furnace", false),
+            ("minecraft:chest", "minecraft:stone", false),
+            // The mod never accepted the barrel's block entity type for it.
+            ("minecraft:barrel", "mymod:refused", false),
+            ("minecraft:oak_sign", "minecraft:birch_sign", true),
+            ("minecraft:oak_sign", "minecraft:oak_hanging_sign", false),
+        ] {
+            let mut entities = BlockEntities::default();
+            assert!(!entities.fits_at(&pos, name), "none there");
+            entities.insert(pos, BlockEntity::for_block(own).unwrap());
+            assert_eq!(entities.fits_at(&pos, name), fits, "{own} under {name}");
+            let _taken = entities.take(&pos).unwrap();
+            assert_eq!(
+                entities.fits_at(&pos, name),
+                fits,
+                "{own} taken from {name}"
+            );
+        }
     }
 
     #[test]

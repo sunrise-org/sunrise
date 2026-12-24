@@ -1017,6 +1017,24 @@ impl World {
             .is_some_and(|b| !b.keeps_block_entity(old, new))
     }
 
+    /// Whether the block entity at `pos` stays when its block goes from `old` to `new`
+    /// (`LevelChunk.setBlockState`): the new block keeps the old one's
+    /// (`shouldChangedStateKeepBlockEntity`), and the one there is valid for it
+    /// (`BlockEntity.isValidBlockState`). When only the first holds, the one there, if any, goes
+    /// without its removal side effects and the new block gets its own.
+    pub fn keeps_block_entity_at(
+        &self,
+        behaviours: &sunrise_world::level::Behaviours,
+        pos: (i32, i32, i32),
+        old: BlockStateId,
+        new: BlockStateId,
+    ) -> bool {
+        behaviours.keeps_block_entity(old, new)
+            && self
+                .block_entities
+                .fits_at(&pos, behaviours.table.name(new))
+    }
+
     /// A committed replacement (including a fresh block entity of the same state)
     /// clears this cell, group and appearance, and publishes the clear with the current
     /// block state.

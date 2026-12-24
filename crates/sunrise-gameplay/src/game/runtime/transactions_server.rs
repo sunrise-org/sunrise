@@ -2110,10 +2110,13 @@ impl crate::game::ServerGame<'_> {
                 run.absent.insert(pos);
             }
             let same = b.block(now) == b.block(was);
-            let keeps = b.keeps_block_entity(was, now);
+            let restores = (same || (replay.replay_removal && b.keeps_block_entity(was, now)))
+                && removed
+                    .as_ref()
+                    .is_none_or(|removed| removed.row.fits(&facts.get(now).name));
             let mut retired_watch: Option<WatchedWrite> = None;
             let watches = |id: u32| watched.get(id as usize).copied().unwrap_or(false);
-            if same || (replay.replay_removal && keeps) {
+            if restores {
                 if let Some(RemovedRow {
                     row, generation, ..
                 }) = removed
@@ -2370,9 +2373,9 @@ impl crate::game::ServerGame<'_> {
                 now,
                 flags,
                 removal_updates.unwrap_or(0),
-                |level, at, state| {
+                |level, at, old, state| {
                     if !absent {
-                        level.ensure_block_entity(at, state);
+                        level.ensure_block_entity(at, old, state);
                     }
                 },
             );

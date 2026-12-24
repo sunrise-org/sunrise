@@ -40,15 +40,19 @@ impl crate::game::ClientGame<'_> {
         let mut attachments = r.attachments.remove(&Holder::BlockEntity(pos));
         if let (Some(p), Some(entity)) = (r.predictions.get_mut(&pos), removed)
             && p.removed_entity.is_none()
-            && self.common.res.facts().get(p.state).name
-                == self.common.res.facts().get(previous).name
+            && self
+                .common
+                .res
+                .behaviours()
+                .keeps_block_entity(previous, p.state)
+            && entity.fits(&self.common.res.facts().get(p.state).name)
         {
             if let Some(attachments) = &mut attachments {
                 attachments.take_index_binding();
                 attachments.retire();
             }
             p.removed_entity = Some(Box::new(RemovedEntity {
-                state: previous,
+                state: p.state,
                 entity,
                 attachments,
             }));
@@ -249,19 +253,24 @@ impl crate::game::ClientGame<'_> {
             .as_mut()
             .and_then(|r| r.predictions.get_mut(&pos))
         {
-            if self.common.res.facts().get(p.state).name != self.common.res.facts().get(state).name
-            {
+            let behaviours = self.common.res.behaviours();
+            if !behaviours.keeps_block_entity(p.state, state) {
                 p.entity_data.clear();
             }
             p.state = state;
             if group.is_some() {
                 p.group = group;
             }
-            if let Some(removed) = &p.removed_entity
-                && self.common.res.facts().get(removed.state).name
-                    != self.common.res.facts().get(state).name
-            {
-                p.removed_entity = None;
+            // The entity the server's block still has follows it; one it lost, or one not valid
+            // for a block that keeps it, does not come back.
+            p.removed_entity = p.removed_entity.take().filter(|removed| {
+                behaviours.keeps_block_entity(removed.state, state)
+                    && removed
+                        .entity
+                        .fits(&self.common.res.facts().get(state).name)
+            });
+            if let Some(removed) = &mut p.removed_entity {
+                removed.state = state;
             }
             return;
         }
@@ -359,8 +368,13 @@ impl crate::game::ClientGame<'_> {
             let state = prediction.state;
             let changed = lp.common.lv.world.block(x, y, z) != state;
             // A cell that went to another block and back holds a new entity; the saved one returns.
-            let previous = (changed || prediction.removed_entity.is_some())
-                .then(|| self.write_client_block(lp, pos, state, prediction.removed_entity))
+            let removed = prediction.removed_entity.filter(|removed| {
+                removed
+                    .entity
+                    .fits(&self.common.res.facts().get(state).name)
+            });
+            let previous = (changed || removed.is_some())
+                .then(|| self.write_client_block(lp, pos, state, removed))
                 .flatten();
             if let Some(group) = prediction.group {
                 group.apply(&mut lp.common.lv.world, pos);

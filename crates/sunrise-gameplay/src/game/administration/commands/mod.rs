@@ -1379,11 +1379,21 @@ impl crate::game::ServerGame<'_> {
             self.common.res.facts().get(state).name.clone(),
         );
         // The command clears the old block entity without its side effects
-        // (UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS); the new block gets a fresh one.
+        // (UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS); the new block gets a fresh one,
+        // unless `shouldChangedStateKeepBlockEntity` keeps a valid existing entity.
         let key = (pos[0], pos[1], pos[2]);
-        if old != new {
+        let behaviours = self.common.res.behaviours();
+        let kept_entity = lp
+            .common
+            .lv
+            .world
+            .keeps_block_entity_at(behaviours, key, previous, state);
+        if old != new && !kept_entity {
             self.jukebox_removed(lp, pos);
             lp.common.lv.world.block_entities.remove(&key);
+            lp.common.lv.world.block_names.remove(&key);
+            lp.common.lv.world.forget_block_entity_source(key);
+            lp.lv.hoppers.remove(&key);
         }
         if strict {
             self.with_level(lp, |b, level, ticks| {
@@ -1414,8 +1424,15 @@ impl crate::game::ServerGame<'_> {
         // LevelChunk.setBlockState creates it when the block, not the state, is still
         // there after onPlace: a powered hopper turns itself `enabled=false`.
         let landed = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        let needs_entity =
-            !lp.common.lv.world.block_entities.stateful_entity(landed.0) && old != new;
+        let needs_entity = !lp.common.lv.world.block_entities.stateful_entity(landed.0)
+            && old != new
+            // The write itself gave a block that keeps the old one's block entity its own.
+            && !lp.common.lv.world.keeps_block_entity_at(
+                self.common.res.behaviours(),
+                key,
+                previous,
+                landed,
+            );
         if needs_entity
             && self.common.res.facts().get(landed).name == new
             && !self.sculk_place_entity(lp, landed)

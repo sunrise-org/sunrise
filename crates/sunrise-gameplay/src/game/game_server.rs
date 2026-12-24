@@ -2779,10 +2779,13 @@ impl crate::game::ServerGame<'_> {
         self.with_level(lp, |b, level, ticks| {
             let removal_updates =
                 removal.map(|removal| level.finish_remove_entity(at, previous, removal));
-            let changed =
-                b.finish_block_write(level, ticks, write, removal_updates, |level, at, state| {
-                    level.ensure_block_entity(at, state)
-                });
+            let changed = b.finish_block_write(
+                level,
+                ticks,
+                write,
+                removal_updates,
+                |level, at, old, state| level.ensure_block_entity(at, old, state),
+            );
             if create_entity {
                 level.finish_native_block(pos, previous, state, changed);
             }

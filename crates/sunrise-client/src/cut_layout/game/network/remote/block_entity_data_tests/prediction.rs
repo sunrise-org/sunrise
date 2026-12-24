@@ -35,7 +35,14 @@ macro_rules! with_predicted_counter {
             sunrise_gameplay_common::game::api_values::install_parts(&mods).unwrap();
             sunrise_game_data::block_entity_types::install(
                 sunrise_game_data::block_entity_types::BlockEntityTypes::new(
-                    [("minecraft:stone".into(), "notice:counter".into())].into(),
+                    [
+                        ("minecraft:stone", "notice:counter"),
+                        ("minecraft:copper_chest", "notice:counter"),
+                        ("minecraft:exposed_copper_chest", "notice:counter"),
+                        ("minecraft:weathered_copper_chest", "notice:silent"),
+                    ]
+                    .map(|(block, kind)| (block.into(), kind.into()))
+                    .into(),
                     vec!["notice:counter".into(), "notice:silent".into()],
                     ["notice:counter".into(), "notice:silent".into()],
                 ),
@@ -492,5 +499,83 @@ fn displacing_and_restoring_a_block_restores_the_retained_entity_at_ack() {
         assert_eq!(nbt.get_str("count"), Some(&Tag::Int(3)));
         assert_eq!(nbt.get_str("name"), Some(&Tag::String("a".into())));
         assert!(seen.lock().unwrap().is_empty());
+    });
+}
+
+/// The server's block changes to one that keeps the block entity while a prediction hides it: the
+/// hidden one returns at the ack if it is valid for that block, and the block gets its own if not.
+#[test]
+#[ignore = "daily"]
+fn a_kept_server_change_under_a_prediction_restores_only_a_valid_entity() {
+    if run_fresh_cases(
+        "cut_layout::game::remote::block_entity_data_tests::prediction::a_kept_server_change_under_a_prediction_restores_only_a_valid_entity",
+        "SUNRISE_BE_DATA_KEPT_CHANGE_CHILD",
+        &["kept_change"],
+    ) {
+        return;
+    }
+    with_predicted_counter!(seen, |game, lp| {
+        use sunrise_protocol::packets::play::{BlockChangedAck, BlockUpdate, Clientbound};
+
+        let state = |game: &sunrise_client_gameplay::game::ClientGame<'_>, name: &str| {
+            game.pack.assets.registry.default_state(name).unwrap()
+        };
+        let update = |state: sunrise_world::registry::BlockStateId| {
+            Clientbound::BlockUpdate(BlockUpdate {
+                pos: [1, 64, 1],
+                state: state.0 as i32,
+            })
+        };
+        let copper = state(game, "minecraft:copper_chest");
+        let exposed = state(game, "minecraft:exposed_copper_chest");
+        let weathered = state(game, "minecraft:weathered_copper_chest");
+        let dirt = state(game, "minecraft:dirt");
+        for (sequence, changes, kind, count) in [
+            (
+                1,
+                &[exposed, copper, exposed][..],
+                "notice:counter",
+                Some(Tag::Int(3)),
+            ),
+            (2, &[weathered][..], "notice:silent", None),
+            // Not valid for the second block, it does not come back for the third.
+            (3, &[weathered, exposed][..], "notice:counter", None),
+        ] {
+            game.handle_packet(lp, update(copper)).unwrap();
+            game.remote_block_entity_data(
+                lp,
+                [1, 64, 1],
+                0,
+                mod_api::BlockEntityDataSource::UpdatePacket,
+                &Tag::Compound(count_data(3)),
+            );
+            game.with_use_prediction(lp, sequence, [0, 64, 0], |game, lp| {
+                let flags = mod_api::BlockUpdateFlags::NEIGHBORS;
+                assert!(game.predict_set_block(lp, [1, 64, 1], dirt, flags));
+            });
+            assert!(!lp.common.lv.world.block_entities.contains_key(&(1, 64, 1)));
+            for &change in changes {
+                game.handle_packet(lp, update(change)).unwrap();
+            }
+            game.handle_packet(
+                lp,
+                Clientbound::BlockChangedAck(BlockChangedAck { sequence }),
+            )
+            .unwrap();
+            assert_eq!(
+                lp.common.lv.world.block(1, 64, 1),
+                changes[changes.len() - 1]
+            );
+            let entity = lp.common.lv.world.block_entities.get(&(1, 64, 1));
+            assert_eq!(entity.unwrap().id(), kind, "case {sequence}");
+            assert_eq!(
+                mod_nbt!(lp).get_str("count"),
+                count.as_ref(),
+                "case {sequence}"
+            );
+            // Another block, so the next case starts with a new block entity.
+            game.handle_packet(lp, update(dirt)).unwrap();
+        }
+        seen.lock().unwrap().clear();
     });
 }

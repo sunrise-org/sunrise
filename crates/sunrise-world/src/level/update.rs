@@ -13,15 +13,23 @@ use sunrise_core::{
 };
 
 impl Behaviours {
-    /// Whether an existing block entity survives this state change. Vanilla's
-    /// `shouldChangedStateKeepBlockEntity` also keeps copper chests and copper
-    /// golem statues across their weathering states.
+    /// Whether this state change skips the old block entity's removal. Vanilla's
+    /// `shouldChangedStateKeepBlockEntity` keeps copper chests and copper
+    /// golem statues across their weathering states, and content blocks may
+    /// declare a `keep_block_entity_from` tag of prior blocks to keep from.
+    /// The entity must also be valid for the new block to stay
+    /// (`LevelAccess::ensure_block_entity`).
     pub fn keeps_block_entity(&self, old: BlockStateId, new: BlockStateId) -> bool {
         let (old, new) = (self.block(old), self.block(new));
         let tags = &self.tags;
         old == new
             || (tags.copper_chests.contains(old) && tags.copper_chests.contains(new))
             || (tags.copper_golem_statues.contains(old) && tags.copper_golem_statues.contains(new))
+            || self
+                .block_data(new)
+                .keep_block_entity_from
+                .as_ref()
+                .is_some_and(|set| set.contains(old))
     }
 
     /// The post-state half of `Level.setBlock` for a cell already stored as `now`; false when it no longer reads `now`.
@@ -34,7 +42,7 @@ impl Behaviours {
         now: BlockStateId,
         update_flags: i32,
         removal_updates: u8,
-        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId),
+        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId, BlockStateId),
     ) -> bool {
         self.sim(level, ticks).publish_committed_block(
             pos,
@@ -418,7 +426,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         write: BlockWrite,
         removal_updates: Option<u8>,
         limit: i32,
-        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId),
+        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId, BlockStateId),
     ) -> bool {
         let (pos, state, old, update_flags) = (write.pos, write.state, write.old, write.flags);
         if !self.finish_chunk_write(write, removal_updates, ensure_entity) {
@@ -492,7 +500,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         update_flags: i32,
         removal_updates: u8,
         limit: i32,
-        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId),
+        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId, BlockStateId),
     ) -> bool {
         if was == state
             || !self.is_in_valid_bounds(pos)
@@ -527,8 +535,13 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         self.level
             .observe_block_changed(pos, old, state, update_flags);
         let block_changed = self.block_of(old) != self.block_of(state);
-        if block_changed && self.b.instance_of(old, super::classes::Class::Comparator) {
-            // LevelChunk removes the old ComparatorBlockEntity with its output.
+        if block_changed
+            && self.b.instance_of(old, super::classes::Class::Comparator)
+            && !(self.b.keeps_block_entity(old, state)
+                && self.b.instance_of(state, super::classes::Class::Comparator))
+        {
+            // LevelChunk removes the old ComparatorBlockEntity with its output; one kept for
+            // another comparator keeps it.
             self.ticks.comparator_outputs.remove(&pos);
         }
         let remove_entity = block_changed
@@ -550,7 +563,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         &mut self,
         write: BlockWrite,
         removal_updates: Option<u8>,
-        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId),
+        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId, BlockStateId),
     ) -> bool {
         let BlockWrite {
             pos,
@@ -604,7 +617,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         }
         let landed = self.state(pos);
         if self.block_of(landed) == new_block {
-            ensure_entity(self.level, pos, landed);
+            ensure_entity(self.level, pos, old, landed);
         }
         true
     }

@@ -329,6 +329,23 @@ that place these blocks: first the items generated for blocks, then the items de
 interleaves the two is not kept. In each of those two groups, declaration files come first, in sorted path order, then
 native declarations in the order the mod submits them.
 
+`keep_block_entity_from` takes a block tag, `"#<namespace>:<path>"`, and keeps the block entity, with everything in
+it, when this block replaces a block in the tag: vanilla's `BlockBehaviour.shouldChangedStateKeepBlockEntity`, which
+lets a copper chest weather, be waxed or be scraped without losing its items. It holds for every write that changes one
+block into the other, `/setblock` and a mod's own `set_block` included, and in one direction: put each stage's block in
+the tag and the key on each stage's block for changes both ways.
+
+```json
+{ "template": "minecraft:iron_block", "keep_block_entity_from": "#mymod:crate_stages" }
+```
+
+The block entity must also be valid for the new block (`BlockEntityType.isValid`), so put every stage in one type's
+blocks: list them all where a code mod declares the type, or add them to a vanilla one with
+[`block_entity_type_add_blocks`](world/block-entities.md#extending-block-entity-validity). A block entity the new block
+is not valid for is removed without its removal side effects (**nothing in it drops**), and the new block gets a fresh
+one, as it does when the replaced block had none. Without the key, another block's block entity never stays, even one of
+the same type. In code, `Block::keep_block_entity_from` takes the tag without the `#`.
+
 `push_reaction` sets vanilla's `BlockBehaviour.Properties.pushReaction` to `"PUSH_PULL"`, `"PUSH"`, `"POPPED"`, `"IMMOVEABLE"`, or `"IGNORE_ENTITY"`.
 
 `random_ticks` makes a block tick randomly whatever its template does, as vanilla's

@@ -1507,9 +1507,11 @@ pub trait LevelAccess: BlockEntityNeighbors {
         0
     }
     /// Ensure a new block's optional entity after its onPlace completed, as
-    /// LevelChunk.setBlockState does. The actual state is supplied; an existing
-    /// valid same-block instance must survive. Defaults to no additional factory.
-    fn ensure_block_entity(&mut self, _pos: BlockPos, _state: BlockStateId) {}
+    /// LevelChunk.setBlockState does. The replaced and the actual state are supplied; an
+    /// existing valid instance of the same block, or of an `old` block whose entity `_state`
+    /// keeps, must survive. One kept from another block but not valid for this one is removed
+    /// without side effects, and the block gets its own. Defaults to no additional factory.
+    fn ensure_block_entity(&mut self, _pos: BlockPos, _old: BlockStateId, _state: BlockStateId) {}
     /// EntityBlock class identity, independent of whether this particular
     /// state's factory creates an instance (e.g. an empty machine cage).
     fn has_native_block_entity(&self, _state: BlockStateId) -> bool {
@@ -1835,7 +1837,7 @@ impl Behaviours {
         ticks: &mut Ticks,
         write: BlockWrite,
         removal_updates: Option<u8>,
-        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId),
+        ensure_entity: impl FnOnce(&mut L, BlockPos, BlockStateId, BlockStateId),
     ) -> bool {
         self.sim(level, ticks).finish_block_write(
             write,

@@ -236,6 +236,7 @@ impl TryIntoEngine<()> for mod_api::Block {
                     .collect()
             }),
             connects_to: self.connects_to.clone(),
+            keep_block_entity_from: self.keep_block_entity_from.clone(),
             thickness: self.thickness,
             wood_type: self.wood_type.clone(),
             wall_block: self.wall_block.clone(),

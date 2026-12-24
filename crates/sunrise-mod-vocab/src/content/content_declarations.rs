@@ -531,6 +531,9 @@ pub struct Block {
     /// without the chorus plant's rules): the block tag, without `#`, whose
     /// blocks it joins besides itself (a cable's machines).
     pub connects_to: Option<String>,
+    /// The block tag, without `#`, of prior blocks whose block entity survives when
+    /// replaced by this block (`BlockBehaviour.shouldChangedStateKeepBlockEntity`).
+    pub keep_block_entity_from: Option<String>,
     /// A connecting block's width in pixels (2 to 14): its shapes, the
     /// chorus plant's (10) when unset.
     pub thickness: Option<f32>,
@@ -621,6 +624,7 @@ impl Default for Block {
             components: Vec::new(),
             suspicious_stew_effects: None,
             connects_to: None,
+            keep_block_entity_from: None,
             thickness: None,
             wood_type: None,
             wall_block: None,

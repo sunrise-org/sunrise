@@ -113,6 +113,7 @@ Content {
             components: {},
             suspicious_stew_effects: None,
             connects_to: None,
+            keep_block_entity_from: None,
             thickness: None,
             wood_type: None,
             wall_block: None,

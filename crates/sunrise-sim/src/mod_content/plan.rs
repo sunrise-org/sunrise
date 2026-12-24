@@ -1393,6 +1393,14 @@ impl<'a> Plan<'a> {
                             fields.set("connectsTo", J::Str(tag.clone()));
                             v.set("fields", fields);
                         }
+                        if let Some(tag) = &b.decl.keep_block_entity_from {
+                            let mut fields = v
+                                .get("fields")
+                                .cloned()
+                                .unwrap_or(J::Obj(Default::default()));
+                            fields.set("keepBlockEntityFrom", J::Str(tag.clone()));
+                            v.set("fields", fields);
+                        }
                         if b.decl.properties.vegetation {
                             v.set("declared_vegetation", J::Bool(true));
                         }

@@ -1,0 +1,4 @@
+# Daily-lane tests (PACKAGE TEST TARGET daily REASON; exact sorted libtest identities, checked in CI).
+sunrise-gameplay game::server_side::keep_block_entity_tests::a_kept_entity_not_valid_for_the_new_block_goes_without_drops_and_a_missing_one_is_made lib daily resources
+sunrise-gameplay game::server_side::keep_block_entity_tests::a_transactional_write_keeps_replaces_or_makes_the_block_entity_at_once lib daily resources
+sunrise-gameplay game::server_side::keep_block_entity_tests::content_keep_block_entity_from_preserves_items_across_transitions_and_preserves_vanilla_rules lib daily resources

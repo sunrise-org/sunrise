@@ -92,21 +92,18 @@ impl ServerGame<'_> {
         // included), in the order `replace_block_entities` takes them: the positions needing a fresh entity.
         let resources = Arc::clone(&self.common.res);
         let facts = resources.facts();
+        let behaviours = resources.behaviours();
         let name = |s: u32| facts.get(BlockStateId(s)).name.clone();
+        let keeps = |old: u32, new: u32| {
+            behaviours.keeps_block_entity(BlockStateId(old), BlockStateId(new))
+        };
+        let stays = |world: &World, pos, old, new| {
+            world.keeps_block_entity_at(behaviours, pos, BlockStateId(old), BlockStateId(new))
+        };
         let wanted: Vec<BlockStateId> = out
             .tracked
             .iter()
-            .filter(|&&((x, y, z), old, new)| {
-                name(old) != name(new)
-                    || (!lp.common.lv.world.block_entities.is_taken(&(x, y, z))
-                        && !lp
-                            .common
-                            .lv
-                            .world
-                            .block_entities
-                            .get(&(x, y, z))
-                            .is_some_and(|e| e.fits(&name(new))))
-            })
+            .filter(|&&(pos, old, new)| !stays(&lp.common.lv.world, pos, old, new))
             .map(|&(_, _, new)| BlockStateId(new))
             .collect();
         let mut made =
@@ -116,16 +113,7 @@ impl ServerGame<'_> {
             // Keep the original row, including absence, before the strict writer creates or
             // removes a resident. Keep its drops suppressed just as in an immediate bulk edit.
             for &(pos, old, new) in &out.tracked {
-                if name(old) != name(new)
-                    || (!lp.common.lv.world.block_entities.is_taken(&pos)
-                        && !lp
-                            .common
-                            .lv
-                            .world
-                            .block_entities
-                            .get(&pos)
-                            .is_some_and(|row| row.fits(&name(new))))
-                {
+                if !stays(&lp.common.lv.world, pos, old, new) {
                     self.journal_block_entity(lp, pos);
                 }
             }
@@ -134,7 +122,8 @@ impl ServerGame<'_> {
             &mut lp.common.lv.world,
             &self.common.level_data,
             &out.tracked,
-            |s| facts.get(BlockStateId(s)).name.clone(),
+            name,
+            keeps,
             |_| made.next().flatten(),
             publication.as_ref().map(|_| &mut steps),
         );
@@ -248,8 +237,8 @@ fn resolve_runs(
 /// of `tracked`'s changes: the watched writes recorded, the block entities
 /// told of their new state, and where a different block replaced the block,
 /// its block entity removed (as `place_state` does) and `new_entity(name)`'s,
-/// if any, put in its place. Returns the positions whose block was replaced
-/// (a jukebox there stops).
+/// if any, put in its place. Returns the positions where another block
+/// replaced the block and its block entity (a jukebox there stops).
 /// A block entity for each new block, in order: made for each position, as vanilla calls
 /// `EntityBlock.newBlockEntity` for each (a mod's may number its instances). A block that makes none (stone) is
 /// asked once.
@@ -278,6 +267,7 @@ fn replace_block_entities(
     level_data: &LevelData,
     tracked: &[Tracked],
     name: impl Fn(u32) -> Arc<str>,
+    keeps_block_entity: impl Fn(u32, u32) -> bool,
     mut new_entity: impl FnMut(&str) -> Option<BlockEntity>,
     mut staged: Option<&mut StrictBlockSteps>,
 ) -> (Vec<[i32; 3]>, Vec<WatchedWrite>) {
@@ -298,17 +288,15 @@ fn replace_block_entities(
             world.block_entities.state_changed(pos, old, new);
         }
         let (was, now) = (name(old), name(new));
-        if was != now {
+        let kept = keeps_block_entity(old, new) && world.block_entities.fits_at(&pos, &now);
+        if was != now && !kept {
             replaced.push([x, y, z]);
         }
         // LevelChunk.setBlockState: the entity at the position keeps its
-        // place only while it is valid for the block now there
-        // (`BlockEntity.isValidBlockState`); a mismatched or missing one
-        // makes way for the block's own.
-        if was != now
-            || (!world.block_entities.is_taken(&pos)
-                && !world.block_entities.get(&pos).is_some_and(|e| e.fits(&now)))
-        {
+        // place only when `shouldChangedStateKeepBlockEntity` allows it and it
+        // is valid for the block now there (`BlockEntity.isValidBlockState`);
+        // a mismatched or missing one makes way for the block's own.
+        if !kept {
             let step = staged.as_deref_mut().and_then(|steps| steps.get_mut(&pos));
             world.block_entities.remove(&pos);
             if step.is_some() {
@@ -803,6 +791,7 @@ mod tests {
             &LevelData::default(),
             &out.tracked,
             names,
+            |old, new| names(old) == names(new),
             BlockEntity::for_block,
             None,
         );
@@ -855,6 +844,7 @@ mod tests {
             &LevelData::default(),
             &out.tracked,
             names,
+            |old, new| names(old) == names(new),
             made,
             None,
         );
@@ -890,6 +880,7 @@ mod tests {
             &LevelData::default(),
             &out.tracked,
             names,
+            |old, new| names(old) == names(new),
             made,
             None,
         );
@@ -933,6 +924,7 @@ mod tests {
             &LevelData::default(),
             &out.tracked,
             names,
+            |old, new| names(old) == names(new),
             BlockEntity::for_block,
             None,
         );
@@ -964,6 +956,7 @@ mod tests {
             &LevelData::default(),
             &out.tracked,
             names,
+            |old, new| names(old) == names(new),
             BlockEntity::for_block,
             None,
         );
@@ -971,6 +964,48 @@ mod tests {
             w.block_entities.get(&(2, 5, 1)),
             Some(BlockEntity::Chest(_))
         ));
+
+        // When `keeps_block_entity` allows the cross-block transition and the existing entity fits,
+        // `replace_block_entities` preserves it intact (including its items).
+        let mut kept_slots = vec![None; 27];
+        kept_slots[0] = Some(sunrise_items::items::ItemStack::new("minecraft:diamond", 5));
+        w.set(3, 5, 1, BlockStateId(2)).unwrap();
+        w.block_entities
+            .insert((3, 5, 1), BlockEntity::Chest(kept_slots.clone()));
+        let out = w.edit_runs(
+            &[Run {
+                x: 3,
+                z: 1,
+                y0: 5,
+                y1: 5,
+                state: 4,
+                only: None,
+            }],
+            |_, _| true,
+            |_| true,
+        );
+        let other_names = |s: u32| -> Arc<str> {
+            match s {
+                2 => "minecraft:copper_chest".into(),
+                4 => "minecraft:exposed_copper_chest".into(),
+                _ => names(s),
+            }
+        };
+        let (replaced, _) = replace_block_entities(
+            &mut w,
+            &LevelData::default(),
+            &out.tracked,
+            other_names,
+            |old, new| old == 2 && new == 4,
+            BlockEntity::for_block,
+            None,
+        );
+        assert_eq!(
+            w.block_entities.get(&(3, 5, 1)).unwrap().slots()[0],
+            kept_slots[0],
+            "kept cross-block transition preserves existing block entity inventory"
+        );
+        assert!(replaced.is_empty(), "a kept block entity is not replaced");
     }
 
     #[test]

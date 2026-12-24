@@ -245,16 +245,25 @@ impl crate::game::ClientGame<'_> {
     ) {
         let name = self.common.res.facts().get(state).name.clone();
         // LevelChunk.setBlockState: another block's block entity goes, even
-        // one of the same type (a mod's blocks may share one).
+        // one of the same type (a mod's blocks may share one), unless
+        // `shouldChangedStateKeepBlockEntity` keeps it and it is valid for the new block.
         let other_block = previous.is_some_and(|p| self.common.res.facts().get(p).name != name);
         self.ensure_stateful_entity_table(lp);
+        if other_block
+            && previous.is_some_and(|p| {
+                let behaviours = self.common.res.behaviours();
+                (lp.common.lv.world).keeps_block_entity_at(behaviours, pos, p, state)
+            })
+        {
+            return;
+        }
         // State-aware factories decide creation only. A valid same-block
         // instance survives even when the new state would create none.
         if !other_block
             && lp.common.lv.world.block_entities.stateful_entity(state.0)
             && matches!(
                 lp.common.lv.world.block_entities.get(&pos),
-                Some(BlockEntity::Mod(_))
+                Some(e @ BlockEntity::Mod(_)) if e.fits(&name)
             )
         {
             return;

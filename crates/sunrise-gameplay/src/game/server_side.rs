@@ -224,6 +224,9 @@ pub(in crate::game) mod item_hurt;
 pub mod item_use;
 #[path = "modding/journal_level_write.rs"]
 pub mod journal_level_write;
+#[cfg(test)]
+#[path = "blocks/keep_block_entity_tests.rs"]
+mod keep_block_entity_tests;
 #[path = "network/lan/mod.rs"]
 pub mod lan;
 #[path = "network/lan_attributes.rs"]

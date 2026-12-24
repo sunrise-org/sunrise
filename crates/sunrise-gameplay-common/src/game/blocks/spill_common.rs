@@ -1243,6 +1243,30 @@ impl GameLevel<'_> {
         self.finish_remove_entity(pos, old, removal)
     }
 
+    /// `LevelChunk.removeBlockEntity` alone, for a block entity kept from `old` that the block now
+    /// at `pos` is not valid for (`BlockEntity.isValidBlockState`): no `preRemoveSideEffects`, so
+    /// nothing it holds drops. Nothing happens when none is there.
+    pub fn discard_entity(&mut self, pos: BlockPos, old: BlockStateId) {
+        let key = (pos.x, pos.y, pos.z);
+        let entities = &self.world.block_entities;
+        if entities.get(&key).is_none() && !entities.is_taken(&key) {
+            self.positions.hoppers.remove(&key);
+            self.world.block_names.remove(&key);
+            self.world.forget_block_entity_source(key);
+            return;
+        }
+        log::warn!(
+            "Sunrise: found a mismatched block entity at {key:?}, kept from {}",
+            self.facts.get(old).name
+        );
+        let removal = RemovingBlockEntity::Resident {
+            generation: entities.generation(&key),
+            kind: removal::pre_remove(&self.facts.get(old).name),
+            neighbor_updates: 0,
+        };
+        self.finish_remove_entity(pos, old, removal);
+    }
+
     pub fn pre_remove_entity(
         &mut self,
         pos: BlockPos,
