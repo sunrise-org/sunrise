@@ -412,8 +412,11 @@ impl PreparedWorld {
         drop(streaming_step);
         self.session.hold(save.clone());
         streaming.radius = settings.render_distance;
-        let mut world =
-            sunrise_gameplay_common::game::authoritative_world_for_mods(res, level.seed);
+        // `Level.random` is `RandomSource.create()`; the world seed is the terrain's alone.
+        let mut world = sunrise_gameplay_common::game::authoritative_world_for_mods(
+            res,
+            sunrise_level::random_source::unique_seed(),
+        );
         world.attachments = save.load_attachments();
         world.shape = shape;
         world.generator_type = Some(generator_type);

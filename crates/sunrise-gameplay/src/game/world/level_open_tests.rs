@@ -349,3 +349,35 @@ fn read_raids_for_loads_target_dimension_raids_while_placeholder_is_active() {
         });
     });
 }
+
+#[test]
+#[ignore = "daily"]
+fn openings_of_one_world_seed_share_terrain_but_not_level_randoms() {
+    use sunrise_core::random::RandomSource;
+    use sunrise_level::random_source::{record_seeds, replay_seeds};
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            let open = |game: &mut crate::game::ServerGame<'_>| {
+                let record = game.open_level(lp, Dim::Nether).unwrap();
+                let mut random = record.common.world.random.get().clone();
+                let terrain = record.common.end.locator().expect("a noise level");
+                (
+                    random.next_long(),
+                    record.common.block_ticks.random_tick_value,
+                    terrain.region_random(3, 5).long(),
+                )
+            };
+            let (first, second) = (open(game), open(game));
+            assert_ne!(first.0, second.0, "Level.random");
+            assert_ne!(first.1, second.1, "Level.randValue");
+            assert_eq!(first.2, second.2, "terrain follows the world seed");
+
+            let (recorded, seeds) = record_seeds(|| open(game));
+            assert_eq!(replay_seeds(seeds.clone(), || open(game)), recorded);
+            assert!(seeds.complete());
+
+            game.common.level.seed ^= 1;
+            assert_ne!(open(game).2, first.2);
+        });
+    });
+}

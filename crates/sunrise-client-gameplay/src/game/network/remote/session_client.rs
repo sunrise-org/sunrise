@@ -317,7 +317,7 @@ impl crate::game::ClientGame<'_> {
             let mut world =
                 sunrise_gameplay_common::game::native_hooks::block_entity_on_load::world_for_mods(
                     self.common.res.facts().air,
-                    spawn.seed,
+                    sunrise_level::random_source::unique_seed(),
                 );
             world.shape = format.shape;
             r.constructing_level = Some(ConstructingClientLevel {

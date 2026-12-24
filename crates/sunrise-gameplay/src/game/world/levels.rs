@@ -22,6 +22,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use sunrise_core::random::RandomSource as _;
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::CommonLevel;
 use sunrise_gameplay_common::game::commands_common::Target;
@@ -2628,12 +2629,12 @@ fn new_level_record(
     streaming: ChunkStreamer,
     locator: Option<Arc<VanillaTerrain>>,
     save: Arc<SaveDir>,
-    seed: i64,
     border: sunrise_level::worldborder::WorldBorder,
 ) -> LevelRecord {
     // Keep this order: the defaults draw thread-local RandomStates.
     let end = EndLevelState::new(locator);
-    let block_ticks = Ticks::new(seed as i32);
+    // `Level.randValue` is a fresh random's first int, never the world seed.
+    let block_ticks = Ticks::new(sunrise_level::random_source::create().next_int());
     let tick_chunks = Default::default();
     let chunk_ticking = Default::default();
     let portal_states = Default::default();
@@ -2866,8 +2867,11 @@ impl crate::game::ServerGame<'_> {
             terrain.set_biome_keys(&self.biome_key_snapshot());
             terrain.set_worldgen_session(self.server.worldgen_publisher.id());
         }
-        let mut world =
-            sunrise_gameplay_common::game::authoritative_world_for_mods(&self.common.res, seed);
+        // `Level.random` is `RandomSource.create()`; `seed` is the terrain's alone.
+        let mut world = sunrise_gameplay_common::game::authoritative_world_for_mods(
+            &self.common.res,
+            sunrise_level::random_source::unique_seed(),
+        );
         world.attachments = save.load_attachments();
         world.shape = shape;
         let parameters = self.common.level_data.weather;
@@ -2882,8 +2886,7 @@ impl crate::game::ServerGame<'_> {
         world.infiniburn = Some(self.resolve_level_infiniburn(self.common.dimension_type_of(dim)));
         world.golem_heads = Some(self.resolve_golem_heads());
         let border = self.load_border(dim);
-        let mut record =
-            new_level_record(dim, clock, world, streaming, locator, save, seed, border);
+        let mut record = new_level_record(dim, clock, world, streaming, locator, save, border);
         record.common.world_flat = self.world_is_flat();
         Ok(record)
     }

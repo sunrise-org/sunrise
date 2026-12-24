@@ -735,7 +735,7 @@ impl crate::game::ServerGame<'_> {
             .map(|w| w.preset);
         lp.common.lv.world_flat = preset == Some(sunrise_sim::save::WorldPreset::Flat);
         self.server.world_debug = preset == Some(sunrise_sim::save::WorldPreset::Debug);
-        lp.common.lv.block_ticks = Ticks::new(self.common.level.seed as i32);
+        lp.common.lv.block_ticks = Ticks::new(sunrise_level::random_source::create().next_int());
         lp.lv.tick_chunks.clear();
         self.clear_entities(lp);
         lp.common.pl.player.clear();
