@@ -1425,6 +1425,21 @@ fn parse_mob_visibility(
         visibility,
     })
 }
+fn mob_visibilities(
+    defaults: &ItemDefaults,
+    tags: &HashMap<String, HashSet<String>>,
+) -> FxHashMap<Arc<str>, (String, MobVisibility)> // LOOKUP
+{
+    defaults
+        .entries()
+        .iter()
+        .filter_map(|(name, components)| {
+            let worn = worn_mob_visibility(components, tags)?;
+            Some((Arc::from(name.as_str()), worn))
+        })
+        .collect()
+}
+
 /// The item's `equippable.slot` and `mob_visibility`, when both are set.
 /// `getVisibilityPercent` multiplies only when the stack is in that slot.
 fn worn_mob_visibility(
@@ -1466,30 +1481,52 @@ impl Items {
         overlay: &PackOverlay,
         defaults: &ItemDefaults,
     ) -> Result<Self> {
-        let mut items = Self::load_registry(
-            root,
-            registry,
-            facts,
-            overlay,
-            defaults,
-            LoadEntityTags::Prepared,
-        )?;
+        let mut items = Self::load_registry(root, registry, facts, overlay, defaults)?;
         items.songs = Arc::new(load_songs(root)?);
         items.load_resource_registries(root, overlay, defaults)?;
         items.load_table_loot(root, overlay, defaults)?;
         Ok(items)
     }
 
-    /// Load the item registry and tags before admitting dependent registries.
+    /// The item registry a world's data packs see, before admitting dependent registries: this
+    /// table's item definitions, which no pack changes, with `overlay`'s tags. This table comes
+    /// from [`Self::load`] with the same `registry` and `defaults`.
     /// The owning load must then install songs, instruments, enchantments and loot.
-    /// When the game already owns mob types, use their frozen registry order.
-    pub fn load_registry(
+    pub fn with_pack_tags(
+        &self,
+        root: &Path,
+        registry: &BlockRegistry,
+        overlay: &PackOverlay,
+        defaults: &ItemDefaults,
+        entity_tags: LoadEntityTags<'_>,
+    ) -> Result<Self> {
+        let (component_registry, entity_type_tags) =
+            ingredient_defaults::component_tables(root, overlay, entity_tags)?;
+        let mut items = Self {
+            items: Arc::clone(&self.items),
+            block_items: Arc::clone(&self.block_items),
+            suspicious_stew_effects: Arc::clone(&self.suspicious_stew_effects),
+            stew_items: Arc::clone(&self.stew_items),
+            order: Arc::clone(&self.order),
+            registry_order: Arc::clone(&self.registry_order),
+            mob_visibility: Arc::new(mob_visibilities(defaults, entity_type_tags.members())),
+            component_registry,
+            entity_type_tags,
+            ..Self::default()
+        };
+        items.bind_tags(root, overlay, defaults, |id| {
+            registry.default_state(id).is_some()
+        })?;
+        items.rebuild_block_tag_flags(self.block_state_names());
+        Ok(items)
+    }
+
+    fn load_registry(
         root: &Path,
         registry: &BlockRegistry,
         facts: &BlockFacts,
         overlay: &PackOverlay,
         defaults: &ItemDefaults,
-        entity_tags: LoadEntityTags<'_>,
     ) -> Result<Self> {
         let mut block_for_item: FxHashMap<&str, BlockStateId> = FxHashMap::default(); // LOOKUP
         for (i, s) in facts.states.iter().enumerate() {
@@ -1508,15 +1545,10 @@ impl Items {
                 block_for_item.entry(item).or_insert(state);
             }
         }
-        let mut items = Self::load_with(
-            root,
-            &block_for_item,
-            &bindings,
-            overlay,
-            defaults,
-            entity_tags,
-            |id| registry.default_state(id).is_some(),
-        )?;
+        let mut items =
+            Self::load_with(root, &block_for_item, &bindings, overlay, defaults, |id| {
+                registry.default_state(id).is_some()
+            })?;
         items.block_items = Arc::new(
             facts
                 .states
@@ -1625,7 +1657,6 @@ impl Items {
             &bindings,
             overlay,
             defaults,
-            LoadEntityTags::Prepared,
             |id| block_items.contains_key(id),
         )?;
         Ok((items, block_items))
@@ -1637,12 +1668,10 @@ impl Items {
         bindings: &BlockBindings,
         overlay: &PackOverlay,
         defaults: &ItemDefaults,
-        entity_tags: LoadEntityTags<'_>,
         contains_block: impl Fn(&str) -> bool,
     ) -> Result<Self> {
         let (component_registry, entity_type_tags) =
-            ingredient_defaults::component_tables(root, overlay, entity_tags)?;
-        let entity_tags = entity_type_tags.members();
+            ingredient_defaults::component_tables(root, overlay, LoadEntityTags::Prepared)?;
         let by_item = |name: &str| -> Result<FxHashMap<String, String>> {
             // LOOKUP
             let path = root.join(name);
@@ -1665,7 +1694,6 @@ impl Items {
             };
         let mut items = HashMap::new();
         let mut order = Vec::new();
-        let mut mob_visibility = FxHashMap::default(); // LOOKUP
         for (name, c) in defaults.entries() {
             let id: Arc<str> = Arc::from(name.as_str());
             let tool = c["minecraft:tool"]["rules"]
@@ -1874,9 +1902,6 @@ impl Items {
                     attack_speed: modifier("minecraft:attack_speed"),
                 },
             );
-            if let Some(parsed) = worn_mob_visibility(c, entity_tags) {
-                mob_visibility.insert(id.clone(), parsed);
-            }
             order.push(id);
         }
         let registry_order = registry_order(root, &order);
@@ -1887,9 +1912,9 @@ impl Items {
             block_items: Default::default(),
             suspicious_stew_effects: Arc::new(stew_effects),
             stew_items: Arc::new(stew_items),
+            mob_visibility: Arc::new(mob_visibilities(defaults, entity_type_tags.members())),
             component_registry,
             entity_type_tags,
-            mob_visibility: Arc::new(mob_visibility),
             order: Arc::new(order),
             registry_order: Arc::new(registry_order),
             ..Self::default()
@@ -4506,6 +4531,54 @@ mod villager_food_tests {
         });
         assert_eq!(answers(&vanilla), [Some(4), Some(0), None]);
         assert_eq!(answers(&starved), [Some(0), Some(0), None]);
+    }
+
+    #[test]
+    fn pack_tags_replace_tags_and_what_reads_them_but_share_the_definitions() {
+        let root = std::env::temp_dir().join(format!("sunrise-pack-tags-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("data/minecraft/loot_table")).unwrap();
+        fs::write(
+            root.join("items.json"),
+            r##"{"minecraft:stick": {}, "minecraft:zombie_head": {
+                "minecraft:equippable": {"slot": "head"},
+                "minecraft:mob_visibility": {"targeting_entity_types": "#test:hidden_from", "visibility": 0.5}}}"##,
+        )
+        .unwrap();
+        let facts =
+            br#"{"defaults":{"minecraft:air":0},"states":[["air",true,false,"","minecraft:air"]]}"#;
+        let registry = BlockRegistry::from_facts_json(&facts[..]).unwrap();
+        let defaults = sunrise_world::item_defaults::read(&root).unwrap();
+        let base = Items::catalog(&root, &PackOverlay::NONE, &defaults).unwrap();
+        let pack = [
+            (
+                "tags/test:item/rods".into(),
+                vec![br#"{"values":["minecraft:stick"]}"#.to_vec()],
+            ),
+            (
+                "tags/test:entity_type/hidden_from".into(),
+                vec![br#"{"values":["minecraft:zombie"]}"#.to_vec()],
+            ),
+        ];
+        let entities = Arc::from(["minecraft:zombie".to_owned()]);
+        let world = base
+            .with_pack_tags(
+                &root,
+                &registry,
+                &PackOverlay::new(&pack),
+                &defaults,
+                LoadEntityTags::Frozen(&entities),
+            )
+            .unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        assert!(Arc::ptr_eq(&base.items, &world.items));
+        assert!(world.item_tags["test:rods"].contains("minecraft:stick"));
+        assert!(!base.item_tags.contains_key("test:rods"));
+        let hidden = |items: &Items| {
+            items.worn_visibility("minecraft:zombie_head", "head", "minecraft:zombie")
+        };
+        assert_eq!(hidden(&world), Some(0.5));
+        assert_eq!(hidden(&base), None);
     }
 
     #[test]

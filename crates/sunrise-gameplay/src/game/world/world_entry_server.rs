@@ -565,10 +565,9 @@ impl crate::game::ServerGame<'_> {
         // Tag files are not conditional. Collect the candidate's static holders
         // and pending tags before registry codecs can inspect them.
         let tag_files = sunrise_world::loot::PackOverlay::new(&files);
-        let mut items = Items::load_registry(
+        let mut items = self.common.res.items().with_pack_tags(
             root,
             self.common.pack.assets.registry,
-            self.common.res.facts(),
             &tag_files,
             self.common.res.item_defaults(),
             if reload {
