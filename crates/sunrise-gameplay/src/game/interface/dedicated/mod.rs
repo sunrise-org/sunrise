@@ -583,6 +583,47 @@ pub const SLOW_TICK_MS: f32 = 250.0;
 const OVERLOAD_WARNING_INTERVAL: Duration = Duration::from_secs(15);
 /// server.properties' line for `server.toml`'s `admin_feedback_to_ops` (sunrise-server writes it).
 const ADMIN_FEEDBACK_PROPERTY: &str = "sunrise-admin-feedback-to-ops";
+/// server.properties' key for moving unused memory to swap when the server pauses on empty.
+const SWAP_WHEN_EMPTY_PROPERTY: &str = "sunrise-swap-when-empty";
+
+/// Runs off the server thread so a paused server still answers pings and joins.
+fn start_swap_out(keep_going: Arc<AtomicBool>) {
+    // `mi_collect` only collects the calling thread's heap, so run it here before spawning.
+    sunrise_threads::release_free_memory();
+    let thread_name = "Swap out memory";
+    let spawned = std::thread::Builder::new()
+        .name(thread_name.into())
+        .spawn(move || {
+            match sunrise_threads::swap_out::swap_out_memory(|| keep_going.load(Ordering::Relaxed))
+            {
+                Ok(None) => {}
+                Ok(Some(0)) => log_from(
+                    thread_name,
+                    "WARN",
+                    "Moved no memory to swap: this machine has no free swap, or its kernel does not allow it",
+                ),
+                Ok(Some(bytes)) => log_from(
+                    thread_name,
+                    "INFO",
+                    &format!(
+                        "Moved {} MB of unused memory to swap",
+                        bytes.div_ceil(1024 * 1024)
+                    ),
+                ),
+                Err(err) => log_from(
+                    thread_name,
+                    "WARN",
+                    &format!("Could not move unused memory to swap: {err}"),
+                ),
+            }
+        });
+    if let Err(err) = spawned {
+        log(
+            "WARN",
+            &format!("Could not start memory swap thread: {err}"),
+        );
+    }
+}
 
 /// Identifier.tryParse: `namespace:path`, or a path in `minecraft`.
 fn parse_identifier(text: &str) -> Option<String> {
@@ -1165,6 +1206,11 @@ impl crate::game::ServerGame<'_> {
             .raw
             .get(sunrise_sim::lan::SUNRISE_CLIENTS_ONLY)
             .is_some_and(|v| java_trim(&v).eq_ignore_ascii_case("true"));
+        let sunrise_swap_when_empty = props
+            .raw
+            .get(SWAP_WHEN_EMPTY_PROPERTY)
+            .is_some_and(|v| java_trim(&v).eq_ignore_ascii_case("true"));
+        let swap_paused = Arc::new(AtomicBool::new(false));
         // Ask the hook only here, and only with the key on: a LAN or loopback config never
         // resolves it (that would seal the registry), and with the key off nothing is sent.
         // `sunrise-sim` is portable, so the hook itself is read here and not there.
@@ -1437,6 +1483,7 @@ impl crate::game::ServerGame<'_> {
                 self.common.clock.sprinting(),
             );
             state.paused = paused;
+            swap_paused.store(paused, Ordering::Relaxed);
             if paused && state.empty_ticks == pause_after {
                 log(
                     "INFO",
@@ -1451,6 +1498,9 @@ impl crate::game::ServerGame<'_> {
                     saved.map(|_| ()),
                     format_args!("the dedicated pause save"),
                 )?;
+                if sunrise_swap_when_empty {
+                    start_swap_out(Arc::clone(&swap_paused));
+                }
             }
             if !paused && !auto_save(&state) {
                 // `MinecraftServer.autoSave` keeps its schedule while every level's

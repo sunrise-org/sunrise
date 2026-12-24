@@ -328,6 +328,12 @@ the packaged Linux headless server (`sunrise-engine`) and other plain builds of 
 itself by (`minecraft:brand`), which any client can fake: it keeps out players who didn't install Sunrise, not
 cheaters. The server's own checks (reach, movement) are what protect it.
 
+To move unused memory to swap while paused and empty, set `sunrise-swap-when-empty = true` under
+`[properties]` (off by default). It runs on Linux only, needs swap or zram, and starts once after the pause
+save when `pause-when-empty-seconds` pauses the server; it does nothing when that pause is off. It stops as
+soon as a player joins, and pings and joins keep working; the first player back waits briefly while memory is
+read back.
+
 `sunrise-server report` records the running server for 60 seconds (`report 300` for five minutes, up to 600) into
 `reports/profile-<time>Z.hzperf`, a capture the performance tools read ([perf-platform.md](perf-platform.md)), and
 prints a short summary (TPS, MSPT, CPU, memory, players and the heaviest tick phases) and where it went. On the console it is `sunrise-report [SECONDS]`; `sunrise-report stop` ends it now and
