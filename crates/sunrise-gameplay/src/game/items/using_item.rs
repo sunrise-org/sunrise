@@ -232,8 +232,8 @@ impl crate::game::ServerGame<'_> {
         // the remaining ticks before this tick counts them down.
         // the duration is getUseDuration's when the use started, as a mod's
         // Start and Tick left it.
-        let remaining = lp.common.pl.use_duration - ticks as i32;
-        if remaining > 0 && consumable.should_emit(remaining) {
+        let remaining = lp.common.pl.use_duration.wrapping_sub(ticks as i32);
+        if consumable.should_emit(remaining) {
             self.emit_consume(lp, &consumable, stack, 5);
         }
         if !self.item_on_use_tick(lp, stack, ticks) {

@@ -1929,11 +1929,10 @@ impl crate::game::ServerGame<'_> {
         }
         // the duration the use started with (32, as a mod's Start or Tick left it).
         let duration = lp.common.pl.use_duration;
-        let remaining = duration.saturating_sub_unsigned(ticks);
+        let remaining = duration.wrapping_sub(ticks as i32);
         let ticks = ticks + 1;
         // ItemStack.onUseTick runs the consumable's own emission before the item's tick.
-        if remaining > 0
-            && let Some(consumable) = self.consumable(stack)
+        if let Some(consumable) = self.consumable(stack)
             && consumable.should_emit(remaining)
         {
             self.emit_consume(lp, &consumable, stack, 5);

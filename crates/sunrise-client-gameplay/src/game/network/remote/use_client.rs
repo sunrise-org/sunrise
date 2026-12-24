@@ -280,7 +280,7 @@ impl crate::game::ClientGame<'_> {
     /// `Consumable.onConsumeTick` for another player using a consumable: the
     /// crumbs at their mouth every 4 ticks once 21.875% of its use has passed
     /// (`shouldEmitParticlesAndSounds`; the sounds come from the server).
-    pub(in crate::game::client_side) fn remote_player_eating(
+    pub fn remote_player_eating(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         item: &str,
@@ -300,9 +300,8 @@ impl crate::game::ClientGame<'_> {
         else {
             return;
         };
-        let duration = consumable.ticks().max(0) as u32;
-        let remaining = duration - ticks.min(duration);
-        if !consumable.should_emit(remaining as i32) {
+        let remaining = consumable.ticks().max(0).wrapping_sub(ticks as i32);
+        if !consumable.should_emit(remaining) {
             return;
         }
         let options = self.item_particle(lp, &ItemStack::new(item, 1));

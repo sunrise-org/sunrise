@@ -48,8 +48,10 @@ impl crate::game::ClientGame<'_> {
         };
         lp.common.pl.use_start.item = Some(stack.clone());
         lp.common.pl.using = Some((hand_slot, ticks));
-        // A client cancel skips this tick's effects; the countdown and release continue.
-        if !self.use_item_ticked(lp, &stack, ticks) {
+        // A client cancel or mod tick setting remaining <= 0 skips this tick's
+        // effects; an unmodified use counting past 0 under latency keeps going
+        // until the server sends USE_ITEM_COMPLETE.
+        if !self.use_item_ticked(lp, &stack, ticks) && lp.common.pl.use_start.ticks_set {
             lp.common.pl.using = Some((hand_slot, ticks.saturating_add(1)));
             return;
         }
@@ -104,8 +106,8 @@ impl crate::game::ClientGame<'_> {
         // countdown goes on past zero (LivingEntity.updateUsingItem completes
         // only on the server) until the server's USE_ITEM_COMPLETE.
         // getUseItemRemainingTicks: the duration this use started with.
-        let remaining = lp.common.pl.use_duration - ticks as i32;
-        if remaining > 0 && consumable.should_emit(remaining) {
+        let remaining = lp.common.pl.use_duration.wrapping_sub(ticks as i32);
+        if consumable.should_emit(remaining) {
             // `emit_consume` plays the eat sound and spawns the bites (when the
             // item has consume particles), as `tick_used_item` does on the
             // player's own server.
