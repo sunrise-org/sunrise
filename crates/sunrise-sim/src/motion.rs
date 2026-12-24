@@ -4448,6 +4448,251 @@ mod tests {
         assert!((fell[0] - -0.005).abs() < 1e-6, "{fell:?}");
         assert!((fell[1] - -0.0784).abs() < 1e-6, "{fell:?}");
     }
+    /// Minimal synthetic resources for a rider tick without prepared `.local/`
+    /// data: an air-only registry with its facts, collision, movement and
+    /// landing tables, the player attributes, and stored health.
+    fn synthetic_rider_fixture() -> (Assets, BlockCollisionRegistry<'static>, MotionResources) {
+        use sunrise_core::{geometry::Axis, nbt::Tag};
+        use sunrise_world::{
+            block_landing::{FallDefinition, LandingDefinition},
+            collision::CachedCollisionRegistry,
+            registry::BlockRegistry,
+        };
+        let registry: &'static BlockRegistry = crate::test_fixtures::air_registry();
+        let assets = Assets {
+            registry,
+            properties: crate::assets::Properties::for_tests(&[(true, false, false, false)]),
+            material_states: [BlockStateId(0); 6],
+            blocks_fluid_flow: BTreeSet::new(),
+        };
+        let facts_root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            facts_root.path().join("gameplay-facts.json"),
+            r#"{"states":[{"id":0,"sound":{"identity":"other"}}]}"#,
+        )
+        .unwrap();
+        let behaviours = serde_json::json!({
+            "states": [[0, 0]],
+            "blocks": [{"name": "minecraft:air", "class": ["Block"]}]
+        });
+        let facts = crate::blocks::BlockFacts::load_with_behaviour_json(
+            facts_root.path(),
+            registry,
+            &behaviours,
+        )
+        .unwrap();
+        drop(facts_root);
+
+        let state_tags = vec![Tag::String("minecraft:air".into())];
+        let empty = VoxelShape::empty();
+        let (min, max) = empty.discrete_bounds();
+        let axes = empty.cube_coordinate_axes();
+        let bits = |axis| {
+            Tag::LongArray(
+                empty
+                    .coordinates(axis)
+                    .iter()
+                    .map(|n| n.to_bits() as i64)
+                    .collect(),
+            )
+        };
+        let empty_tag = Tag::compound([
+            ("canonical", Tag::Byte(0)),
+            ("cube", Tag::Byte(0)),
+            (
+                "cube_axes",
+                Tag::Byte((axes[0] as i8) | ((axes[1] as i8) << 1) | ((axes[2] as i8) << 2)),
+            ),
+            ("x", bits(Axis::X)),
+            ("y", bits(Axis::Y)),
+            ("z", bits(Axis::Z)),
+            ("occupied", Tag::ByteArray(vec![])),
+            ("discrete_min", Tag::IntArray(min.to_vec())),
+            ("discrete_max", Tag::IntArray(max.to_vec())),
+        ]);
+        let collision_table = Tag::compound([
+            ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
+            ("states", Tag::List(state_tags.clone())),
+            ("shapes", Tag::List(vec![empty_tag])),
+            ("cached_shapes", Tag::IntArray(vec![0])),
+        ]);
+        let collision = BlockCollisionRegistry::new(Arc::new(
+            CachedCollisionRegistry::from_nbt(&collision_table, registry).unwrap(),
+        ))
+        .unwrap();
+
+        let movement_table = Tag::compound([
+            ("DataVersion", Tag::Int(sunrise_world::DATA_VERSION)),
+            ("states", Tag::List(state_tags)),
+            (
+                "blocks",
+                Tag::compound([(
+                    "minecraft:air",
+                    Tag::compound([
+                        ("friction", Tag::Float(0.6_f32.to_bits())),
+                        ("speedFactor", Tag::Float(1.0_f32.to_bits())),
+                        ("jumpFactor", Tag::Float(1.0_f32.to_bits())),
+                        ("bounceRestitution", Tag::Float(0.0_f32.to_bits())),
+                        ("fallDistanceReduction", Tag::Float(0.0_f32.to_bits())),
+                        ("fenceGate", Tag::Byte(0)),
+                    ]),
+                )]),
+            ),
+        ]);
+        let properties = MovementProperties::from_nbt(&movement_table, registry).unwrap();
+        let mut landing_definitions = BTreeMap::new();
+        landing_definitions.insert(
+            "minecraft:air".to_owned(),
+            LandingDefinition {
+                fall: FallDefinition::Default,
+                shelf_mushroom_bounce: false,
+            },
+        );
+        let landing = BlockLandingRegistry::new(&properties, &landing_definitions).unwrap();
+        let blocks = properties.bind(&MovementTags::default()).unwrap();
+        let fluids = FluidResources::from_registry(registry, &facts, &BTreeSet::new()).unwrap();
+        let climbing = ClimbingRegistry::new(
+            registry,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+
+        let health_root = tempfile::tempdir().unwrap();
+        let types = ["minecraft:fall", "minecraft:stalagmite", "minecraft:starve"].map(|id| {
+            serde_json::json!({
+                "id": id,
+                "message_id": "test",
+                "exhaustion": "00000000",
+                "scaling": "never",
+                "effects": "hurt",
+                "death_message_type": "default",
+            })
+        });
+        std::fs::write(
+            health_root.path().join("damage-catalog.json"),
+            serde_json::json!({
+                "data_version": sunrise_core::version::DATA_VERSION,
+                "types": types,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            health_root.path().join("player-float-ids.json"),
+            r#"{"health":9,"absorption":17}"#,
+        )
+        .unwrap();
+        let health = crate::health::HealthResources::load(health_root.path()).unwrap();
+
+        let bits = |value: f64| format!("{:016x}", value.to_bits());
+        let definitions = [
+            ("minecraft:max_health", 20.0),
+            ("minecraft:max_absorption", 0.0),
+            ("minecraft:movement_speed", 0.1),
+            ("minecraft:gravity", 0.08),
+            ("minecraft:air_drag_modifier", 0.0),
+            ("minecraft:scale", 1.0),
+            ("minecraft:step_height", 0.6),
+            ("minecraft:friction_modifier", 0.0),
+            ("minecraft:movement_efficiency", 0.0),
+            ("minecraft:water_movement_efficiency", 0.0),
+            ("minecraft:jump_strength", 0.42),
+            ("minecraft:bounciness", 0.0),
+            ("minecraft:oxygen_bonus", 0.0),
+            ("minecraft:sneaking_speed", 0.3),
+        ];
+        let attributes: Vec<_> = definitions
+            .iter()
+            .map(|(id, default)| {
+                serde_json::json!({
+                    "id": id,
+                    "default": bits(*default),
+                    "syncable": true,
+                })
+            })
+            .collect();
+        let player: serde_json::Map<String, serde_json::Value> = definitions
+            .iter()
+            .map(|(id, default)| ((*id).to_owned(), serde_json::Value::String(bits(*default))))
+            .collect();
+        let catalog = Arc::new(
+            Catalog::from_json(&serde_json::json!({
+                "data_version": sunrise_core::version::DATA_VERSION,
+                "attributes": attributes,
+                "entities": {"minecraft:player": player},
+            }))
+            .unwrap(),
+        );
+        let max_health_id = catalog.id("minecraft:max_health").unwrap();
+        let movement_speed_id = catalog.id("minecraft:movement_speed").unwrap();
+        let supplier = Supplier::bind(catalog.clone(), "minecraft:player").unwrap();
+        let maximum_health = catalog
+            .attribute(max_health_id)
+            .definition
+            .sanitize(supplier.base(max_health_id).unwrap()) as f32;
+        let initial_player_health =
+            crate::health::PlayerHealth::initial(&health, maximum_health).unwrap();
+        let resources = MotionResources {
+            player_supplier: supplier,
+            player_movement_speed: movement_speed_id,
+            initial_player_health,
+            blocks,
+            climbable: BTreeSet::new(),
+            causes_suffocation: BTreeSet::new(),
+            soul_speed_blocks: BTreeSet::new(),
+            climbing,
+            fall_reset: BTreeSet::new(),
+            inside_step_sound: BTreeSet::new(),
+            combination_step_sound: BTreeSet::new(),
+            crystal_sound: BTreeSet::new(),
+            landing,
+            health,
+            fluids,
+        };
+        (assets, collision, resources)
+    }
+    /// #7997: a fresh body has `speed` 0 and the riding tick path refreshes it
+    /// from `minecraft:movement_speed`, as the on-foot path does; otherwise a
+    /// ride on rejoin keeps the half FOV modifier until dismounting and
+    /// mounting again.
+    #[test]
+    fn a_rider_tick_refreshes_speed_from_movement_speed_attribute() {
+        let (assets, collision, resources) = synthetic_rider_fixture();
+        let mut player = PlayerMotion::new(&resources, Vec3::new(20.5, 4.0, 20.5));
+        player.is_passenger = true;
+        assert_eq!(player.speed, 0.0);
+        let movement_speed = player.attribute("minecraft:movement_speed").unwrap() as f32;
+        assert_eq!(movement_speed, 0.1);
+        let mut scene = World::new(BlockStateId(0), 0);
+        for x in 0..=2 {
+            for z in 0..=2 {
+                scene
+                    .chunks
+                    .insert((x, z), Arc::new(crate::chunk::Chunk::empty(x, z)));
+            }
+        }
+        let mut w = MotionWorld {
+            side: crate::motion::dry_side(),
+            tag_items: Some(&crate::motion::TEST_ITEMS),
+            block_registries: None,
+            loop_context: crate::test_resources::server_loop_context(),
+            damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
+            entities: &[],
+            player: &mut player,
+            scene: &mut scene,
+            game_time: 0,
+            health_rules: crate::world::HealthRules::default(),
+            assets: &assets,
+            collision_binding: &collision,
+            resources: &resources,
+            health: &resources.health,
+        };
+        w.rider_tick([0.0, 0.0]).unwrap();
+        assert_eq!(w.player.speed, movement_speed);
+    }
     /// #4509: a cushion seat clips the feet into the floor, so `can_fit_pose`
     /// rejects standing and would leave a swim pose; sit up anyway.
     #[test]
