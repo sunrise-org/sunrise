@@ -199,7 +199,7 @@ impl BodyDigest for Boat {
 impl BodyDigest for Minecart {
     fn hash_body(&self, h: &mut DefaultHasher, items: &Items) {
         (
-            self.kind.id(),
+            self.id(),
             self.fuel,
             self.fuse,
             self.enabled,

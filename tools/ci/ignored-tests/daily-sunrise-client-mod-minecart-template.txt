@@ -1,0 +1,7 @@
+sunrise-client cut_layout::game::minecarts::mod_minecart_tests::a_broken_or_picked_cart_answers_its_own_items lib daily child-process
+sunrise-client cut_layout::game::minecarts::mod_minecart_tests::a_cart_pulling_or_picking_up_asks_its_rules_with_no_face lib daily child-process
+sunrise-client cut_layout::game::minecarts::mod_minecart_tests::a_dispenser_places_only_a_dispensable_cart lib daily child-process
+sunrise-client cut_layout::game::minecarts::mod_minecart_tests::a_hopper_above_or_below_asks_the_carts_rules_with_its_face lib daily child-process
+sunrise-client cut_layout::game::minecarts::mod_minecart_tests::a_mod_cart_keeps_its_type_and_display_through_commands_and_a_save lib daily child-process
+sunrise-client cut_layout::game::minecarts::mod_minecart_tests::an_item_places_its_cart_as_the_type_says lib daily child-process
+sunrise-client cut_layout::game::minecarts::mod_minecart_tests::entity_automation_asks_the_rules_and_a_plain_slot_write_does_not lib daily child-process

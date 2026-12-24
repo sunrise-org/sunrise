@@ -25,6 +25,7 @@ use sunrise_sim::{
         player_record::PlayerBody,
         track::{ConnIncarnation, DataEntry, PairingInputs, TrackKey, TrackTag},
     },
+    minecart_types::behavior_spec,
     mobs::{
         Mob, MobSyncedRef, Species, Who,
         finalize::{self, EquipmentRead},
@@ -348,7 +349,7 @@ fn track_family(bodies: &LevelBodies, key: EntityKey, base: &EntityBase) -> Fami
     if bodies.general.contains(key) {
         return Family::General;
     }
-    if let Some(spec) = kind_spec(base.kind) {
+    if let Some(spec) = behavior_spec(base.kind) {
         return spec.family;
     }
     if bodies.mobs.contains(key) {
@@ -705,7 +706,10 @@ impl TrackSource for LiveWorld<'_> {
             )
         } else if kind_spec(base.kind).is_some() {
             (None, None)
-        } else if self.bodies.mobs.contains(key) || self.bodies.projectiles.contains(key) {
+        } else if self.bodies.mobs.contains(key)
+            || self.bodies.projectiles.contains(key)
+            || self.bodies.carts.contains(key)
+        {
             (mod_api::__private::entity_type_name(base.kind), None)
         } else {
             (self.bodies.others.get(key).map(|o| o.kind.as_str()), None)

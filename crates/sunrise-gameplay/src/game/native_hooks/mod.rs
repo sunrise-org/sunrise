@@ -235,6 +235,7 @@ pub mod add_server_reload_listeners;
 
 pub mod anvil_update_server;
 pub mod dragon_fight;
+pub mod entity_items;
 pub mod gaze_disguise;
 pub mod map_color;
 pub mod menu_removed;

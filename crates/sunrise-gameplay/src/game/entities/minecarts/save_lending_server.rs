@@ -68,12 +68,7 @@ impl crate::game::ServerGame<'_> {
                         .lv
                         .bodies
                         .remove(sunrise_sim::store::family::Family::Cart, key);
-                    crate::game::record_departure!(
-                        lp.common.lv.dim(),
-                        id,
-                        c.kind.id(),
-                        Some("killed")
-                    );
+                    crate::game::record_departure!(lp.common.lv.dim(), id, c.id(), Some("killed"));
                 }
             })
             .is_none()

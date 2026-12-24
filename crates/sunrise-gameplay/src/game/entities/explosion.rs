@@ -1542,8 +1542,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     // `VehicleEntity.hurtServer` (explosions ignite TNT carts); a destroyed one is gone before the push.
                     Family::Cart => {
-                        let Some(kind) = lp.common.lv.bodies.carts.get(key).map(|c| c.kind.id())
-                        else {
+                        let Some(kind) = lp.common.lv.bodies.carts.get(key).map(|c| c.id()) else {
                             continue;
                         };
                         if !blocked_damage!(entity as i32, kind) {

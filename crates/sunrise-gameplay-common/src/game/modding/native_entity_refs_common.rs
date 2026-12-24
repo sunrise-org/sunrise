@@ -13,11 +13,11 @@ use mod_api::{
 };
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
-use sunrise_sim::store::classes_generated::kind_spec;
 use sunrise_sim::store::family::Family;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ServerOccupant;
 use sunrise_sim::store::query::{QueryControl, QueryHit, QueryRoute};
+use sunrise_sim::{minecart_types::behavior_spec, store::classes_generated::kind_spec};
 
 /// The collision context and powder-snow facts of the non-player body `key` of `target` in `bodies`.
 pub fn body_support_collision<'a>(
@@ -122,9 +122,9 @@ pub enum ClipRay {
     Unloaded([i32; 3]),
 }
 
-/// The storage family of a store kind (`FAMILY_OF`); a kind past the vanilla table is `General` when the frozen catalog declares it, else a mod's `Projectile` (thrown or arrow type) or `Mob` (template-declared type).
+/// The storage family of a store kind (`FAMILY_OF`); a kind past the vanilla table is a `Cart` when it copies a minecart, `General` when the frozen catalog declares it, else a mod's `Projectile` (thrown or arrow type) or `Mob` (template-declared type).
 pub fn store_family(kind: EntityTypeKey) -> Option<Family> {
-    if let Some(spec) = kind_spec(kind) {
+    if let Some(spec) = behavior_spec(kind) {
         return Some(spec.family);
     }
     if general_slot_of_type_key(kind).is_some() {
@@ -1029,7 +1029,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             }
             Target::Cart(id) => {
                 let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
-                lp.common.lv.bodies.carts.get(key)?.kind.id()
+                lp.common.lv.bodies.carts.get(key)?.id()
             }
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
                 self.side_state(),
