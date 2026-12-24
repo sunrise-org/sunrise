@@ -17,6 +17,10 @@ pub trait Hooks {
     /// its use remainder (the bowl of the last stew) once that empties the
     /// hand; nothing is used up in creative mode. The hand holds the result,
     /// a mod's replacement included, until the server's inventory update.
+    ///
+    /// A fox that finishes a mod's item in its mouth asks too, on the server (`Fox.aiStep`
+    /// calls `finishUsingItem`): `entity` is the fox, `hand` the main one, `result` what the
+    /// consumable left in its mouth, and an empty answer changes nothing.
     #[hook(
         target = "sunrise_gameplay_common::game::native_hooks::base::GameHooks::native_living_entity_use_item_finish",
         dispatch = "flat",

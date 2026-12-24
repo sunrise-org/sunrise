@@ -650,6 +650,10 @@ pub trait GameHooks<'g>: crate::game::native_hooks::fire::FireHooks<'g> {
     /// last apple; a mod's own item is kept) and may be replaced. Fired for
     /// consumables, potions, spyglasses and mods' items. Both sides (a server's client sees its prediction);
     /// on the server for every player of the world (the helpers read the acting one).
+    ///
+    /// A fox that finishes a mod's item in its mouth asks too, on the server (`Fox.aiStep`
+    /// calls `finishUsingItem`): `entity` is the fox, `hand` the main one, `result` what the
+    /// consumable left in its mouth, and an empty answer changes nothing.
     fn native_living_entity_use_item_finish(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,

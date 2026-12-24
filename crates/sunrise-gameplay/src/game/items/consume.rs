@@ -11,7 +11,9 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::collision_source::Mover;
 use sunrise_gameplay_common::game::item_use_common::{ItemConsumable, USE_ITEM_COMPLETE_EVENT};
+use sunrise_gameplay_common::game::native_hooks::base::GameHooks as _;
 use sunrise_items::items::{ConsumeEffect, ItemInfo, ItemStack};
+use sunrise_sim::first_person_sim::Hand;
 use sunrise_sim::mobs::{MobRead, MobSyncedRef, Who, mob_read, mob_synced_ref};
 use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 use {
@@ -256,9 +258,45 @@ impl crate::game::ServerGame<'_> {
                 return Ok(false);
             };
             let info = game.common.res.items().get(&decision.stack.item);
-            Ok(decision.finish(m, base, synced, base.position(), info))
+            if !decision.finish(m, base, synced, base.position(), info) {
+                return Ok(false);
+            }
+            game.finish_fox_mod_item(lp, key, decision);
+            if mod_api::runtime::isolated_failures() != failures {
+                return Err(());
+            }
+            Ok(true)
         });
         result.unwrap_or(false)
+    }
+
+    /// The rest of `Item.finishUsingItem` for a mod's own item in a fox's mouth: the mod is asked
+    /// with what the consumable left there. As in `Fox.aiStep`, an empty answer changes nothing.
+    fn finish_fox_mod_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        decision: &sunrise_sim::mobs::fox::Consumption,
+    ) {
+        if !mod_api::__private::is_content_item(&decision.stack.item) {
+            return;
+        }
+        let left = mob_row(lp, key).and_then(|row| row.mob.extra.main_hand_stack().cloned());
+        let mut result = left.clone();
+        self.native_living_entity_use_item_finish(
+            lp,
+            &decision.stack,
+            Some(decision.mob as i32),
+            Hand::Main,
+            0,
+            &mut result,
+        );
+        if result != left
+            && let Some(result) = result.filter(|stack| stack.count > 0)
+            && let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key)
+        {
+            mob.extra.set_main_hand_stack(Some(result));
+        }
     }
 
     /// Run the original user's effective effect list, never re-reading its hand.
