@@ -257,15 +257,15 @@ pub(in crate::game) fn store_player(menu: &mut Menu, player: &mut PlayerParts<'_
     *player.items.carried = menu.carried.take();
 }
 
-/// Inventory.placeItemBackInInventory for each stack: what doesn't fit is
-/// left for Player.drop (creative players keep it too).
-fn place_back(menu: &mut Menu, items: &Items, stacks: impl IntoIterator<Item = ItemStack>) {
-    menu.creative = false;
+/// Inventory.placeItemBackInInventory for each stack; what doesn't fit lands in `menu.dropped`.
+fn place_back(
+    menu: &mut Menu,
+    items: &Items,
+    stacks: impl IntoIterator<Item = ItemStack>,
+    mut placed: impl FnMut(usize, Option<&ItemStack>),
+) {
     for mut stack in stacks {
-        menu.give(items, &mut stack);
-        if stack.count > 0 {
-            menu.dropped.push(stack);
-        }
+        menu.place_back(items, &mut stack, &mut placed);
     }
 }
 
@@ -2838,8 +2838,21 @@ impl<'g> crate::game::ServerGame<'g> {
             let mut player = players.parts(key).expect(NO_RECORD);
             let mut menu = Menu::new(Kind::Inventory);
             load_player(&mut menu, creative, player.view(), levels);
-            place_back(&mut menu, items, inputs);
+            let mut placed = Vec::new();
+            place_back(&mut menu, items, inputs, |slot, stack| {
+                placed.push((slot, stack.cloned()));
+            });
             store_player(&mut menu, &mut player);
+            // `createInventoryUpdatePacket`: sent at once, ahead of the menu's next sync.
+            for (slot, stack) in placed {
+                let item = lan.hub.stack(&stack);
+                lan.hub.guests.update(gi, |g| {
+                    g.send(&C::SetPlayerInventory(play::SetPlayerInventory {
+                        slot: slot as i32,
+                        item,
+                    }));
+                });
+            }
             Some(std::mem::take(&mut menu.dropped))
         });
         if let Some(overflow) = overflow.filter(|stacks| !stacks.is_empty())
@@ -2916,7 +2929,7 @@ impl<'g> crate::game::ServerGame<'g> {
             record.view(),
             record.common.experience.level,
         );
-        place_back(&mut menu, self.items(), grid);
+        place_back(&mut menu, self.items(), grid, |_, _| {});
         let dropped = std::mem::take(&mut menu.dropped);
         store_player(
             &mut menu,
@@ -2971,3 +2984,7 @@ mod furnace_take_tests_server;
 #[cfg(test)]
 #[path = "lan_crafting/recipe_award_tests_server.rs"]
 mod recipe_award_tests_server;
+
+#[cfg(test)]
+#[path = "lan_crafting/place_back_packet_tests_server.rs"]
+mod place_back_packet_tests_server;
