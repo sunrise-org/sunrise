@@ -266,14 +266,16 @@ fn mob_from_nbt_at(
             .map(|name| name_slot(&name)),
     );
     synced.set_left_handed(fields.left_handed);
-    if let Some(Tag::Compound(c)) = tag.get("drop_chances") {
-        let mut chances = [crate::mobs::drops::DEFAULT_DROP_CHANCE; 8];
-        for (chance, slot) in chances.iter_mut().zip(crate::mobs::drops::SLOTS) {
-            if let Some(Tag::Float(v)) = c.get(&slot.into()) {
-                *chance = f32::from_bits(*v);
-            }
-        }
-        m.extra.drop_chances = Some(Box::new(chances));
+    if let Some(value) = tag.get("drop_chances") {
+        // `DropChances.CODEC`: an entry `NON_NEGATIVE_FLOAT` rejects is skipped, the rest are kept.
+        m.extra.drop_chances = Some(Box::new(crate::mobs::drops::SLOTS.map(|slot| {
+            value
+                .get(slot)
+                .and_then(sunrise_world::datafix::dynamic::as_number)
+                .map(sunrise_world::datafix::dynamic::Number::float_value)
+                .filter(|v| v.is_finite() && v.is_sign_positive())
+                .unwrap_or(crate::mobs::drops::DEFAULT_DROP_CHANCE)
+        })));
     }
     if saves_age(m.species()) {
         m.extra.age = tag.get("Age").and_then(int_value).unwrap_or(0);

@@ -1838,6 +1838,10 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "data/drop_chances_tests_server.rs"]
+mod drop_chances_tests;
+
 #[cfg(any(test, feature = "test-support"))]
 #[path = "data/fire_tests_server.rs"]
 pub mod fire_tests;
