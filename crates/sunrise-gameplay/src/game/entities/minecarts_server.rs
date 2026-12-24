@@ -434,8 +434,13 @@ impl crate::game::ServerGame<'_> {
                     let _ = self.stop_acting_riding(lp, false);
                 }
                 for (_, rider, player) in self.seated_passengers(lp, id) {
-                    if !player && live_key_of_wire(lp, rider).is_some() {
+                    if player || live_key_of_wire(lp, rider).is_none() {
+                        continue;
+                    }
+                    if self.mob_key_by_id(lp, rider).is_some() {
                         self.dismount_mob_from_cart(lp, rider, id, c);
+                    } else {
+                        self.dismount_entity(lp, rider, id);
                     }
                 }
                 if c.hurt_time == 0 {

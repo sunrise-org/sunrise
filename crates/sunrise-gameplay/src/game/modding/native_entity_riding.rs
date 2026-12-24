@@ -677,7 +677,8 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(R::NoEntity);
         }
-        if !matches!(rider, Target::Player | Target::Mob(_) | Target::General(_)) {
+        // `Entity.startRiding` takes any entity; a dragon's part is not one of its own.
+        if matches!(rider, Target::DragonPart(_)) {
             return Err(R::UnsupportedRider);
         }
         if rider_at == vehicle_at {
@@ -771,17 +772,20 @@ impl crate::game::ServerGame<'_> {
             Target::Player | Target::Guest(_) => {
                 self.for_player(lp, t, |g, lp| g.stop_riding(lp));
             }
-            Target::General(id) => {
-                let Some(vehicle) = self.occupant_wire(lp, vehicle) else {
+            _ => {
+                let (Some(id), Some(vehicle)) = (t.entity_id(), self.occupant_wire(lp, vehicle))
+                else {
                     return false;
                 };
-                self.dismount_general(lp, id, vehicle);
+                self.dismount_entity(lp, id, vehicle);
             }
-            _ => return false,
         }
         lp.common.lv.store.riding().vehicle_of(rider).is_none()
     }
-    pub(in crate::game::server_side) fn dismount_general(
+
+    /// `Entity.stopRiding` for a rider that is neither a player nor a mob: off
+    /// `vehicle`, where it stands.
+    pub(in crate::game::server_side) fn dismount_entity(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
@@ -837,15 +841,15 @@ impl crate::game::ServerGame<'_> {
                     };
                     match self.riding_family(lp, rider) {
                         Some(Family::Mob) => self.dismount_mob_from_removed_vehicle(lp, id, y),
-                        Some(Family::General) => self.dismount_general(lp, id, vehicle),
-                        _ => {}
+                        _ => self.dismount_entity(lp, id, vehicle),
                     }
                 }
             }
         }
     }
 
-    pub(in crate::game::server_side) fn dismount_general_passengers(
+    /// Every passenger of `vehicle` that is neither a player nor a mob gets off, last first.
+    pub(in crate::game::server_side) fn dismount_entity_passengers(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: u32,
@@ -861,11 +865,14 @@ impl crate::game::ServerGame<'_> {
             .passengers_of(vehicle_at)
             .iter()
             .rev()
-            .filter(|&&rider| self.riding_family(lp, rider) == Some(Family::General))
+            .filter(|&&rider| {
+                self.riding_family(lp, rider)
+                    .is_some_and(|family| family != Family::Mob)
+            })
             .filter_map(|&rider| self.occupant_wire(lp, rider))
             .collect();
         for rider in riders {
-            self.dismount_general(lp, rider, vehicle);
+            self.dismount_entity(lp, rider, vehicle);
         }
     }
 
