@@ -529,7 +529,7 @@ pub(super) fn empty_stack() -> ComponentStack {
 }
 
 /// `SlotRanges.nameToIds`: the slot ids a range name stands for, in vanilla order.
-pub(super) fn slot_range_ids(name: &str) -> Option<Vec<i32>> {
+pub fn slot_range_ids(name: &str) -> Option<Vec<i32>> {
     const RANGES: [(&str, i32, i32); 7] = [
         ("container.", 0, 54),
         ("hotbar.", 0, 9),

@@ -1,4 +1,7 @@
-use super::{Arg, Context, R, Target, err, items::Owner};
+use super::{
+    Arg, Context, R, Target, err,
+    items::{Owner, Slot},
+};
 use crate::game::commands::compute::{command_facts, loan_failed, loot_failed};
 use crate::game::commands::terrain_cmds::holder;
 use crate::game::commands::terrain_cmds::num;
@@ -15,10 +18,15 @@ use sunrise_world::loot::LootToolAccess;
 use sunrise_world::loot::access::{LootOps, LootStreams};
 use sunrise_world::loot::bind::{InlineKind, InlineRoot};
 use sunrise_world::loot::eval::roll_root;
+use sunrise_world::loot::pool::slot_range_ids;
 
 #[cfg(test)]
 #[path = "loot_give_tests.rs"]
 mod loot_give_tests;
+
+#[cfg(test)]
+#[path = "loot_replace_tests.rs"]
+mod loot_replace_tests;
 
 impl crate::game::ServerGame<'_> {
     /// `LootCommand.dropBlockLoot`: copy the actual block entity's components
@@ -318,37 +326,32 @@ impl crate::game::ServerGame<'_> {
                 return Ok(0);
             };
             let count = match ctx.get("count") {
-                Some(Arg::Int(c)) => *c as usize,
-                _ => drops.len(),
+                Some(Arg::Int(c)) => *c,
+                _ => drops.len() as i32,
+            };
+            // `SlotArgument` yields one numeric id, whatever the target calls that slot.
+            let Some(start) = slot_range_ids(&slot_name).and_then(|ids| ids.first().copied())
+            else {
+                return Ok(0);
             };
             for o in owners {
-                // `prefix.N` continues as `prefix.N+1`, ...
-                let (prefix, start) = match slot_name.rsplit_once('.') {
-                    Some((p, n)) if n.parse::<usize>().is_ok() => {
-                        (Some(p.to_owned()), n.parse::<usize>().unwrap_or(0))
-                    }
-                    _ => (None, 0),
-                };
-                let first = self.slots_named(lp, &o, &slot_name);
-                if first.is_empty() {
-                    if let Owner::Block(p) = &o {
-                        return Err(err(
+                // `LootCommand.blockReplace` checks the first slot; `setSlots` skips missing ones.
+                if let Owner::Block(p) = &o
+                    && self.slot_by_id(lp, &o, start).is_none()
+                {
+                    return Err(match self.block_container_size(lp, *p) {
+                        None => err(
                             "commands.item.target.not_a_container",
                             &[&p[0], &p[1], &p[2]],
-                        ));
-                    }
-                    return Err(err("commands.item.target.no_such_slot", &[&slot_name]));
+                        ),
+                        Some(_) => err("commands.item.target.no_such_slot", &[&start]),
+                    });
                 }
                 for i in 0..count {
-                    let slot = match &prefix {
-                        Some(p) => self
-                            .slots_named(lp, &o, &format!("{p}.{}", start + i))
-                            .first()
-                            .cloned(),
-                        None => first.first().cloned().filter(|_| i == 0),
+                    let Some(slot) = self.slot_by_id(lp, &o, start.saturating_add(i)) else {
+                        continue;
                     };
-                    let Some(slot) = slot else { continue };
-                    let item = drops.get(i).filter(|drop| drop.count > 0).cloned();
+                    let item = drops.get(i as usize).filter(|drop| drop.count > 0).cloned();
                     if self.slot_accepts(lp, &slot, item.as_ref())
                         && self.slot_set_by_command(lp, &slot, item.clone())
                     {
@@ -396,6 +399,32 @@ impl crate::game::ServerGame<'_> {
         )?;
         self.feedback(lp, message);
         Ok(total)
+    }
+    /// A container's slot `id`, or `Entity.getSlot(id)`.
+    fn slot_by_id(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner: &Owner,
+        id: i32,
+    ) -> Option<Slot> {
+        if let Owner::Block(p) = owner {
+            let i = usize::try_from(id).ok()?;
+            return (i < self.block_container_size(lp, *p)?).then_some(Slot::Block(*p, i));
+        }
+        let name = match id {
+            0..=35 => format!("container.{id}"),
+            98 => "weapon.mainhand".into(),
+            99 => "weapon.offhand".into(),
+            100 => "armor.feet".into(),
+            101 => "armor.legs".into(),
+            102 => "armor.chest".into(),
+            103 => "armor.head".into(),
+            105 => "armor.body".into(),
+            106 => "saddle".into(),
+            200..=226 => format!("enderchest.{}", id - 200),
+            _ => return None,
+        };
+        self.slots_named(lp, owner, &name).into_iter().next()
     }
     pub(in crate::game::server_side) fn tool_stack(
         &mut self,
