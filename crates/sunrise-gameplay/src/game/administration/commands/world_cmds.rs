@@ -168,7 +168,10 @@ impl crate::game::ServerGame<'_> {
         // Destruction can remove the target before its success message is built.
         let discarded_name = matches!(target, Target::Item(_) | Target::Boat(_) | Target::Cart(_))
             .then(|| self.target_name(lp, target));
-        let hurt = self.hurt_target(lp, target, amount, &ty, by, cause.or(by), from);
+        // `DamageCommand` hurts in the source's level, whose `broadcastDamageEvent` tracks no player elsewhere.
+        let tracked = self.target_level(lp, target) == lp.common.lv.dim();
+        let hurt =
+            self.hurt_target_tracked(lp, target, amount, &ty, by, cause.or(by), from, tracked);
         if !hurt {
             return Err(err("commands.damage.invulnerable", &[]));
         }
@@ -202,6 +205,21 @@ impl crate::game::ServerGame<'_> {
         cause: Option<Target>,
         from: Option<[f64; 3]>,
     ) -> bool {
+        self.hurt_target_tracked(lp, target, amount, ty, by, cause, from, true)
+    }
+
+    /// `hurt_target` for a hit whose level may not track the player it hurts (`tracked`).
+    fn hurt_target_tracked(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Target,
+        amount: f32,
+        ty: &str,
+        by: Option<Target>,
+        cause: Option<Target>,
+        from: Option<[f64; 3]>,
+        tracked: bool,
+    ) -> bool {
         // Resolve the damage registry at the shared command/API boundary before
         // any target-specific path can mutate state or map it to a DamageKind.
         if !amount.is_finite()
@@ -213,7 +231,7 @@ impl crate::game::ServerGame<'_> {
         let attacker = cause.and_then(|t| self.network_entity_id(lp, t));
         let attack = self.command_attack(lp, attacker.unwrap_or(0), by);
         self.with_attack(lp, attack, |g, lp| {
-            g.hurt_target_from_source(lp, target, amount, ty, by, cause, from)
+            g.hurt_target_from_source(lp, target, amount, ty, by, cause, from, tracked)
         })
     }
 

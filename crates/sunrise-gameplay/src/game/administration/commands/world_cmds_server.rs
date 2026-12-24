@@ -837,6 +837,7 @@ impl crate::game::ServerGame<'_> {
         by: Option<Target>,
         cause: Option<Target>,
         from: Option<[f64; 3]>,
+        tracked: bool,
     ) -> bool {
         match target {
             // The causing mob is the one the hit is credited to and thorns
@@ -871,8 +872,12 @@ impl crate::game::ServerGame<'_> {
                         if let Some(name) = named {
                             g.note_direct_entity(lp, ty, name);
                         }
+                        let earlier = damage_broadcasts(lp);
                         let hurt =
                             g.hurt_player_from(lp, amount, from, ty, attacker, creative_source);
+                        if !tracked {
+                            drop_damage_broadcast(lp, earlier);
+                        }
                         if hurt && let Some(credit) = by_player {
                             lp.pl.combat.0.note_hurt_by_player(credit, now);
                         }
@@ -1127,3 +1132,36 @@ use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+fn is_damage_broadcast(event: &sunrise_sim::motion::MotionEvent) -> bool {
+    matches!(
+        event,
+        sunrise_sim::motion::MotionEvent::Health(
+            sunrise_sim::health::HealthEvent::DamageBroadcast { .. }
+        )
+    )
+}
+
+/// The damage broadcasts the player in place has yet to publish.
+fn damage_broadcasts(lp: &crate::game::server_side::ServerTurn) -> usize {
+    lp.common.pl.player.as_ref().map_or(0, |p| {
+        p.events.iter().filter(|e| is_damage_broadcast(e)).count()
+    })
+}
+
+/// Unqueue the broadcast a hit added after the `earlier` ones.
+fn drop_damage_broadcast(lp: &mut crate::game::server_side::ServerTurn, earlier: usize) {
+    let Some(player) = lp.common.pl.player.as_mut() else {
+        return;
+    };
+    let added = player
+        .events
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| is_damage_broadcast(e))
+        .nth(earlier)
+        .map(|(i, _)| i);
+    if let Some(i) = added {
+        player.events.remove(i);
+    }
+}

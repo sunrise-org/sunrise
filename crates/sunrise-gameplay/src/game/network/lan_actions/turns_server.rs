@@ -2333,6 +2333,7 @@ mod tests {
                         None,
                         None,
                         None,
+                        true,
                     );
                     assert!(hurt);
                     let host = game.server.lan.as_ref().unwrap();

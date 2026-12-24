@@ -10,6 +10,9 @@ mod server_macros;
 #[path = "world/creation_packs.rs"]
 pub mod creation_packs;
 #[cfg(test)]
+#[path = "administration/commands/damage_level_tests.rs"]
+mod damage_level_tests;
+#[cfg(test)]
 #[path = "interface/fluid_passage_tests.rs"]
 mod fluid_passage_tests;
 #[cfg(test)]
