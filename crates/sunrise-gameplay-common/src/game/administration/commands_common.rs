@@ -596,8 +596,9 @@ pub enum Slot {
     Frame(u32),
     /// A dropped item's stack: `ItemEntity.getSlot(0)`, the `contents` slot.
     Item(u32),
-    /// A chest or hopper minecart's slot (`ContainerEntity.getChestVehicleSlot`).
-    Cart(u32, usize),
+    /// A slot of a chest or hopper minecart, chest boat or chest raft
+    /// (`ContainerEntity.getChestVehicleSlot`).
+    Vehicle(u32, usize),
     Block([i32; 3], usize),
     /// A slot of another player (`for_player`): reached with their state in place.
     Guest(u32, Box<Slot>),

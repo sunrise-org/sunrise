@@ -340,12 +340,17 @@ impl crate::game::ServerGame<'_> {
                     return Err(err("commands.item.target.no_such_slot", &[&slot_name]));
                 }
                 for i in 0..count {
-                    let slot = match &prefix {
-                        Some(p) => self
+                    let slot = match (first.first(), &prefix) {
+                        // `LootCommand.setSlots` asks `getSlot(slot + i)`: a
+                        // vehicle's ids run on past the range's last name.
+                        (Some(&super::items::Slot::Vehicle(id, at)), _) => {
+                            Some(super::items::Slot::Vehicle(id, at + i))
+                        }
+                        (_, Some(p)) => self
                             .slots_named(lp, &o, &format!("{p}.{}", start + i))
                             .first()
                             .cloned(),
-                        None => first.first().cloned().filter(|_| i == 0),
+                        (first, None) => first.cloned().filter(|_| i == 0),
                     };
                     let Some(slot) = slot else { continue };
                     let item = drops.get(i).filter(|drop| drop.count > 0).cloned();

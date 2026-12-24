@@ -200,13 +200,21 @@ impl crate::game::ServerGame<'_> {
                     add(Slot::Item(*id));
                 }
             }
-            // `getChestVehicleSlot` takes any index below `getContainerSize`.
-            Owner::Entity(Target::Cart(id)) => {
-                let size = super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, *id)
-                    .map_or(0, |c| c.kind.slots());
-                for i in 0..size {
-                    if matches_name(name, &format!("container.{i}")) {
-                        add(Slot::Cart(*id, i));
+            // `getChestVehicleSlot` takes any id below `getContainerSize`, so
+            // every name `SlotRanges` gives such an id answers: `contents` is
+            // 0, the rest number as the player's do.
+            Owner::Entity(target @ (Target::Cart(id) | Target::Boat(id))) => {
+                let (store, bodies) = (&lp.common.lv.store, &lp.common.lv.bodies);
+                let size = if matches!(target, Target::Cart(_)) {
+                    super::body_by_id(store, &bodies.carts, *id).map_or(0, |c| c.kind.slots())
+                } else {
+                    // Empty on a boat without a chest.
+                    super::body_by_id(store, &bodies.boats, *id).map_or(0, |b| b.items.len())
+                };
+                let contents = std::iter::once(("contents".to_owned(), 0));
+                for (n, i) in contents.chain(player_slot_names()) {
+                    if i < size && matches_name(name, &n) {
+                        add(Slot::Vehicle(*id, i));
                     }
                 }
             }
@@ -1000,6 +1008,9 @@ mod enchantment_predicate_tests;
 
 #[cfg(test)]
 mod equipment_slot_access_tests;
+
+#[cfg(test)]
+mod vehicle_slot_tests;
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
 

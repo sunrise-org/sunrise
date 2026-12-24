@@ -653,8 +653,8 @@ impl crate::game::ServerGame<'_> {
                     .item
                     .clone()
             }
-            Slot::Cart(id, i) => self
-                .edit_cart_slots(lp, *id, |slots| slots.get(*i).cloned().flatten())
+            Slot::Vehicle(id, i) => self
+                .edit_entity_slots(lp, *id, |slots, _| slots.get(*i).cloned().flatten())
                 .flatten(),
             Slot::Block(p, i) => self.loot_inventory_item(lp, (p[0], p[1], p[2]), *i),
         }
@@ -861,8 +861,8 @@ impl crate::game::ServerGame<'_> {
                 }
                 _ => false,
             },
-            Slot::Cart(id, i) => self
-                .edit_cart_slots(lp, *id, |slots| match slots.get_mut(*i) {
+            Slot::Vehicle(id, i) => self
+                .edit_entity_slots(lp, *id, |slots, _| match slots.get_mut(*i) {
                     Some(slot) => {
                         *slot = stack;
                         true
