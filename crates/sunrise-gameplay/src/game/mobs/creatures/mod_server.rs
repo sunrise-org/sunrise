@@ -5275,7 +5275,8 @@ impl crate::game::ServerGame<'_> {
         let slain_by_player = by_player && !killed_by_mob(m);
         self.raider_died(lp, m, base, synced, slain_by_player, killer.flatten());
         self.villager_murdered(lp, m, base, slain_by_player, killer.flatten());
-        let pos = [position.x, position.y + 0.5, position.z];
+        // Loot, equipment and experience all start at the feet (`spawnAtLocation`, `position()`).
+        let pos = position.components();
         let killer_target = killer.map(|conn| match conn {
             Some(conn) if self.server.players.actor_conn() != Some(conn) => {
                 super::commands::Target::Guest(conn)
@@ -10440,6 +10441,10 @@ pub(in crate::game) mod death_loot_context_tests;
 #[cfg(test)]
 #[path = "vehicle_loot_tests.rs"]
 pub(in crate::game) mod vehicle_loot_tests;
+
+#[cfg(test)]
+#[path = "death_drop_position_tests.rs"]
+mod death_drop_position_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 #[path = "projectile_targets_tests_server.rs"]
