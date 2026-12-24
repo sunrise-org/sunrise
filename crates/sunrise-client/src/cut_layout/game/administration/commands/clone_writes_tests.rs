@@ -229,4 +229,99 @@ fn a_clone_refuses_a_box_that_spans_an_unloaded_column() {
     });
 }
 
+/// `/clone` copies a container's `lock` alongside its custom name across
+/// normal, `masked`, `force`, and `move` modes, updating the stored block
+/// entity coordinates, and cloning an unlocked chest clears an existing lock.
+#[test]
+#[ignore = "daily"]
+fn a_clone_preserves_container_lock_and_custom_name_across_modes() {
+    use sunrise_core::nbt::Tag;
+    use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+
+    with_game(|srv| {
+        srv.with_turn(|srv, lp| {
+            srv.build_registries();
+            srv.set_allow_commands(true);
+            load_chunk(srv, lp, 0, 0);
+            assert!(srv.run_command(
+                lp,
+                r#"setblock 0 200 0 chest{CustomName:"Larder",lock:{items:"minecraft:stick"}}"#
+            ));
+            let expected_lock = lp
+                .common
+                .lv
+                .world
+                .block_lock((0, 200, 0))
+                .expect("source lock present")
+                .clone();
+
+            let check_locked = |srv: &mut sunrise_gameplay::game::ServerGame<'_>,
+                                lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                                key: (i32, i32, i32),
+                                label: &str| {
+                assert_eq!(
+                    lp.common.lv.world.block_names.get(&key),
+                    Some(&Tag::String("Larder".into())),
+                    "{label}: CustomName"
+                );
+                assert_eq!(
+                    lp.common.lv.world.block_lock(key),
+                    Some(&expected_lock),
+                    "{label}: lock matches"
+                );
+                let source = lp
+                    .common
+                    .lv
+                    .world
+                    .block_entity_extras(key)
+                    .source
+                    .expect("source tag present");
+                assert_eq!(source.get("x"), Some(&Tag::Int(key.0)), "{label}: source x");
+                assert_eq!(source.get("y"), Some(&Tag::Int(key.1)), "{label}: source y");
+                assert_eq!(source.get("z"), Some(&Tag::Int(key.2)), "{label}: source z");
+                let (ok, msg) = run(
+                    srv,
+                    lp,
+                    &format!("data get block {} {} {} lock", key.0, key.1, key.2),
+                );
+                assert!(ok, "{label}: data get lock failed: {msg:?}");
+            };
+
+            check_locked(srv, lp, (0, 200, 0), "source");
+
+            // Normal replace clone
+            assert!(srv.run_command(lp, "clone 0 200 0 0 200 0 0 202 0"));
+            check_locked(srv, lp, (0, 202, 0), "replace");
+
+            // Masked clone
+            assert!(srv.run_command(lp, "clone 0 200 0 0 200 0 0 204 0 masked"));
+            check_locked(srv, lp, (0, 204, 0), "masked");
+
+            // Force clone
+            assert!(srv.run_command(lp, "clone 0 200 0 0 200 0 0 206 0 replace force"));
+            check_locked(srv, lp, (0, 206, 0), "force");
+
+            // Move clone preserves lock at destination and clears source
+            assert!(srv.run_command(lp, "clone 0 200 0 0 200 0 0 208 0 replace move"));
+            check_locked(srv, lp, (0, 208, 0), "move");
+            assert!(
+                lp.common.lv.world.block_lock((0, 200, 0)).is_none(),
+                "move cleared source lock"
+            );
+
+            // Cloning an unlocked chest over a locked chest clears the old lock
+            assert!(srv.run_command(lp, "setblock 2 200 0 chest"));
+            assert!(srv.run_command(lp, "clone 2 200 0 2 200 0 0 202 0"));
+            assert!(
+                lp.common.lv.world.block_lock((0, 202, 0)).is_none(),
+                "unlocked chest overwrote old lock"
+            );
+            assert!(
+                !run(srv, lp, "data get block 0 202 0 lock").0,
+                "overwritten chest has no lock in data get"
+            );
+        });
+    });
+}
+
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

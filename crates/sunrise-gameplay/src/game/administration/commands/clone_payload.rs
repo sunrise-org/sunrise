@@ -1,12 +1,12 @@
-//! Snapshot position-owned loot with clone's selected block entities.
+//! Snapshot position-owned block-entity extras with clone's selected block entities.
 use sunrise_core::nbt::Tag;
 use sunrise_level::containers::BlockEntity;
-use sunrise_sim::save::PendingContainerLoot;
+use sunrise_level::world::BlockEntityExtras;
 
 pub(in crate::game) struct CloneBlockPayload {
     entity: Option<BlockEntity>,
     name: Option<Tag>,
-    pending: Option<PendingContainerLoot>,
+    extras: BlockEntityExtras,
 }
 impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn clone_block_payload(
@@ -17,7 +17,7 @@ impl crate::game::ServerGame<'_> {
         CloneBlockPayload {
             entity: lp.common.lv.world.block_entities.get(&key).cloned(),
             name: lp.common.lv.world.block_names.get(&key).cloned(),
-            pending: lp.common.lv.world.block_entity_extras(key).pending_loot,
+            extras: lp.common.lv.world.block_entity_extras(key),
         }
     }
     /// Replacements discard the previous marker before removal can access it.
@@ -35,7 +35,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
-        payload: CloneBlockPayload,
+        mut payload: CloneBlockPayload,
     ) {
         let key = (pos[0], pos[1], pos[2]);
         if let Some(entity) = payload.entity {
@@ -44,12 +44,15 @@ impl crate::game::ServerGame<'_> {
                 Some(name) => lp.common.lv.world.block_names.insert(key, name),
                 None => lp.common.lv.world.block_names.remove(&key),
             };
-            lp.common.lv.world.with_chunk_extras(key, |extras| {
-                extras.pending_loot.remove(&key);
-                extras
-                    .pending_loot
-                    .extend(payload.pending.map(|pending| (key, pending)));
-            });
+            if let Some(Tag::Compound(source)) = &mut payload.extras.source {
+                source.insert("x".into(), Tag::Int(pos[0]));
+                source.insert("y".into(), Tag::Int(pos[1]));
+                source.insert("z".into(), Tag::Int(pos[2]));
+            }
+            lp.common
+                .lv
+                .world
+                .set_block_entity_extras(key, payload.extras);
             self.notify_block_entity_load_additional(lp, key);
         }
     }
