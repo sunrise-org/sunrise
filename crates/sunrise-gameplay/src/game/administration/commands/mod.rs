@@ -1368,7 +1368,13 @@ impl crate::game::ServerGame<'_> {
         command: bool,
     ) -> R<bool> {
         let previous = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        if previous == state {
+        if previous == state
+            || lp
+                .common
+                .lv
+                .world
+                .ignores_write(pos[0], pos[1], pos[2], state)
+        {
             return Ok(false);
         }
         self.ensure_stateful_entity_table(lp);

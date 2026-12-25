@@ -1087,6 +1087,9 @@ impl World {
         if chunk.section_index(y).is_none() {
             return Err("write outside world height".into());
         }
+        if chunk.ignores_write(y, state.0) {
+            return Ok(());
+        }
         let previous = Arc::make_mut(chunk).set(x & 15, y, z & 15, state.0);
         if previous != state.0 {
             self.capability_generations.invalidate_pos((x, y, z));
@@ -1263,6 +1266,22 @@ impl World {
     pub fn block_with_chunk(&self, x: i32, y: i32, z: i32, chunk: Option<&Chunk>) -> BlockStateId {
         chunk.map_or(self.air, |chunk| chunk.block(x & 15, y, z & 15))
     }
+    /// The state stored at a position, which [`Self::block`] hides in a section holding only air:
+    /// what a write that can be taken back keeps.
+    pub fn stored_block(&self, x: i32, y: i32, z: i32) -> BlockStateId {
+        self.chunk_at(x >> 4, z >> 4).map_or(self.air, |chunk| {
+            BlockStateId(chunk.stored(x & 15, y, z & 15))
+        })
+    }
+    /// Whether `Level.setBlock` changes nothing because `state` is air of any kind and the section
+    /// at `y` already holds only air ([`Chunk::ignores_write`]).
+    #[inline]
+    pub fn ignores_write(&self, x: i32, y: i32, z: i32, state: BlockStateId) -> bool {
+        crate::assets::is_air_state(state.0)
+            && self
+                .chunk_at(x >> 4, z >> 4)
+                .is_some_and(|chunk| chunk.ignores_write(y, state.0))
+    }
     /// Reads all six cardinal neighbours of `(x, y, z)` in `Direction::ALL`
     /// order (`Down`, `Up`, `North`, `South`, `West`, `East`) using a single
     /// chunk and section lookup whenever `(x, y, z)` is interior to its section.
@@ -1280,8 +1299,8 @@ impl World {
                 && let Some(section) = chunk.sections.get((rel_y >> 4) as usize)
             {
                 let blocks = &section.blocks;
-                if blocks.palette_len() == 1 {
-                    return [BlockStateId(blocks.get(0)); 6];
+                if blocks.has_only_air() || blocks.palette_len() == 1 {
+                    return [BlockStateId(blocks.visible(0)); 6];
                 }
                 let idx = (ly as usize) << 8 | (lz as usize) << 4 | (lx as usize);
                 return [
@@ -1348,6 +1367,12 @@ impl World {
                 };
                 for s in sections.clone() {
                     let blocks = &chunk.sections[s as usize].blocks;
+                    if blocks.has_only_air() {
+                        if matches(BlockStateId(0)) {
+                            return true;
+                        }
+                        continue;
+                    }
                     if blocks.is_global() || blocks.maybe_has(|v| matches(BlockStateId(v))) {
                         return true;
                     }

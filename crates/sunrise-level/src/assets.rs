@@ -6,7 +6,7 @@ use std::{
     io,
     path::Path,
     sync::{
-        Arc,
+        Arc, RwLock,
         atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering},
     },
 };
@@ -34,6 +34,63 @@ pub fn set_block_states(states: usize) {
     BLOCK_BITS.store(bits, Ordering::Relaxed);
     BLOCK_STATES.store(u32::try_from(states).unwrap_or(u32::MAX), Ordering::Relaxed);
     BLOCK_STATES_GENERATION.fetch_add(1, Ordering::AcqRel);
+}
+
+/// The states other than 0 (`minecraft:air`) whose `isAir` holds, sorted.
+static AIR_STATES: RwLock<Vec<u32>> = RwLock::new(Vec::new());
+/// The lowest and highest of [`AIR_STATES`] as `lowest << 32 | highest`, read before the list: nearly
+/// every state asked about is outside them. Empty (lowest above highest) until the registry is loaded.
+static AIR_BOUNDS: AtomicU64 = AtomicU64::new(NO_AIR_BOUNDS);
+const NO_AIR_BOUNDS: u64 = (u32::MAX as u64) << 32;
+
+/// Sets the states whose `isAir` holds (`cave_air`, `void_air` and any a mod declares), beside state 0.
+pub(crate) fn set_air_states(mut states: Vec<u32>) {
+    states.retain(|&state| state != 0);
+    states.sort_unstable();
+    let bounds = match (states.first(), states.last()) {
+        (Some(&lowest), Some(&highest)) => u64::from(lowest) << 32 | u64::from(highest),
+        _ => NO_AIR_BOUNDS,
+    };
+    let mut list = AIR_STATES.write().unwrap_or_else(|e| e.into_inner());
+    *list = states;
+    AIR_BOUNDS.store(bounds, Ordering::Release);
+}
+
+/// The states [`set_air_states`] set.
+#[cfg(feature = "test-support")]
+pub(crate) fn air_states() -> Vec<u32> {
+    AIR_STATES.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// `BlockStateBase.isAir`.
+#[inline]
+pub fn is_air_state(id: u32) -> bool {
+    if id == 0 {
+        return true;
+    }
+    let bounds = AIR_BOUNDS.load(Ordering::Acquire);
+    ((bounds >> 32) as u32..=bounds as u32).contains(&id)
+        && AIR_STATES
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .binary_search(&id)
+            .is_ok()
+}
+
+/// How many of `states` are air. One pass without a branch per state, since nearly every section
+/// built holds no air but state 0; the list is asked only when a state is within its bounds.
+pub(crate) fn count_air(states: &[u32]) -> usize {
+    let bounds = AIR_BOUNDS.load(Ordering::Acquire);
+    let (lowest, highest) = ((bounds >> 32) as u32, bounds as u32);
+    let (mut plain, mut within) = (0u32, 0u32);
+    for &state in states {
+        plain += u32::from(state == 0);
+        within += u32::from((state >= lowest) & (state <= highest));
+    }
+    if within == 0 {
+        return plain as usize;
+    }
+    states.iter().filter(|&&state| is_air_state(state)).count()
 }
 
 /// Global block-state palette bit width set by [`set_block_states`].
@@ -200,6 +257,12 @@ impl Assets {
         // Chunks hold every state of this registry: content mods can take it
         // past vanilla's 16-bit global palette.
         set_block_states(registry.len());
+        set_air_states(
+            (0..)
+                .zip(&flags)
+                .filter_map(|(id, &(air, _))| air.then_some(id))
+                .collect(),
+        );
         let registry = registry.intern(mod_api::__private::registry_installation_identity());
         Ok(Self {
             registry,

@@ -184,7 +184,7 @@ impl<'a> ChunkCursor<'a> {
             }
             Found::Section(section, _) => {
                 self.note(|s| s.palette_decodes += 1);
-                BlockStateId(section.get(index(x, y, z)))
+                BlockStateId(section.blocks.visible(index(x, y, z)))
             }
         }
     }
@@ -367,13 +367,18 @@ impl<'a> ChunkCursor<'a> {
         s: usize,
         section: &Section,
     ) -> Option<LastSectionSlot> {
-        let uniform = section.blocks.palette_len() == 1;
+        // A section of only air reads as plain air throughout, whichever air it stores.
+        let uniform = section.blocks.has_only_air() || section.blocks.palette_len() == 1;
         let slot = LastSectionSlot {
             ring_idx: ring,
             section_idx: u16::try_from(s).ok()?,
             base_y: i32::try_from(i64::from(chunk.min_y()) + 16 * s as i64).ok()?,
             uniform,
-            uniform_val: if uniform { section.blocks.get(0) } else { 0 },
+            uniform_val: if uniform {
+                section.blocks.visible(0)
+            } else {
+                0
+            },
         };
         self.last_section.set(Some(slot));
         Some(slot)

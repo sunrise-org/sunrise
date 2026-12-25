@@ -139,7 +139,7 @@ impl mod_api::__private::ChunkSnapshotBackend for EngineChunkSnapshot {
         let (section, ly) = self.section_and_local_y(y)?;
         let id = section
             .blocks
-            .get((ly << 8) | (usize::from(lz) << 4) | usize::from(lx));
+            .visible((ly << 8) | (usize::from(lz) << 4) | usize::from(lx));
         self.states.to_api(BlockStateId(id)).ok()
     }
 
@@ -202,7 +202,12 @@ impl mod_api::__private::ChunkSnapshotBackend for EngineChunkSnapshot {
 
     #[inline]
     fn section_uniform_block(&self, section_index: usize) -> Option<BlockState> {
-        let id = self.sections.get(section_index)?.blocks.uniform()?;
+        let blocks = &self.sections.get(section_index)?.blocks;
+        let id = if blocks.has_only_air() {
+            0
+        } else {
+            blocks.uniform()?
+        };
         self.states.to_api(BlockStateId(id)).ok()
     }
 

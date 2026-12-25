@@ -1314,7 +1314,10 @@ impl LevelAccess for GameLevel<'_> {
         {
             return None;
         }
-        let previous = self.world.block(pos.x, pos.y, pos.z);
+        if self.world.ignores_write(pos.x, pos.y, pos.z, state) {
+            return None;
+        }
+        let previous = self.world.stored_block(pos.x, pos.y, pos.z);
         self.world
             .set_watching(pos.x, pos.y, pos.z, state, false, self.sculk_watched)
             .ok()?;

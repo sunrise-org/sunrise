@@ -136,4 +136,46 @@ fn cave_air_and_void_air_are_air_to_the_command_filters() {
     });
 }
 
+/// `LevelChunk.getBlockState` answers plain air for a section whose `hasOnlyAir` holds, whichever air
+/// its cells store, and `LevelChunk.setBlockState` stores no air there.
+#[test]
+#[ignore = "daily"]
+fn a_section_of_only_air_reads_as_plain_air_to_commands() {
+    let mut resources = None;
+    let mut fixture = server_game(&mut resources);
+    let game = fixture.game_mut();
+    game.with_turn(|game, lp| {
+        game.build_registries();
+        game.set_allow_commands(true);
+        lp.common
+            .lv
+            .block_ticks
+            .add_empty_chunk(ChunkPos::new(0, 0))
+            .unwrap();
+        let mut run = |command: &str, succeeds: bool| {
+            assert_eq!(game.run_command(lp, command), succeeds, "{command}");
+        };
+        run("forceload add 0 0", true);
+        run("tick freeze", true);
+        // An empty section takes no air of another kind.
+        run("setblock 5 200 4 cave_air", false);
+        run("fill 5 200 4 7 200 4 void_air", false);
+
+        run("setblock 4 200 4 stone", true);
+        run("setblock 5 200 4 cave_air", true);
+        run("execute if block 5 200 4 cave_air", true);
+        run("setblock 4 200 4 air", true);
+        run("execute if block 5 200 4 cave_air", false);
+        run("execute if block 5 200 4 air", true);
+        run("setblock 4 200 4 stone", true);
+        run("execute if block 5 200 4 cave_air", true);
+
+        // A clone replaces a barrier, so its air is stored in an empty section too.
+        run("clone 5 200 4 5 200 4 5 240 4", true);
+        run("execute if block 5 240 4 air", true);
+        run("setblock 4 240 4 stone", true);
+        run("execute if block 5 240 4 cave_air", true);
+    });
+}
+
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;

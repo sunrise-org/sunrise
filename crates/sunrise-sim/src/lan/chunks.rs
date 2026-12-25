@@ -2262,7 +2262,8 @@ mod tests {
         let encoder = encoder();
         let air = Arc::new(Section::default());
         let mut stone = Section::default();
-        stone.blocks = sunrise_core::paletted::PalettedContainer::new(stone.blocks.strategy(), 1);
+        stone.blocks =
+            sunrise_core::paletted::PalettedContainer::new(stone.blocks.strategy(), 1).into();
         let stone = Arc::new(stone);
         let mut edited = Chunk::empty(9, 9);
         edited.set(3, MIN_Y + 40, 5, 2);
@@ -2315,7 +2316,8 @@ mod tests {
         for (i, state) in [(1, 1), (4, 2), (10, 99)] {
             let section = Arc::make_mut(&mut chunk.sections[i]);
             section.blocks =
-                sunrise_core::paletted::PalettedContainer::new(section.blocks.strategy(), state);
+                sunrise_core::paletted::PalettedContainer::new(section.blocks.strategy(), state)
+                    .into();
         }
         chunk.set(1, MIN_Y + 7 * 16, 1, 1);
         assert_eq!(

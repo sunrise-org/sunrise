@@ -4,7 +4,8 @@
 //! told (as `fill ... strict`); the light of each chunk changed is worked out
 //! again whole, off the game thread, rather than block by block, and each
 //! section changed is remeshed once.
-use crate::chunk::{ConnectionCell, index};
+use crate::assets::is_air_state;
+use crate::chunk::{ConnectionCell, after_write, index};
 use crate::fast_hash::FxHashMap;
 use crate::world::World;
 use sunrise_world::registry::BlockStateId;
@@ -121,6 +122,7 @@ impl World {
         let mut filter_memo: FxHashMap<usize, Memo> = FxHashMap::default(); // LOOKUP
         let mut tracked_memo = Memo::default();
         let mut values: Vec<Option<Box<[u32; 4096]>>> = Vec::new();
+        let mut non_air: Vec<u16> = Vec::new();
         let mut changed: Vec<bool> = Vec::new();
         let mut group_clears = Vec::new();
         for key in order {
@@ -135,9 +137,12 @@ impl World {
             changed.resize(sections, false);
             values.clear();
             values.resize_with(sections, || None);
+            non_air.clear();
+            non_air.extend(chunk.sections.iter().map(|s| s.blocks.non_air()));
             let mut any = 0u64;
             for &i in list {
                 let r = runs[i as usize];
+                let air = is_air_state(r.state);
                 let (lx, lz) = (r.x & 15, r.z & 15);
                 let (y0, y1) = (r.y0.max(min_y), r.y1.min(max_y - 1));
                 if y0 > y1 {
@@ -156,11 +161,15 @@ impl World {
                     for yy in y..=top {
                         let at = index(lx, yy, lz);
                         let old = vals[at];
-                        if old == r.state {
+                        // `LevelChunk.setBlockState` stores no air in a section of only air, and
+                        // `getBlockState` reads the air stored there as plain air.
+                        let only_air = non_air[s] == 0;
+                        if old == r.state || (air && only_air) {
                             continue;
                         }
+                        let seen = if only_air { 0 } else { old };
                         if let Some((id, memo)) = &mut filter
-                            && !memo.get(old, |state| matches(*id, state))
+                            && !memo.get(seen, |state| matches(*id, state))
                         {
                             continue;
                         }
@@ -187,6 +196,7 @@ impl World {
                             group_clears.push(pos);
                         }
                         vals[at] = r.state;
+                        non_air[s] = after_write(non_air[s], old, r.state);
                         changed[s] = true;
                         any += 1;
                         self.capability_generations.invalidate_pos((r.x, yy, r.z));

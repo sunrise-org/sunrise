@@ -1850,6 +1850,15 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             .expect("a transaction is open");
         let key = (pos[0], pos[1], pos[2]);
         let old = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        if lp
+            .common
+            .lv
+            .world
+            .ignores_write(pos[0], pos[1], pos[2], state)
+        {
+            return false;
+        }
+        let stored = lp.common.lv.world.stored_block(pos[0], pos[1], pos[2]);
         let clears_group = !common.res.behaviours().keeps_block_entity(old, state);
         if !lp.common.lv.world.set_stored(pos[0], pos[1], pos[2], state) {
             return false;
@@ -1871,7 +1880,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
         let journal = frame.levels.entry(level);
         journal.no_creation.remove(&key);
         let block = journal.blocks.entry(key).or_insert(KeptBlock {
-            state: old,
+            state: stored,
             replay: None,
             strict: false,
         });

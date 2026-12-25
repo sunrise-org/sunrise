@@ -284,8 +284,19 @@ impl crate::game::ServerGame<'_> {
             for (_, to, s, payload) in copies {
                 g.discard_clone_loot(lp, to);
                 g.place_state(lp, to, s, strict, false)?;
+                // CloneCommands.clone replaces a barrier, so air is stored even in a section that
+                // holds only air by now, where `LevelChunk.setBlockState` would drop the write.
+                let writable = g.clone_writable(lp, to);
+                let world = &mut lp.common.lv.world;
+                if writable
+                    && world.ignores_write(to[0], to[1], to[2], s)
+                    && world.stored_block(to[0], to[1], to[2]) != s
+                    && world.set_stored(to[0], to[1], to[2], s)
+                {
+                    world.modified.insert((to[0] >> 4, to[2] >> 4));
+                }
                 // CloneCommands.clone counts a block only when Level.setBlock returned true.
-                if g.clone_writable(lp, to) && Some(s) != barrier {
+                if writable && Some(s) != barrier {
                     count += 1;
                 }
                 g.apply_clone_payload(lp, to, payload);

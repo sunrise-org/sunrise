@@ -664,7 +664,7 @@ impl VanillaTerrain {
                     Some(parts) => {
                         let list = matches!(parts, SectionColumnParts::List { .. });
                         if let Some(blocks) = blocks_from_parts(parts) {
-                            Arc::make_mut(&mut out.sections[si as usize]).blocks = blocks;
+                            Arc::make_mut(&mut out.sections[si as usize]).blocks = blocks.into();
                             continue;
                         }
                         assert!(

@@ -793,7 +793,7 @@ fn decode(root: &NamedTag, registry: &BlockRegistry, biomes: &Biomes) -> Option<
             if let Ok(blocks) =
                 PalettedContainer::from_packed(block_strategy(), palette, data.as_deref())
             {
-                target.blocks = blocks;
+                target.blocks = blocks.into();
             }
         }
         if let Some(b) = section.get("biomes")

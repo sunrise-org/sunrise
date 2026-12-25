@@ -9,6 +9,9 @@ use sunrise_world::{heightmap::Heightmap, registry::BlockStateId};
 
 pub mod block_entity;
 mod packet_heightmap;
+mod section_blocks;
+pub use section_blocks::SectionBlocks;
+pub(crate) use section_blocks::after_write;
 
 /// The vanilla Overworld's column, which every dimension's chunks hold for
 /// now (`LevelShape::column`).
@@ -362,6 +365,7 @@ pub mod test_support {
     /// registry has been dropped. Scopes serialize with each other.
     pub struct BlockStatePaletteScope {
         previous: (u8, u32, u64),
+        air_states: Vec<u32>,
         lock: Option<MutexGuard<'static, ()>>,
     }
 
@@ -375,6 +379,7 @@ pub mod test_support {
             );
             Self {
                 previous,
+                air_states: crate::assets::air_states(),
                 lock: Some(lock),
             }
         }
@@ -393,6 +398,7 @@ pub mod test_support {
                 self.previous.1,
                 self.previous.2,
             );
+            crate::assets::set_air_states(std::mem::take(&mut self.air_states));
             super::forget_shared();
             self.lock.take();
         }
@@ -629,7 +635,7 @@ pub enum Outside<'a> {
 }
 #[derive(Clone)]
 pub struct Section {
-    pub blocks: PalettedContainer,
+    pub blocks: SectionBlocks,
     /// Biome table index per 4x4x4 cell, `(y << 2 | z) << 2 | x`.
     pub biomes: PalettedContainer,
     pub light: Light,
@@ -637,13 +643,15 @@ pub struct Section {
 impl Default for Section {
     fn default() -> Self {
         Self {
-            blocks: PalettedContainer::new(block_strategy(), 0),
+            blocks: PalettedContainer::new(block_strategy(), 0).into(),
             biomes: PalettedContainer::new(BIOME_STRATEGY, 0),
             light: Light::Uniform(0xF0),
         }
     }
 }
 impl Section {
+    /// The stored state (`LevelChunkSection.getBlockState`). [`Chunk::get`] reads a section of only
+    /// air as plain air.
     #[inline]
     pub fn get(&self, i: usize) -> u32 {
         self.blocks.get(i)
@@ -656,8 +664,11 @@ impl Section {
         self.blocks.unpack(out);
     }
     /// The block states of a whole section at once.
-    pub fn from_blocks(values: &[u32; 4096]) -> PalettedContainer {
-        PalettedContainer::from_values(block_strategy(), values)
+    pub fn from_blocks(values: &[u32; 4096]) -> SectionBlocks {
+        SectionBlocks::counted(
+            PalettedContainer::from_values(block_strategy(), values),
+            values,
+        )
     }
     #[inline]
     pub fn light(&self, i: usize) -> u8 {
@@ -679,12 +690,17 @@ impl Section {
     /// Collapse storage that became uniform, and drop palette entries no
     /// block uses any more.
     pub fn compact(&mut self) {
-        for container in [&mut self.blocks, &mut self.biomes] {
-            if container.bits() != 0
-                && let Some(v) = container.uniform()
-            {
-                *container = PalettedContainer::new(container.strategy(), v);
-            }
+        let collapsed = |container: &PalettedContainer| {
+            (container.bits() != 0)
+                .then(|| container.uniform())
+                .flatten()
+                .map(|v| PalettedContainer::new(container.strategy(), v))
+        };
+        if let Some(blocks) = collapsed(&self.blocks) {
+            self.blocks = blocks.into();
+        }
+        if let Some(biomes) = collapsed(&self.biomes) {
+            self.biomes = biomes;
         }
         // Only the kind of light that varies is kept.
         if matches!(self.light, Light::Full(_)) {
@@ -1018,12 +1034,28 @@ impl Chunk {
             .ok()
             .filter(|&s| s < self.sections.len())
     }
+    /// `LevelChunk.getBlockState`: a section holding only air reads as plain air, whichever air
+    /// its cells store.
     #[inline]
     pub fn get(&self, x: i32, y: i32, z: i32) -> u32 {
         match self.section_index(y) {
-            Some(s) => self.sections[s].get(index(x, y, z)),
+            Some(s) => self.sections[s].blocks.visible(index(x, y, z)),
             None => 0,
         }
+    }
+    /// The state the cell stores, which [`Self::get`] hides in a section holding only air.
+    pub fn stored(&self, x: i32, y: i32, z: i32) -> u32 {
+        self.section_index(y)
+            .map_or(0, |s| self.sections[s].get(index(x, y, z)))
+    }
+    /// Whether `LevelChunk.setBlockState` returns before it stores `state`: air into a section
+    /// that already holds only air.
+    #[inline]
+    pub fn ignores_write(&self, y: i32, state: u32) -> bool {
+        crate::assets::is_air_state(state)
+            && self
+                .section_index(y)
+                .is_some_and(|s| self.sections[s].blocks.has_only_air())
     }
     #[inline]
     pub fn block(&self, x: i32, y: i32, z: i32) -> BlockStateId {
@@ -1067,6 +1099,8 @@ impl Chunk {
                 (base..base + 16).rev().find(|&y| matches(y))
             })
     }
+    /// Stores `v` whatever the section holds ([`Self::ignores_write`] is the level's rule) and
+    /// returns the state stored before.
     pub fn set(&mut self, x: i32, y: i32, z: i32, v: u32) -> u32 {
         let Some(s) = self.section_index(y) else {
             return v;
