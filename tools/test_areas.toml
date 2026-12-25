@@ -517,6 +517,8 @@ harnesses = ["wire_stream", "x11_mouse_look", "protocol_*", "item_wire", "stop_s
 name = "mod-api"
 about = "the native mod API: hooks, the Host, handles and parts"
 paths = [
+  "crates/sunrise-gameplay-common/src/projectile_world.rs",
+  "crates/sunrise-sim/src/collision_parts.rs",
   "crates/sunrise-mod-*", "crates/cargo-sunrise-mod/*", "crates/sunrise-native-build/*", "tools/fixtures/cross-line-proof/*",
   "crates/sunrise-client/src/cut_layout/game/modding/native_entity_refs/parked_entities_tests.rs",
   "crates/sunrise-client/src/cut_layout/game/modding/native_datapack_values_tests.rs",
@@ -534,6 +536,8 @@ paths = [
   "crates/sunrise-sim/src/mod_content*",
 ]
 cargo = [
+  { package = "sunrise-world", target = "lib", filter = "block_collision::tests::" },
+  { package = "sunrise-sim", target = "lib", filter = "collision_parts::" },
   { package = "sunrise-client", target = "lib", filter = "cut_layout::game::client_side::gui_layer_tests::" },
   { package = "sunrise-client", target = "lib", filter = "game::client_side::native_" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::client_side::native_" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::block_particle_effects_tests::break_event_uses_the_destroyed_state_and_keeps_its_sound" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::block_particle_effects_tests::hit_effect_replaces_the_crumb_but_not_the_sound_or_level_random" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::book_screen::lifecycle_tests_shared::open_native_screen_set_data_accepts_full_signed_and_mod_data_ranges" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::customize_boss_event_progress::customize_boss_event_progress_tests::an_unconvertible_boss_bar_keeps_vanilla_draws_without_dispatch" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::particle_count_tests::a_client_mod_counts_and_clears_particles" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::particle_count_tests::a_model_callback_clear_discards_particle_geometry_already_extracted" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::particle_count_tests::late_gui_clear_prevents_same_frame_particle_geometry_without_a_tick" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::slot_icon_tests::empty_slot_draws_icon_but_a_filled_slot_does_not" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::slot_icon_tests::unknown_slot_icon_opens_screen_and_draws_missing_sprite" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_hooks::slot_tooltip_tests::filled_slot_tooltip_replaces_lines_but_keeps_item_image_and_visibility" },
   { package = "sunrise-client", target = "lib", filter = "game::native_" }, { package = "sunrise-client-gameplay", target = "lib", filter = "game::native_" }, { package = "sunrise-gameplay", target = "lib", filter = "game::native_" }, { package = "sunrise-gameplay-common", target = "lib", filter = "game::native_" },

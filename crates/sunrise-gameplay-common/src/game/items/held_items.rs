@@ -431,32 +431,53 @@ impl crate::game::CommonGame<'_> {
     pub fn hook_block_hit(
         &self,
         lp: &crate::game::CommonTurn,
+        id: u32,
         from: Vec3,
         to: Vec3,
     ) -> Option<sunrise_core::geometry::BlockHit> {
-        let mut scene = sunrise_level::collisions::SceneCollisions {
-            world: &lp.lv.world,
-            binding: self.collision,
-            subject: None,
-        };
-        sunrise_core::geometry::traverse_blocks(
+        clip_hook_block(
+            &lp.lv.world,
+            self.res.facts(),
+            self.collision,
+            sunrise_world::entity_obstruction::EntityIdentity(u64::from(id)),
             from,
             to,
-            1024,
-            |p: sunrise_core::position::BlockPos| {
-                let state = lp.lv.world.block(p.x, p.y, p.z);
-                if self.res.facts().is_air(state) {
-                    return None;
-                }
-                self.collision
-                    .collision_shape(&mut scene, state, [p.x, p.y, p.z])
-                    .ok()?
-                    .clip(from, to, p)
-            },
         )
-        .ok()
-        .flatten()
     }
+}
+/// Clips a fishing bobber's movement segment against block collision shapes using `CollisionContext::projectile`.
+pub(crate) fn clip_hook_block(
+    world: &sunrise_level::world::World,
+    facts: &sunrise_items::blocks::BlockFacts,
+    collision: &sunrise_world::block_collision::BlockCollisionRegistry<'_>,
+    projectile: sunrise_world::entity_obstruction::EntityIdentity,
+    from: Vec3,
+    to: Vec3,
+) -> Option<sunrise_core::geometry::BlockHit> {
+    let mut scene = sunrise_level::collisions::SceneCollisions {
+        world,
+        binding: collision,
+        subject: None,
+    };
+    let context =
+        sunrise_world::collision_context::CollisionContext::projectile(projectile, from.y);
+    sunrise_core::geometry::traverse_blocks(
+        from,
+        to,
+        1024,
+        |p: sunrise_core::position::BlockPos| {
+            let state = world.block(p.x, p.y, p.z);
+            if facts.is_air(state) {
+                return None;
+            }
+            collision
+                .collision_shape_with_context(&mut scene, state, p, &context)
+                .ok()?
+                .clip(from, to, p)
+        },
+    )
+    .ok()
+    .flatten()
 }
 
 /// Interpolated hook position between `old_pos` and `pos` at `alpha`.
@@ -1446,7 +1467,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             }
             State::Flying => {
                 if let Some(hit) =
-                    self.hook_block_hit(&lp.common, position, position.add_vector(velocity))
+                    self.hook_block_hit(&lp.common, id, position, position.add_vector(velocity))
                 {
                     velocity = rebound(velocity, hit.location, position);
                 }
@@ -1499,13 +1520,18 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             velocity,
         );
         let wanted = gate.delta();
-        if let Ok(moved) = sunrise_sim::move_gate::scene_resolve(
+        let context = sunrise_world::collision_context::CollisionContext::projectile(
+            sunrise_world::entity_obstruction::EntityIdentity(u64::from(id)),
+            position.y,
+        );
+        if let Ok(moved) = sunrise_sim::move_gate::scene_resolve_with_context(
             &mut gate,
             &mut scene,
             bounds(position),
             wanted,
             0.0,
             ground.on_ground,
+            context,
         ) {
             if sunrise_sim::entities::move_applies(wanted, moved) {
                 position = Vec3::new(
