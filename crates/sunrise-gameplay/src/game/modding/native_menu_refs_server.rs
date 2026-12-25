@@ -568,13 +568,15 @@ impl crate::game::ServerGame<'_> {
             let result: Result<(), mod_api::TransactionError<bool>> = at.transaction(|game, tx| {
                 Err(handler.extract_at(game, tx, index, &resource, 1) == Ok(1))
             });
-            let amount = handler.amount(
-                &mut crate::game::server_side::ServerAt {
-                    g: &mut *self,
-                    lp: &mut *lp,
-                },
-                index,
-            );
+            let amount = handler
+                .amount(
+                    &mut crate::game::server_side::ServerAt {
+                        g: &mut *self,
+                        lp: &mut *lp,
+                    },
+                    index,
+                )
+                .clamp(0, i64::from(u32::MAX)) as u32;
             let rules = self.backed_slot_rules(lp, conn, slot, &resource, amount);
             return Ok(match result {
                 Err(mod_api::TransactionError::Aborted(ok)) => {
