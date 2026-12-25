@@ -243,7 +243,12 @@ impl crate::game::CommonGame<'_> {
         };
         let block = &self.res.facts().get(piston.moved_state).name;
         match sunrise_sim::save::decode_block_entity_for_block(tag, block) {
-            Some((_, entity)) => {
+            Some((_, mut entity)) => {
+                crate::game::jukebox_common::settle_loaded_song(
+                    &mut entity,
+                    None,
+                    self.res.items(),
+                );
                 let attachments = match attachment_compound(tag.get(ATTACHMENTS_KEY)) {
                     Ok(Some(data)) => Some(Attachments::from_nbt(data.clone())),
                     Ok(None) => None,

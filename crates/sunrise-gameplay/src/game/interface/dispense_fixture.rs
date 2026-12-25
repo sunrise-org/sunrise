@@ -1335,7 +1335,6 @@ impl crate::game::ServerGame<'_> {
                         items: [stack],
                         ticks: 0,
                         playing: false,
-                        loaded_clock: false,
                     }),
                 );
             }

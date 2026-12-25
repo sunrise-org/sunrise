@@ -1628,6 +1628,11 @@ impl LevelAccess for GameLevel<'_> {
                 let state = self.world.block(pos.x, pos.y, pos.z);
                 self.apply_sign_defaults_for_missing_sides(state, sign, &tag);
             }
+            crate::game::jukebox_common::settle_loaded_song(
+                &mut entity,
+                self.world.block_entities.get(&key),
+                self.items,
+            );
             let needs_loot = sunrise_sim::save::randomizable_container(&entity, name)
                 && tag.get("LootTable").is_some();
             if previous_present && !previous_fits {

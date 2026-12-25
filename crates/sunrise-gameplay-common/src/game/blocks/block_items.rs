@@ -491,6 +491,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let name = &self.res.facts().get(block).name;
         let previous = lp.common.lv.world.block_entities.get(&key);
         let (_, mut entity) = save::decode_block_entity_replacing(&placed, name, previous)?;
+        crate::game::jukebox_common::settle_loaded_song(&mut entity, previous, self.res.items());
         // The new crafter's state flag (CrafterBlock.newBlockEntity), which
         // its saved data has no part of.
         if let (BlockEntity::Crafter(new), Some(BlockEntity::Crafter(old))) =

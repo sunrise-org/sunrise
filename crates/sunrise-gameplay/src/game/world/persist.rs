@@ -25,6 +25,7 @@ use {
     sunrise_gameplay_common::game::entity_memory::EntityMemory,
     sunrise_gameplay_common::game::interactions_common::InteractionState,
     sunrise_gameplay_common::game::interactions_common::is_interaction,
+    sunrise_gameplay_common::game::jukebox_common::settle_loaded_song,
     sunrise_gameplay_common::game::piston_nbt::block_entity_pos,
     sunrise_gameplay_common::game::potions_common::area_effect_cloud_to_nbt,
     sunrise_gameplay_common::game::resident_memory,
@@ -43,7 +44,7 @@ use sunrise_core::{
 };
 use sunrise_game_data::{Result, scoreboard::Scoreboard};
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
-use sunrise_level::{chunk::Chunk, random_source};
+use sunrise_level::{chunk::Chunk, containers::BlockEntity, random_source};
 use sunrise_mod_runtime::attachments::{ATTACHMENTS_KEY, attachment_compound};
 pub use sunrise_sim::entity_nbt::add_passengers;
 use sunrise_sim::{
@@ -615,6 +616,19 @@ impl crate::game::ServerGame<'_> {
                         .hoppers
                         .insert(*p, super::machines::HopperState::load(tag));
                 }
+            }
+        }
+        let block_entities = &mut lp.common.lv.world.block_entities;
+        let clocked: Vec<_> = block_entities
+            .in_chunk(key)
+            .copied()
+            .filter(|p| {
+                matches!(block_entities.get(p), Some(BlockEntity::Jukebox(j)) if j.song_clock_present)
+            })
+            .collect();
+        for p in clocked {
+            if let Some(entity) = block_entities.get_mut(&p) {
+                settle_loaded_song(entity, None, self.common.res.items());
             }
         }
         // ChunkAccess.inhabitedTime as saved.

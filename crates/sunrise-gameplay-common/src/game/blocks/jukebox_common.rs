@@ -20,7 +20,9 @@ pub fn jukebox_playable(
         return None;
     }
     match data.and_then(|d| d.other("minecraft:jukebox_playable")) {
-        Some(sunrise_core::nbt::Tag::String(song)) => Some(Some(song.to_string_lossy())),
+        Some(sunrise_core::nbt::Tag::String(song)) => Some(
+            sunrise_game_data::identifier::normalize_id(&song.to_string_lossy()),
+        ),
         Some(_) => Some(None),
         None => Some(Some(items.get(&record.item)?.jukebox_song.clone()?)),
     }
@@ -31,6 +33,35 @@ pub fn song_of_record(record: &ItemStack, items: &sunrise_items::items::Items) -
     jukebox_playable(record, items).flatten()
 }
 
+/// `JukeboxBlockEntity.loadAdditional` onto `previous`: a finished or songless clock sets nothing, so an unchanged record keeps the song it had.
+pub fn settle_loaded_song(
+    entity: &mut BlockEntity,
+    previous: Option<&BlockEntity>,
+    items: &sunrise_items::items::Items,
+) {
+    let BlockEntity::Jukebox(loaded) = entity else {
+        return;
+    };
+    let unfinished = loaded
+        .record()
+        .and_then(|record| song_of_record(record, items))
+        .and_then(|song| items.songs.get(&song))
+        .is_some_and(|song| !song.finished(loaded.ticks));
+    if loaded.song_clock_present && unfinished {
+        return;
+    }
+    let kept = match (previous, loaded.record()) {
+        (Some(BlockEntity::Jukebox(old)), Some(record)) => Some(old).filter(|old| {
+            old.record()
+                .is_some_and(|r| r.same_item_same_components_with_prototype(record, items))
+        }),
+        _ => None,
+    };
+    loaded.ticks = kept.map_or(0, |old| old.ticks);
+    loaded.song_clock_present = kept.is_some_and(|old| old.song_clock_present);
+    loaded.playing = kept.is_some_and(|old| old.playing);
+}
+
 /// The jukebox's redstone signal (15 while a song plays) and comparator output.
 pub fn jukebox_signals(
     world: &sunrise_level::world::World,
@@ -39,17 +70,12 @@ pub fn jukebox_signals(
 ) -> Option<(i32, i32)> {
     match world.block_entities.get(&(pos.x, pos.y, pos.z)) {
         Some(BlockEntity::Jukebox(j)) => {
-            let song = j.record().and_then(|r| song_of_record(r, items));
-            let comparator = song
-                .as_deref()
-                .and_then(|s| items.songs.get(s).map(|song| song.comparator))
+            let comparator = j
+                .record()
+                .and_then(|r| song_of_record(r, items))
+                .and_then(|s| items.songs.get(&s).map(|song| song.comparator))
                 .unwrap_or(0);
-            let stale = j.loaded_clock
-                && song
-                    .as_deref()
-                    .and_then(|s| items.songs.get(s))
-                    .is_some_and(|s| s.finished(j.ticks));
-            Some((if j.playing && !stale { 15 } else { 0 }, comparator))
+            Some((if j.playing { 15 } else { 0 }, comparator))
         }
         _ => None,
     }
@@ -118,5 +144,91 @@ impl crate::game::CommonGame<'_> {
                 m.extra.party_jukebox = playing.then_some(pos);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sunrise_core::nbt::Tag;
+    use sunrise_items::items::{Items, Song};
+
+    const LENGTH: i64 = 100;
+
+    fn items() -> Items {
+        let song = Song {
+            sound: "demo:tune".into(),
+            length_ticks: LENGTH,
+            comparator: 7,
+            description: Default::default(),
+        };
+        let mut items = Items::default();
+        items.songs = std::sync::Arc::new([("minecraft:tune".to_owned(), song)].into());
+        items
+    }
+
+    fn disc(song: &str) -> ItemStack {
+        let mut stack = ItemStack::new("minecraft:stick", 1);
+        stack
+            .data_mut()
+            .set_other("minecraft:jukebox_playable", Some(Tag::String(song.into())));
+        stack
+    }
+
+    fn jukebox(record: Option<ItemStack>, clock: Option<i64>) -> BlockEntity {
+        BlockEntity::Jukebox(Jukebox {
+            items: [record],
+            ticks: clock.unwrap_or(0),
+            song_clock_present: clock.is_some(),
+            playing: clock.is_some(),
+        })
+    }
+
+    fn settled(mut entity: BlockEntity, previous: Option<&BlockEntity>) -> Option<i64> {
+        settle_loaded_song(&mut entity, previous, &items());
+        let BlockEntity::Jukebox(j) = entity else {
+            unreachable!()
+        };
+        assert_eq!(j.playing, j.song_clock_present);
+        assert!(j.playing || j.ticks == 0);
+        j.song_clock_present.then_some(j.ticks)
+    }
+
+    #[test]
+    fn a_loaded_clock_plays_until_a_second_past_the_song() {
+        for (clock, want) in [
+            (None, None),
+            (Some(i64::MIN), Some(i64::MIN)),
+            (Some(-1), Some(-1)),
+            (Some(0), Some(0)),
+            (Some(LENGTH + 19), Some(LENGTH + 19)),
+            (Some(LENGTH + 20), None),
+            (Some(LENGTH + 21), None),
+            (Some(i64::MAX), None),
+        ] {
+            let got = settled(jukebox(Some(disc("minecraft:tune")), clock), None);
+            assert_eq!(got, want, "{clock:?}");
+        }
+    }
+
+    #[test]
+    fn a_loaded_clock_needs_a_record_with_a_song() {
+        let stick = ItemStack::new("minecraft:stick", 1);
+        assert_eq!(settled(jukebox(None, Some(5)), None), None);
+        assert_eq!(settled(jukebox(Some(stick), Some(5)), None), None);
+        let unknown = jukebox(Some(disc("demo:unknown")), Some(5));
+        assert_eq!(settled(unknown, None), None);
+        assert_eq!(settled(jukebox(Some(disc("tune")), Some(5)), None), Some(5));
+    }
+
+    #[test]
+    fn a_load_that_sets_no_song_keeps_the_same_records_song() {
+        let playing = jukebox(Some(disc("minecraft:tune")), Some(41));
+        let load = |song: &str, clock| settled(jukebox(Some(disc(song)), clock), Some(&playing));
+        assert_eq!(load("minecraft:tune", Some(LENGTH + 20)), Some(41));
+        assert_eq!(load("minecraft:tune", None), Some(41));
+        assert_eq!(load("minecraft:tune", Some(7)), Some(7));
+        assert_eq!(load("demo:unknown", Some(7)), None);
+        assert_eq!(settled(jukebox(None, None), Some(&playing)), None);
     }
 }

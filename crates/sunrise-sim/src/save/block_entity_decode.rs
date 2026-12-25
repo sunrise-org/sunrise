@@ -415,8 +415,7 @@ pub(super) fn decode_block_entity_with_history(
     if id == "minecraft:jukebox" {
         let record = tag.get("RecordItem").and_then(item_from_nbt);
         let clock = number(tag.get("ticks_since_song_started"));
-        // `JukeboxBlockEntity.loadAdditional` -> `setSongWithoutPlaying`: only a
-        // saved clock brings a song back, and it comes back without playing.
+        // The clock as saved: `settle_loaded_song` checks it against the record's song.
         let clocked = record.is_some() && clock.is_some();
         return Some((
             pos,
@@ -425,7 +424,6 @@ pub(super) fn decode_block_entity_with_history(
                 ticks: clock.unwrap_or(0),
                 song_clock_present: clocked,
                 playing: clocked,
-                loaded_clock: clocked,
             }),
         ));
     }

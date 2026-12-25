@@ -54,7 +54,6 @@ fn model_save_preserves_song_clock_presence_without_raw() {
         assert_eq!(j.ticks, clock.unwrap_or(0));
         // `setSongWithoutPlaying`: a saved clock, unstarted; else no song.
         assert_eq!(j.playing, clock.is_some());
-        assert_eq!(j.loaded_clock, clock.is_some());
         let saved =
             block_entity_encode::encode(pos, &model, "minecraft:jukebox", &Default::default());
         let command = block_entity_encode::data(

@@ -617,6 +617,11 @@ impl crate::game::ServerGame<'_> {
         let Some((_, mut new)) = save::decode_block_entity_replacing(tag, name, previous) else {
             return false;
         };
+        sunrise_gameplay_common::game::jukebox_common::settle_loaded_song(
+            &mut new,
+            previous,
+            self.common.res.items(),
+        );
         sunrise_gameplay_common::game::native_hooks::SharedGameExt1::apply_sign_defaults_for_missing_sides(
             self, lp, state, &mut new, tag,
         );

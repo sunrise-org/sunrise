@@ -81,7 +81,7 @@ fn place_jukebox(
 /// A jukebox block entity as a save writes it, loaded back into the world at
 /// (0, 64, 0): `RecordItem` and, with a `clock`, `ticks_since_song_started`.
 fn load_saved(
-    _game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     clock: Option<i64>,
 ) {
@@ -91,7 +91,12 @@ fn load_saved(
          RecordItem:{{id:\"minecraft:music_disc_11\",count:1,}},{clock}}}"
     ))
     .unwrap();
-    let (pos, model) = sunrise_sim::save::decode_block_entity(&tag).unwrap();
+    let (pos, mut model) = sunrise_sim::save::decode_block_entity(&tag).unwrap();
+    sunrise_gameplay_common::game::jukebox_common::settle_loaded_song(
+        &mut model,
+        None,
+        game.items(),
+    );
     lp.common.lv.world.block_entities.insert(pos, model);
 }
 
@@ -276,6 +281,103 @@ fn a_saved_song_comes_back_without_its_sound() {
     assert_eq!(at(None).2, 0);
     assert!(!at(None).3, "a record alone starts no song");
     assert!(at(None).4.is_empty(), "{:?}", at(None).4);
+}
+
+/// `JukeboxSongPlayer.setSongWithoutPlaying` sets nothing once `JukeboxSong.hasFinished`, so no load waits for a tick.
+#[test]
+#[ignore = "daily"]
+fn a_finished_clock_loads_no_song_on_a_frozen_server() {
+    use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
+    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            lp.common.lv.world.chunks.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            game.build_registries();
+            game.set_allow_commands(true);
+            assert!(game.run_command(lp, "forceload add 0 0"));
+            assert!(game.run_command(lp, "tick freeze"));
+            let at = [0, 200, 0];
+            let signals = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                           lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                sunrise_gameplay_common::game::jukebox_common::jukebox_signals(
+                    &lp.common.lv.world,
+                    game.items(),
+                    sunrise_core::position::BlockPos::new(0, 200, 0),
+                )
+                .unwrap()
+            };
+            let clock = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                         lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                let tag = game.block_entity_nbt(lp, at).unwrap();
+                sunrise_sim::save::number(tag.get("ticks_since_song_started"))
+            };
+            let set = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                       lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                       data: &str| {
+                game.run_command(lp, "setblock 0 200 0 air");
+                let command = format!("setblock 0 200 0 jukebox[has_record=true]{{{data}}}");
+                assert!(game.run_command(lp, &command), "{command}");
+            };
+            let disc = "RecordItem:{id:\"minecraft:music_disc_11\",count:1}";
+            let song = game.items().songs.get("minecraft:11").unwrap().clone();
+            let end = song.length_ticks + 20;
+            for (ticks, want) in [
+                (-5, Some(-5)),
+                (0, Some(0)),
+                (end - 1, Some(end - 1)),
+                (end, None),
+                (end + 1, None),
+                (100_000, None),
+            ] {
+                set(game, lp, &format!("{disc},ticks_since_song_started:{ticks}L"));
+                assert_eq!(clock(game, lp), want, "setblock {ticks}");
+                let power = if want.is_some() { 15 } else { 0 };
+                assert_eq!(signals(game, lp), (power, song.comparator), "{ticks}");
+                let kept = "execute if block 0 200 0 jukebox[has_record=true]";
+                assert!(game.run_command(lp, kept), "{ticks}");
+            }
+            for record in [
+                "",
+                "RecordItem:{id:\"minecraft:stone\",count:1},",
+                "RecordItem:{id:\"minecraft:music_disc_11\",count:1,components:{\"!minecraft:jukebox_playable\":{}}},",
+            ] {
+                set(game, lp, &format!("{record}ticks_since_song_started:5L"));
+                assert_eq!(clock(game, lp), None, "{record}");
+            }
+            let custom = "RecordItem:{id:\"minecraft:stick\",count:1,components:{\"minecraft:jukebox_playable\":\"minecraft:11\"}}";
+            for (ticks, want) in [(end - 1, Some(end - 1)), (end, None)] {
+                set(game, lp, &format!("{custom},ticks_since_song_started:{ticks}L"));
+                assert_eq!(clock(game, lp), want, "custom disc {ticks}");
+            }
+
+            set(game, lp, &format!("{disc},ticks_since_song_started:41L"));
+            for (command, want) in [
+                ("data merge block 0 200 0 {ticks_since_song_started:100000L}", Some(41)),
+                ("data remove block 0 200 0 ticks_since_song_started", Some(41)),
+                ("data merge block 0 200 0 {ticks_since_song_started:42L}", Some(42)),
+                ("data merge block 0 200 0 {RecordItem:{id:\"minecraft:stone\"}}", None),
+            ] {
+                assert!(game.run_command(lp, command), "{command}");
+                assert_eq!(clock(game, lp), want, "{command}");
+            }
+
+            for (ticks, want) in [(end - 1, Some(end - 1)), (end, None)] {
+                let (tag, _) = sunrise_core::nbt::parse_snbt(&format!(
+                    "{{id:\"minecraft:jukebox\",x:0,y:200,z:0,{disc},ticks_since_song_started:{ticks}L}}"
+                ))
+                .unwrap();
+                let loaded = sunrise_sim::save::decode_block_entity(&tag).unwrap();
+                let world = &mut lp.common.lv.world;
+                world.load_chunk_block_entities((0, 0), vec![loaded]);
+                let chunk = Arc::make_mut(world.chunks.get_mut(&(0, 0)).unwrap());
+                chunk.saved = Some(Arc::new(sunrise_sim::save::ChunkExtras {
+                    block_entity_sources: vec![((0, 200, 0), tag)],
+                    ..Default::default()
+                }));
+                game.register_chunk_ticks(lp, (0, 0));
+                assert_eq!(clock(game, lp), want, "chunk load {ticks}");
+            }
+        });
+    });
 }
 
 /// The same three cases on the load path itself, which needs no resources: only
