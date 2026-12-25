@@ -574,6 +574,14 @@ impl crate::game::ServerGame<'_> {
         } else {
             requested.map(|[yaw, pitch]| [yaw, pitch.clamp(-90.0, 90.0)])
         };
+        // `Entity.teleport` stops the ride first; mobs and general rows do in their own arms.
+        if t.family().is_some()
+            && !matches!(t, Target::Mob(_) | Target::General(_))
+            && let Some(id) = t.entity_id()
+            && let Some(actor) = self.mint_wire_actor(lp, id)
+        {
+            let _ = self.stop_riding_actor(lp, actor, true);
+        }
         match t {
             Target::General(id) => {
                 if let Some(entity) = self.entity(lp, id) {
@@ -705,9 +713,6 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Stand(id) => {
-                if let Some(actor) = self.mint_wire_actor(lp, id) {
-                    let _ = self.stop_riding_actor(lp, actor, true);
-                }
                 if let Some(key) = entity_key_of(&lp.common.lv.store, id)
                     && let Some(base) = lp.common.lv.store.base(key).copied()
                     && let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key)

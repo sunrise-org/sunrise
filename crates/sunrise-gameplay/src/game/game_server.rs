@@ -1801,10 +1801,14 @@ impl crate::game::ServerGame<'_> {
         self.common.level.selected_slot = lp.common.pl.selected as i32;
         let mode = self.common.mode_id(&lp.common);
         // The vehicle the player rides (`ServerPlayer.saveParentVehicle`).
-        let vehicle = self
-            .server_acting_vehicle_id(lp)
-            .and_then(|_| self.server_acting_body(lp))
-            .and_then(|body| self.ride_root_vehicle(lp, body));
+        let store = &lp.common.lv.store;
+        let riding = self.server_acting_body(lp).and_then(|body| {
+            let vehicle = store
+                .riding()
+                .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Player(body))?;
+            Some((body, store.base(vehicle.entity_key()?)?.position()))
+        });
+        let vehicle = riding.and_then(|(body, _)| self.ride_root_vehicle(lp, body));
         // In-frame singleplayer is gone; server players save through guest records.
         let level = &mut self.common.level;
         level.creative = lp.common.pl.creative;
@@ -1842,7 +1846,8 @@ impl crate::game::ServerGame<'_> {
         if let Some(p) = lp.common.pl.player.as_ref() {
             // A pending Bodyless is what the body becomes at settle, so the save reads it.
             let view = sunrise_sim::lan::BodyRef::new(&lp.common.pl.player);
-            level.position = Some(view.position());
+            let pos = view.position();
+            level.position = Some(riding.map_or(pos, |(_, at)| [at.x, pos[1], at.z]));
             level.health = view.health();
             level.absorption = p.health.absorption();
             let extra = level

@@ -933,16 +933,8 @@ impl crate::game::ServerGame<'_> {
         width: f64,
         yaw: f32,
     ) -> Vec3 {
-        let (base, b) = boat_row(lp, key).expect("a dismount target is asked of a live boat");
-        let pos = base.position();
-        let sqrt_of_two = 2.0_f64.sqrt() as f32;
-        let escape = sunrise_world::living_air::escape_vector(
-            f64::from(WIDTH as f32 * sqrt_of_two),
-            width,
-            yaw,
-        );
-        let (x, z) = (pos.x + escape.x, pos.z + escape.z);
-        let top = b.bounds_at(pos).max_position().y;
+        let (fallback, x, z) = self.boat_dismount_escape(lp, key, width, yaw);
+        let top = fallback.y;
         let (bx, by, bz) = (x.floor() as i32, top.floor() as i32, z.floor() as i32);
         let below = self
             .common
@@ -960,8 +952,74 @@ impl crate::game::ServerGame<'_> {
         {
             Vec3::new(x, f64::from(by), z)
         } else {
-            Vec3::new(pos.x, top, pos.z)
+            fallback
         }
+    }
+
+    fn boat_dismount_escape(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        width: f64,
+        yaw: f32,
+    ) -> (Vec3, f64, f64) {
+        let (base, b) = boat_row(lp, key).expect("a dismount target is asked of a live boat");
+        let pos = base.position();
+        let sqrt_of_two = 2.0_f64.sqrt() as f32;
+        let escape = sunrise_world::living_air::escape_vector(
+            f64::from(WIDTH as f32 * sqrt_of_two),
+            width,
+            yaw,
+        );
+        let (x, z) = (pos.x + escape.x, pos.z + escape.z);
+        let top = b.bounds_at(pos).max_position().y;
+        (Vec3::new(pos.x, top, pos.z), x, z)
+    }
+
+    /// AbstractBoat tries the floor at the gunwale and then one block below it
+    /// for each pose. Armor stands have only the standing pose.
+    pub(in crate::game::server_side) fn standing_boat_dismount(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        width: f32,
+        height: f32,
+        yaw: f32,
+    ) -> Vec3 {
+        use sunrise_core::geometry::{Aabb, block_floor_height};
+        let (fallback, x, z) = self.boat_dismount_escape(lp, key, width.into(), yaw);
+        let (bx, by, bz) = (
+            x.floor() as i32,
+            fallback.y.floor() as i32,
+            z.floor() as i32,
+        );
+        if self
+            .common
+            .res
+            .facts()
+            .get(lp.common.lv.world.block(bx, by - 1, bz))
+            .fluid
+            == Fluid::Water
+        {
+            return fallback;
+        }
+        let half = f64::from(width) / 2.0;
+        for y in [by, by - 1] {
+            let shape = self.block_collision_shape(lp, [bx, y, bz]);
+            let below = self.block_collision_shape(lp, [bx, y - 1, bz]);
+            let floor = block_floor_height(&shape, || &below);
+            if floor.is_finite() && floor < 1.0 {
+                let y = f64::from(y) + floor;
+                let bounds = Aabb::new(
+                    Vec3::new(x - half, y, z - half),
+                    Vec3::new(x + half, y + f64::from(height), z + half),
+                );
+                if self.can_dismount_to(lp, bounds) {
+                    return Vec3::new(x, y, z);
+                }
+            }
+        }
+        fallback
     }
     /// `Entity.setYRot` on a boat just made (its old rotation moves with it).
     pub(in crate::game::server_side) fn set_boat_yaw(
