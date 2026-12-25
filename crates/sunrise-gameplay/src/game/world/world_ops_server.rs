@@ -85,6 +85,7 @@ impl crate::game::ServerGame<'_> {
             self.flush_lan_particles(lp);
             self.flush_native_sounds(lp);
         }
+        self.flush_retired_block_entities(lp);
     }
 
     pub(in crate::game) fn server_update_chunk_tickets(

@@ -754,6 +754,8 @@ impl ServerGame<'_> {
                 .remove(&[effects.pos.0, effects.pos.1, effects.pos.2]);
         }
         let at = BlockPos::new(effects.pos.0, effects.pos.1, effects.pos.2);
+        // BlockEntity.setRemoved: notify subscribed mod parts before template removal effects.
+        self.flush_retired_block_entities(lp);
         // (iii) BlockEntity.setRemoved subclass effects: JukeboxBlockEntity stops its
         // song, BeaconBlockEntity plays its deactivation sound.
         if effects.jukebox {

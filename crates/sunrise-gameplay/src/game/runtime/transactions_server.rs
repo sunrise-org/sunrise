@@ -401,7 +401,7 @@ fn restore_energy_only(world: &mut World, entries: &mut FxHashMap<Pos, KeptEnerg
 
 fn reinstate(world: &mut World, pos: Pos, row: BlockEntity, generation: u64) {
     let entities = &mut world.block_entities;
-    entities.remove(&pos);
+    entities.remove_without_retirement(&pos);
     entities.insert(pos, row);
     entities.restore_generation(pos, generation);
     entities.reattach_retired(pos, generation);
@@ -722,6 +722,10 @@ impl crate::game::ServerGame<'_> {
         transactions.release_hold(key);
         if let Some(PhysicalLevel { level, .. }) = self.server.levels.0.physical_level(lp, key) {
             level.world.block_entities.publish_retirement();
+            if level.world.block_entities.has_retired_mods() {
+                let _ =
+                    self.in_level_key(lp, key, |game, lp| game.flush_retired_block_entities(lp));
+            }
         }
     }
 
@@ -749,6 +753,9 @@ impl crate::game::ServerGame<'_> {
         let Some(journal) = self.common.transactions.level_mut(key) else {
             return;
         };
+        journal
+            .retirement_offset
+            .get_or_insert_with(|| lp.common.lv.world.block_entities.retirement_offset());
         journal
             .block_entities
             .entry(pos)
@@ -2666,12 +2673,15 @@ impl crate::game::ServerGame<'_> {
                 _ => None,
             }
         }
+        if let Some(offset) = journal.retirement_offset.take() {
+            level.world.block_entities.rewind_retirements(offset);
+        }
         for (pos, kept) in journal.block_entities.drain(..) {
             let world = &mut level.world;
             let current = world.block_entities.generation(&pos);
             let replaced = current != kept.generation;
             if replaced && current.is_some() {
-                world.block_entities.remove(&pos);
+                world.block_entities.remove_without_retirement(&pos);
             }
             if let (Some(BlockEntity::Mod(entity)), Some(fields)) =
                 (&kept.entity, kept.client_update_fields)

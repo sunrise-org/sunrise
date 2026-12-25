@@ -89,6 +89,9 @@ pub mod player_leave;
 pub mod register_enchantment_effects;
 pub mod register_mob_parts;
 
+#[path = "set_removed_server.rs"]
+pub mod set_removed;
+
 #[path = "shared/item_fallthrough_server.rs"]
 pub mod item_fallthrough;
 
