@@ -3320,6 +3320,32 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         )
     }
 
+    /// `Entity.lavaHurt`: skips fire-immune mobs, deals 4.0 `minecraft:lava` damage, and plays the burn sound on the mob's sound source unless silent.
+    #[inline]
+    fn lava_hurt(&mut self) -> bool {
+        if !self.mob().is_some_and(|m| !m.fire_immune())
+            || !self.hurt_with_source("minecraft:lava", 4.0, None, None)
+        {
+            return false;
+        }
+        if let Some(at) = self.base().map(|b| b.position().components())
+            && !mob_synced_ref(&self.lp.common.lv.store, self.key).is_some_and(MobSyncedRef::silent)
+            && let Some(m) = self.mob_mut()
+        {
+            let source = crate::game::server_side::native_entity_sounds::mob_sound_source(m);
+
+            let pitch = 2.0 + m.random.next_float() * 0.4;
+            self.game.server_play_sound_on(
+                source.index(),
+                "minecraft:entity.generic.burn",
+                at,
+                0.4,
+                pitch,
+            );
+        }
+        true
+    }
+
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: mod_api::BlockState) -> bool {
         use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
@@ -3411,17 +3437,7 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
                 self.hurt_with_source("minecraft:in_fire", damage, None, None);
             }
             mod_api::__private::BuiltinInsideAction::LavaHurt => {
-                if self.mob().is_some_and(|m| !m.fire_immune())
-                    && self.hurt_with_source("minecraft:lava", 4.0, None, None)
-                    && let Some(at) = self.base().map(|b| b.position().components())
-                    && !mob_synced_ref(&self.lp.common.lv.store, self.key)
-                        .is_some_and(MobSyncedRef::silent)
-                    && let Some(m) = self.mob_mut()
-                {
-                    let pitch = 2.0 + m.random.next_float() * 0.4;
-                    self.game
-                        .server_play_sound("minecraft:entity.generic.burn", at, 0.4, pitch);
-                }
+                self.lava_hurt();
             }
         }
     }

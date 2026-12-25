@@ -447,6 +447,22 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
         hurt
     }
 
+    /// `Entity.lavaHurt`: skips fire-immune mobs, deals 4.0 `minecraft:lava` damage, and pushes the burn sound with its own random on a landed non-silent hit.
+    fn lava_hurt(&mut self) -> bool {
+        if self.m.fire_immune() || !self.hurt_with_source("minecraft:lava", 4.0, None, None) {
+            return false;
+        }
+        if !self.synced.silent() {
+            self.events.push(MobEvent::Sound(
+                "entity.generic.burn",
+                self.base.position().components(),
+                0.4,
+                2.0 + self.m.random.next_float() * 0.4,
+            ));
+        }
+        true
+    }
+
     fn set_block(&mut self, _pos: [i32; 3], _state: mod_api::BlockState) -> bool {
         false
     }
@@ -500,17 +516,7 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
                 self.hurt_with_source("minecraft:in_fire", damage, None, None);
             }
             mod_api::__private::BuiltinInsideAction::LavaHurt => {
-                if !self.m.fire_immune()
-                    && self.hurt_with_source("minecraft:lava", 4.0, None, None)
-                    && !self.synced.silent()
-                {
-                    self.events.push(MobEvent::Sound(
-                        "entity.generic.burn",
-                        self.base.position().components(),
-                        0.4,
-                        2.0 + self.m.random.next_float() * 0.4,
-                    ));
-                }
+                self.lava_hurt();
             }
         }
     }
