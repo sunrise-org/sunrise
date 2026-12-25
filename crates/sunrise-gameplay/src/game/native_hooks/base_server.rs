@@ -240,10 +240,7 @@ impl crate::game::ServerGame<'_> {
         canceled: &mut bool,
         exp_to_drop: &mut Option<u32>,
     ) {
-        self.prepare_part_break_experience(lp, pos, state, exp_to_drop);
-        let initial = *exp_to_drop;
         self.fire_break_block(lp, pos, state, canceled, exp_to_drop);
-        *exp_to_drop = exp_to_drop.or(initial);
     }
     /// A brewing stand at `pos` consumed `fuel` and gained brewing fuel. Server-side.
     pub(crate) fn native_brewing_fuel(

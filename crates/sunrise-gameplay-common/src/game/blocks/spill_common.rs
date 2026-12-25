@@ -1086,7 +1086,7 @@ impl GameLevel<'_> {
             self.award_orbs(centre, dropped.experience);
         }
     }
-    /// Sample before applying the tool's enchantments, which spawners ignore.
+    /// Sample block break experience from the block's `exp_drop` part or vanilla before tool enchantments (which spawners ignore).
     pub fn block_break_experience(
         &mut self,
         pos: BlockPos,
@@ -1096,9 +1096,32 @@ impl GameLevel<'_> {
         block_entity: BlockDropEntity<'_>,
     ) -> u32 {
         let name = self.facts.get(state).name.clone();
-        let Some(amount) = self
-            .part_break_experience(pos, state, breaker, tool, block_entity)
-            .or_else(|| removal::break_experience(self.world.random.get_mut(), &name))
+        // Lend the actual stream only after item offsets have been drawn.
+        let answer = if self.part_break_experience_listens(state) {
+            let mut loan =
+                sunrise_level::world::loan::RandomLoan::lend_from(&mut self.world.random)
+                    .expect("break experience owns the level random");
+            let answer = self.part_break_experience(
+                pos,
+                state,
+                breaker,
+                tool,
+                block_entity,
+                &mut crate::game::api_values::LiveLevelRandom(&mut loan.random),
+            );
+            loan.settle_into(&mut self.world.random)
+                .unwrap_or_else(|err| {
+                    panic!(
+                        "break experience random settlement failed: {:?}",
+                        err.reason
+                    )
+                });
+            answer
+        } else {
+            None
+        };
+        let Some(amount) =
+            answer.or_else(|| removal::break_experience(self.world.random.get_mut(), &name))
         else {
             return 0;
         };
