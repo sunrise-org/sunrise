@@ -2776,6 +2776,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         .collect()
     }
     /// The declared outline uses vanilla's inside-ray test and interaction override.
+    #[allow(clippy::too_many_arguments)]
     fn clip_declared_outline(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
@@ -2784,21 +2785,24 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         origin: [f64; 3],
         dir: [f64; 3],
         reach: f64,
+        query_override: Option<&mod_api::CollisionQuery>,
     ) -> Option<Hit> {
         use std::borrow::Cow;
         use sunrise_core::geometry::{Aabb, Vec3};
         let facts = self.res.facts().get(state);
         let cached = self.collision.cached_shapes();
         use native_state_shapes::Outline;
-        let (outline, offset) = self.selected_outline(
+        let (outline, offset) = self.selected_outline_with_query(
             lp,
             &lp.common.lv.world,
             state,
             self.side_state().shulkers(lp),
             pos,
             true,
+            query_override,
         );
         let boxes: Cow<'_, [Aabb]> = match outline {
+            Outline::Part(ref shape) => Cow::Borrowed(shape.boxes()),
             Outline::Published(shape) | Outline::Declared(shape, _) => Cow::Borrowed(shape.boxes()),
             Outline::Dynamic(b) => Cow::Owned(vec![Aabb::new(
                 Vec3::new(b[0], b[1], b[2]),

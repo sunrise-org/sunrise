@@ -628,7 +628,16 @@ impl<'g> ServerGame<'g> {
         } else {
             self.server.side_parked_block_shapes(level.dimension())?
         };
-        Some(self.visit_state_shape(lp, world, shulkers, state, pos, kind, visit))
+        Some(self.visit_state_shape_in_level(
+            lp,
+            world,
+            Some(level),
+            shulkers,
+            state,
+            pos,
+            kind,
+            visit,
+        ))
     }
 
     #[cfg(any(test, feature = "test-support"))]
