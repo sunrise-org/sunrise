@@ -9,11 +9,11 @@ use mod_api::{
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::block_entity_nbt;
+use sunrise_gameplay_common::game::api_values::slot_write;
 use sunrise_gameplay_common::game::container_loot_level::LootTarget;
 use sunrise_gameplay_common::game::native_block_entity_read::{
     loaded_block_entity, mod_item_slots, mod_payload, save_with_metadata, save_without_metadata,
 };
-use sunrise_items::items::ItemStack;
 use sunrise_level::block_entities::TakenType;
 use sunrise_level::containers::{BlockEntity, ModBlockEntity};
 use sunrise_sim::save;
@@ -407,7 +407,7 @@ impl ServerGame<'_> {
         entity: BlockEntityRef,
         tx: &TransactionContext,
         slot: u32,
-        stack: Option<ItemStack>,
+        stack: Option<mod_api::ItemStack>,
     ) -> Result<bool, BlockEntityItemError> {
         if !self.transaction_context_is_current(tx) {
             return Err(BlockEntityItemError::InvalidContext);
@@ -419,25 +419,16 @@ impl ServerGame<'_> {
             .mod_block_entity_write_target(lp, key)
             .ok_or(BlockEntityItemError::Unavailable)?;
         mod_item_slots(&lp.common.lv.world, key, slot)?;
-        if let Some(stack) = &stack {
-            if stack.count == 0
-                || stack.item.as_ref() == "minecraft:air"
-                || self.items().get(&stack.item).is_none()
-            {
-                return Err(BlockEntityItemError::InvalidStack);
-            }
-            let limit = self.stack_max_size(stack);
-            if stack.count > limit {
-                return Err(BlockEntityItemError::StackTooLarge {
-                    count: stack.count,
-                    limit,
-                });
-            }
-        }
         let index = slot as usize;
-        if block_entity.items.get(index).and_then(Option::as_ref) == stack.as_ref()
-            && !block_entity.has_opaque_item_slot(index)
+        let held = block_entity.items.get(index).and_then(Option::as_ref);
+        let stack = slot_write(stack.as_ref(), held, self.items())?;
+        if stack
+            .as_ref()
+            .is_some_and(|stack| stack.item.as_ref() == "minecraft:air")
         {
+            return Err(BlockEntityItemError::InvalidStack);
+        }
+        if held == stack.as_ref() && !block_entity.has_opaque_item_slot(index) {
             return Ok(false);
         }
         // A slot of a list already its full length: the journal keeps that slot, not the
@@ -1183,6 +1174,7 @@ mod tests {
     use mod_api::TransactionError;
     use std::sync::Arc;
     use sunrise_gameplay_common::game::SideGame as _;
+    use sunrise_items::items::ItemStack;
     use sunrise_level::world::World;
     use sunrise_level::{chunk::Chunk, containers::ModBlockEntityFields};
     #[cfg(test)]
@@ -3157,8 +3149,6 @@ use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
-
-use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_block_entity_read::NativeBlockEntityReadGameExt1 as _;
 

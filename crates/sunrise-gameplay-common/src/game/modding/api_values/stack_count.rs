@@ -54,6 +54,30 @@ impl TryIntoEngine for ApiStack {
     }
 }
 
+/// Convert a write to a slot holding `held`. What is left of that stack keeps a count over its
+/// limit (`ItemStack.split` only shrinks it); any other stack obeys the limit.
+pub fn slot_write(
+    stack: Option<&ApiStack>,
+    held: Option<&EngineStack>,
+    items: &Items,
+) -> Result<Option<EngineStack>, StackWriteError> {
+    let Some(stack) = stack else {
+        return Ok(None);
+    };
+    match stack.try_into_engine(items) {
+        Err(error @ StackWriteError::CountExceeded { .. }) => {
+            let rest = stack.try_into_engine_preserving_count(items)?;
+            held.is_some_and(|held| {
+                rest.count <= held.count
+                    && rest.same_item_same_components_with_prototype(held, items)
+            })
+            .then_some(Some(rest))
+            .ok_or(error)
+        }
+        converted => converted.map(Some),
+    }
+}
+
 /// Resolve an API item to the registry's shared identity and definition.
 pub(in crate::game) fn stack_item_definition(
     item: mod_api::ItemKey,
@@ -125,6 +149,33 @@ pub(in crate::game) fn admit_stack_limits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slot_write_keeps_an_excess_count_only_for_what_is_left_of_the_held_stack() {
+        let items = crate::game::api_values::stack_limit_tests::catalog();
+        let stack = |name, count| {
+            ApiStack::new(mod_api::__private::item_key(name).unwrap(), count).unwrap()
+        };
+        let engine = |stack: &ApiStack| stack.try_into_engine_preserving_count(&items).unwrap();
+        let sword = "minecraft:iron_sword";
+        let held = engine(&stack(sword, 6));
+        let write = |stack: &ApiStack, held| slot_write(Some(stack), held, &items);
+        for count in 1..=6 {
+            let rest = stack(sword, count);
+            assert_eq!(write(&rest, Some(&held)), Ok(Some(engine(&rest))));
+        }
+        assert_eq!(slot_write(None, Some(&held), &items), Ok(None));
+        let refused = Err(StackWriteError::CountExceeded { maximum: 1 });
+        assert_eq!(write(&stack(sword, 7), Some(&held)), refused);
+        assert_eq!(write(&stack(sword, 2), None), refused);
+        let mut damaged = stack(sword, 5);
+        damaged.set_damage(11);
+        assert_eq!(write(&damaged, Some(&held)), refused);
+        assert_eq!(
+            write(&stack("minecraft:stick", 65), Some(&held)),
+            Err(StackWriteError::CountExceeded { maximum: 64 })
+        );
+    }
 
     #[test]
     fn preserves_counts_but_keeps_other_write_validation() {

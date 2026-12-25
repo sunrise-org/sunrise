@@ -320,6 +320,9 @@ pub trait BlockEntitiesBackendMut {
     /// A mismatched `tx` returns `BlockEntityItemError::InvalidContext`. A committed change marks
     /// the chunk unsaved but sends no notification. Call set_changed explicitly to notify.
     /// Removed, replaced or reloaded holders return `BlockEntityItemError::Stale`.
+    /// A count over the stack limit is `CountExceeded`, unless the write leaves part of the
+    /// slot's own over-limit stack behind (same item and components, no more than it held).
+    #[forward_api_inputs]
     fn block_entity_set_item_slot(
         &mut self,
         entity: BlockEntityRef,

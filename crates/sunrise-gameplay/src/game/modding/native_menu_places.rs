@@ -15,7 +15,7 @@ use mod_api::{
     Hand, ItemPlace, ItemResource, MenuContainer, MenuRef, MenuSlotBackRefusal, MenuSlotPlace,
     ServerHost,
 };
-use sunrise_gameplay_common::game::api_values::TryIntoEngine;
+use sunrise_gameplay_common::game::api_values::TryIntoEnginePreservingCount;
 use sunrise_gameplay_common::game::native_menu_values::MenuSlotPlaces;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::{
@@ -323,7 +323,7 @@ impl ServerGame<'_> {
             let stack = ItemPlace::MenuSlot { menu, slot: n }
                 .with_stack(host, |stack| stack.project())
                 .flatten()
-                .and_then(|stack| stack.try_into_engine(self.items()).ok());
+                .and_then(|stack| stack.try_into_engine_preserving_count(self.items()).ok());
             let Some(lan) = self.server.lan.as_mut() else {
                 return false;
             };
@@ -505,7 +505,7 @@ impl ServerGame<'_> {
         }
         let Some(stack) = resource
             .to_stack(amount)
-            .and_then(|stack| stack.try_into_engine(self.items()).ok())
+            .and_then(|stack| stack.try_into_engine_preserving_count(self.items()).ok())
         else {
             return (true, true, u32::MAX);
         };

@@ -552,7 +552,7 @@ pub mod component_edit;
 #[path = "api_values/stack_count.rs"]
 pub mod stack_count;
 #[allow(unused_imports)]
-pub use stack_count::TryIntoEnginePreservingCount;
+pub use stack_count::{TryIntoEnginePreservingCount, slot_write};
 
 pub trait TryIntoEngine<Context: ?Sized = Items> {
     type Engine;

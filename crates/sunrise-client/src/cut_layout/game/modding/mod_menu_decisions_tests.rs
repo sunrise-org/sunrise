@@ -32,6 +32,8 @@ struct Script {
     all: bool,
     /// ...and answer with a stack past the item's maximum in slot 1.
     invalid: bool,
+    /// `menu_quick_move`: take 4 of an over-limit stack into slot 1 and 1 out of slot 3.
+    excess: bool,
     /// `menu_quick_move`: move 4 of the stack into the second block through its `ITEMS`
     /// capability, leave 6 in `stack`, and return unhandled unless `handle_cross` is set.
     cross: bool,
@@ -159,6 +161,24 @@ impl BlockEntityPart for Part {
                 mod_api::BlockEntityItemError::StackRejected(_)
             ));
             *event.stack = Some(stone(65));
+            return Flow::Cancel;
+        }
+        if s.excess {
+            event
+                .subject
+                .with_view(|mut entity| {
+                    assert_eq!(entity.set_item_slot(1, Some(stone(4))), Ok(true));
+                    let refused = Err(mod_api::BlockEntityItemError::StackRejected(
+                        mod_api::StackWriteError::CountExceeded { maximum: 64 },
+                    ));
+                    assert_eq!(entity.set_item_slot(2, Some(stone(99))), refused);
+                    assert_eq!(entity.set_item_slot(3, Some(stone(101))), refused);
+                    assert_eq!(entity.set_item_slot(3, Some(stone(100))), Ok(false));
+                    assert_eq!(entity.set_item_slot(3, Some(stone(99))), Ok(true));
+                })
+                .expect("live resident block entity");
+            let left = event.stack.take().unwrap().shrink(4);
+            *event.stack = left;
             return Flow::Cancel;
         }
         if s.transactional_panic {
@@ -1129,6 +1149,20 @@ fn a_mod_quick_move_is_one_action_and_a_refusal_leaves_no_prefix() {
                 });
                 click(game, lp);
                 assert_eq!(depot(game, lp), (10, 0, 0, 0));
+                // What is left of an over-limit stack keeps its excess count.
+                open_depot(game, lp);
+                let slots = lp.common.lv.world.block_entities.get_mut(&POS).unwrap();
+                let slots = slots.slots_mut();
+                slots[0] = Some(ItemStack::new("minecraft:stone", 100));
+                slots[3] = Some(ItemStack::new("minecraft:stone", 100));
+                script(Script {
+                    excess: true,
+                    ..Script::default()
+                });
+                click(game, lp);
+                assert_eq!(depot(game, lp), (96, 4, 0, 0));
+                let slots = lp.common.lv.world.block_entities.get(&POS).unwrap().slots();
+                assert_eq!(slots[3], Some(ItemStack::new("minecraft:stone", 99)));
                 // Applied inside an enclosing transaction that then aborts: live edits roll back.
                 open_depot(game, lp);
                 script(Script {
