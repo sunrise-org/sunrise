@@ -164,6 +164,8 @@ fn rain_precedes_animation_and_the_part_runs_before_its_fluid() {
             // which is still the origin until the camera has aligned with its entity.
             game.camera_view(lp, 1.0)
                 .expect("camera over the rod floor");
+            // One tick's picks can miss a one-in-ten bubble: fix them.
+            game.client.particles.0.seed_randoms(1, 2, 3);
             game.client.particles.0.requested = Some(Vec::new());
             game.tick_particles(lp);
             let log: Vec<(ParticleType, [i32; 3])> = game
