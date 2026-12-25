@@ -631,14 +631,35 @@ mod tests {
                     Ok(())
                 );
                 edit_record(game, replace);
-                assert_eq!(game.place_menu_click(lp, 123, window, 27, 0, 1), Some(true));
-                let host: &mut dyn ServerHost =
-                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
-                assert_eq!(menu.container_id(host), None);
+                // Before the change notice or next click, the old menu cannot access the new bag.
                 let carried = ItemPlace::PlayerSlot {
                     player: 123,
                     slot: 9,
                 };
+                let stone = carried
+                    .resource(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
+                    .unwrap();
+                let slot = ItemPlace::MenuSlot { menu, slot: 0 };
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                assert_eq!(
+                    host.transaction(|host, tx| slot.insert(host, tx, &stone, 1)),
+                    Ok(0)
+                );
+                let replacement = ItemPlace::Nested {
+                    parent: Box::new(ItemPlace::PlayerHand { player: 123, hand }),
+                    slot: 0,
+                };
+                assert_eq!(replacement.amount(host), 0);
+                assert_eq!(menu.slot_backing(host, 0), None);
+                assert_eq!(menu.slot(host, 0), None);
+                assert_eq!(menu.probe_slot_holds(host, 0, stone.as_stack()), Ok(None));
+                assert_eq!(menu.probe_slot_gives(host, 0), Ok(None));
+
+                assert_eq!(game.place_menu_click(lp, 123, window, 27, 0, 1), Some(true));
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                assert_eq!(menu.container_id(host), None);
                 assert_eq!(carried.amount(host), 64);
             });
         });
