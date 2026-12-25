@@ -931,11 +931,15 @@ impl crate::game::ClientGame<'_> {
         let ultrawarm = self.dimension_type(lp).water_evaporates;
         // Whether the picks ask for the mod block parts' `animate_tick`.
         let parts = self.mod_animate_parts();
-        let block = self
-            .common
-            .eye_position(&lp.common)
-            .map(|e| e.map(|v| v.floor() as i32));
-        let mut sampling = block.map(AnimateSampling::new);
+        // Minecraft.tick: the player's own block position (its feet), not its eyes or the camera.
+        let feet = lp.common.pl.player.as_ref().map(|p| {
+            [
+                p.position.x.floor() as i32,
+                p.position.y.floor() as i32,
+                p.position.z.floor() as i32,
+            ]
+        });
+        let mut sampling = feet.map(AnimateSampling::new);
         let sea_level = self.weather_sea_level(lp);
         let biome_zoom = self.client.streaming.biome_zoom;
         loop {
