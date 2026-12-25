@@ -36,7 +36,10 @@ pub mod lease;
 pub mod level_key;
 #[allow(unused_imports)]
 pub use entities::{Announcement, ArrivalRollback};
-pub use frame::{After, AfterAt, DeferredEffect, Frame, LevelJournal, LevelJournals, Tagged};
+pub use frame::{
+    After, AfterAt, BlockTransformEffects, DeferredEffect, Frame, LevelJournal, LevelJournals,
+    Tagged,
+};
 pub use level_key::LevelKey;
 pub use sunrise_sim::lan::PlayerKey;
 #[path = "transactions/scratch.rs"]

@@ -76,6 +76,7 @@ lan = ["blast", "blast-*", "crystal_blast", "crystals", "fireball", "fishing-tnt
 name = "blocks"
 about = "block behaviour, redstone, pistons, fluids, block entities and their ticks"
 paths = [
+  "crates/sunrise-sim/src/block_transform.rs",
   "crates/sunrise-level/src/block_entities.rs",
   "crates/sunrise-world/src/level/*", "crates/sunrise-world/src/piston_*", "crates/sunrise-world/src/block_*",
   "crates/sunrise-world/src/dynamic_support.rs", "crates/sunrise-world/src/ground_support.rs",
@@ -83,6 +84,7 @@ paths = [
   "crates/sunrise-world/src/profile_codec.rs", "crates/sunrise-level/src/profile_lookup.rs", "crates/sunrise-client/examples/probe/skull_profile_fixture.rs", "mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaSkullProfileOracle.java",
 ]
 cargo = [
+  { package = "sunrise-sim", target = "lib", filter = "block_transform::" },
   { package = "sunrise-level", target = "lib", filter = "block_entities::tests::" },
   { package = "sunrise-gameplay", target = "lib", filter = "game::server_side::block_edits::tests::" },
   { package = "sunrise-world", target = "lib", filter = "profile_codec::tests::" },

@@ -38,6 +38,13 @@ fn normalized_selector(id: &str) -> String {
     }
 }
 
+/// Validated target site, player turn, and blocking-offhand state for a block transformation.
+pub(in crate::game) struct BlockTransformSite {
+    pub hit: super::Hit,
+    pub turn: super::native_server_server::PlayerTurn,
+    pub blocking: bool,
+}
+
 impl<'g> ServerGame<'g> {
     pub(in crate::game) fn level_add_water_ticket(
         &mut self,
@@ -707,11 +714,7 @@ impl<'g> ServerGame<'g> {
         let state = self.level_block_state(lp, level, pos)?;
         Some(self.common.res.behaviours().is_redstone_conductor(state))
     }
-    /// Preview a held tool's transformation without changing the block or stack. The existing
-    /// block-tool hook fires with `simulated` true; listeners must not mutate the level in a
-    /// simulation. The player must be live in the level in place, and the block must be loaded;
-    /// parked levels cannot provide the hook's level context. A stale handle, invalid face,
-    /// unavailable player or level, or no transformation returns None.
+    /// Preview a held tool's own block transformation without writing anything (delegates to [`Self::level_block_transform_preview_with`]).
     pub(in crate::game) fn level_block_transform(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -722,7 +725,88 @@ impl<'g> ServerGame<'g> {
         pos: [i32; 3],
         hit: BlockHit,
     ) -> Option<BlockTransformPreview> {
-        let world = self.native_level_read_world(lp, level)?;
+        let transformer = self.item_block_transformer(stack)?;
+        self.level_block_transform_preview_with(
+            lp,
+            level,
+            player,
+            hand,
+            stack,
+            pos,
+            hit,
+            &transformer,
+        )
+        .ok()?
+    }
+
+    /// Preview `BlockTransformer.transformBlock` for a named transformer without writing anything.
+    pub(in crate::game) fn level_block_transform_preview_with(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        player: PlayerRef,
+        hand: Hand,
+        stack: &ItemStack,
+        pos: [i32; 3],
+        hit: BlockHit,
+        transformer: &str,
+    ) -> Result<Option<BlockTransformPreview>, mod_api::TransformError> {
+        use sunrise_gameplay_common::game::api_values::TryIntoApi;
+        if !self.block_transformer_registered(transformer) {
+            return Err(mod_api::TransformError::UnknownTransformer);
+        }
+        let site = self.block_transform_site(lp, level, player, hand, pos, hit, false)?;
+        let Some(world) = self.native_level_read_world(lp, level) else {
+            return Err(mod_api::TransformError::Unavailable);
+        };
+        let Some((state, sound, loot, durability, particle, _)) = self.block_transform_in(
+            lp,
+            stack,
+            &site.hit,
+            super::TransformContext {
+                world,
+                player: Some(
+                    self.server_player_body(lp, player)
+                        .ok_or(mod_api::TransformError::Stale)?
+                        .id()
+                        .get(),
+                ),
+                hand,
+                blocking: site.blocking,
+                simulated: true,
+            },
+            transformer,
+        ) else {
+            return Ok(None);
+        };
+        Ok(Some(BlockTransformPreview::new(
+            state
+                .try_into_api()
+                .map_err(|_| mod_api::TransformError::Unavailable)?,
+            sound,
+            loot,
+            durability,
+            particle,
+        )))
+    }
+
+    /// Validates the level, loaded block, six-axis face, and target player for a block transformation.
+    pub(in crate::game) fn block_transform_site(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        player: PlayerRef,
+        hand: Hand,
+        pos: [i32; 3],
+        hit: BlockHit,
+        require_living: bool,
+    ) -> Result<BlockTransformSite, mod_api::TransformError> {
+        if !self.level_handle_current(lp, level) {
+            return Err(mod_api::TransformError::Stale);
+        }
+        let Some(world) = self.native_level_read_world(lp, level) else {
+            return Err(mod_api::TransformError::Unavailable);
+        };
         if level.dimension() != lp.common.lv.dim().key()
             || !world.is_loaded_at(pos[0], pos[1], pos[2])
             || !matches!(
@@ -730,50 +814,74 @@ impl<'g> ServerGame<'g> {
                 [1, 0, 0] | [-1, 0, 0] | [0, 1, 0] | [0, -1, 0] | [0, 0, 1] | [0, 0, -1]
             )
         {
-            return None;
+            return Err(mod_api::TransformError::Unavailable);
         }
-        let view = self.player_handle_view(lp, player)?;
+        let turn = self
+            .player_handle_turn(lp, player, require_living)
+            .ok_or(mod_api::TransformError::Stale)?;
+        let view = self
+            .player_handle_view(lp, player)
+            .ok_or(mod_api::TransformError::Stale)?;
         let (offhand, sneaking) = if self.player_in_turn(view.key()) {
-            if lp.common.lv.dim().key() != level.dimension() {
-                return None;
+            if !self.acting_in_level_in_place(lp) {
+                return Err(mod_api::TransformError::Stale);
             }
             (view.common().offhand.as_ref(), self.server_acting_sneak(lp))
         } else {
-            if self.player_key_row(view.key())?.dimension != level.dimension_id() {
-                return None;
+            if self
+                .player_key_row(view.key())
+                .is_none_or(|row| row.dimension != level.dimension_id())
+            {
+                return Err(mod_api::TransformError::Stale);
             }
             (
                 view.items().items.offhand.as_ref(),
                 view.body().presence.sneaking,
             )
         };
-        let blocking = !sneaking && offhand.is_some_and(|s| self.blocks_attacks(lp, s).is_some());
-        let hit = super::Hit {
-            pos,
-            face: hit.face,
-            point: hit.point,
-            inside: hit.inside,
-        };
-        let (state, sound, loot, durability, particle, _) = self.block_transform_in(
-            lp,
-            stack,
-            &hit,
-            super::TransformContext {
-                world,
-                player: Some(self.server_player_body(lp, player)?.id().get()),
-                hand,
-                blocking,
-                simulated: true,
+        let blocking = self.block_transform_blocking(lp, hand, offhand, sneaking);
+        Ok(BlockTransformSite {
+            hit: super::Hit {
+                pos,
+                face: hit.face,
+                point: hit.point,
+                inside: hit.inside,
             },
-        )?;
-        use sunrise_gameplay_common::game::api_values::TryIntoApi;
-        Some(BlockTransformPreview::new(
-            state.try_into_api().ok()?,
-            sound,
-            loot,
-            durability,
-            particle,
-        ))
+            turn,
+            blocking,
+        })
+    }
+    pub(in crate::game) fn level_block_transform_with(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        player: PlayerRef,
+        hand: Hand,
+        stack: &ItemStack,
+        pos: [i32; 3],
+        hit: BlockHit,
+        transformer: &str,
+    ) -> Result<Option<mod_api::BlockTransformOutcome>, mod_api::TransformError> {
+        if !self.block_transformer_registered(transformer) {
+            return Err(mod_api::TransformError::UnknownTransformer);
+        }
+        let site = self.block_transform_site(lp, level, player, hand, pos, hit, true)?;
+        if lp.common.lv.world.carrier_fences.locks_cell(&pos) {
+            return Err(mod_api::TransformError::Unavailable);
+        }
+        self.execute_block_transform(
+            lp,
+            super::game_server::BlockTransformRequest {
+                level,
+                player: Some(player),
+                turn: site.turn,
+                hand,
+                stack,
+                hit: site.hit,
+                transformer,
+                predicted: false,
+            },
+        )
     }
     /// `f` over the game's own `SignalGetter` for the handle's level, installed or parked; `None` for a stale handle or a client.
     fn native_level_signals<R>(
@@ -1436,8 +1544,6 @@ impl<'g> ServerGame<'g> {
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
-
-use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 

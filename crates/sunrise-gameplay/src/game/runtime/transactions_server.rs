@@ -3241,6 +3241,7 @@ impl crate::game::ServerGame<'_> {
             } => {
                 self.post_destroy_block_game_event(lp, pos, state, breaker);
             }
+            After::BlockTransform(effects) => self.commit_block_transform_effects(lp, *effects),
             After::BlockDropSpawns(items, orbs) => self.publish_block_spawns(lp, items, orbs),
             After::Changed(pos) => self.container_changed(lp, pos),
             After::ChangedWithoutHook(pos) => self.container_changed_without_hook(lp, pos),
