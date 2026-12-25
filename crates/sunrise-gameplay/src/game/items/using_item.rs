@@ -80,6 +80,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         stack: &ItemStack,
     ) {
+        lp.pl.presence.living_flags_dirty = true;
         self.use_vibration(lp, stack, "minecraft:item_interact_start");
         self.server.crossbow_sounds = [false; 2];
     }
@@ -105,6 +106,7 @@ impl crate::game::ServerGame<'_> {
         // `useItem` is empty too, so the use ends without a vibration.
         let Some(stack) = self.common.stack_in(&lp.common, slot).cloned() else {
             lp.common.pl.using = None;
+            lp.pl.presence.living_flags_dirty = true;
             lp.common.pl.use_start = Default::default();
             return;
         };
@@ -127,6 +129,7 @@ impl crate::game::ServerGame<'_> {
         let hand_changed = self.use_hand_changed(lp, slot);
         if !self.server_acting_use(lp) || hand_changed {
             lp.common.pl.using = None;
+            lp.pl.presence.living_flags_dirty = true;
             self.release_used_item(lp, &stack, ticks, hand_changed);
             return;
         }
@@ -134,6 +137,7 @@ impl crate::game::ServerGame<'_> {
         self.trigger_using_item(lp, &stack);
         let Some(info) = self.items().get(&stack.item).cloned() else {
             lp.common.pl.using = None;
+            lp.pl.presence.living_flags_dirty = true;
             return;
         };
         let going_on = self.use_item_ticked(lp, &stack, ticks);
@@ -226,6 +230,7 @@ impl crate::game::ServerGame<'_> {
         }
         let Some(consumable) = self.consumable(stack) else {
             lp.common.pl.using = None;
+            lp.pl.presence.living_flags_dirty = true;
             return;
         };
         // ItemStack.onUseTick: Consumable.shouldEmitParticlesAndSounds with
@@ -301,7 +306,10 @@ impl crate::game::ServerGame<'_> {
         }) {
             Some(stack) => self.stop_using_item(lp, &stack),
             None => {
+                let actor = self.server.players.actor_conn();
+                self.server.stabbed.retain(|(who, _), _| *who != actor);
                 lp.common.pl.using = None;
+                lp.pl.presence.living_flags_dirty = true;
                 lp.common.pl.use_start = Default::default();
             }
         }
@@ -382,7 +390,10 @@ impl crate::game::ServerGame<'_> {
         hand: Hand,
         time_left: i32,
     ) {
+        let actor = self.server.players.actor_conn();
+        self.server.stabbed.retain(|(who, _), _| *who != actor);
         lp.common.pl.using = None;
+        lp.pl.presence.living_flags_dirty = true;
         lp.common.pl.use_start = Default::default();
         self.use_vibration(lp, stack, "minecraft:item_interact_finish");
         self.stopped_using(lp, stack, Some(self.own_entity_id(lp)), hand, time_left);

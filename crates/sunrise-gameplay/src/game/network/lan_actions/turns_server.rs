@@ -331,6 +331,18 @@ impl<'s, 'g> ActorScope<'s, 'g> {
             self.lp.pl.posed_rider = self.game.common.posed_rider;
             let prev = self.game.common.previous_position;
             self.lp.pl.presence.previous_position = [prev.x, prev.y, prev.z];
+            // The tracker can read this record before the next bulk guest refresh.
+            if self.lp.pl.presence.living_flags_dirty {
+                let spinning = self
+                    .lp
+                    .common
+                    .pl
+                    .player
+                    .as_ref()
+                    .is_some_and(|m| m.auto_spin_attack_ticks > 0);
+                self.lp.pl.presence.living_flags =
+                    crate::game::lan::living_flags(self.lp.common.pl.using, spinning);
+            }
             match self.game.server.players.exit(ticket, self.lp) {
                 Ok(()) => outer_back = true,
                 Err(stranded) => {

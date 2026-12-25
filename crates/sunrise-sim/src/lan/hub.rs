@@ -4082,6 +4082,9 @@ impl Hub {
         };
         if let Some(entity) = body.body.entity_mut() {
             entity.sync_live_metadata(&input);
+            if std::mem::take(&mut body.presence.living_flags_dirty) {
+                entity.mark_living_flags_dirty();
+            }
         }
     }
 
@@ -5361,6 +5364,55 @@ pub(super) mod tests {
         hub_with_sync(sync)
     }
 
+    #[test]
+    fn a_guests_living_flags_go_to_its_client() {
+        use crate::lan::entity::{TrackFixture, TrackPhase};
+        use sunrise_protocol::entity_data::Value;
+        let (mut hub, rx, mut slab) = hub_with_a_guest();
+        let level = overworld(&hub);
+        {
+            let mut parts = parts_of(&hub, &mut slab, 0);
+            parts.body.install(|_| {
+                Box::new(crate::motion::PlayerMotion::for_test_at(
+                    sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+                ))
+            });
+            parts.body.settle(crate::lan::HealthApply::Always);
+        }
+        hub.entity_types.insert("minecraft:player".into(), 0);
+        let mut fx = TrackFixture::new();
+        for (flags, dirty, expected) in [
+            (3, false, Some(3)),
+            (3, false, None),
+            (0, false, Some(0)),
+            (0, true, Some(0)),
+            (0, false, None),
+        ] {
+            let presence = parts_of(&hub, &mut slab, 0).presence;
+            presence.living_flags = flags;
+            presence.living_flags_dirty = dirty;
+            hub.track_level_entities(
+                level,
+                TrackPhase::Scheduled,
+                &fx.keys(),
+                &mut fx,
+                None,
+                &mut slab,
+            );
+            let sent = queued_play_packets(&rx)
+                .filter_map(|packet| match packet {
+                    C::SetEntityData(data) if data.id == 1 => {
+                        data.values.into_iter().find_map(|entry| match entry {
+                            (8, _, Value::Byte(value)) => Some(value),
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(sent, expected.as_slice());
+        }
+    }
     #[test]
     fn is_op_follows_player_list_on_integrated_and_dedicated_servers() {
         let (mut hub, _rx, _slab) = hub_with_a_guest();

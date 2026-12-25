@@ -4133,6 +4133,7 @@ server = [
     "LivingBackendMut::living_stinger_count",
     "LivingBackendMut::living_stop_gliding",
     "LivingBackendMut::living_stop_sleeping",
+    "LivingBackendMut::living_stop_using_item",
     "LivingBackendMut::living_swing",
     "MenusBackend::menu_container_id",
     "MenusBackend::menu_opening",

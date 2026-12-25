@@ -148,6 +148,8 @@ pub struct PlayerPresence {
     pub sneaking: bool,
     /// `LivingEntity.DATA_LIVING_ENTITY_FLAGS`: 1 while using an item, 2 if it is in the off hand.
     pub living_flags: i8,
+    /// A start followed by a stop between tracker passes must still correct client prediction.
+    pub living_flags_dirty: bool,
     /// `LivingEntity.DATA_ARROW_COUNT_ID` and `DATA_STINGER_COUNT_ID`.
     pub stuck: (i32, i32),
     /// `Player.DATA_SHOULDER_PARROT_LEFT` and `_RIGHT`: the parrots' variants.
@@ -253,6 +255,10 @@ impl PlayerEntity {
     pub fn clear_synced_dirty_at_rest(&mut self, _rest: &crate::lan::track::LevelAtRest) {
         self.base.synced_mut().clear_dirty();
         self.synced.header.dirty = 0;
+    }
+
+    pub(super) fn mark_living_flags_dirty(&mut self) {
+        self.synced.header.mark_dirty(SyncedHeader::bit_of(8));
     }
 
     /// Writes every live synced slot of the player, marking a slot's dirty bit only when its value changed.

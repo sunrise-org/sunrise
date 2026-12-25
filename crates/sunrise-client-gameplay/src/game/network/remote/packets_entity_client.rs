@@ -423,6 +423,22 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
             lp.common.pl.use_start =
                 sunrise_gameplay_common::game::item_use_common::UseStart::of(stack);
             game.side_reset_client_item_use(lp);
+        } else if let Some((slot, ticks)) = using
+            && lp.common.pl.using.is_none()
+        {
+            use sunrise_gameplay_common::game::{
+                item_use_common::{hand_of, ticks_left},
+                player_identity::PlayerIdentityGameExt1 as _,
+            };
+            let began = std::mem::take(&mut lp.common.pl.use_start)
+                .item
+                .or_else(|| game.common.stack_in(&lp.common, slot).cloned());
+            game.side_reset_client_item_use(lp);
+            if let Some(stack) = began {
+                let hand = hand_of(using).unwrap_or(game.common.hand);
+                let left = ticks_left(lp.common.pl.use_duration, ticks);
+                game.stopped_using(lp, &stack, Some(game.own_entity_id(lp)), hand, left);
+            }
         }
     }
 
