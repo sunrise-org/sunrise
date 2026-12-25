@@ -8202,7 +8202,8 @@ impl Screen {
                 ..
             }) => {
                 self.draw_main(batch, atlas, cursor, w, h, false);
-                batch.fill_target(atlas, rgba(16, 16, 16, 192));
+                // `Screen.extractTransparentBackground`, as for the popups below.
+                batch.fill_gradient_target(atlas, 0xC010_1010, 0xD010_1010);
                 let lines = if message.is_empty() {
                     Vec::new()
                 } else {

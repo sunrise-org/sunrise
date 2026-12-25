@@ -117,6 +117,51 @@ fn dismissing_a_notification_takes_it_off_the_list() {
     assert!(screen.dismiss_job.is_none());
 }
 
+/// `PopupScreen.extractBackground`: `extractTransparentBackground` over the list, from
+/// 0xC0101010 at the top of the screen to 0xD0101010 at the bottom.
+#[test]
+fn the_notice_popup_darkens_the_list_down_the_whole_screen() {
+    let mut screen = listed(Vec::new());
+    screen.subscreen = SubScreen::Popup(Popup::Notice {
+        uuid: "a".into(),
+        title: String::new(),
+        message: String::new(),
+        image: None,
+        url: None,
+    });
+    let mut batch = HudBatch::scratch([800, 600]);
+    let (w, h) = (batch.width, batch.height);
+    screen.draw(
+        &mut batch,
+        &HudAtlas::boot(),
+        &mut crate::ui::Caret::default(),
+        Instant::now(),
+        (0.0, 0.0),
+        w,
+        h,
+        false,
+        &mut |_, _| {},
+    );
+    let dimming: Vec<_> = batch
+        .vertices
+        .iter()
+        .map(|v| (v.pos, v.color))
+        .filter(|(_, color)| [0xC010_1010, 0xD010_1010].contains(color))
+        .collect();
+    let (top, bottom) = (0xC010_1010, 0xD010_1010);
+    assert_eq!(
+        dimming,
+        [
+            ([0.0, 0.0], top),
+            ([w, 0.0], top),
+            ([w, h], bottom),
+            ([0.0, 0.0], top),
+            ([w, h], bottom),
+            ([0.0, h], bottom),
+        ]
+    );
+}
+
 #[test]
 fn join_addresses_need_a_host_and_a_numeric_port() {
     for good in [
