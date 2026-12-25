@@ -7489,6 +7489,9 @@ impl crate::game::ServerGame<'_> {
         let mut queued = Vec::new();
         for (_, m) in lp.common.lv.bodies.mobs.iter_mut() {
             queued.append(&mut m.outbox);
+            if self.server.lan.is_none() {
+                m.pending_damage_events.clear();
+            }
         }
         self.handle_mob_events(lp, queued)?;
         // The enderman teleports those hurts asked for (`Enderman.hurtServer`).

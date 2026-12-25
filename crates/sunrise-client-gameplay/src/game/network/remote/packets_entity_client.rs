@@ -557,6 +557,8 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
             m.limb_speed = 1.5;
             m.hurt_time = 10;
+            m.hurt_animation_time = 10;
+            // LivingEntity.handleDamageEvent.
             m.invulnerable = 20;
         } else {
             self.remote_dragon_hurt(lp, p.id);

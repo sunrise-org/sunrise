@@ -11,7 +11,6 @@ use sunrise_sim::store::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LanAnim {
     pub epoch: u64,
-    pub hurt: i32,
     pub dead: bool,
     pub swing: Option<i32>,
 }
@@ -618,7 +617,6 @@ mod tests {
             cold.credit = Some(crate::game::combat_common::PlayerCredit(7));
             cold.previous = Some(LanAnim {
                 epoch: 1,
-                hurt: 2,
                 dead: false,
                 swing: Some(3),
             });

@@ -1441,6 +1441,9 @@ impl crate::game::ClientGame<'_> {
             if m.hurt_time > 0 {
                 m.hurt_time -= 1;
             }
+            if m.hurt_animation_time > 0 {
+                m.hurt_animation_time -= 1;
+            }
             if m.extra.max_health_dirty {
                 m.extra.max_health_dirty = false;
                 self.clamp_replica_health(key, m);
