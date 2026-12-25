@@ -216,7 +216,7 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    /// The block entity at `key` as vanilla saves it, with its custom name.
+    /// The block entity at `key` as vanilla saves it, with its custom name and lock.
     fn saved_block_entity(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
@@ -234,10 +234,13 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         } else {
             save::block_entity_encode::encode(key, entity, block, self.res.items())
         };
-        if let (Some(name), Tag::Compound(map)) =
-            (lp.common.lv.world.block_names.get(&key), &mut tag)
-        {
-            map.insert("CustomName".into(), name.clone());
+        if let Tag::Compound(map) = &mut tag {
+            if let Some(name) = lp.common.lv.world.block_names.get(&key) {
+                map.insert("CustomName".into(), name.clone());
+            }
+            if let Some(lock) = lp.common.lv.world.block_lock(key) {
+                map.insert("lock".into(), lock.clone());
+            }
         }
         if matches!(entity, BlockEntity::Mod(_)) {
             // The mod owns its serializer; the vanilla canonicalizer only knows
@@ -400,15 +403,15 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     /// Shared `BlockItem.updateCustomBlockEntityTag` / `updateBlockEntityComponents`
-    /// decode and install path; returns `Some(custom_data_loaded)` when the block
-    /// entity was replaced.
+    /// decode and install path; returns the placed tag and whether custom data loaded
+    /// when the block entity was replaced.
     fn apply_placed_item_common(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
         stack: &ItemStack,
         game_master: bool,
-    ) -> Option<bool> {
+    ) -> Option<(Tag, bool)> {
         let key = (pos[0], pos[1], pos[2]);
         self.pending.clear(pos);
         let saved = self.saved_block_entity(lp, key, false)?;
@@ -500,7 +503,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         self.load_block_name(&mut lp.common, key, &entity, &placed);
         lp.common.lv.world.block_entities.insert(key, entity);
-        Some(custom_data_loaded)
+        Some((placed, custom_data_loaded))
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> BlockItemsGameExt1<'__sg> for G {}

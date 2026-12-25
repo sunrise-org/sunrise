@@ -173,6 +173,8 @@ pub fn spawner_entity(stack: &crate::items::ItemStack) -> Option<String> {
 enum Part<'a> {
     /// The NBT key and the component hold the same value.
     Same(&'a str, &'a str),
+    /// `lock` as `minecraft:lock`, unless it is `LockCode.NO_LOCK`.
+    Lock,
     /// `Items` as `minecraft:container`, in a container of this many slots.
     Items(usize),
     /// `LootTable` and `LootTableSeed` as `minecraft:container_loot`.
@@ -185,7 +187,7 @@ enum Part<'a> {
     Drop(&'a str),
 }
 const NAME: Part<'static> = Part::Same("CustomName", "minecraft:custom_name");
-const LOCK: Part<'static> = Part::Same("lock", "minecraft:lock");
+const LOCK: Part<'static> = Part::Lock;
 const CONTAINER: &str = "minecraft:container";
 
 /// Each type's `removeComponentsFromTag`, `collectImplicitComponents` and
@@ -272,6 +274,10 @@ fn collect<'a>(part: Part<'a>, tag: &Tag) -> Option<(&'a str, Option<Tag>)> {
             component,
             tag.get(key).cloned().or_else(|| unset(component)),
         ),
+        Part::Lock => (
+            "minecraft:lock",
+            tag.get("lock").filter(|lock| restricts(lock)).cloned(),
+        ),
         Part::Items(_) => {
             let slots = match tag.get("Items") {
                 Some(Tag::List(items)) => items.iter().filter_map(slot_entry).collect(),
@@ -303,6 +309,14 @@ fn collect<'a>(part: Part<'a>, tag: &Tag) -> Option<(&'a str, Option<Tag>)> {
         }
         Part::Drop(_) => return None,
     })
+}
+
+/// Whether a `LockCode` differs from `NO_LOCK`: some field of its `ItemPredicate` is set.
+fn restricts(lock: &Tag) -> bool {
+    ["items", "count", "components", "predicates"]
+        .iter()
+        .filter_map(|key| lock.get(key))
+        .any(|field| !matches!(field, Tag::Compound(c) if c.is_empty()))
 }
 
 /// What a type that always collects `component` gives when its NBT leaves the
@@ -491,6 +505,7 @@ fn pick_with_inner(
     for part in part_list(id, mapped) {
         let key = match part {
             Part::Same(key, _) | Part::Drop(key) => key,
+            Part::Lock => "lock",
             Part::Items(_) => "Items",
             Part::Loot => {
                 data.remove(&JavaString::from("LootTableSeed"));
@@ -651,6 +666,10 @@ fn place_with_inner(
                     set(key, saved.get(key).cloned(), false);
                 }
             }
+            Part::Lock => {
+                read.push("minecraft:lock");
+                set("lock", get("minecraft:lock"), false);
+            }
             Part::Items(size) => {
                 read.push(CONTAINER);
                 let items = container_slots(get(CONTAINER).as_ref())
@@ -786,6 +805,52 @@ mod tests {
             placed.get("components"),
             Some(&Tag::Compound(Compound::new()))
         );
+    }
+
+    /// `BaseContainerBlockEntity` and `BeaconBlockEntity` move `lock` to `minecraft:lock`.
+    #[test]
+    fn a_lock_rides_its_item_as_a_component() {
+        for id in [
+            "chest",
+            "trapped_chest",
+            "barrel",
+            "shulker_box",
+            "dispenser",
+            "dropper",
+            "crafter",
+            "hopper",
+            "furnace",
+            "smoker",
+            "blast_furnace",
+            "brewing_stand",
+            "beacon",
+        ] {
+            let block = |lock: &str| saved(&format!("{{id:\"minecraft:{id}\",x:0,y:0,z:0{lock}}}"));
+            let lock = snbt("{items:\"minecraft:diamond\"}");
+            let locked = block(",lock:{items:\"minecraft:diamond\"}");
+            let picked = pick(&locked);
+            assert_eq!(picked.get_str("minecraft:lock"), Some(&lock), "{id}");
+            if let Some(data) = picked.get_str(BLOCK_ENTITY_DATA) {
+                assert_eq!(data.get("lock"), None, "{id}");
+            }
+            assert_eq!(place(&block(""), &picked, false), locked, "{id}");
+            assert_eq!(place(&locked, &pick(&block("")), false), block(""), "{id}");
+            // `isLocked`: a predicate that restricts nothing equals `LockCode.NO_LOCK`.
+            for open in [",lock:{}", ",lock:{count:{},components:{},predicates:{}}"] {
+                let picked = pick(&block(open));
+                assert_eq!(picked.get_str("minecraft:lock"), None, "{id}{open}");
+            }
+        }
+        let own = snbt("{\"minecraft:lock\":{items:\"minecraft:diamond\"}}");
+        let Tag::Compound(own) = own else {
+            unreachable!()
+        };
+        let placed = place(
+            &saved("{id:\"minecraft:jukebox\",x:0,y:0,z:0}"),
+            &own,
+            false,
+        );
+        assert_eq!(placed.get("lock"), None);
     }
 
     #[test]

@@ -347,7 +347,8 @@ fn a_mod_chooses_a_new_content_signs_text() {
                 );
                 assert!(game.run_command(lp, "setblock 8 64 2 sign_text:plain"));
                 assert_eq!(
-                    game.apply_placed_item_common(lp, [8, 64, 2], &front_comp_item, false),
+                    game.apply_placed_item_common(lp, [8, 64, 2], &front_comp_item, false)
+                        .map(|(_, loaded)| loaded),
                     Some(false)
                 );
                 assert_eq!(
@@ -365,7 +366,8 @@ fn a_mod_chooses_a_new_content_signs_text() {
                 );
                 assert!(game.run_command(lp, "setblock 9 64 2 minecraft:oak_sign"));
                 assert_eq!(
-                    game.apply_placed_item_common(lp, [9, 64, 2], &vanilla_front_comp, false),
+                    game.apply_placed_item_common(lp, [9, 64, 2], &vanilla_front_comp, false)
+                        .map(|(_, loaded)| loaded),
                     Some(false)
                 );
                 assert_eq!(
