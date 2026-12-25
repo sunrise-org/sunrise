@@ -290,6 +290,7 @@ impl ServerGame<'_> {
         };
         lp.common.pl.station = None;
         lp.common.pl.container = None;
+        lp.pl.open_container_slots = None;
         lp.common.pl.craft_size = 2;
         lp.pl.action.input.use_item = false;
         lp.pl.out.pending_ui.mount = Some(mob_id);

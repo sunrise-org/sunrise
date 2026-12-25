@@ -183,6 +183,9 @@ pub struct ServerLevel {
     pub lid_openers: HashMap<(i32, i32, i32), i32>,
     pub(in crate::game::server_side) lid_opener_entities:
         sunrise_core::fast_hash::FxHashMap<(i32, i32, i32), u64>, // LOOKUP
+    /// Generation owning each shulker animation and opener count.
+    pub(in crate::game::server_side) shulker_opener_entities:
+        sunrise_core::fast_hash::FxHashMap<[i32; 3], u64>,
     pub lan_events: Vec<super::QueuedLevelEvent>,
     pub(in crate::game) codec_cache: crate::game::server_side::codec_cache::CodecContextCache,
     pub lan_queues: LanEventLevelState,
@@ -2670,6 +2673,7 @@ fn new_level_record(
             lectern_pulses: Vec::new(),
             lid_openers,
             lid_opener_entities,
+            shulker_opener_entities: Default::default(),
             lan_events: Vec::new(),
             codec_cache: Default::default(),
             lan_queues,

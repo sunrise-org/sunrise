@@ -893,6 +893,7 @@ impl crate::game::ServerGame<'_> {
                     lp.common.pl.craft_grid.clear();
                     lp.common.pl.craft_grid.resize(9, None);
                     lp.common.pl.container = None;
+                    lp.pl.open_container_slots = None;
                     sg.server_set_acting_input(
                         lp,
                         crate::game::server_side::acting_state::ServerActingInput {
@@ -1111,6 +1112,7 @@ impl crate::game::ServerGame<'_> {
 
         // What the action opened: handed to the guest instead of the host.
         let opened = lp.common.pl.container.take();
+        lp.pl.open_container_slots = None;
         let guest_table = lp.pl.craft_table.take();
         let opened_table = (lp.common.pl.craft_size == 3)
             .then_some(guest_table)

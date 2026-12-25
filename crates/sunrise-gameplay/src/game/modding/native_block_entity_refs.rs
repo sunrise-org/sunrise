@@ -976,9 +976,7 @@ impl ServerGame<'_> {
         if self.handle_is_installed(lp, level)
             && !self.server.players.actor_fake()
             && !self.common.spectator(&lp.common)
-            && lp.common.pl.container.is_some_and(|open| {
-                open == key || self.common.chest_other_half(&lp.common, open) == Some(key)
-            })
+            && self.host_container_holds(lp, key, fields.generation)
             && let Some(player) = self.native_acting_player(lp)
             && !viewers.contains(&player)
         {

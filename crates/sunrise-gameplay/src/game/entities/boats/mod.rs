@@ -1206,6 +1206,7 @@ impl crate::game::ServerGame<'_> {
                 .insert(slot, sunrise_level::containers::BlockEntity::Chest(items));
         }
         lp.common.pl.container = Some(slot);
+        lp.pl.open_container_slots = None;
         self.server_set_acting_use(lp, false);
         let ctx = self.player_context(lp, None);
         self.post_game_event(lp, "minecraft:container_open", at, ctx);

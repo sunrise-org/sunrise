@@ -1164,11 +1164,6 @@ pub struct ServerState {
     /// The registries native mods registered data map types for, as of the
     /// server tables' last build: what `data_maps_updated` fires for.
     pub(in crate::game::server_side) data_map_registries: Vec<String>,
-    /// The open container and the slots it had when it opened:
-    /// `Container.stillValid` holds only while every block entity the menu
-    /// took is still there, so a half of a double chest (or the container)
-    /// going away closes it.
-    pub open_container_slots: Option<((i32, i32, i32), usize)>,
     /// The prepared world is installed. The session lock is taken earlier so tag
     /// reads see ready tables, and is not this marker: a final save before the
     /// prepared `Level` is installed would replace the world with placeholder state.
@@ -1460,11 +1455,34 @@ pub struct ActionScope {
     pub spawn_protection: Option<i32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OpenContainer {
+    pub key: (i32, i32, i32),
+    pub slots: usize,
+    pub openers: sunrise_sim::lan::menu::BlockOpeners,
+}
+
+impl OpenContainer {
+    pub(in crate::game) fn live_positions(
+        self,
+        world: &sunrise_level::world::World,
+    ) -> impl Iterator<Item = (i32, i32, i32)> {
+        self.openers
+            .into_iter()
+            .flatten()
+            .filter_map(move |(part, generation)| {
+                (world.block_entities.generation(&part) == Some(generation)).then_some(part)
+            })
+    }
+}
+
 /// The server's half of the acting player: what a player's turn exchanges as a whole.
 #[derive(Default)]
 pub struct ServerPlayer {
     /// The crafting table the 3x3 grid belongs to (`CraftingMenu.access`).
     pub craft_table: Option<[i32; 3]>,
+    /// Initial size and block entities bound to this player's open menu.
+    pub open_container_slots: Option<OpenContainer>,
     pub destroy_delay: u32,
     pub attack_ticks: i32,
     /// The main hand's item at the last player tick, whose attack damage and
@@ -1686,6 +1704,7 @@ impl ServerState {
             lectern_pulses: Vec::new(),
             lid_openers,
             lid_opener_entities,
+            shulker_opener_entities: Default::default(),
             lan_events: Vec::new(),
             codec_cache: Default::default(),
             lan_queues,
@@ -1704,6 +1723,7 @@ impl ServerState {
         });
         let pl = Box::new(ServerPlayer {
             craft_table: None,
+            open_container_slots: None,
             destroy_delay: 0,
             attack_ticks: 100,
             attack_item: None,
@@ -1784,7 +1804,7 @@ impl ServerState {
             broken_cart: None,
             hurt_cart: None,
             data_map_registries: Vec::new(),
-            open_container_slots: None,
+
             world_adopted: false,
             startup_ticket_restore_pending: false,
             ticket_activation: None,

@@ -652,7 +652,13 @@ impl ServerGame<'_> {
         ticking: &dyn Fn(i32, i32) -> bool,
     ) {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        let Some(Ticker::Shulker { facing }) = self.server.be_anims.ticker(state.0) else {
+        let Some(Ticker::Shulker { facing }) = self
+            .server
+            .be_anims
+            .ticker(state.0)
+            .filter(|_| !Self::stale_shulker(lp, pos))
+        else {
+            lp.lv.shulker_opener_entities.remove(&pos);
             lp.lv.anims.remove_shulker(pos);
             lp.common.lv.world.shulkers.remove(&pos);
             return;

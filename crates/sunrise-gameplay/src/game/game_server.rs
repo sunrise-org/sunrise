@@ -511,23 +511,34 @@ impl crate::game::ServerGame<'_> {
         }
         lp.common.pl.craft_size = 2;
         lp.pl.craft_table = None;
-        self.server.open_container_slots = None;
+        let opened = lp.pl.open_container_slots.take();
         if let Some(key) = lp.common.pl.container.take() {
-            if self.server.players.actor_conn().is_none() {
-                self.mod_container_player_opener(lp, key, false);
-            }
-            // A cart's or chest boat's items go back to it.
             self.close_cart_container(lp, key);
-            let last = self.container_opener_event(lp, key, false);
-            if last {
-                self.post_block_game_event(
-                    lp,
-                    "minecraft:container_close",
-                    [key.0, key.1, key.2],
-                    Some(sunrise_sim::mobs::Who::Player),
-                    None,
-                );
-                self.container_edge_sound(lp, key, false);
+            // Guests close through their hub menu. Only the surviving halves of
+            // the original host menu may decrement a counter.
+            if self.server.players.actor_conn().is_none()
+                && let Some(open) = opened.filter(|open| open.key == key)
+                && !self.common.spectator(&lp.common)
+            {
+                for (part, generation) in open.openers.into_iter().flatten() {
+                    self.mod_container_player_opener_for(lp, part, false, Some(generation));
+                }
+                let (first, second) = {
+                    let mut live = open.live_positions(&lp.common.lv.world);
+                    (live.next(), live.next())
+                };
+                if let Some(first) = first
+                    && self.container_openers_changed_for(lp, first, second, false)
+                {
+                    self.post_block_game_event(
+                        lp,
+                        "minecraft:container_close",
+                        [first.0, first.1, first.2],
+                        Some(sunrise_sim::mobs::Who::Player),
+                        None,
+                    );
+                    self.container_edge_sound(lp, first, false);
+                }
             }
             lp.common.lv.world.modified.insert((key.0 >> 4, key.2 >> 4));
         }
@@ -785,6 +796,10 @@ impl crate::game::ServerGame<'_> {
         self.restore_effects(lp);
         lp.common.pl.mining = None;
         lp.common.pl.container = None;
+        lp.pl.open_container_slots = None;
+        lp.lv.lid_openers.clear();
+        lp.lv.lid_opener_entities.clear();
+        lp.lv.shulker_opener_entities.clear();
         lp.lv.anims = sunrise_level::block_entity_ticks::BlockEntityLevelTicks::default();
         lp.common.pl.carried = None;
         lp.common.pl.using = None;
@@ -1106,9 +1121,7 @@ impl crate::game::ServerGame<'_> {
             sunrise_level::spans::time("open_maps", || {
                 self.resolve_container_maps(lp, key, centre);
             });
-            lp.common.pl.container = Some(key);
-            self.server.open_container_slots =
-                Some((key, self.common.open_container_size(&lp.common)));
+            self.record_open_container(lp, key);
             // ChestMenu and ShulkerBoxMenu start the opener in their constructors.
             // For a guest, open_block_menu does that after the turn's handoff.
             let first = self.server.players.actor_conn().is_none()
@@ -1137,9 +1150,9 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
             // A mod block's container (`native_block_entity_container`).
-            lp.common.pl.container = Some(key);
+            let bound = self.record_open_container(lp, key);
             if self.server.players.actor_conn().is_none() {
-                self.mod_container_player_opener(lp, key, true);
+                self.mod_container_player_opener_for(lp, key, true, bound);
             }
         } else if self.open_station(lp, pos, &name) {
             // Workstation menus: game/blocks/stations.rs.
@@ -2957,31 +2970,29 @@ impl crate::game::ServerGame<'_> {
                         .map(|base| Aabb::new(base.position(), base.position())),
                 );
                 // ContainerOpenersCounter: local and guest open menus plus double-chest halves.
-                for key in lp
-                    .common
-                    .pl
-                    .container
-                    .into_iter()
-                    .filter(|_| !spectator)
-                    .chain(
-                        self.server
-                            .lan
-                            .iter()
-                            .flat_map(|h| {
-                                let hub_level = lp.lv.hub_level();
-                                h.hub
-                                    .guests
-                                    .simulation_iter()
-                                    .filter(move |g| h.hub.here(hub_level, g))
-                                    .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                                    .filter(|g| !g.spectator())
-                            })
-                            .filter_map(|g| g.menu.as_ref().and_then(|m| m.pos)),
-                    )
+                let world = &lp.common.lv.world;
+                if !spectator
+                    && let Some(open) = lp.pl.open_container_slots
+                    && lp.common.pl.container == Some(open.key)
                 {
-                    scratch.open_containers.push(key);
-                    if let Some(other) = self.common.chest_other_half(&lp.common, key) {
-                        scratch.open_containers.push(other);
+                    scratch.open_containers.extend(open.live_positions(world));
+                }
+                if let Some(host) = &self.server.lan {
+                    let hub_level = lp.lv.hub_level();
+                    for guest in host
+                        .hub
+                        .guests
+                        .simulation_iter()
+                        .filter(|g| host.hub.here(hub_level, g))
+                    {
+                        if let Some(menu) = &guest.menu
+                            && sunrise_sim::lan::GuestRead::of(guest, &records)
+                                .is_some_and(|g| !g.spectator())
+                        {
+                            scratch
+                                .open_containers
+                                .extend(menu.live_opener_positions(world));
+                        }
                     }
                 }
                 // CopperGolem.hasContainerOpen: the chest a golem opened, and its other half.
@@ -3118,6 +3129,7 @@ impl crate::game::ServerGame<'_> {
                 tickets: lp.lv.chunk_ticking.tickets.levels(),
                 random_tick_sections: &mut lp.lv.chunk_ticking.random_tick_sections,
                 lid_openers: &mut lp.lv.lid_openers,
+                lid_opener_entities: &mut lp.lv.lid_opener_entities,
                 open_containers: &scratch.open_containers,
                 golem_chests: &scratch.golem_chests,
                 client_side: false,
@@ -3489,7 +3501,11 @@ mod tests {
                 let body = sunrise_sim::motion::PlayerMotion::new(game.motion, pos);
                 game.hold_console_body(lp, Box::new(body));
                 crate::game::native_entity_refs::tests::bind_local_player(game, lp, 5, 5);
-                lp.common.pl.container = Some((4, 64, 4));
+                lp.common.lv.world.block_entities.insert(
+                    (4, 64, 4),
+                    sunrise_level::containers::BlockEntity::Chest(vec![None; 27]),
+                );
+                game.record_open_container(lp, (4, 64, 4));
                 lp.common
                     .lv
                     .world

@@ -1568,6 +1568,7 @@ impl crate::game::ServerGame<'_> {
                 .insert(container, BlockEntity::Chest(c.items.clone()));
         }
         lp.common.pl.container = Some(container);
+        lp.pl.open_container_slots = None;
         self.server_set_acting_use(lp, false);
         if c.kind == CartKind::Chest {
             let p = cart_position(lp, key);
