@@ -127,6 +127,13 @@ impl Resource {
     pub fn bytes(bytes: Vec<u8>) -> Self {
         Self(ResourceStorage::Bytes(bytes.into()))
     }
+    /// The opened pack this file was read from, if it is a pack file rather than merged bytes.
+    pub fn file_source(&self) -> Option<&ResourceSource> {
+        match &self.0 {
+            ResourceStorage::File { source, .. } => Some(source),
+            ResourceStorage::Bytes(_) => None,
+        }
+    }
     pub fn read(&self) -> io::Result<Vec<u8>> {
         match &self.0 {
             ResourceStorage::File { source, name } => source.read(name),
