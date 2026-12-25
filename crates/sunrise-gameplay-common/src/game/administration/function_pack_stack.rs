@@ -19,9 +19,12 @@ impl PackStack {
         content_source: &sunrise_assets::resource_source::ResourceSource,
         vanilla_disabled: bool,
         packs: Vec<DataPack>,
-        enabled: Vec<String>,
+        mut enabled: Vec<String>,
         enabled_features: &[String],
     ) -> Self {
+        if !vanilla_disabled && !enabled.iter().any(|id| id == "vanilla") {
+            enabled.insert(0, "vanilla".into());
+        }
         let builtin = (!vanilla_disabled)
             .then(|| DataPack::from_source("vanilla".into(), builtin_source.clone()));
         Self {
@@ -41,14 +44,21 @@ impl PackStack {
             .filter_map(|id| self.packs.iter().find(|p| &p.id == id).map(Arc::as_ref))
     }
 
-    /// The merged view of this load's data, lowest layer first: the prepared root (unless
-    /// disabled), each content mod, what native mods contribute (`native_data_pack_files`, as
-    /// the layer `mod_files`), then the selected packs in selection order. A pack's file
-    /// overrides a mod's for the same path, and a later contribution overrides an earlier one,
-    /// as packs do. `Game` builds it on a world's first open and on `/reload`, so the mods are
-    /// asked once per load.
+    /// Selected server resources, including vanilla at its selected position.
+    pub fn selected_packs(&self) -> impl Iterator<Item = &DataPack> {
+        self.enabled.iter().filter_map(|id| {
+            if id == "vanilla" {
+                self.builtin.as_ref()
+            } else {
+                self.packs.iter().find(|p| &p.id == id).map(Arc::as_ref)
+            }
+        })
+    }
+
+    /// Content and native contributions sit immediately above vanilla, or
+    /// below all selected packs when vanilla is disabled.
     pub fn data_packs(&self, contributed: Vec<(String, Vec<u8>)>) -> DataPacks {
-        let mut layers: Vec<DataPack> = self.builtin.iter().cloned().collect();
+        let mut layers = Vec::new();
         let mods = self.content.source().named_sources();
         if mods.is_empty() {
             layers.push(self.content.clone());
@@ -88,7 +98,12 @@ impl PackStack {
             sunrise_world::worldgen::overrides::CONTRIBUTED_PACK.into(),
             sunrise_assets::resource_source::ResourceSource::indexed(files),
         ));
-        layers.extend(self.enabled_packs().cloned());
-        DataPacks::new(&layers.iter().collect::<Vec<_>>())
+        let mut selected: Vec<_> = self.selected_packs().cloned().collect();
+        let index = selected
+            .iter()
+            .position(|pack| pack.id == "vanilla")
+            .map_or(0, |i| i + 1);
+        selected.splice(index..index, layers);
+        DataPacks::new(&selected.iter().collect::<Vec<_>>())
     }
 }

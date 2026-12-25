@@ -365,6 +365,11 @@ impl Default for DataPacks {
 }
 
 impl DataPacks {
+    /// The filtered view of all selected resources.
+    pub fn source(&self) -> &ResourceSource {
+        &self.source
+    }
+
     /// The view over `layers`, lowest first.
     pub fn new(layers: &[&DataPack]) -> Self {
         let mut copies: BTreeMap<String, Vec<(usize, crate::resource_source::Resource)>> = // LOOKUP
@@ -441,6 +446,29 @@ impl DataPacks {
             .map(|(&index, resource)| (self.layers[index].0.as_str(), resource))
             .collect()
     }
+    /// Table loaders already start with prepared vanilla data. Drop shadowed
+    /// files, but replay a conflicting tag stack in full, clearing that
+    /// prepared copy first so a lower replace cannot erase vanilla entries.
+    fn table_stack(&self, id: &Identifier) -> Vec<(&str, crate::resource_source::Resource)> {
+        let mut stack = self.stack(id);
+        if let Some(index) = stack.iter().position(|(layer, _)| *layer == "vanilla") {
+            if index > 0 && id.path().starts_with("tags/") {
+                stack.insert(
+                    0,
+                    (
+                        "vanilla",
+                        crate::resource_source::Resource::bytes(
+                            br#"{"replace":true,"values":[]}"#.to_vec(),
+                        ),
+                    ),
+                );
+            } else {
+                stack.drain(..=index);
+            }
+        }
+        stack
+    }
+
     /// `ResourceManager.listResources`: the ids `<namespace>:<folder>/<path><suffix>` of every
     /// namespace, in `Identifier` order. A path no identifier can spell is reported and ignored.
     pub fn list(&self, folder: &str, suffix: &str) -> Vec<Identifier> {
@@ -868,10 +896,7 @@ pub fn for_recreate(world: &Path) -> (Option<PathBuf>, Vec<String>) {
     // `enabled_features`, and the flag-aware load re-adds the feature packs
     // it asks for (`for_recreate`'s selection only seeds the new world's
     // `datapacks.json`).
-    let mut selected = enabled_ids(world, &packs, &[]);
-    if !vanilla_disabled(world) {
-        selected.insert(0, "vanilla".into());
-    }
+    let selected = world_selection(world, &packs, &[], vanilla_disabled(world));
     if packs.is_empty() {
         return (None, selected);
     }
@@ -884,6 +909,20 @@ pub fn for_recreate(world: &Path) -> (Option<PathBuf>, Vec<String>) {
         }
     });
     (dir, selected)
+}
+/// The body of `<world>/datapacks.json` for `enabled`, a selection out of the whole repository
+/// `available`: every other available pack is disabled (`MinecraftServer.getSelectedPacks`), so
+/// a pack that is gone leaves the saved lists.
+pub fn selection_json<'a>(
+    available: impl Iterator<Item = &'a str>,
+    enabled: &[String],
+    vanilla_disabled: bool,
+) -> String {
+    let disabled: Vec<&str> = available
+        .filter(|id| !enabled.iter().any(|on| on == id))
+        .chain(vanilla_disabled.then_some("vanilla"))
+        .collect();
+    serde_json::json!({ "enabled": enabled, "disabled": disabled }).to_string()
 }
 /// Whether the world's `datapacks.json` lists the built-in `vanilla` pack as
 /// disabled (`DataPackConfig` keeps it in `Disabled`).
@@ -1352,22 +1391,27 @@ impl DataStore {
         // ORDER-FREE: sorted keys
         for name in listed {
             let f = format!("data/{}/{}", name.namespace(), name.path());
-            for (layer, resource) in data.stack(&name) {
-                let builtin = layer == "vanilla";
-                // Preserve JSON stacks independently of the command views
-                // below. World-table readers evaluate the winning resource's
-                // conditions using their captured server inventory.
-                if !builtin && let Some(id) = content_id(&f) {
+            if let Some(id) = content_id(&f) {
+                for (layer, resource) in data.table_stack(&name) {
                     match resource.read() {
                         Ok(bytes) => {
                             s.file_errors.remove(&id);
-                            s.files.entry(id).or_default().push(bytes);
+                            s.files.entry(id.clone()).or_default().push(bytes);
                         }
                         Err(error) => {
-                            s.file_errors.insert(id, format!("{layer}: {error}"));
+                            s.file_errors
+                                .insert(id.clone(), format!("{layer}: {error}"));
                         }
                     }
                 }
+            }
+            if !["function/", "tags/function/", "tags/slot_source/"]
+                .iter()
+                .any(|prefix| name.path().starts_with(prefix))
+            {
+                continue;
+            }
+            for (_, resource) in data.stack(&name) {
                 if let Some(id) = resource_id(&f, "function", ".mcfunction")
                     && let Some(bytes) = resource.read().ok()
                 {
@@ -1590,6 +1634,16 @@ fn features_enabled(pack: &DataPack, enabled_features: &[String]) -> bool {
 /// features the world enables is forced on however the world's selection
 /// feels about it (`MinecraftServer.enableForcedFeaturePacks`).
 pub fn enabled_ids(world: &Path, packs: &[DataPack], enabled_features: &[String]) -> Vec<String> {
+    world_selection(world, packs, enabled_features, true)
+}
+
+/// Full repository order, including the built-in pack when available.
+pub fn world_selection(
+    world: &Path,
+    packs: &[DataPack],
+    enabled_features: &[String],
+    vanilla_disabled: bool,
+) -> Vec<String> {
     let saved: Option<serde_json::Value> = std::fs::read(world.join("datapacks.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok());
@@ -1605,9 +1659,17 @@ pub fn enabled_ids(world: &Path, packs: &[DataPack], enabled_features: &[String]
             .unwrap_or_default()
     };
     let disabled = list("disabled");
+    let mut seen = FxHashSet::default(); // LOOKUP
     let mut enabled: Vec<String> = list("enabled")
         .into_iter()
-        .filter(|id| packs.iter().any(|p| &p.id == id))
+        .filter(|id| seen.insert(id.clone()))
+        .filter(|id| {
+            if id == "vanilla" {
+                !vanilla_disabled
+            } else {
+                packs.iter().any(|p| &p.id == id)
+            }
+        })
         .filter(|id| {
             packs
                 .iter()
@@ -1615,6 +1677,10 @@ pub fn enabled_ids(world: &Path, packs: &[DataPack], enabled_features: &[String]
                 .is_none_or(|p| features_enabled(p, enabled_features))
         })
         .collect();
+    // Older saves recorded vanilla only when disabled.
+    if !vanilla_disabled && !enabled.iter().any(|id| id == "vanilla") {
+        enabled.insert(0, "vanilla".into());
+    }
     for p in packs {
         // A pack nobody mentions comes on (`PackRepository.reload` selects
         // every new pack), but a feature pack stays off until the world
@@ -1653,6 +1719,9 @@ pub fn selected_ids<'a>(
                 crate::pack_meta::PackInfo::selectable,
             )
         })
+        .chain(std::iter::once(crate::pack_meta::Selectable::optional(
+            "vanilla", true,
+        )))
         .collect();
     crate::pack_meta::SelectionModel::new(available, selected)
         .selected
@@ -1722,10 +1791,7 @@ pub fn worldgen_overrides_over(
         for id in data.list(folder, "") {
             let file = DataPacks::name(&id);
             // `getResourceStack`: every copy, lowest layer first, so tags merge in layer order.
-            for (layer, resource) in data.stack(&id) {
-                if layer == "vanilla" {
-                    continue;
-                }
+            for (layer, resource) in data.table_stack(&id) {
                 if let Some(template) = overrides::template_id(&file) {
                     out.set_template(template, resource);
                     continue;
@@ -1831,6 +1897,67 @@ mod tests {
         assert_eq!(
             listed,
             ["test:function/x.mcfunction", "test:function/y.mcfunction"]
+        );
+    }
+
+    #[test]
+    fn vanilla_in_the_middle_shadows_lower_files_and_merges_tags_in_order() {
+        let recipe = "data/test/recipe/x.json";
+        let tag = "data/test/tags/item/x.json";
+        let function = "data/test/function/x.mcfunction";
+        let low = memory_pack(
+            "file/a",
+            &[
+                (recipe, "low"),
+                (tag, r#"{"replace":true,"values":["test:a"]}"#),
+                (function, "say low"),
+            ],
+        );
+        let vanilla = memory_pack(
+            "vanilla",
+            &[
+                (recipe, "base"),
+                (tag, r#"{"values":["test:base"]}"#),
+                (function, "say base"),
+            ],
+        );
+        let high = memory_pack("file/b", &[(recipe, "high")]);
+        let data = DataPacks::new(&[&low, &vanilla]);
+        let store = DataStore::load(&data);
+        assert!(!store.files.contains_key("recipe/test:x"));
+        assert_eq!(
+            store.functions["test:x"].lines,
+            [FunctionLine::Command("say base".into())]
+        );
+        let tags = &store.files["tags/test:item/x"];
+        assert_eq!(tags.len(), 3);
+        assert_eq!(tags[2], br#"{"values":["test:base"]}"#);
+        let store = DataStore::load(&DataPacks::new(&[&low, &vanilla, &high]));
+        assert_eq!(store.files["recipe/test:x"], [b"high".to_vec()]);
+    }
+
+    #[test]
+    fn saved_selection_prunes_missing_ids_without_moving_vanilla() {
+        let root = tempfile::tempdir().unwrap();
+        let packs = [memory_pack("file/a", &[]), memory_pack("file/b", &[])];
+        let settings = root.path().join("datapacks.json");
+        fs::write(
+            &settings,
+            r#"{"enabled":["file/b","file/gone","vanilla","file/a","vanilla"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            world_selection(root.path(), &packs, &[], false),
+            ["file/b", "vanilla", "file/a"]
+        );
+        fs::write(&settings, r#"{"enabled":["file/b","file/a"]}"#).unwrap();
+        assert_eq!(
+            world_selection(root.path(), &packs, &[], false),
+            ["vanilla", "file/b", "file/a"]
+        );
+        assert_eq!(
+            world_selection(root.path(), &packs, &[], true),
+            ["file/b", "file/a"]
         );
     }
 
@@ -3082,6 +3209,37 @@ mod tests {
         );
         assert!(store.function_tags["demo:unknown"].is_empty());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_removed_pack_leaves_the_saved_disabled_list() {
+        let world = temp_folder().unwrap();
+        let add = |name: &str| {
+            let dir = world.join("datapacks").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("pack.mcmeta"),
+                r#"{"pack":{"description":"removed"}}"#,
+            )
+            .unwrap();
+        };
+        add("gone");
+        add("kept");
+        std::fs::write(
+            world.join("datapacks.json"),
+            r#"{"enabled":[],"disabled":["file/gone","file/kept"]}"#,
+        )
+        .unwrap();
+        std::fs::remove_dir_all(world.join("datapacks").join("gone")).unwrap();
+        let packs = discover(&world);
+        let enabled = enabled_ids(&world, &packs, &[]);
+        let saved = selection_json(packs.iter().map(|p| p.id.as_str()), &enabled, false);
+        assert_eq!(saved, r#"{"disabled":["file/kept"],"enabled":[]}"#);
+        std::fs::write(world.join("datapacks.json"), saved).unwrap();
+        add("gone");
+        let selected = enabled_ids(&world, &discover(&world), &[]);
+        std::fs::remove_dir_all(world).unwrap();
+        assert_eq!(selected, ["file/gone"]);
     }
 
     #[test]
