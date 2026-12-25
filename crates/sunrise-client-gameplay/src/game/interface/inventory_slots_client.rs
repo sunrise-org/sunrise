@@ -105,10 +105,21 @@ impl crate::game::ClientGame<'_> {
         let (ox, oy) = self.inventory_origin(lp, batch);
         {
             let atlas = &self.client.gui.atlas;
-            self.render_transparent_background(lp, "inventory", batch);
+            let has_container = open_container_entity(lp).is_some();
+            if has_container
+                && self
+                    .shown_native_screen(lp)
+                    .is_some_and(|s| s.screen.skips_background_dim())
+            {
+                // A screen that omits extractBackground still gets deferred subtitles.
+                if !sunrise_client::widgets::is_collecting_widgets() {
+                    self.draw_deferred_subtitles(batch);
+                }
+            } else {
+                self.render_transparent_background(lp, "inventory", batch);
+            }
             let grey = rgba(64, 64, 64, 255);
-            let handled = (open_container_entity(lp).is_some()
-                && self.draw_native_screen(lp, batch, ox, oy))
+            let handled = (has_container && self.draw_native_screen(lp, batch, ox, oy))
                 || (matches!(open_container_entity(lp), Some(BlockEntity::Chest(_)))
                     && self.draw_machine_screen(lp, batch, ox, oy));
             if !handled {
