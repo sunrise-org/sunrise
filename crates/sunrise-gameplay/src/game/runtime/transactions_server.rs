@@ -811,11 +811,13 @@ impl crate::game::ServerGame<'_> {
         } else {
             None
         };
+        let sync_queued = lp.common.lv.world.attachment_syncs.contains(&holder);
         let Ok(kept) = self
             .attachment_slot(lp, holder, mod_api::AttachmentAccess::Existing)
             .map(|map| KeptAttachments {
                 contents: map.clone(),
                 indexed: entity_bound.unwrap_or_else(|| map.has_index_binding()),
+                sync_queued,
             })
         else {
             return;
@@ -2912,6 +2914,11 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         for (holder, kept) in journal.attachments.drain() {
+            if kept.sync_queued {
+                level.world.attachment_syncs.insert(holder);
+            } else {
+                level.world.attachment_syncs.remove(&holder);
+            }
             match holder {
                 Holder::Entity(id) => {
                     if let Some(map) = self.common.entity_attachments.get_mut(&id) {
