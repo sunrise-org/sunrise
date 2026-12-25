@@ -9,6 +9,7 @@ use sunrise_core::nbt::Tag;
 use sunrise_core::random::RandomSource;
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::creatures::KnownCause;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::{
     mobs::{Damage, Who},
@@ -973,7 +974,7 @@ impl crate::game::ServerGame<'_> {
             _ => false,
         }
     }
-    /// Entity.getVehicle: the player's mount, or a mob's.
+    /// Entity.getVehicle: what a player or any other entity rides.
     pub(in crate::game::server_side) fn ride_vehicle(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -985,25 +986,20 @@ impl crate::game::ServerGame<'_> {
                 let guest = self.command_guest_read(lp, conn)?;
                 self.server_player_vehicle_id(lp, guest.row.player)?
             }
-            Target::Mob(id) | Target::Bolt(id) => {
+            other => {
                 let store = &lp.common.lv.store;
-                let rider = super::entity_key_of(store, id)?;
+                let rider = super::entity_key_of(store, other.entity_id()?)?;
                 let vehicle = store
                     .riding()
                     .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Entity(rider))?;
                 super::entity_id_of(store, vehicle.entity_key()?)?
             }
-            _ => return None,
         };
-        let bodies = &lp.common.lv.bodies;
-        let key = super::entity_key_of(&lp.common.lv.store, id);
-        Some(match key {
-            Some(key) if bodies.boats.contains(key) => Target::Boat(id),
-            Some(key) if bodies.carts.contains(key) => Target::Cart(id),
-            Some(key) if bodies.armor_stands.contains(key) => Target::Stand(id),
-            Some(key) if bodies.others.contains(key) => Target::Other(id),
-            _ => Target::Mob(id),
-        })
+        let store = &lp.common.lv.store;
+        let family = super::entity_key_of(store, id)
+            .and_then(|key| store.base(key))
+            .and_then(|base| store_family(base.kind));
+        Some(family.map_or(Target::Mob(id), |family| Target::from_family(family, id)))
     }
     pub(in crate::game::server_side) fn send_player_sound(
         &mut self,

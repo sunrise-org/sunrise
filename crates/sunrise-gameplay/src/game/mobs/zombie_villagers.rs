@@ -133,7 +133,6 @@ impl crate::game::ServerGame<'_> {
         );
         self.settle_mob_row(lp, zkey, Some(&zombie_base), Some(&zombie_synced));
         self.convert_riding(lp, old_base.id.get(), id);
-        self.seat_mob(lp, id);
         self.lan_add_joined_batch(lp, &joined.keys);
         if let Some(vkey) = self.mob_key_by_id(lp, victim) {
             self.discard_converted_mob(lp, vkey);
@@ -266,7 +265,6 @@ impl crate::game::ServerGame<'_> {
         );
         self.settle_mob_row(lp, vkey, Some(&villager_base), Some(&villager_synced));
         self.convert_riding(lp, old_base.id.get(), vid);
-        self.seat_mob(lp, vid);
         self.lan_add_joined_batch(lp, &joined.keys);
         self.discard_converted_mob(lp, key);
         for stack in drops {

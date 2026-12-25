@@ -784,8 +784,6 @@ impl crate::game::ServerGame<'_> {
         if guest.joined() {
             self.award_leave_game(lp, guest.conn, guest.uuid, &guest.name);
         }
-        // PlayerList.remove: the vehicle it alone rides goes too.
-        self.take_parent_vehicle(lp, &mut guest);
         self.save_guest(lp, &mut guest);
         self.server.lan.as_ref()?;
         self.clear_guest_book_connection(guest.conn);
@@ -893,7 +891,6 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let mut g = host.hub.guests.take_for_save(i, &mut self.server.players);
-            self.take_parent_vehicle(lp, &mut g);
             if self.save_guest(lp, &mut g) && owner == Some(g.uuid) {
                 owner_saved = true;
             }
@@ -908,10 +905,8 @@ impl crate::game::ServerGame<'_> {
         }
         owner_saved
     }
-    /// Save a guest when they leave or the world closes (after
-    /// `take_parent_vehicle`, `PlayerList.save`): an integrated server's owner
-    /// into the level (`/data`) and both its files (`playerdata::save_owner`),
-    /// anyone else into their own file.
+    /// Save a departing guest, capturing the seat height before removing the ride.
+    /// The integrated owner also supplies the world's embedded player record.
     pub fn save_guest(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -920,6 +915,12 @@ impl crate::game::ServerGame<'_> {
         if !guest.participates_in_player_simulation() {
             return false;
         }
+        let position = self.riding_save_position(lp, &guest.dimension, guest.player);
+        self.take_parent_vehicle(lp, guest);
+        let ride = playerdata::SavedRide {
+            position,
+            root: None,
+        };
         // A proxy released this record to another server, which now owns saving it.
         let saved =
             if guest.joined() && !guest.released && !self.server.crash_save.excludes(guest.conn) {
@@ -953,7 +954,7 @@ impl crate::game::ServerGame<'_> {
                         progress,
                         mode,
                         &mut self.common.level,
-                        None,
+                        ride,
                         encode_context.as_ref(),
                     );
                     self.common.level.player_uuid = Some(playerdata::uuid_ints(guest.uuid));
@@ -978,6 +979,7 @@ impl crate::game::ServerGame<'_> {
                         mode,
                         self.common.res.items(),
                         encode_context.as_ref(),
+                        ride,
                     )
                 }
             } else {
@@ -999,6 +1001,29 @@ impl crate::game::ServerGame<'_> {
         dim: &str,
         key: PlayerKey,
     ) -> Option<u32> {
+        self.player_vehicle_in_dim(lp, dim, key)
+            .map(|base| base.id.get())
+    }
+
+    /// Read the immediate vehicle independently of root ownership, before dismount.
+    pub(in crate::game) fn riding_save_position(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        dim: &str,
+        key: PlayerKey,
+    ) -> Option<[f64; 3]> {
+        let at = self.player_vehicle_in_dim(lp, dim, key)?.position();
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let y = players.body_view(key)?.body.position()[1];
+        Some([at.x, y, at.z])
+    }
+
+    fn player_vehicle_in_dim<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        dim: &str,
+        key: PlayerKey,
+    ) -> Option<&'a sunrise_sim::store::base::EntityBase> {
         let store = if lp.common.lv.dim().id() == dim {
             &lp.common.lv.store
         } else {
@@ -1007,7 +1032,7 @@ impl crate::game::ServerGame<'_> {
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let body = players.current_player_body(key)?;
         let vehicle = store.riding().vehicle_of(ServerOccupant::Player(body))?;
-        store.base(vehicle.entity_key()?).map(|base| base.id.get())
+        store.base(vehicle.entity_key()?)
     }
     /// The vehicles the other players in level `dim` ride, all but the
     /// guest `but` (`Entity.hasExactlyOnePlayerPassenger`); `host` adds the
@@ -1435,14 +1460,15 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .and_then(|h| h.owner.as_ref())?
             .uuid;
-        let (conn, riding, dim, others) = self.server.lan.as_ref().and_then(|h| {
+        let (conn, riding, dim, others, key) = self.server.lan.as_ref().and_then(|h| {
             let g = h.hub.online_players().find(|g| {
                 g.uuid == uuid && !g.released && !self.server.crash_save.excludes(g.conn)
             })?;
             let others = self.ridden_by_others(lp, &h.hub.guests, &g.dimension, Some(uuid), true);
             let riding = self.player_vehicle_id_in_dim(lp, &g.dimension, g.player);
-            Some((g.conn, riding, g.dimension.clone(), others))
+            Some((g.conn, riding, g.dimension.clone(), others, g.player))
         })?;
+        let position = self.riding_save_position(lp, &dim, key);
         // The vehicle the owner rides (`ServerPlayer.saveParentVehicle`).
         let vehicle = self
             .parent_vehicle_in(lp, &dim, riding, &others, false)
@@ -1463,7 +1489,10 @@ impl crate::game::ServerGame<'_> {
                 progress,
                 mode,
                 &mut self.common.level,
-                vehicle,
+                playerdata::SavedRide {
+                    position,
+                    root: vehicle,
+                },
                 encode_context.as_ref(),
             );
             let g = &host.hub.guests[i];
@@ -1792,7 +1821,6 @@ impl crate::game::ServerGame<'_> {
             };
             let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if self.server.players.get(guest.player).is_some() {
-                    self.take_parent_vehicle(lp, &mut guest);
                     self.save_guest(lp, &mut guest);
                 }
                 self.clear_guest_book_connection(guest.conn);

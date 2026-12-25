@@ -1055,12 +1055,11 @@ impl crate::game::ServerGame<'_> {
             match target {
                 Target::Player => self.stop_riding(lp),
                 Target::Mob(rider) => self.dismount_mob(lp, rider),
-                Target::Bolt(rider) => {
-                    if let Some(actor) = self.mint_wire_actor(lp, rider) {
-                        let _ = self.stop_riding_actor(lp, actor, true);
+                _ => {
+                    if let (Some(rider), Some(vehicle)) = (target.entity_id(), v.entity_id()) {
+                        self.dismount_entity(lp, rider, vehicle);
                     }
                 }
-                _ => {}
             }
             self.feedback(
                 lp,
@@ -1356,13 +1355,18 @@ impl crate::game::ServerGame<'_> {
         {
             return Some(self.boat_dismount_target(lp, key, width, yaw));
         }
-        self.horse_dismount_point(lp, v, rider)
-            .or_else(|| self.cart_dismount_point(lp, v, rider))
-            .or_else(|| {
-                // Entity.getDismountLocationForPassenger: on top of the vehicle.
-                let (vehicle, vehicle_base) = mob_row(lp, v)?;
-                Some(super::super::mounts::on_top(vehicle, vehicle_base))
-            })
+        if let Some((mount, base)) = mob_row(lp, v) {
+            let rider_key = self.mob_key_by_id(lp, rider)?;
+            let synced = sunrise_sim::mobs::mob_synced_ref(store, rider_key)?;
+            return Some(self.standing_mount_dismount(
+                lp,
+                (mount, base),
+                [mob.width(), mob.height()],
+                yaw,
+                synced.main_arm_left(),
+            ));
+        }
+        self.cart_dismount_point(lp, v, rider)
     }
 
     // ---- /spreadplayers -----------------------------------------------------------------------

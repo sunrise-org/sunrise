@@ -1499,7 +1499,6 @@ impl crate::game::ServerGame<'_> {
         }
         // Only move riders once the new mob's join has succeeded.
         self.convert_riding(lp, from_id, id);
-        self.seat_mob(lp, id);
         if nauseous {
             // `finishConversion` calls the hooked `LivingEntity.addEffect` on the resident mob.
             self.add_mob_effect(
@@ -3642,7 +3641,6 @@ impl crate::game::ServerGame<'_> {
                 }
                 MobEvent::StartRiding { rider, vehicle } => {
                     if self.mob_goal_start_riding(lp, rider, vehicle) {
-                        self.seat_mob(lp, rider);
                         self.break_leash(lp, rider, true, false);
                         // sendEventAndTriggers: the server players already on it.
                         self.server.started_riding.push(vehicle);

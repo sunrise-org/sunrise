@@ -837,17 +837,6 @@ impl ServerGame<'_> {
         );
     }
 
-    /// `addPassenger` for the mob `id`, linked to its vehicle just now: it sits on the vehicle's seat.
-    pub fn seat_mob(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
-        let Some(rider) = self.level_occupant(lp, id) else {
-            return;
-        };
-        let Some(vehicle) = lp.common.lv.store.riding().vehicle_of(rider) else {
-            return;
-        };
-        self.position_passenger(lp, vehicle, rider);
-    }
-
     /// The riding half of a single conversion once `to` is admitted: `from`'s first passenger moves onto `to`, then `to` takes `from`'s place on its vehicle.
     pub(in crate::game) fn convert_riding(
         &mut self,
