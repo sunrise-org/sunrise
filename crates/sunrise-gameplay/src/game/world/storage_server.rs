@@ -45,7 +45,7 @@ impl ServerGame<'_> {
     /// shulker box's room check are `useWithoutItem`'s, which is not called.
     /// Only the block containers whose clicks the server takes back from a
     /// spectator (`handleContainerClick`) open here: storage, the furnaces,
-    /// the brewing stand and the crafter.
+    /// the brewing stand, the crafter and the mod containers with a menu.
     pub fn spectator_open_menu(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -77,8 +77,16 @@ impl ServerGame<'_> {
                     | "brewing_stand"
                     | "crafter"
             );
+        // BaseEntityBlock.getMenuProvider: a mod block's entity provides a menu
+        // only when its container declares one.
+        let mod_container = !container
+            && self.common.mod_menu_at(&lp.common, key).is_some()
+            && matches!(
+                lp.common.lv.world.block_entities.get(&key),
+                Some(BlockEntity::Mod(_))
+            );
         // ChestBlock.getMenuProvider: none while either half is blocked.
-        if !container || self.chest_menu_blocked(lp, key, &name) {
+        if !(container || mod_container) || self.chest_menu_blocked(lp, key, &name) {
             return;
         }
         // BaseContainerBlockEntity.canOpen: a spectator opens no container that still
@@ -98,6 +106,11 @@ impl ServerGame<'_> {
                 Text::translate("container.spectatorCantOpen", &[])
                     .with_color(sunrise_game_data::text::RED),
             );
+            return;
+        }
+        if mod_container {
+            lp.common.pl.container = Some(key);
+            self.server_set_acting_use(lp, false);
             return;
         }
         let Some(entity) = BlockEntity::for_block(&name) else {

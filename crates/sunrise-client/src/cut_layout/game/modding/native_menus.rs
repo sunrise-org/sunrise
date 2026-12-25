@@ -16,6 +16,10 @@ mod owned_slots_tests;
 mod container_loot_open_tests;
 
 #[cfg(test)]
+#[path = "native_menus/spectator_container_tests.rs"]
+mod spectator_container_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
 
     use mod_api::__private::game::Fields;
