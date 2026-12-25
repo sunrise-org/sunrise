@@ -15,11 +15,10 @@ use sunrise_gameplay_common::game::{
     boats_common::{BoatStatusGameExt as _, BoatsCommonGameExt1 as _},
     creatures::ModGameExt1 as _,
     entity_sections::EntitySectionsGameExt1 as _,
-    minecarts::{CartKind, MinecartRailGameExt as _, player_cart_seat},
+    minecarts::{CartKind, CartRider, MinecartRailGameExt as _, cart_seat},
     mounts_common::charge_mount_jump_state,
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
     native_hooks::can_start_swimming::SprintGameExt as _,
-    passengers_common::is_minecart_kind,
     remote::wrap_degrees,
 };
 use sunrise_protocol::packets::play::{self, Serverbound as S};
@@ -674,7 +673,8 @@ impl crate::game::ClientGame<'_> {
         let view = self.client.replica_store.view();
         let cart = view.riding().vehicle_of(ClientOccupant(rider))?.key();
         let base = view.base(cart)?;
-        if !is_minecart_kind(base.kind) {
+        // `instanceof Minecart`: the rideable cart alone, no variant and no mod's.
+        if base.kind != vt::MINECART {
             return None;
         }
         let (mut position, _, _) = self.remote_minecart_lerp(base.id.get(), partial)?;
@@ -844,14 +844,21 @@ impl crate::game::ClientGame<'_> {
                     );
                 }
             }
-            if let Some(at) = self
-                .client
-                .replica_store
-                .view()
-                .base(vehicle)
-                .map(EntityBase::position)
+            let view = self.client.replica_store.view();
+            let place = self
+                .local_key()
+                .and_then(|me| view.riding().seat_of(ClientOccupant(me)))
+                .map_or(0, usize::from);
+            if let Some(base) = view.base(vehicle)
+                && let Some(cart) = lp.common.lv.bodies.carts.get(vehicle)
             {
-                self.place_local_rider(lp, wire, player_cart_seat(at), None, teleport);
+                let seat = cart_seat(
+                    cart,
+                    base.position(),
+                    base.yaw,
+                    CartRider::player(place, 1.0),
+                );
+                self.place_local_rider(lp, wire, seat, None, teleport);
             }
             return;
         }

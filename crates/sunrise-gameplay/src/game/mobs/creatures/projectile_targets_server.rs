@@ -529,7 +529,7 @@ impl<'r> crate::game::ServerGame<'r> {
                     return Some(b.entity_type());
                 }
                 if let Some(c) = body_of(lp, id, |b| &b.carts) {
-                    return Some(c.kind.id().to_owned());
+                    return Some(c.id().to_owned());
                 }
                 if let Some(f) = body_of(lp, id, |b| &b.item_frames) {
                     return Some(f.kind().to_owned());
@@ -866,7 +866,7 @@ impl<'r> crate::game::ServerGame<'r> {
 
         // Minecart (`VehicleEntity.hurtServer`).
         if let Some(cart) = body_of(lp, id, |b| &b.carts) {
-            let kind = cart.kind.id();
+            let kind = cart.id();
             if self.object_refuses_projectile(lp, info, id, kind, causing_id, creative) {
                 return NonMobHit::Refused;
             }

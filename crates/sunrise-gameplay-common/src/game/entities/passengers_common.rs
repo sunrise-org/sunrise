@@ -2,7 +2,11 @@
 use crate::game::tnt_common::tnt_seat;
 use mod_api::{__private::entity_types as vt, EntityTypeKey};
 use sunrise_core::geometry::Vec3;
-use sunrise_sim::{mobs::riders, store::riding_authority::is_boat_kind};
+use sunrise_sim::{
+    minecart_types::behavior_spec,
+    mobs::riders,
+    store::{family::Family, riding_authority::is_boat_kind},
+};
 
 /// Primed TNT's box is 0.98 wide.
 const TNT_BOX_WIDTH: f32 = 0.98;
@@ -36,27 +40,18 @@ impl crate::game::CommonGame<'_> {
     }
 }
 
-/// Whether `kind` is one of the minecart entity types.
-pub const fn is_minecart_kind(kind: EntityTypeKey) -> bool {
-    matches!(
-        kind,
-        vt::MINECART
-            | vt::CHEST_MINECART
-            | vt::COMMAND_BLOCK_MINECART
-            | vt::FURNACE_MINECART
-            | vt::HOPPER_MINECART
-            | vt::SPAWNER_MINECART
-            | vt::TNT_MINECART
-    )
+/// Whether `kind` is one of the minecart entity types, a content mod's included.
+pub fn is_minecart_kind(kind: EntityTypeKey) -> bool {
+    behavior_spec(kind).is_some_and(|spec| spec.family == Family::Cart)
 }
 
 /// Whether the vehicle's own turn places its riders: boats, minecarts, cushions and primed TNT.
-pub const fn is_self_seating_vehicle_kind(kind: EntityTypeKey) -> bool {
+pub fn is_self_seating_vehicle_kind(kind: EntityTypeKey) -> bool {
     is_boat_kind(kind) || is_minecart_kind(kind) || matches!(kind, vt::CUSHION | vt::TNT)
 }
 
 /// The vehicle box width a rider's vehicle attachment is taken against, for the vehicles that seat their own riders.
-pub const fn vehicle_box_width(kind: EntityTypeKey) -> Option<f32> {
+pub fn vehicle_box_width(kind: EntityTypeKey) -> Option<f32> {
     if is_boat_kind(kind) {
         Some(BOAT_BOX_WIDTH)
     } else if is_minecart_kind(kind) || matches!(kind, vt::TNT) {

@@ -1,14 +1,13 @@
 use crate::game::ClientGame;
 use indexmap::IndexMap;
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_gameplay_common::game::minecarts::cart_seat;
+use sunrise_gameplay_common::game::minecarts::{CartRider, cart_seat};
 use sunrise_gameplay_common::game::native_hooks::rider_position::GameHooks as _;
 use sunrise_gameplay_common::game::passengers_common::{
     boat_seat_facing, player_box_top, seat_position_on_cushion, seat_position_on_tnt,
     vehicle_box_width,
 };
 use sunrise_gameplay_common::game::seats_common::Seat;
-use sunrise_gameplay_common::minecart_seat::cart_seat_offset;
 use sunrise_level::camera_math::wrap_degrees;
 use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::mobs::MobRides as _;
@@ -162,7 +161,7 @@ impl ClientGame<'_> {
         if bodies.boats.contains(vehicle) {
             self.client_seat_boat_mobs(lp, vehicle, riders, (base, old, old_yaw), width);
         } else if bodies.carts.contains(vehicle) {
-            self.client_seat_cart_mobs(lp, vehicle, riders, (base, old), width);
+            self.client_seat_cart_mobs(lp, vehicle, riders, (base, old, old_yaw), width);
         } else if bodies.tnts.contains(vehicle) {
             self.client_seat_tnt_mobs(lp, vehicle, riders, (base, old), width);
         } else if bodies.cushions.contains(vehicle) {
@@ -264,9 +263,10 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         vehicle: EntityKey,
         riders: &[EntityKey],
-        (base, old): (EntityBase, Vec3),
+        (base, old, old_yaw): (EntityBase, Vec3, f32),
         width: f32,
     ) {
+        let order = self.client_passenger_order(base.id.get());
         let Some(cart) = lp.common.lv.bodies.carts.get(vehicle) else {
             return;
         };
@@ -275,14 +275,18 @@ impl ClientGame<'_> {
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
-            let attachment = riders::vehicle_attachment(m, width);
-            let offset = cart_seat_offset(m.species(), attachment);
-            m.seated(base.id.get(), attachment, cart_box);
+            let wire = self.client.replicas.wire_of_key(key).map(|id| id.get());
+            let rider = CartRider {
+                species: Some(m.species()),
+                seat: passenger_place(&order, wire).0,
+                vehicle_attachment: riders::vehicle_attachment(m, width),
+            };
+            m.seated(base.id.get(), rider.vehicle_attachment, cart_box);
             m.extra.passenger = true;
             self.place_replica(
                 key,
-                cart_seat(base.position(), offset),
-                cart_seat(old, offset),
+                cart_seat(cart, base.position(), base.yaw, rider),
+                cart_seat(cart, old, old_yaw, rider),
             );
             self.unground_replica(key);
             m.ai.nav.stop();
@@ -412,10 +416,11 @@ impl ClientGame<'_> {
             ));
         }
         if let Some(k) = key
-            && lp.common.lv.bodies.carts.contains(k)
+            && let Some(cart) = lp.common.lv.bodies.carts.get(k)
         {
-            let position = self.client_replica_base(k)?.position();
-            return Some(super::minecarts::cart_general_seat(position));
+            let base = self.client_replica_base(k)?;
+            let rider = CartRider::general(self.client_passenger_place(vehicle, rider).0);
+            return Some(cart_seat(cart, base.position(), base.yaw, rider));
         }
         if let Some(k) = key
             && vehicle != 0
@@ -582,10 +587,12 @@ impl ClientGame<'_> {
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
         if let Some(k) = wire_key
-            && lp.common.lv.bodies.carts.contains(k)
+            && let Some(cart) = lp.common.lv.bodies.carts.get(k)
         {
-            let position = self.client_replica_base(k)?.position();
-            let at = sunrise_gameplay_common::game::minecarts::player_cart_seat(position);
+            let base = self.client_replica_base(k)?;
+            let (seat, _) = passenger_place(&self.client_passenger_order(vehicle), rider);
+            let rider = CartRider::player(seat, 1.0);
+            let at = cart_seat(cart, base.position(), base.yaw, rider);
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
         if let Some(k) = wire_key

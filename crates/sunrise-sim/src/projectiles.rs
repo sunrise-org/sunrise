@@ -185,12 +185,15 @@ pub fn thrown_types() -> &'static [ThrownType] {
 pub(crate) fn register_test_types() {
     let _ = register_thrown_types([("ruby:bolt".into(), "ruby:gem".into(), 2.0)]);
     let _ = bind_thrown_type_keys(|_| Some(mod_api::__private::entity_types::MARKER));
-    let _ = crate::lan::track::register_templates([
-        ("ruby:bolt".into(), "minecraft:snowball".into()),
-        ("ruby:hound".into(), "minecraft:wolf".into()),
-        ("ruby:macaw".into(), "minecraft:parrot".into()),
-        ("ruby:tabby".into(), "minecraft:cat".into()),
-    ]);
+    let _ = crate::lan::track::register_templates(
+        [
+            ("ruby:bolt", "minecraft:snowball"),
+            ("ruby:hound", "minecraft:wolf"),
+            ("ruby:macaw", "minecraft:parrot"),
+            ("ruby:tabby", "minecraft:cat"),
+        ]
+        .map(|(id, template)| (id.into(), template.into(), Default::default())),
+    );
 }
 /// the lib's tests' mod arrow `ruby:dart` from `ruby:shaft` (3.5 damage) and its key: registered once per process.
 #[cfg(test)]

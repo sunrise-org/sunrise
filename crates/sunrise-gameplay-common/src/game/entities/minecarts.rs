@@ -23,6 +23,8 @@ use sunrise_items::{
     items::{ItemStack, Items},
 };
 use sunrise_level::containers::BlockEntity;
+use sunrise_mod_package::content::MinecartPlacement;
+use sunrise_sim::minecart_types::{MinecartType, minecart_type, minecart_types};
 pub use sunrise_sim::mobs::{Species, riders};
 use sunrise_sim::store::key::EntityKey;
 pub use sunrise_world::registry::BlockStateId;
@@ -94,10 +96,80 @@ impl CartKind {
         }
     }
 }
-/// `EntityType.MINECART` and its variants: the registry key of a cart kind.
-pub fn cart_key(kind: CartKind) -> mod_api::EntityTypeKey {
+/// What a cart is: the vanilla kind it behaves as and, for a content mod's, its own type.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CartType {
+    pub kind: CartKind,
+    pub custom: Option<&'static MinecartType>,
+}
+impl From<CartKind> for CartType {
+    fn from(kind: CartKind) -> Self {
+        Self { kind, custom: None }
+    }
+}
+impl CartType {
+    fn of_mod(custom: &'static MinecartType) -> Option<Self> {
+        Some(Self {
+            kind: CartKind::from_id(custom.template)?,
+            custom: Some(custom),
+        })
+    }
+    /// The cart of entity type `id`, vanilla's or a mod's.
+    pub fn from_id(id: &str) -> Option<Self> {
+        match CartKind::from_id(id) {
+            Some(kind) => Some(kind.into()),
+            None => Self::of_mod(minecart_type(id)?),
+        }
+    }
+    /// The cart using `item` on a rail makes. `MinecartItem` has its own type's id in vanilla.
+    pub fn placed_by(item: &str) -> Option<Self> {
+        match CartKind::from_id(item) {
+            Some(kind) => Some(kind.into()),
+            None => {
+                let mut types = minecart_types().iter();
+                Self::of_mod(
+                    types.find(|t| t.placement != MinecartPlacement::Unplaced && t.item == item)?,
+                )
+            }
+        }
+    }
+    /// The cart a dispenser makes of `item` (`MinecartDispenseItemBehavior`).
+    pub fn dispensed_from(item: &str) -> Option<Self> {
+        match CartKind::from_id(item) {
+            Some(kind) => Some(kind.into()),
+            None => {
+                let mut types = minecart_types().iter();
+                Self::of_mod(types.find(|t| t.dispensable && t.item == item)?)
+            }
+        }
+    }
+    /// The entity type's id.
+    pub fn id(self) -> &'static str {
+        self.custom.map_or(self.kind.id(), |t| t.id)
+    }
+    /// `AbstractMinecart.getDropItem`.
+    pub fn drop_item(self) -> &'static str {
+        self.custom.map_or(self.kind.item(), |t| t.item)
+    }
+    /// `AbstractMinecart.getPickResult`.
+    pub fn pick_item(self) -> &'static str {
+        self.custom.map_or(self.kind.item(), |t| t.pick_item)
+    }
+    /// `AbstractMinecart.getDefaultDisplayOffset`, in sixteenths of a block.
+    pub fn default_display_offset(self) -> f64 {
+        self.custom
+            .and_then(|t| t.display_offset)
+            .map_or_else(|| default_display_offset(self.kind), f64::from)
+    }
+}
+/// `EntityType.MINECART`, its variants and the mods' minecarts: a cart type's registry key.
+pub fn cart_key(cart: impl Into<CartType>) -> mod_api::EntityTypeKey {
     use mod_api::__private::entity_types as types;
-    match kind {
+    let cart = cart.into();
+    if let Some(custom) = cart.custom {
+        return custom.key();
+    }
+    match cart.kind {
         CartKind::Rideable => types::MINECART,
         CartKind::Chest => types::CHEST_MINECART,
         CartKind::Hopper => types::HOPPER_MINECART,
@@ -111,6 +183,8 @@ pub fn cart_key(kind: CartKind) -> mod_api::EntityTypeKey {
 pub struct Minecart {
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
     pub kind: CartKind,
+    /// The content mod's type this cart is, over the vanilla `kind` it behaves as.
+    pub custom_type: Option<&'static MinecartType>,
     pub previous: Vec3,
     pub yaw: f32,
     pub previous_yaw: f32,
@@ -200,7 +274,7 @@ pub const HEIGHT: f64 = 0.7_f32 as f64;
 /// `EntityEvent.TNT_PRIME`. `MinecartTNT.primeFuse` broadcasts it;
 /// `MinecartTNT.handleEntityEvent` answers by calling `primeFuse`.
 pub const TNT_PRIME_EVENT: i8 = 70;
-/// `AbstractMinecart.getDefaultDisplayOffset` (6), in sixteenths of a block, as
+/// Vanilla's `AbstractMinecart.getDefaultDisplayOffset` (6), in sixteenths of a block, as
 /// `MinecartChest` (8) and `MinecartHopper` (1) override it.
 pub fn default_display_offset(kind: CartKind) -> f64 {
     match kind {
@@ -216,7 +290,7 @@ pub fn default_display_offset(kind: CartKind) -> f64 {
 /// `AbstractMinecart.getDisplayOffset`: the saved `DisplayOffset`, else the default.
 pub fn display_offset(c: &Minecart) -> f64 {
     c.custom_offset
-        .map_or_else(|| default_display_offset(c.kind), f64::from)
+        .map_or_else(|| c.cart_type().default_display_offset(), f64::from)
 }
 
 /// World-space envelope of the cart model and its optional displayed block,
@@ -276,16 +350,34 @@ pub fn push_along(push: Vec3, movement: Vec3) -> Vec3 {
         push
     }
 }
-/// `Entity.positionRider` for a player in a minecart: the cart's passenger attachment added to the
-/// cart's place first (`getPassengerRidingPosition`), then `Avatar.DEFAULT_VEHICLE_ATTACHMENT`
-/// taken off, in that order, so the seat rounds as vanilla's does.
-pub fn player_cart_seat(cart: Vec3) -> Vec3 {
-    player_cart_seat_scaled(cart, 1.0)
+/// `Avatar.DEFAULT_VEHICLE_ATTACHMENT`: a player sits this far below its vehicle's passenger
+/// point, times its `minecraft:scale`.
+pub const PLAYER_VEHICLE_ATTACHMENT: f64 = 0.6;
+/// Who sits in a cart: its species when it is a mob, its place among the passengers, and its own
+/// vehicle attachment.
+#[derive(Clone, Copy, Debug)]
+pub struct CartRider {
+    pub species: Option<Species>,
+    pub seat: usize,
+    pub vehicle_attachment: f64,
 }
-/// `player_cart_seat` for a player of `minecraft:scale` `scale`: its vehicle attachment scales with it.
-pub fn player_cart_seat_scaled(cart: Vec3, scale: f64) -> Vec3 {
-    let at = cart_seat(cart, PASSENGER_Y);
-    Vec3::new(at.x, at.y - 0.6 * scale, at.z)
+impl CartRider {
+    /// A player of `minecraft:scale` `scale`.
+    pub fn player(seat: usize, scale: f64) -> Self {
+        Self {
+            species: None,
+            seat,
+            vehicle_attachment: PLAYER_VEHICLE_ATTACHMENT * scale,
+        }
+    }
+    /// An entity that is not living: `EntityAttachment.VEHICLE` falls back to its feet.
+    pub fn general(seat: usize) -> Self {
+        Self {
+            species: None,
+            seat,
+            vehicle_attachment: 0.0,
+        }
+    }
 }
 /// The placeholder container key under which an open cart's items live.
 pub const CART_KEY_Y: i32 = sunrise_sim::lan::menu::VEHICLE_KEY_Y;
@@ -324,15 +416,12 @@ pub fn can_ride_cart(species: Species, boarding_cooldown: i32) -> bool {
     boarding_cooldown <= 0 && !matches!(species, Species::Warden | Species::Wither)
 }
 
-/// `Entity.positionRider` on an `AbstractMinecart`: the seat offset
-/// (`cart_seat_offset`) above the cart.
-pub fn cart_seat(cart: Vec3, seat_offset: f64) -> Vec3 {
-    Vec3::new(cart.x, cart.y + seat_offset, cart.z)
-}
-
-/// A general rider's seat on a cart: the cart's passenger attachment with no vehicle attachment of its own.
-pub fn cart_general_seat(cart: Vec3) -> Vec3 {
-    cart_seat(cart, PASSENGER_Y)
+/// `Entity.positionRider` on an `AbstractMinecart` at `at`, facing `yaw`: the cart's passenger
+/// attachment added to its place first (`getPassengerRidingPosition`), then the rider's own vehicle
+/// attachment taken off, in that order, so the seat rounds as vanilla's does.
+pub fn cart_seat(cart: &Minecart, at: Vec3, yaw: f32, rider: CartRider) -> Vec3 {
+    let attachment = cart_attachment(cart.custom_type, rider.species, rider.seat);
+    riders::seat(attachment, rider.vehicle_attachment, at, yaw)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -417,11 +506,24 @@ impl Minecart {
     pub fn on_ground(&self) -> bool {
         self.ground.on_ground
     }
-    pub fn new(kind: CartKind, position: Vec3) -> Self {
+    /// What this cart is.
+    pub fn cart_type(&self) -> CartType {
+        CartType {
+            kind: self.kind,
+            custom: self.custom_type,
+        }
+    }
+    /// The cart's entity type id.
+    pub fn id(&self) -> &'static str {
+        self.cart_type().id()
+    }
+    pub fn new(cart: impl Into<CartType>, position: Vec3) -> Self {
+        let CartType { kind, custom } = cart.into();
         Self {
             size_answer: None,
             attachment_lifetime: Default::default(),
             kind,
+            custom_type: custom,
             previous: position,
             yaw: 0.0,
             previous_yaw: 0.0,
@@ -586,7 +688,7 @@ impl Minecart {
     ) -> sunrise_core::nbt::Tag {
         use sunrise_core::nbt::{JavaString, Tag};
         let mut tag = sunrise_sim::entity_nbt::vehicle_to_nbt(
-            self.kind.id(),
+            self.id(),
             position,
             velocity,
             [self.yaw, self.pitch],
@@ -624,7 +726,7 @@ impl Minecart {
             put("Fire", Tag::Short(self.fire_ticks as i16));
             // addAdditionalSaveData: the offset only off its default, the state only when set.
             if let Some(offset) = self.custom_offset
-                && f64::from(offset) != default_display_offset(self.kind)
+                && f64::from(offset) != self.cart_type().default_display_offset()
             {
                 put("DisplayOffset", Tag::Int(offset));
             }
@@ -695,9 +797,12 @@ impl Minecart {
         tag
     }
     /// A cart read from `tag`, with the saved position and velocity for its base.
-    pub fn from_nbt(tag: &sunrise_core::nbt::Tag, kind: CartKind) -> Option<(Self, Vec3, Vec3)> {
+    pub fn from_nbt(
+        tag: &sunrise_core::nbt::Tag,
+        cart: impl Into<CartType>,
+    ) -> Option<(Self, Vec3, Vec3)> {
         let (position, _, _) = sunrise_sim::entity_nbt::boat_from_nbt(tag)?;
-        let mut c = Self::new(kind, position);
+        let mut c = Self::new(cart, position);
         let (position, velocity) = c.load(tag)?;
         Some((c, position, velocity))
     }

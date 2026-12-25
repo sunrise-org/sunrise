@@ -7,19 +7,16 @@ use sunrise_core::{
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::CommonGame;
-use sunrise_gameplay_common::game::minecarts::cart_seat;
+use sunrise_gameplay_common::game::minecarts::{CartRider, PLAYER_VEHICLE_ATTACHMENT, cart_seat};
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::passengers_common::{
     player_box_top, seat_offset_for_vehicle, vehicle_box_width,
 };
-use sunrise_gameplay_common::minecart_seat::{PASSENGER_Y, cart_attachment};
 use sunrise_sim::mobs::{Species, drops::is_animal, riders};
 use sunrise_sim::store::family::Family;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ServerOccupant;
 
-/// `Avatar.DEFAULT_VEHICLE_ATTACHMENT`: a player sits this far below its vehicle's passenger point.
-const PLAYER_VEHICLE_ATTACHMENT: f64 = 0.6;
 /// `Player.STANDING_DIMENSIONS`' width, which a spider rider's own seat rule reads.
 const PLAYER_WIDTH: f32 = 0.6;
 
@@ -206,9 +203,12 @@ impl ServerGame<'_> {
                 false,
             ),
             Family::Cart => {
-                let attachment = rider_mob.map_or(PASSENGER_Y, |m| cart_attachment(m.species()));
-                let at = cart_seat(pos, attachment);
-                Vec3::new(at.x, at.y - offset(vehicle_box_width(kind)?), at.z)
+                let rider = CartRider {
+                    species: rider_mob.map(|m| m.species()),
+                    seat: place,
+                    vehicle_attachment: offset(vehicle_box_width(kind)?),
+                };
+                cart_seat(bodies.carts.get(key)?, pos, base.yaw, rider)
             }
             Family::Tnt | Family::Cushion => {
                 seat_offset_for_vehicle(kind, pos, offset(vehicle_box_width(kind)?))?

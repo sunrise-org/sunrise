@@ -708,12 +708,12 @@ impl crate::game::ServerGame<'_> {
         if uuid.is_some_and(|u| self.target_with_uuid(lp, u).is_some()) {
             return None;
         }
-        let kind = sunrise_gameplay_common::game::minecarts::CartKind::from_id(k).unwrap();
+        let cart = sunrise_gameplay_common::game::minecarts::CartType::from_id(k)?;
         let mut tag = tag;
         let riders = self.take_passengers(lp, &mut tag);
         let id = candidate_entity_id(self.server.next_entity);
         let (mut c, _, _) =
-            sunrise_gameplay_common::game::minecarts::Minecart::from_nbt(&tag, kind)?;
+            sunrise_gameplay_common::game::minecarts::Minecart::from_nbt(&tag, cart)?;
         sunrise_gameplay_common::game::minecarts::forget_unreadable_display(&mut c, |t| {
             self.state_from_nbt(t).is_some()
         });

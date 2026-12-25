@@ -755,7 +755,7 @@ impl crate::game::ServerGame<'_> {
             }
             Target::Cart(_) => {
                 super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, id)
-                    .map(|c| c.kind.id().to_owned())
+                    .map(|c| c.id().to_owned())
             }
             _ => None,
         };

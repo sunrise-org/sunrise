@@ -356,6 +356,9 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         kind: &str,
     ) -> Text {
+        if let Some(name) = sunrise_sim::entity_display_names::display_name(kind) {
+            return name;
+        }
         self.common
             .persist_raw(&lp.common, id)
             .and_then(|r| r.get("CustomName"))
@@ -1542,8 +1545,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     // `VehicleEntity.hurtServer` (explosions ignite TNT carts); a destroyed one is gone before the push.
                     Family::Cart => {
-                        let Some(kind) = lp.common.lv.bodies.carts.get(key).map(|c| c.kind.id())
-                        else {
+                        let Some(kind) = lp.common.lv.bodies.carts.get(key).map(|c| c.id()) else {
                             continue;
                         };
                         if !blocked_damage!(entity as i32, kind) {
