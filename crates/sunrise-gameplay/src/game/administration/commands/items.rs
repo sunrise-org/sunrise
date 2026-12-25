@@ -53,6 +53,26 @@ pub(in crate::game) fn player_slot_names() -> Vec<(String, usize)> {
     }
     v
 }
+/// The highest slot number `slot_id_name` knows.
+pub(in crate::game) const LAST_SLOT_ID: i32 = 226;
+
+/// The name `ServerGame::slots_named` reads for a slot number of `SlotRanges`, or None for a
+/// number it has no slot for on any owner.
+pub(in crate::game) fn slot_id_name(id: i32) -> Option<String> {
+    Some(match id {
+        0..=53 => format!("container.{id}"),
+        98 => "weapon.mainhand".into(),
+        99 => "weapon.offhand".into(),
+        100 => "armor.feet".into(),
+        101 => "armor.legs".into(),
+        102 => "armor.chest".into(),
+        103 => "armor.head".into(),
+        105 => "armor.body".into(),
+        106 => "saddle".into(),
+        200..=LAST_SLOT_ID => format!("enderchest.{}", id - 200),
+        _ => return None,
+    })
+}
 /// `name` against a group: `container.*` matches every `container.N`.
 pub(in crate::game) fn matches_name(pattern: &str, name: &str) -> bool {
     match pattern.strip_suffix(".*") {
@@ -994,6 +1014,27 @@ pub(in crate::game) mod transient_modifier_tests {
 
 #[cfg(test)]
 pub(in crate::game) mod item_entity_contents_tests;
+
+#[cfg(test)]
+mod slot_id_tests {
+    use super::{LAST_SLOT_ID, slot_id_name};
+    use sunrise_world::loot::pool::slot_range_ids;
+
+    #[test]
+    fn a_slot_number_and_its_name_address_the_same_slot() {
+        for id in 0..=LAST_SLOT_ID {
+            if let Some(name) = slot_id_name(id) {
+                assert_eq!(slot_range_ids(&name), Some(vec![id]), "{name}");
+            }
+        }
+        assert_eq!(slot_id_name(0).as_deref(), Some("container.0"));
+        assert_eq!(slot_id_name(53).as_deref(), Some("container.53"));
+        assert_eq!(slot_id_name(54), None);
+        assert_eq!(slot_id_name(104), None);
+        assert_eq!(slot_id_name(LAST_SLOT_ID).as_deref(), Some("enderchest.26"));
+        assert_eq!(slot_id_name(LAST_SLOT_ID + 1), None);
+    }
+}
 
 #[cfg(test)]
 mod enchantment_predicate_tests;

@@ -1,5 +1,9 @@
-use super::{Arg, Context, R, Target, err, items::Owner};
+use super::{
+    Arg, Context, R, Target, err,
+    items::{Owner, Slot},
+};
 use crate::game::commands::compute::{command_facts, loan_failed, loot_failed};
+use crate::game::commands::items::{LAST_SLOT_ID, slot_id_name};
 use crate::game::commands::terrain_cmds::holder;
 use crate::game::commands::terrain_cmds::num;
 use crate::game::loot_facts::{level_id_for_loan, loot_operands};
@@ -9,16 +13,28 @@ use sunrise_core::identifier::Identifier;
 use sunrise_core::random::RandomSource;
 use sunrise_game_data::text::Text;
 use sunrise_items::items::ItemStack;
+use sunrise_level::containers::BlockEntity;
 use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::scoreboard_cmd::Tracker;
 use sunrise_world::loot::LootToolAccess;
 use sunrise_world::loot::access::{LootOps, LootStreams};
 use sunrise_world::loot::bind::{InlineKind, InlineRoot};
 use sunrise_world::loot::eval::roll_root;
+use sunrise_world::loot::pool::slot_range_ids;
 
 #[cfg(test)]
 #[path = "loot_give_tests.rs"]
 mod loot_give_tests;
+
+/// `ItemStack.EMPTY`.
+fn empty_stack() -> ItemStack {
+    ItemStack {
+        item: "minecraft:air".into(),
+        count: 0,
+        damage: 0,
+        extra: None,
+    }
+}
 
 impl crate::game::ServerGame<'_> {
     /// `LootCommand.dropBlockLoot`: copy the actual block entity's components
@@ -221,6 +237,8 @@ impl crate::game::ServerGame<'_> {
             .collect();
         // Where they go.
         let mut used: Vec<ItemStack> = Vec::new();
+        // Empty stacks counted after two or more in `used`.
+        let mut more_empty = 0;
         let literals = &ctx.literals;
         if literals.iter().any(|l| l == "give") {
             let players = self.entities(lp, ctx, "players", true)?;
@@ -306,59 +324,26 @@ impl crate::game::ServerGame<'_> {
         } else {
             // replace entity|block <slot> [count]
             let block = literals.iter().any(|l| l == "block");
-            let owners: Vec<Owner> = if block {
-                vec![Owner::Block(self.block_pos_arg(lp, ctx, "targetPos")?)]
-            } else {
-                self.entities(lp, ctx, "entities", false)?
-                    .into_iter()
-                    .map(Owner::Entity)
-                    .collect()
-            };
             let Some(Arg::Str(slot_name)) = ctx.get("slot").cloned() else {
+                return Ok(0);
+            };
+            let Some(&first) = slot_range_ids(&slot_name)
+                .as_deref()
+                .and_then(<[i32]>::first)
+            else {
                 return Ok(0);
             };
             let count = match ctx.get("count") {
                 Some(Arg::Int(c)) => *c as usize,
                 _ => drops.len(),
             };
-            for o in owners {
-                // `prefix.N` continues as `prefix.N+1`, ...
-                let (prefix, start) = match slot_name.rsplit_once('.') {
-                    Some((p, n)) if n.parse::<usize>().is_ok() => {
-                        (Some(p.to_owned()), n.parse::<usize>().unwrap_or(0))
-                    }
-                    _ => (None, 0),
-                };
-                let first = self.slots_named(lp, &o, &slot_name);
-                if first.is_empty() {
-                    if let Owner::Block(p) = &o {
-                        return Err(err(
-                            "commands.item.target.not_a_container",
-                            &[&p[0], &p[1], &p[2]],
-                        ));
-                    }
-                    return Err(err("commands.item.target.no_such_slot", &[&slot_name]));
-                }
-                for i in 0..count {
-                    let slot = match &prefix {
-                        Some(p) => self
-                            .slots_named(lp, &o, &format!("{p}.{}", start + i))
-                            .first()
-                            .cloned(),
-                        None => first.first().cloned().filter(|_| i == 0),
-                    };
-                    let Some(slot) = slot else { continue };
-                    let item = drops.get(i).filter(|drop| drop.count > 0).cloned();
-                    if self.slot_accepts(lp, &slot, item.as_ref())
-                        && self.slot_set_by_command(lp, &slot, item.clone())
-                    {
-                        used.push(item.unwrap_or(ItemStack {
-                            item: "minecraft:air".into(),
-                            count: 0,
-                            damage: 0,
-                            extra: None,
-                        }));
-                    }
+            if block {
+                let p = self.block_pos_arg(lp, ctx, "targetPos")?;
+                more_empty = self.loot_replace_block(lp, p, first, count, &drops, &mut used)?;
+            } else {
+                for target in self.entities(lp, ctx, "entities", false)? {
+                    let owner = Owner::Entity(target);
+                    self.loot_replace_entity(lp, &owner, first, count, &drops, &mut used);
                 }
             }
         }
@@ -389,13 +374,115 @@ impl crate::game::ServerGame<'_> {
             |c, _| match &table {
                 Some(t) => Text::translate(
                     "commands.drop.success.multiple_with_table",
-                    &[num(c), Text::literal(t.clone())],
+                    &[num(c + more_empty), Text::literal(t.clone())],
                 ),
-                None => Text::translate("commands.drop.success.multiple", &[num(c)]),
+                None => Text::translate("commands.drop.success.multiple", &[num(c + more_empty)]),
             },
         )?;
         self.feedback(lp, message);
-        Ok(total)
+        // `CommandResponseTracker.totalValue` is an int that wraps.
+        Ok(total.wrapping_add(more_empty as i32))
+    }
+    /// `LootCommand.blockReplace`: only the first slot is checked against the container's size.
+    /// The rest count up from it, so a range that runs past the last slot writes the slots there
+    /// are, then does what the container's `canPlaceItem` and `setItem` do with an index it does
+    /// not have. Returns how many more empty stacks were placed than `used` lists.
+    fn loot_replace_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+        first: i32,
+        count: usize,
+        drops: &[ItemStack],
+        used: &mut Vec<ItemStack>,
+    ) -> R<usize> {
+        // A pot keeps its item in the chunk's saved tag, not in `block_entities`.
+        let state = lp.common.lv.world.block(p[0], p[1], p[2]);
+        let pot = &*self.common.res.facts().get(state).name == "minecraft:decorated_pot";
+        let size = if pot {
+            Some(1)
+        } else {
+            self.block_container_size(lp, p)
+        };
+        let Some(size) = size else {
+            return Err(err(
+                "commands.item.target.not_a_container",
+                &[&p[0], &p[1], &p[2]],
+            ));
+        };
+        let Some(start) = usize::try_from(first).ok().filter(|start| *start < size) else {
+            return Err(err("commands.item.target.no_such_slot", &[&first]));
+        };
+        for i in 0..count {
+            let index = start + i;
+            let slot = Slot::Block(p, index);
+            let item = drops.get(i).filter(|drop| drop.count > 0);
+            let placed = if pot {
+                if index == 0 {
+                    self.pot_set_item(lp, p, item.cloned());
+                }
+                true
+            } else if index < size {
+                self.slot_accepts(lp, &slot, item)
+                    && self.slot_set_by_command(lp, &slot, item.cloned())
+            } else {
+                self.loot_placed_past_end(lp, p, &slot, item)?
+            };
+            // Every later slot is offered the same empty stack, with the same answer.
+            if index >= size && i >= drops.len().max(2) {
+                return Ok(if placed { count - i } else { 0 });
+            }
+            if placed {
+                used.push(item.cloned().unwrap_or_else(empty_stack));
+            }
+        }
+        Ok(0)
+    }
+    /// What `canPlaceItem` and `setItem` do with a slot past the container's last one: whether
+    /// the stack counts as placed, or the index exception that ends the command.
+    fn loot_placed_past_end(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        p: [i32; 3],
+        slot: &Slot,
+        item: Option<&ItemStack>,
+    ) -> R<bool> {
+        match lp.common.lv.world.block_entities.get(&(p[0], p[1], p[2])) {
+            // `ContainerSingleItem` reads any other slot as empty and ignores a write to it.
+            Some(BlockEntity::Jukebox(_)) => Ok(self.slot_accepts(lp, slot, item)),
+            // These refuse a wrong item before they read the slot.
+            Some(BlockEntity::Brewing(_) | BlockEntity::ChiseledBookshelf(_))
+                if !self.slot_accepts(lp, slot, item) =>
+            {
+                Ok(false)
+            }
+            // `NonNullList.get` or `NonNullList.set` throws.
+            _ => Err(CommandError::unexpected()),
+        }
+    }
+    /// `LootCommand.setSlots`: slots count up by number, and one the entity does not have is
+    /// passed over.
+    fn loot_replace_entity(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner: &Owner,
+        first: i32,
+        count: usize,
+        drops: &[ItemStack],
+        used: &mut Vec<ItemStack>,
+    ) {
+        for (i, id) in (first..=LAST_SLOT_ID).take(count).enumerate() {
+            let Some(name) = slot_id_name(id) else {
+                continue;
+            };
+            let Some(slot) = self.slots_named(lp, owner, &name).into_iter().next() else {
+                continue;
+            };
+            let item = drops.get(i).filter(|drop| drop.count > 0).cloned();
+            if self.slot_set_by_command(lp, &slot, item.clone()) {
+                used.push(item.unwrap_or_else(empty_stack));
+            }
+        }
     }
     pub(in crate::game::server_side) fn tool_stack(
         &mut self,
