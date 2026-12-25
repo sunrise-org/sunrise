@@ -2078,6 +2078,7 @@ impl crate::game::ServerGame<'_> {
                 eye,
                 ..
             } => self.throw_for(lp, key, Throw::Rest(owner), rest, level, eye),
+            After::InventorySlots { slots, .. } => self.send_inventory_slots(lp, key, &slots),
             _ if home == Home::Gone => {}
             after if home == Home::Turn => self.run_in_turn(lp, after),
             after => self.run_parked(lp, key, after),

@@ -68,6 +68,7 @@ fn player_effect_of(after: &After) -> Option<PlayerKey> {
         | After::GiveRest { player, .. }
         | After::PlayerEquip { player, .. }
         | After::InventoryTrigger(player)
+        | After::InventorySlots { player, .. }
         | After::TriggerPlayer { player, .. }
         | After::Effect(
             DeferredEffect::CustomStat { player, .. }
@@ -3335,6 +3336,7 @@ impl crate::game::ServerGame<'_> {
             | After::PlayerRespawn { .. }
             | After::GivePickup { .. }
             | After::InventoryTrigger(_)
+            | After::InventorySlots { .. }
             | After::TriggerPlayer { .. }
             | After::GiveRest { .. }
             | After::PlayerEquip { .. } => unreachable!("a player effect runs as its record"),

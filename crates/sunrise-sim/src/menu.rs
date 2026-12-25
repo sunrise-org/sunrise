@@ -1757,10 +1757,6 @@ impl Menu {
         item_max_stack(env.items, stack)
     }
 
-    fn damageable(env: &Env, stack: &ItemStack) -> bool {
-        env.items.get(&stack.item).is_some_and(|i| i.max_damage > 0)
-    }
-
     /// `ItemStack.isStackable`.
     fn stackable(env: &Env, stack: &ItemStack) -> bool {
         stackable(env.items, stack)
@@ -3238,14 +3234,14 @@ impl Menu {
     pub fn merchant_removed(&mut self, env: &Env, drop_payment: bool) {
         self.touch();
         if let Some(mut carried) = self.state.carried.take() {
-            self.place_back(env, &mut carried);
+            self.place_back(env.items, &mut carried, |_, _| {});
         }
         for slot in [0usize, 1] {
             if let Some(mut stack) = self.state.containers[MAIN][slot].take() {
                 if drop_payment {
                     self.dropped.push(stack);
                 } else {
-                    self.place_back(env, &mut stack);
+                    self.place_back(env.items, &mut stack, |_, _| {});
                 }
             }
         }

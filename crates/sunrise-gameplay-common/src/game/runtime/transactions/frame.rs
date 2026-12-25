@@ -774,6 +774,11 @@ pub enum After {
         prototype: ItemStack,
     },
     InventoryTrigger(PlayerKey),
+    /// `Inventory.createInventoryUpdatePacket` for each slot, holding what it holds when published.
+    InventorySlots {
+        player: PlayerKey,
+        slots: Vec<usize>,
+    },
     /// A player-only criterion deferred while its exact record is suspended beneath another actor.
     TriggerPlayer {
         player: PlayerKey,
@@ -905,6 +910,7 @@ impl After {
             | Self::PlayerRespawn { .. }
             | Self::GivePickup { .. }
             | Self::InventoryTrigger(_)
+            | Self::InventorySlots { .. }
             | Self::TriggerPlayer { .. }
             | Self::GiveRest { .. }
             | Self::PlayerEquip { .. }

@@ -398,6 +398,9 @@ pub mod native_goal_ticks;
 #[path = "modding/native_guest_turn_tests.rs"]
 pub mod native_guest_turn_tests;
 #[cfg(test)]
+#[path = "modding/native_place_item_back_tests.rs"]
+mod native_place_item_back_tests;
+#[cfg(test)]
 #[path = "modding/native_player_inventory_tests.rs"]
 mod native_player_inventory_tests;
 #[allow(dead_code)]
