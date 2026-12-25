@@ -753,10 +753,9 @@ impl super::GameLevel<'_> {
         else {
             return Ok(Vec::new());
         };
-        let entity_nbt = source.and_then(|source| match &source.nbt {
-            Tag::Compound(compound) => Some(OwnedNbt(compound.clone())),
-            _ => None,
-        });
+        let entity_nbt = source
+            .and_then(|source| source.loot_compound())
+            .map(OwnedNbt);
         let block = state_block_facts(
             registry,
             tags,

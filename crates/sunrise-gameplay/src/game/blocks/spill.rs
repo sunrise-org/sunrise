@@ -12,7 +12,7 @@ use crate::game::server_side::level_loan::LevelLoanScope;
 use mod_api::{EntityId, EntityRef, Incarnation};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::identifier::Identifier;
-use sunrise_core::nbt::{Compound, Tag};
+use sunrise_core::nbt::Compound;
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::container_loot_level::{
     OwnedEntityFacts, OwnedNbt, SliceDynamicDrops, state_block_facts,
@@ -42,22 +42,6 @@ struct ServerTableRoll<'r> {
     entity: Option<Compound>,
     this: Option<OwnedEntityFacts>,
     interacting: Option<&'r OwnedEntityFacts>,
-}
-
-fn entity_compound(source: Option<&sunrise_world::loot::copy::BlockSource>) -> Option<Compound> {
-    source.and_then(|source| match &source.nbt {
-        Tag::Compound(compound) => {
-            let mut compound = compound.clone();
-            if !source.components.is_empty() {
-                compound.insert(
-                    "components".into(),
-                    Tag::Compound(source.components.clone()),
-                );
-            }
-            Some(compound)
-        }
-        _ => None,
-    })
 }
 
 fn owned_facts(facts: LootEntityFacts<'_>, team: Option<&str>) -> OwnedEntityFacts {
@@ -185,7 +169,7 @@ impl crate::game::ServerGame<'_> {
             state,
             tool: Some(roll.held.unwrap_or(&empty)),
             roll,
-            entity: entity_compound(source.as_deref()),
+            entity: source.and_then(|source| source.loot_compound()),
             this,
             interacting: None,
         };
@@ -375,7 +359,7 @@ impl crate::game::ServerGame<'_> {
             state,
             tool: held,
             roll: BlockLootRoll::default(),
-            entity: entity_compound(source.as_deref()),
+            entity: source.and_then(|source| source.loot_compound()),
             this: None,
             interacting: interacting.as_ref(),
         };

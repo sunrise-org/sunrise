@@ -1222,6 +1222,131 @@ mod crafter_drop_name_tests {
         });
     }
 }
+#[cfg(test)]
+mod command_destroy_component_tests {
+    use super::*;
+    use sunrise_core::nbt::Tag;
+
+    /// `Level.destroyBlock(pos, true)` rolls the loot with the block entity still in place, so
+    /// `/setblock` and `/fill` with `destroy` keep what each block's table copies from it.
+    /// `replace` drops nothing: it places with `UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS`.
+    #[test]
+    #[ignore = "daily"]
+    fn destroy_commands_copy_block_entity_components_into_the_drop() {
+        const DIAMONDS: &str = "Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}],";
+        const PATTERNS: &str = "patterns:[{pattern:\"minecraft:creeper\",color:\"red\"}],";
+        let blocks = [
+            ("barrel", DIAMONDS),
+            ("chest", DIAMONDS),
+            ("trapped_chest", DIAMONDS),
+            ("copper_chest", DIAMONDS),
+            ("hopper", DIAMONDS),
+            ("dispenser", DIAMONDS),
+            ("dropper", DIAMONDS),
+            ("furnace", DIAMONDS),
+            ("blast_furnace", DIAMONDS),
+            ("smoker", DIAMONDS),
+            ("brewing_stand", DIAMONDS),
+            ("shulker_box", DIAMONDS),
+            ("red_shulker_box", DIAMONDS),
+            ("beacon", ""),
+            ("enchanting_table", ""),
+            ("white_banner", PATTERNS),
+            ("player_head", ""),
+        ];
+        sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.build_registries();
+                game.set_allow_commands(true);
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
+                    .unwrap();
+                assert!(game.run_command(lp, "forceload add 0 0"));
+                assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
+                let mut failures = Vec::new();
+                for (block, fields) in blocks {
+                    for (command, drops_block) in [
+                        ("setblock 8 200 8 air destroy", true),
+                        ("fill 8 200 8 8 200 8 air destroy", true),
+                        ("setblock 8 200 8 air replace", false),
+                    ] {
+                        // `SkullBlockEntity` saves its name under its own key.
+                        let name = if block == "player_head" {
+                            "custom_name"
+                        } else {
+                            "CustomName"
+                        };
+                        let placed = format!("setblock 8 200 8 {block}{{{fields}{name}:\"Box\"}}");
+                        assert!(game.run_command(lp, &placed), "{placed}");
+                        let start = lp.common.lv.bodies.items.iter().len();
+                        assert!(game.run_command(lp, command), "{block}: {command}");
+                        game.flush_spill(lp);
+                        let drops: Vec<_> = lp
+                            .common
+                            .lv
+                            .bodies
+                            .items
+                            .iter()
+                            .skip(start)
+                            .map(|(_, drop)| drop.stack.clone())
+                            .collect();
+                        let id = format!("minecraft:{block}");
+                        let own: Vec<_> = drops.iter().filter(|s| *s.item == *id).collect();
+                        let spilled: u32 = drops
+                            .iter()
+                            .filter(|s| &*s.item == "minecraft:diamond")
+                            .map(|s| s.count)
+                            .sum();
+                        let shulker = block.ends_with("shulker_box");
+                        let data = own.first().and_then(|s| s.data());
+                        let checks = [
+                            ("block drops", own.len() == usize::from(drops_block)),
+                            (
+                                "custom name",
+                                data.and_then(|d| d.custom_name.clone())
+                                    == drops_block.then(|| Tag::String("Box".into())),
+                            ),
+                            (
+                                "spilled contents",
+                                spilled
+                                    == if fields == DIAMONDS && !shulker && drops_block {
+                                        3
+                                    } else {
+                                        0
+                                    },
+                            ),
+                            (
+                                "kept contents",
+                                data.is_some_and(|d| {
+                                    matches!(&d.container[..], [(0, kept)]
+                                        if &*kept.item == "minecraft:diamond" && kept.count == 3)
+                                }) == (shulker && drops_block),
+                            ),
+                            (
+                                "banner patterns",
+                                own.first().is_some_and(|s| {
+                                    sunrise_sim::banner::tooltip_layers(s).len() == 1
+                                }) == (fields == PATTERNS && drops_block),
+                            ),
+                        ];
+                        for (what, ok) in checks {
+                            if !ok {
+                                failures.push(format!("{block}: {command}: {what}: {drops:?}"));
+                            }
+                        }
+                    }
+                }
+                assert!(failures.is_empty(), "{}", failures.join("\n"));
+            });
+        });
+    }
+}
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 
 #[cfg(all(test, feature = "client"))]

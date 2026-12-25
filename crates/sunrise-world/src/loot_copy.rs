@@ -17,6 +17,21 @@ pub struct BlockSource {
     pub components: Compound,
 }
 
+impl BlockSource {
+    /// `LootContextParams.BLOCK_ENTITY` as a table reads it: the saved compound, with
+    /// `BlockEntity.collectComponents` under `components` for `copy_components`.
+    pub fn loot_compound(&self) -> Option<Compound> {
+        let Tag::Compound(compound) = &self.nbt else {
+            return None;
+        };
+        let mut compound = compound.clone();
+        if !self.components.is_empty() {
+            compound.insert("components".into(), Tag::Compound(self.components.clone()));
+        }
+        Some(compound)
+    }
+}
+
 impl super::LootData {
     pub(in crate::loot) fn refresh_copy_requirements(&mut self) {
         self.copies_entity_nbt = self

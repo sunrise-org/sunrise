@@ -2244,6 +2244,7 @@ sunrise-client cut_layout::game::spawn_yaw_tests::a_dispensed_mob_takes_the_wrap
 sunrise-client cut_layout::game::spawn_yaw_tests::a_spawn_eggs_yaw_is_the_wrapped_level_draw lib daily resources
 sunrise-client cut_layout::game::spawn_yaw_tests::a_summoned_mob_without_nbt_faces_south lib daily resources
 sunrise-client cut_layout::game::server_side::spawner::tests::a_running_delay_counts_down_without_drawing lib daily resources
+sunrise-client cut_layout::game::server_side::spill::command_destroy_component_tests::destroy_commands_copy_block_entity_components_into_the_drop lib daily resources
 sunrise-client cut_layout::game::server_side::spill::crafter_drop_name_tests::actual_crafter_destruction_keeps_source_name_off_the_dropped_item lib daily resources
 sunrise-client cut_layout::game::server_side::spill::tests::a_block_entity_part_gives_back_what_it_held_when_removed lib daily resources
 sunrise-client cut_layout::game::server_side::spill::tests::a_block_entity_removing_itself_in_its_tick_runs_resident_removal lib daily resources
