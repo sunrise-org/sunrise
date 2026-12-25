@@ -135,6 +135,7 @@ impl ServerGame<'_> {
         stack: &ItemStack,
         at: Vec3,
         by_player: bool,
+        potion_id: Option<u32>,
     ) {
         let hurts = self.potion_in_tag(stack, "minecraft:hurts_water_sensitive_entities");
         let extinguishes = self.potion_in_tag(stack, "minecraft:extinguishes_entities");
@@ -160,7 +161,8 @@ impl ServerGame<'_> {
                 [at.x, at.y, at.z],
             );
             let attacker = by_player.then_some(Who::Player);
-            let attack = self.attack_of_who(lp, attacker);
+            let mut attack = self.attack_of_who(lp, attacker);
+            attack.direct = potion_id.map(|id| id as i32);
             let mut mobs = Vec::new();
             keys_in_area(lp, reach, &FamilyTest(Family::Mob), &mut mobs);
             for key in mobs {

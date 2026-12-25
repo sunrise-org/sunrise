@@ -857,16 +857,13 @@ fn sense_hurt(
     tags: &sunrise_game_data::tags::TagGeneration,
 ) {
     let age = i64::from(base.tick_count);
-    let last = m
-        .last_damage
-        .as_ref()
-        .filter(|(_, t)| age - t <= 40)
-        .map(|(d, _)| {
-            (
-                d.attacker,
-                d.has(sunrise_game_data::tags::DamageTypeTag::PanicCauses, tags),
-            )
-        });
+    let last = m.last_damage.filter(|hit| age - hit.tick <= 40).map(|hit| {
+        let d = hit.damage;
+        (
+            d.attacker,
+            d.has(sunrise_game_data::tags::DamageTypeTag::PanicCauses, tags),
+        )
+    });
     let mm = mem(m);
     if let Some((by, panic)) = last {
         mm.hurt_by.set(panic);

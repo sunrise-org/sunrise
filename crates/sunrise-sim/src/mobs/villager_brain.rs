@@ -228,9 +228,8 @@ fn sense_hurt(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     let age = i64::from(base.tick_count);
     let last = m
         .last_damage
-        .as_ref()
-        .filter(|(_, t)| age - t <= 40)
-        .map(|(d, t)| (d.attacker, *t));
+        .filter(|hit| age - hit.tick <= 40)
+        .map(|hit| (hit.damage.attacker, hit.tick));
     let mm = mem(m);
     if let Some((by, t)) = last {
         mm.hurt_by.set(t);

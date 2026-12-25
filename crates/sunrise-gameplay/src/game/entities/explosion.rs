@@ -88,6 +88,7 @@ pub struct ExplosionSource {
     damage_direct: Option<(u32, sunrise_sim::health::DirectEntity)>,
     /// The entity type of `damage_direct`, when known (`Damage.direct` on mob victims).
     damage_direct_kind: Option<&'static str>,
+    removed: Option<sunrise_sim::health::DamageEntity>,
 }
 
 /// An explicit blast `DamageSource` (`ServerLevel.explode(source, damageSource, ...)`): its own direct entity (id, type for its name, class) and causing entity, apart from the exploding one.
@@ -97,6 +98,13 @@ pub struct ExplicitBlastSource {
     pub cause: Option<ExplosionCause>,
 }
 impl ExplosionSource {
+    pub(in crate::game) fn with_removed(
+        mut self,
+        entity: Option<sunrise_sim::health::DamageEntity>,
+    ) -> Self {
+        self.removed = entity;
+        self
+    }
     pub fn with_silence(mut self, silent: bool) -> Self {
         self.silent = silent;
         self
@@ -1208,6 +1216,16 @@ impl crate::game::ServerGame<'_> {
         );
         let mut blast_attack = lp.pl.combat.0.attack().clone();
         blast_attack.direct = Some(blast_direct_id);
+        blast_attack.removed_direct = blast_source_spec
+            .removed
+            .filter(|entity| entity.id == blast_direct_id);
+        blast_attack.explicit_causing = lp
+            .pl
+            .combat
+            .0
+            .explicit_explosion_cause
+            .as_ref()
+            .map(|cause| cause.as_ref().map_or(0, |cause| cause.entity.0 as i32));
         blast_attack.direct_kind = Some(blast_direct_kind);
         blast_attack.position = Some(center);
         if let Some(actor) = self.enchantment_actor(lp, blast_direct_id) {

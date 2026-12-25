@@ -1507,7 +1507,7 @@ mod tests {
                 base.flags.insert(BaseFlags::ON_GROUND);
                 // An environmental hit inside the 40 tick panic window
                 // (`DamageTypeTags.PANIC_CAUSES`).
-                m.last_damage = Some((
+                m.last_damage = Some(crate::health::CommittedBlow::synthetic(
                     super::super::Damage::of(super::super::DamageKind::Freeze),
                     i64::from(base.tick_count),
                 ));

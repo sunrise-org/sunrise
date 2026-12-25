@@ -345,7 +345,7 @@ fn piglin_sense(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     // `HurtBySensor.doTick`, on the piglin sensor's schedule: damage is
     // forgotten 40 ticks after it was taken.
     let age = i64::from(base.tick_count);
-    let hurt = m.last_damage.as_ref().is_some_and(|(_, at)| age - at <= 40);
+    let hurt = m.last_damage.is_some_and(|hit| age - hit.tick <= 40);
     let b = &mut m.extra.piglin;
     b.hurt = hurt;
     b.piglins = adults.len() as i32;

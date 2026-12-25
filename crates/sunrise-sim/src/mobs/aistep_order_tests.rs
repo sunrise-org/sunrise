@@ -110,8 +110,8 @@ fn a_crammed_frozen_enderman_is_hurt_by_the_freeze_first() {
                             "{at}: the hurts' draws"
                         );
                         assert_eq!(
-                            m.last_damage.map(|(d, _)| d.kind),
-                            expected.last_damage.map(|(d, _)| d.kind),
+                            m.last_damage.map(|hit| hit.damage.kind),
+                            expected.last_damage.map(|hit| hit.damage.kind),
                             "{at}"
                         );
                     }
@@ -153,7 +153,7 @@ fn a_wet_frozen_enderman_is_hurt_by_the_freeze_first() {
                         );
                         let at = format!("no_ai {no_ai}, seed {seed}");
                         assert_eq!(
-                            m.last_damage.map(|(d, _)| d.kind),
+                            m.last_damage.map(|hit| hit.damage.kind),
                             Some(DamageKind::Freeze),
                             "{at}"
                         );

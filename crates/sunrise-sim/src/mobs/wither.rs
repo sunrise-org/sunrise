@@ -341,7 +341,7 @@ pub fn custom_server_ai_step(
                 None => crate::text::Text::translate("entity.minecraft.wither", &[]),
             };
             events.push(MobEvent::ExplosionSource {
-                mob: base.id.get(),
+                entity: crate::health::DamageEntity::from(base),
                 charged: false,
                 name,
                 in_water: base.flags.contains(BaseFlags::IN_WATER),

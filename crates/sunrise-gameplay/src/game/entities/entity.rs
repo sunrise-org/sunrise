@@ -2445,6 +2445,7 @@ macro_rules! damage_level_at {
                 &__rides,
             )
             .attacked_by($attack)
+            .with_source_store($lp.common.lv.store.view())
             .no_push()
             .with_variants(world_variants!($game))
             .with_clocks($game.common.ui.clocks.loot_values())
@@ -2472,6 +2473,7 @@ macro_rules! damage_level_at {
                 &__rides,
             )
             .attacked_by($attack)
+            .with_source_store($lp.common.lv.store.view())
             .with_knockback_credit($credit)
             .with_variants(world_variants!($game))
             .with_clocks($game.common.ui.clocks.loot_values())
@@ -2497,6 +2499,7 @@ macro_rules! damage_level_at {
                 ),
             )
             .attacked_by($attack)
+            .with_source_store($lp.common.lv.store.view())
             .no_push()
             .with_variants(world_variants!($game))
             .with_clocks($game.common.ui.clocks.loot_values())
@@ -2523,6 +2526,7 @@ macro_rules! damage_level_at {
                 ),
             )
             .attacked_by($attack)
+            .with_source_store($lp.common.lv.store.view())
             .with_knockback_credit($credit)
             .with_variants(world_variants!($game))
             .with_clocks($game.common.ui.clocks.loot_values())

@@ -2159,6 +2159,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         mut pending: PendingNormal<'_>,
     ) -> Result<()> {
+        let mut exploding_entity = None;
         while let Some((e, actor)) = pending.pop_step() {
             match e {
                 MobEvent::ForPlayer { conn, event } => {
@@ -2522,12 +2523,14 @@ impl crate::game::ServerGame<'_> {
                 } => self.add_fangs(lp, at, yaw, delay, owner),
                 MobEvent::Shoot(..) => {}
                 MobEvent::ExplosionSource {
-                    mob,
+                    entity,
                     charged,
                     name,
                     in_water,
                     kind,
                 } => {
+                    let mob = entity.id as u32;
+                    exploding_entity = Some(entity);
                     lp.pl.combat.0.explosion_source = Some(mob);
                     lp.pl.combat.0.explosion_in_water = in_water;
                     // The creeper causes the blast's damage, but it is out of
@@ -2580,8 +2583,9 @@ impl crate::game::ServerGame<'_> {
                     // Only a creeper or a wither empties the hives it blows up.
                     // The creeper is already gone from the list, so the event
                     // carries its kind. A sulfur cube's blast is TNT's.
-                    let mut source =
-                        super::explosion::ExplosionSource::default().with_silence(silent);
+                    let mut source = super::explosion::ExplosionSource::default()
+                        .with_removed(exploding_entity.take())
+                        .with_silence(silent);
                     if let Some(id) = source_mob {
                         source = source.with_damage_direct(
                             id,
@@ -8477,15 +8481,17 @@ impl crate::game::ServerGame<'_> {
         self.trigger_killed(lp, &view, blow.as_ref());
     }
     /// The damage source a mob died to (`die`'s), its direct entity included when the mob
-    /// recorded one ([`Mob::last_direct`]).
+    /// recorded one in the committed blow.
     pub(in crate::game) fn last_blow(
         &self,
         lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
     ) -> Option<sunrise_sim::advancements::DamageView> {
-        let (d, _) = m.last_damage?;
+        let d = m.last_damage?.damage;
         let mut view = self.damage_view(lp, d);
-        if let Some(kind) = m.last_direct {
+        if d.kind == DamageKind::IndirectMagic
+            && let Some(kind) = d.direct
+        {
             view.direct = Some(sunrise_sim::advancements::EntityView {
                 kind: kind.into(),
                 position: d.from.unwrap_or_default(),

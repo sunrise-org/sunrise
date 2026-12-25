@@ -704,24 +704,85 @@ impl LootEntityReads for EmptyEntityReads {
     }
 }
 
+/// The direct source can be discarded before a death roll (notably primed TNT).
+/// Keep its identity, but read the current scoreboard only when the table asks.
+pub(in crate::game) struct RemovedReads<'a> {
+    entity: sunrise_sim::health::DamageEntity,
+    row: EntityTypeRow,
+    holder: HolderScores<'a>,
+}
+
+impl<'a> RemovedReads<'a> {
+    pub(in crate::game) fn new(
+        scope: EntityReadScope<'a>,
+        entity: sunrise_sim::health::DamageEntity,
+    ) -> Option<Self> {
+        Some(Self {
+            entity,
+            row: scope.tags.entity_row(entity.kind)?,
+            holder: HolderScores::entity(scope.scores, entity.uuid),
+        })
+    }
+
+    pub(in crate::game) fn facts(&self) -> LootEntityFacts<'_> {
+        LootEntityFacts {
+            row: self.row,
+            uuid: self.entity.uuid,
+            pos: self.entity.position,
+            flags: EntityFlagFacts::default(),
+            lazy: self,
+        }
+    }
+}
+
+impl LootEntityReads for RemovedReads<'_> {
+    quiet_entity_reads!();
+    fn team(&self) -> Option<&str> {
+        self.holder.team()
+    }
+    fn score(&self, objective: &str) -> Option<i32> {
+        self.holder.score(objective)
+    }
+}
+
 /// The team and scores one score holder's name carries on the scoreboard.
 struct HolderScores<'a> {
     scores: &'a ScoreState,
-    name: String,
+    name: HolderName,
 }
 
-impl HolderScores<'_> {
+enum HolderName {
+    Player(String),
+    Entity([i32; 4], OnceCell<String>),
+}
+
+impl<'a> HolderScores<'a> {
+    fn entity(scores: &'a ScoreState, uuid: [i32; 4]) -> Self {
+        Self {
+            scores,
+            name: HolderName::Entity(uuid, OnceCell::new()),
+        }
+    }
+    fn name(&self) -> &str {
+        match &self.name {
+            HolderName::Player(name) => name,
+            HolderName::Entity(uuid, name) => {
+                name.get_or_init(|| sunrise_sim::save::uuid_text(*uuid))
+            }
+        }
+    }
+
     fn team(&self) -> Option<&str> {
         self.scores
             .board
-            .players_team(&self.name)
+            .players_team(self.name())
             .map(|team| team.name.as_str())
     }
 
     fn score(&self, objective: &str) -> Option<i32> {
         self.scores
             .board
-            .score(&self.name, objective)
+            .score(self.name(), objective)
             .map(|score| score.value)
     }
 }
@@ -1005,6 +1066,7 @@ impl ServerGame<'_> {
         let mut seats: Vec<(ServerOccupant, usize)> = Vec::new();
         for subject in subjects {
             match subject {
+                Subject::Removed(_) => {}
                 Subject::Store { key, .. } => seats.push((ServerOccupant::Entity(*key), 0)),
                 Subject::Player(snapshot) => {
                     if let Some(body) = snapshot.body {
@@ -1115,10 +1177,7 @@ impl<'a> StoreEntityReads<'a> {
             synced: sunrise_sim::mobs::mob_synced_ref(&scope.level.store, key),
             row: scope.tags.entity_row(base.kind)?,
             baby,
-            holder: HolderScores {
-                scores: scope.scores,
-                name: sunrise_protocol::crypto::uuid_string(base.uuid_u128()),
-            },
+            holder: HolderScores::entity(scope.scores, base.uuid),
             gear: std::array::from_fn(|_| OnceCell::new()),
             vehicle: OnceCell::new(),
             passenger: OnceCell::new(),
@@ -1314,7 +1373,7 @@ impl<'a> PlayerLootReads<'a> {
             console_uuid,
             holder: HolderScores {
                 scores: scope.scores,
-                name: holder.to_owned(),
+                name: HolderName::Player(holder.to_owned()),
             },
             slots: OnceCell::new(),
             vehicle: OnceCell::new(),

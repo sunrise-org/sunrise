@@ -1138,16 +1138,13 @@ pub struct Mob {
     /// Tenths of absorbed damage a player's hit dealt, which the attack awards as
     /// `Stats.DAMAGE_DEALT_ABSORBED` to the player whose turn it is (see [`Mob::soak_hit`]).
     pub dealt_absorbed: i32,
-    pub last_damage: Option<(Damage, i64)>,
+    pub last_damage: Option<crate::health::CommittedBlow>,
     pub accepted_hit: Option<std::sync::Arc<crate::health::AcceptedHit>>,
     /// The in-flight killing hit; its caller settles death before continuing.
     pub damage_completion: Option<crate::health::DamageCompletion>,
     protected_hurt: Option<Box<ProtectedHurt>>,
     hurt_paused: bool,
     pub death_canceled: bool,
-    /// `DamageSource.getDirectEntity` of `last_damage` when [`Damage`] cannot name it (a
-    /// thrown potion, an area effect cloud): its entity type.
-    pub last_direct: Option<&'static str>,
     /// `LivingEntity.combatTracker`: the hits taken lately.
     pub combat: combat::Tracker,
     /// What `mob_despawn` answered for this tick, read and reset by `check_despawn`.
@@ -1565,7 +1562,7 @@ pub enum MobEvent {
     /// the blast, so its victims' loot cannot look it up, nor the death
     /// message its name (`name`, `getDisplayName`).
     ExplosionSource {
-        mob: u32,
+        entity: crate::health::DamageEntity,
         charged: bool,
         name: crate::text::Text,
         /// `Entity.isInWater` of the source: `BlockAttached.ignoreExplosion`.
@@ -2426,7 +2423,7 @@ impl Mob {
         }
         row.in_water = base.flags.contains(BaseFlags::IN_WATER);
         row.playing_dead = axolotl::is_playing_dead(self);
-        row.last_damage = self.last_damage.map(|(d, _)| d);
+        row.last_damage = self.last_damage.map(|hit| hit.damage);
         row.id = id;
         row.species = species;
         row.position = base.position();
@@ -4062,7 +4059,6 @@ impl Mob {
             protected_hurt: None,
             hurt_paused: false,
             death_canceled: false,
-            last_direct: None,
             combat: combat::Tracker::default(),
             despawn: mod_api::Despawn::Default,
             effects_dirty: true,
@@ -4823,9 +4819,8 @@ impl Mob {
         // effects' `onMobHurt` only for a success.
         let success = blocked <= 0.0 || incoming > 0.0;
         if success {
-            self.last_damage = Some((source, i64::from(base.tick_count)));
+            self.last_damage = Some(level.committed_blow(source, i64::from(base.tick_count)));
         }
-        self.last_direct = None;
         hurt_by::resolve(self, base, &source, level.damage_tags());
         level.accepted_mob_hit(self, base, synced.read(), &source);
         if knock && !blocked_hit && self.species() == Species::Villager {
@@ -5075,8 +5070,7 @@ impl Mob {
     pub fn has_protected_hurt(&self) -> bool {
         self.protected_hurt.is_some()
     }
-    /// `damage` by a source whose direct entity is `direct` (an entity type id), which `source`
-    /// cannot carry: `DamageSources.indirectMagic(potion or cloud, owner)`.
+    /// A potion or cloud hit, including the enderman's post-hit teleport draw.
     pub fn damage_by(
         &mut self,
         base: &mut EntityBase,
@@ -5093,29 +5087,22 @@ impl Mob {
             && !base.is_removed()
             && synced.pending_removal().is_none()
             && !self.is_invulnerable_to(base, &source, level.damage_tags());
-        let hurt = self.damage(base, synced, level, amount, source);
+        let hurt = self.damage(
+            base,
+            synced,
+            level,
+            amount,
+            Damage {
+                direct: Some(direct),
+                ..source
+            },
+        );
         if self.hurt_paused {
-            level.paused_mob_hurt().direct_tail = Some((direct, cloud));
-        } else {
-            self.finish_damage_by(base, hurt, &source, direct, cloud);
+            level.paused_mob_hurt().cloud_teleport = cloud;
+        } else if cloud {
+            enderman::teleport_chance(self, &source);
         }
         hurt
-    }
-
-    fn finish_damage_by(
-        &mut self,
-        _base: &mut EntityBase,
-        hurt: bool,
-        source: &Damage,
-        direct: &'static str,
-        cloud: bool,
-    ) {
-        if cloud {
-            enderman::teleport_chance(self, source);
-        }
-        if hurt {
-            self.last_direct = Some(direct);
-        }
     }
     /// `Wolf.canArmorAbsorb`: it wears wolf armor and the damage type is not in `#bypasses_wolf_armor`.
     fn wolf_armor_absorbs(&self, source: &Damage, tags: &TagGeneration) -> bool {
@@ -7570,20 +7557,26 @@ mod magic_absorb_tests {
             [0.0, 1.0, 0.0],
         );
         assert!(m.damage_by(level, 1.0, thrown, "minecraft:splash_potion"));
-        assert_eq!(m.last_direct, Some("minecraft:splash_potion"));
-        let (last, _) = m.last_damage.unwrap();
+        assert_eq!(
+            m.last_damage.and_then(|hit| hit.damage.direct),
+            Some("minecraft:splash_potion")
+        );
+        let last = m.last_damage.unwrap().damage;
         assert_eq!(last.kind, DamageKind::IndirectMagic);
         assert_eq!(last.attacker, Some(Who::Player));
         assert_eq!(m.ai.last_hurt_by_player, 100);
         m.invulnerable = 0;
         assert!(m.damage(level, 1.0, Damage::of(DamageKind::Generic)));
-        assert_eq!(m.last_direct, None);
+        assert_eq!(m.last_damage.and_then(|hit| hit.damage.direct), None);
 
         let mut m = TestMob::new(1, kind(), Vec3::ZERO, 0.0);
         let dispensed =
             Damage::indirect_magic("minecraft:area_effect_cloud", None, [0.0, 1.0, 0.0]);
         assert!(m.damage_by(level, 1.0, dispensed, "minecraft:area_effect_cloud"));
-        assert_eq!(m.last_direct, Some("minecraft:area_effect_cloud"));
+        assert_eq!(
+            m.last_damage.and_then(|hit| hit.damage.direct),
+            Some("minecraft:area_effect_cloud")
+        );
         assert_eq!(m.ai.last_hurt_by_player, 0);
     }
 
@@ -8408,7 +8401,7 @@ mod named_damage_tests {
         assert_eq!(bare.synced.health(), 8.0); // bypasses the 20 armor points
         assert!(bare.base.velocity.x != 0.0 || bare.base.velocity.z != 0.0);
         assert_eq!(
-            bare.last_damage.unwrap().0.kind,
+            bare.last_damage.unwrap().damage.kind,
             fire("example:fan_fire").kind
         );
         let mut protected = pig();
@@ -9500,7 +9493,7 @@ mod live_damage_reduction_tests {
         assert!(mob.damage(&mut level.level(), 6.0, source));
         assert_eq!(mob.synced.health(), health);
         assert_eq!(
-            mob.last_damage.map(|(source, _)| source.kind),
+            mob.last_damage.map(|hit| hit.damage.kind),
             Some(DamageKind::PlayerAttack)
         );
         assert!(

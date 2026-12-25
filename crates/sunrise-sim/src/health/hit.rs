@@ -612,6 +612,7 @@ pub struct DamageLevel<'a> {
     hooks: &'a DamageHooks,
     /// Who attacks in this hit and what they hold: the facts of the site that built the level.
     attack: &'a Attack,
+    source_store: Option<DamageStore<'a>>,
     /// Whether this is a client's level, for a hook asked on both sides ([`Self::on_client`]).
     client_side: bool,
     /// Who a push credits: the site's per-victim loan, or [`KnockbackCredit`]'s memory
@@ -647,7 +648,24 @@ struct HeldLevel<'a> {
     attachments: &'a mut sunrise_mod_runtime::attachments::Attachments,
     attachment_syncs: &'a mut crate::fast_hash::FxHashSet<sunrise_mod_runtime::attachments::Holder>, // LOOKUP
 }
+type DamageStore<'a> =
+    crate::store::entity_store::StoreView<'a, crate::store::occupant::ServerOccupant>;
 impl<'a> DamageLevel<'a> {
+    pub fn with_source_store(self, store: DamageStore<'a>) -> Self {
+        Self {
+            source_store: Some(store),
+            ..self
+        }
+    }
+
+    pub(crate) fn committed_blow(&self, damage: Damage, tick: i64) -> CommittedBlow {
+        CommittedBlow::capture(damage, tick, self.attack, |wire| {
+            let store = self.source_store?;
+            let key = store.by_id(wire)?.entity_key()?;
+            store.base(key).map(DamageEntity::from)
+        })
+    }
+
     fn assemble(
         held: HeldLevel<'a>,
         game_time: i64,
@@ -673,6 +691,7 @@ impl<'a> DamageLevel<'a> {
             attachment_syncs: held.attachment_syncs,
             hooks,
             attack: &NO_ATTACK,
+            source_store: None,
             client_side: false,
             credit: Credit::Memory,
             players: None,
@@ -797,6 +816,7 @@ impl<'a> DamageLevel<'a> {
             attachment_syncs: self.attachment_syncs,
             hooks: self.hooks,
             attack: self.attack,
+            source_store: self.source_store,
             client_side: self.client_side,
             credit: self.credit.reborrow(),
             players: self

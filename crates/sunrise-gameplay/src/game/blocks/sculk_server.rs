@@ -960,7 +960,7 @@ impl crate::game::ServerGame<'_> {
                 on_ground: base.flags.contains(BaseFlags::ON_GROUND),
                 in_water: base.flags.contains(BaseFlags::IN_WATER),
                 species: m.species(),
-                damaged: m.last_damage.map(|(_, t)| t),
+                damaged: m.last_damage.map(|hit| hit.tick),
                 vehicle: view
                     .riding()
                     .vehicle_of(ServerOccupant::Entity(key))
@@ -1910,7 +1910,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let Some(t) = mob_key(lp, id)
             .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-            .and_then(|m| m.last_damage.map(|(_, t)| t))
+            .and_then(|m| m.last_damage.map(|hit| hit.tick))
         {
             lp.lv.sculk.damaged.insert(id, t);
         }
@@ -4012,7 +4012,10 @@ pub(in crate::game) mod tests {
                             .mobs
                             .get_mut(key)
                             .expect("pig is a mob")
-                            .last_damage = Some((Damage::of(DamageKind::Generic), tick));
+                            .last_damage = Some(sunrise_sim::health::CommittedBlow::synthetic(
+                            Damage::of(DamageKind::Generic),
+                            tick,
+                        ));
                     };
 
                     // Real VanillaGameEvent hook observes damage events and mod panics are contained cleanly.

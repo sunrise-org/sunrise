@@ -56,6 +56,12 @@ impl crate::game::ServerGame<'_> {
             *resident = published;
         }
         // The cart is gone before the blast looks for entities, so it can't hit itself.
+        let removed = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map(sunrise_sim::health::DamageEntity::from);
         let silent = explodes && self.entity_silent(lp, id);
         if self
             .with_destroying_vehicle(lp, target, |game, lp| {
@@ -98,6 +104,7 @@ impl crate::game::ServerGame<'_> {
                 interaction,
                 false,
                 super::super::explosion::ExplosionSource::default()
+                    .with_removed(removed)
                     .with_silence(silent)
                     .with_entity(
                         id,

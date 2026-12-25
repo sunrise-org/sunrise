@@ -1641,7 +1641,13 @@ impl crate::game::ServerGame<'_> {
             };
             self.potion_hit_block(lp, stack, cell, face, who);
         }
-        self.affect_entities_around(lp, stack, at, owner.player);
+        self.affect_entities_around(
+            lp,
+            stack,
+            at,
+            owner.player,
+            (potion_id != 0).then_some(potion_id),
+        );
         let lingering = &*stack.item == "minecraft:lingering_potion";
         // AbstractThrownPotion.onHit: level event 2007 and sound 1054 for a
         // potion with instant effects, 2002 and 1053 otherwise.

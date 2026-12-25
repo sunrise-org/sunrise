@@ -306,6 +306,8 @@ impl ServerGame<'_> {
                 "minecraft:tnt",
                 Some("discarded")
             );
+            // Discard clears the scoreboard before the explosion rolls its victims' loot.
+            game.score_destroyed_vehicle_once(lp, id);
             game.edit_server(lp).remove(key, RemovalReason::Discarded);
             let tnt = lp.common.lv.bodies.tnts.remove(key)?;
             game.native_entity_left(lp, id);
@@ -440,6 +442,12 @@ impl ServerGame<'_> {
             let silent = self.entity_silent(lp, id);
             let (owner, guest) = self.tnt_owner(lp, id, owner, guest);
             let in_water = self.bounds_in_water(lp, bounds);
+            let removed = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .map(sunrise_sim::health::DamageEntity::from);
             if self.take_removed_tnt(lp, id).is_none() {
                 return Ok(());
             }
@@ -466,6 +474,7 @@ impl ServerGame<'_> {
                     interaction,
                     false,
                     super::explosion::ExplosionSource::default()
+                        .with_removed(removed)
                         .with_silence(silent)
                         .with_portal_proof(used_portal)
                         .with_entity(

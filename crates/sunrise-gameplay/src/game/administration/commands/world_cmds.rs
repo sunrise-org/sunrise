@@ -226,6 +226,7 @@ impl crate::game::ServerGame<'_> {
     ) -> sunrise_sim::health::Attack {
         use sunrise_sim::health::DirectEntity;
         let mut attack = self.attack_of(lp, attacker);
+        attack.explicit_causing = Some(attacker);
         attack.direct = Some(
             direct
                 .and_then(|target| self.network_entity_id(lp, target))

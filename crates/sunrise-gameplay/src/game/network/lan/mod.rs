@@ -3864,7 +3864,7 @@ impl crate::game::ServerGame<'_> {
                 if m.species() != Species::Villager
                     && m.hurt_time > old.map_or(0, |o| o.hurt)
                     && !dead
-                    && let Some((source, _)) = m.last_damage
+                    && let Some(source) = m.last_damage.map(|hit| hit.damage)
                 {
                     use sunrise_sim::mobs::Who;
                     let kind = sunrise_gameplay_common::game::creatures::source_damage_type(source);

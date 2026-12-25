@@ -197,6 +197,8 @@ impl crate::game::ServerGame<'_> {
         };
         Attack {
             attacker,
+            explicit_causing: None,
+            removed_direct: None,
             held,
             projectile: None,
             projectile_kind: sunrise_sim::health::DirectEntity::Other,

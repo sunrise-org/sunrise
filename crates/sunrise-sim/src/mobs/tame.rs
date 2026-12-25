@@ -3247,7 +3247,10 @@ mod tamable_panic_tests {
                 setup(m);
                 m.random.set_seed(99);
                 base.flags.insert(BaseFlags::ON_GROUND);
-                m.last_damage = Some((Damage::of(damage), i64::from(base.tick_count)));
+                m.last_damage = Some(crate::health::CommittedBlow::synthetic(
+                    Damage::of(damage),
+                    i64::from(base.tick_count),
+                ));
                 let mut events = Vec::new();
                 let mut test_level = crate::health::TestLevel::new(0);
                 let mut cx = Cx {

@@ -1615,7 +1615,12 @@ impl crate::game::ServerGame<'_> {
                                     sunrise_sim::mobs::DamageKind::GenericKill,
                                 );
                                 t.mob.record_damage(t.base, source, f32::MAX);
-                                t.mob.last_damage = Some((source, i64::from(t.base.tick_count)));
+                                t.mob.accepted_hit = None;
+                                t.mob.last_damage =
+                                    Some(sunrise_sim::health::CommittedBlow::synthetic(
+                                        source,
+                                        i64::from(t.base.tick_count),
+                                    ));
                             }
                             t.synced.set_health(0.0);
                             alive.then(|| (key, t.mob.clone(), t.base.is_removed()))

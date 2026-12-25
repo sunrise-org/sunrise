@@ -1528,7 +1528,7 @@ pub fn tick_fuse(
                 None => crate::text::Text::translate("entity.minecraft.sulfur_cube", &[]),
             };
             events.push(MobEvent::ExplosionSource {
-                mob: base.id.get(),
+                entity: crate::health::DamageEntity::from(base),
                 charged: false,
                 name,
                 in_water: base.flags.contains(BaseFlags::IN_WATER),
@@ -2128,7 +2128,7 @@ mod fuse_anim_tests {
         m.damage(level, 1.0, source);
         assert_eq!(m.synced.health(), health - 1.0);
         assert_eq!(
-            m.last_damage.map(|(d, _)| d.kind),
+            m.last_damage.map(|hit| hit.damage.kind),
             Some(DamageKind::Fireworks)
         );
         assert!(m.base.velocity.x < 0.0);

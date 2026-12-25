@@ -1395,7 +1395,7 @@ impl crate::game::ServerGame<'_> {
         m: &Mob,
     ) -> (&'static str, u32) {
         let (damage_type, attacker) = match m.last_damage {
-            Some((d, _)) => (source_damage_type(d), d.attacker),
+            Some(hit) => (source_damage_type(hit.damage), hit.damage.attacker),
             None => ("minecraft:generic", None),
         };
         let attacker = match attacker {
