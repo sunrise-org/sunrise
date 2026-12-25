@@ -128,6 +128,7 @@ fn open_mod_menu_named(
             drag: None,
             sent_data: vec![],
             reported_unsent_data_len: None,
+            attachments: None,
             blockless_data: Vec::new(),
 
             mod_type: Some(kind),

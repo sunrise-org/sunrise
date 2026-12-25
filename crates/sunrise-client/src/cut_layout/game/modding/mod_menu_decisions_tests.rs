@@ -810,6 +810,7 @@ fn open_native_menu(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> i32 {
         drag: None,
         sent_data: Vec::new(),
         reported_unsent_data_len: None,
+        attachments: None,
         blockless_data: Vec::new(),
 
         mod_type: None,
