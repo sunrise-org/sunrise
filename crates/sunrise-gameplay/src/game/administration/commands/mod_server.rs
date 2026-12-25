@@ -1845,8 +1845,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The entities of the level in place a selector can find: one walk over
     /// the entity lists (a kind added there joins `@e` once it names its
-    /// `Target`), then the kinds that are not on the walk. An
-    /// unsorted selector lists them in that order.
+    /// `Target`), then the kinds that are not on the walk. The order is the
+    /// storage's: a selector reorders them.
     /// With only the `Entity::isAlive` ones when `alive_only`:
     /// `EntitySelectorParser` gives `@e` and `@n` that predicate, so a killed
     /// mob through its death animation, a stand or a dragon at no health is

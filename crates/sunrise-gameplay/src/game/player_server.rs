@@ -597,6 +597,7 @@ impl crate::game::ServerGame<'_> {
         body: PlayerBody,
         sync: PlayerStoreSync,
     ) {
+        let from = edit.player_body(body).map(|player| player.position());
         if let Some(mut live) = edit.player_live(body) {
             if live.position() != sync.position
                 || live.yaw().to_bits() != sync.yaw.to_bits()
@@ -613,6 +614,11 @@ impl crate::game::ServerGame<'_> {
             if let Some(retained) = sync.retained {
                 live.set_retained(retained);
             }
+        }
+        if let Some(from) = from
+            && from != sync.position
+        {
+            edit.move_occupant_section(ServerOccupant::Player(body), from, sync.position);
         }
         if let Some(mut slots) = edit.synced(ServerOccupant::Player(body))
             && let Some(mut view) = slots.view::<PlayerC>()

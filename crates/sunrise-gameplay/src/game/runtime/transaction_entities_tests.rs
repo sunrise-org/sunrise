@@ -1064,7 +1064,13 @@ fn a_pending_boat_removal_is_hidden_from_selectors_until_it_commits() {
                 !game.level_candidates(lp, false).contains(&target),
                 "selectors do not find it"
             );
-            assert!(!game.global_selector_candidates(lp, false).contains(&target));
+            let every = sunrise_command::args::Selector {
+                kind: 'e',
+                include_entities: true,
+                limit: usize::MAX,
+                ..Default::default()
+            };
+            assert!(!game.select(lp, &every).contains(&target));
             ((), false)
         });
         assert_eq!(game.entity(lp, boat), Some(handle));

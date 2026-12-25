@@ -259,47 +259,6 @@ impl crate::game::ServerGame<'_> {
             })
             .collect()
     }
-    /// `EntityLookup.getEntities`: insertion order for the joined families in
-    /// unbounded arbitrary queries. Spatial queries keep their existing path;
-    /// their section membership order is a separate traversal.
-    /// With only the `Entity::isAlive` ones when `alive_only` (`@e` and `@n`).
-    pub(in crate::game) fn global_selector_candidates(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        alive_only: bool,
-    ) -> Vec<Target> {
-        let original = self.level_candidates(lp, alive_only);
-        let mut remaining = FxHashMap::<Target, usize>::default(); // LOOKUP: counts candidates
-        let mut by_id = FxHashMap::<i32, Target>::default(); // LOOKUP: finds candidates by id
-        for target in &original {
-            *remaining.entry(*target).or_default() += 1;
-            if let Some(id) = target.non_player_entity_id() {
-                by_id.entry(id).or_insert(*target);
-            }
-        }
-        let mut ordered = Vec::with_capacity(original.len());
-        let store = &lp.common.lv.store;
-        for occupant in store.tick_list().iter_live() {
-            if let ServerOccupant::Entity(key) = occupant
-                && let Some(base) = store.base(key)
-                && let Some(&target) = by_id.get(&base.id.wire())
-                && let Some(count) = remaining.get_mut(&target)
-                && *count > 0
-            {
-                *count -= 1;
-                ordered.push(target);
-            }
-        }
-        for target in original {
-            let count = remaining.get_mut(&target).expect("an original candidate");
-            if *count > 0 {
-                *count -= 1;
-                ordered.push(target);
-            }
-        }
-        ordered
-    }
-
     /// `ServerLevel.getEntityOrPart` for a part: the `EnderDragonPart` of the
     /// level in place with this network id. `level_entity` does not find it,
     /// as `Level.getEntity` does not: no selector or command reaches a part.
