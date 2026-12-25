@@ -81,28 +81,27 @@ impl ServerGame<'_> {
             let from = position;
             // `Entity.move` compares Y exactly (`Mth.equal` is only for X and Z).
             vertical = delta.y != moved.y;
-            let landed_bounds = c.bounds_at(Vec3::new(
-                position.x + moved.x,
-                position.y + moved.y,
-                position.z + moved.z,
-            ));
-            let store_gate = StoreMoveGate::from_world(&gate, moved, Some(landed_bounds));
-            if let MoveOutcome::Moved(record) = self
-                .edit_server(lp)
-                .move_entity(ServerOccupant::Entity(key), &store_gate)
-            {
-                position = record.to_pos;
-            }
-            // `Entity.move` records it unless blocked; only `NewMinecartBehavior` sweeps it.
-            if self.minecart_improvements()
-                && (moved.length_squared() > 1.0e-7
-                    || delta.length_squared() - moved.length_squared() < 1.0e-7)
-            {
-                c.recorded_moves.push(sunrise_sim::entities::Movement {
-                    from,
-                    to: position,
-                    wanted: Some(delta),
-                });
+            // Entity.move gates both setPos and the movement record, but still processes collisions.
+            if sunrise_sim::entities::move_applies(delta, moved) {
+                let landed_bounds = c.bounds_at(Vec3::new(
+                    position.x + moved.x,
+                    position.y + moved.y,
+                    position.z + moved.z,
+                ));
+                let store_gate = StoreMoveGate::from_world(&gate, moved, Some(landed_bounds));
+                if let MoveOutcome::Moved(record) = self
+                    .edit_server(lp)
+                    .move_entity(ServerOccupant::Entity(key), &store_gate)
+                {
+                    position = record.to_pos;
+                }
+                if self.minecart_improvements() {
+                    c.recorded_moves.push(sunrise_sim::entities::Movement {
+                        from,
+                        to: position,
+                        wanted: Some(delta),
+                    });
+                }
             }
             let side = game_side!(lp; self);
             let motion = sunrise_sim::motion::BodyMotion {

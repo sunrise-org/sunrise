@@ -803,6 +803,76 @@ fn an_old_behaviour_cart_writes_is_on_rails_each_tick() {
     });
 }
 
+#[test]
+#[ignore = "daily"]
+fn minecart_tiny_steps_on_stone_follow_entity_move() {
+    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            lp.common.lv.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+            );
+            let stone = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:stone")
+                .unwrap();
+            for z in 0..=1 {
+                lp.common.lv.world.set(0, 199, z, stone).unwrap();
+            }
+            let at = Vec3::new(0.5, 200.0, 0.5);
+            let kind = CartKind::Rideable;
+            let key = game.admit_new_cart(
+                lp,
+                base_at(1, cart_key(kind), at, Vec3::new(0.0, 0.0, 0.2)),
+                ColdBase::new(),
+                Minecart::new(kind, at),
+            );
+            let mut cart = lp.common.lv.bodies.carts.get(key).unwrap().clone();
+            let mut index = CartIndex::default();
+            // The first step lands. Each grounded tick halves the speed, even after
+            // the floor clips enough of the wanted move to suppress tick 11 onward.
+            let mut expected = at;
+            let mut speed = 0.2;
+            for tick in 1..=40 {
+                game.tick_cart(lp, key, &mut cart, [0.0; 2], &mut index);
+                if tick <= 10 {
+                    expected.z += speed;
+                }
+                let base = lp.common.lv.store.base(key).unwrap();
+                assert_eq!(base.position(), expected, "tick {tick}");
+                assert!(cart.ground.on_ground, "tick {tick}");
+                if tick == 11 {
+                    assert_eq!(base.velocity.z, speed);
+                }
+                speed *= 0.5;
+            }
+            assert_eq!(expected.z, 0.8996093749999999);
+
+            // Both comparisons are strict. Choose components whose squared
+            // lengths hit the boundary exactly in binary64.
+            let edge = Vec3::new(0.000104, -0.02, 0.00029863690327888145);
+            assert_eq!(edge.x * edge.x + edge.z * edge.z, 1.0e-7);
+            let loss = Vec3::new(0.000087, -1.0e-7_f64.sqrt(), 0.0);
+            assert_eq!(loss.length_squared() - loss.x * loss.x, 1.0e-7);
+            for (delta, applies) in [
+                (edge, false),
+                (loss, false),
+                (Vec3::new(0.0001, 0.0, 0.0), true),
+                (Vec3::new(0.0001, -0.0003, 0.0), true),
+                (Vec3::new(0.0001, -0.0004, 0.0), false),
+            ] {
+                assert!(game.move_cart(lp, key, &mut cart, delta, true));
+                if applies {
+                    expected.x += delta.x;
+                }
+                assert_eq!(lp.common.lv.store.base(key).unwrap().position(), expected);
+            }
+        });
+    });
+}
+
 /// A special model drawn under a mod's packed vertex light gets back the level's light byte
 /// the block entity renderer packs it from.
 #[cfg(feature = "client")]
