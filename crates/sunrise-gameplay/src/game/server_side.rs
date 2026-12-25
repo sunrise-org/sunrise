@@ -1253,6 +1253,8 @@ pub struct ServerState {
     pub(in crate::game) link_scratch: lan_crafting::LinkScratch,
     /// Reusable visited-cell set for `sweep_item_inside` and `sweep_projectile_inside`.
     pub(in crate::game) inside_visited_scratch: sunrise_level::fast_hash::FxHashSet<i64>, // LOOKUP
+    /// Reusable generation-stamped blast resistance tile.
+    pub(in crate::game::server_side) explosion_tile: explosion::ExplosionTileCache,
     pub(in crate::game) natural_admission: Option<natural_spawning::NaturalAdmission>,
     /// The boats a mob's lead can hang on, for this tick's mob ticks.
     pub(in crate::game::server_side) leash_boats: Vec<(u32, sunrise_sim::mobs::leash::HolderState)>,
@@ -1827,6 +1829,7 @@ impl ServerState {
             staged_menu_open: 0,
             link_scratch,
             inside_visited_scratch,
+            explosion_tile: Default::default(),
             natural_admission: None,
             leash_boats: Vec::new(),
             watched_vehicles: Vec::new(),
