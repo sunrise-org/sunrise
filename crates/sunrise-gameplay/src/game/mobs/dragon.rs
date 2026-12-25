@@ -3661,7 +3661,7 @@ impl crate::game::ServerGame<'_> {
         use sunrise_level::particle_options::ParticleType as T;
         use sunrise_protocol::entity_data::{MOD_PARTICLE_ID, Particle, ParticleData};
         if let Some(name) = &options.mod_particle {
-            let bytes = if let Some((value, _)) = &options.typed_particle {
+            let bytes = if let Some(value) = &options.typed_particle {
                 match mod_api::__private::encode_particle_stream(
                     value,
                     sunrise_protocol::frame::MAX_UNCOMPRESSED,
