@@ -947,6 +947,7 @@ fn refreshes_selection(pause: Option<&Pause>) -> bool {
         pause,
         Some(
             Pause::AfterDamage(_)
+                | Pause::ModEffect { .. }
                 | Pause::Equipment { .. }
                 | Pause::RegisterBehaviors { .. }
                 | Pause::Stab { .. }
@@ -2431,15 +2432,17 @@ impl crate::game::ServerGame<'_> {
                         &mut st.movement,
                     )
                 }
-                Some(Pause::AfterDamage(damage)) => sunrise_sim::mobs::riders::resume_after_damage(
-                    &mut *rows,
-                    key,
-                    &w,
-                    &mut *level,
-                    damage,
-                    &mut st.events,
-                    &mut st.movement,
-                ),
+                Some(Pause::AfterDamage(damage) | Pause::ModEffect { resume: damage, .. }) => {
+                    sunrise_sim::mobs::riders::resume_after_damage(
+                        &mut *rows,
+                        key,
+                        &w,
+                        &mut *level,
+                        damage,
+                        &mut st.events,
+                        &mut st.movement,
+                    )
+                }
                 Some(Pause::Breeding { resume, .. }) => {
                     sunrise_sim::mobs::riders::resume_after_birth(
                         &mut *rows,
@@ -2837,6 +2840,11 @@ impl crate::game::ServerGame<'_> {
                 Pause::Breeding { event, .. } => {
                     if let Some(event) = event.take() {
                         self.deliver_breed(lp, *event, true);
+                    }
+                }
+                Pause::ModEffect { request, resume } => {
+                    if let Some(answer) = self.answer_mob_mod_effect(lp, key, *request) {
+                        resume.answer_effect(*request, answer);
                     }
                 }
                 Pause::AfterDamage(_) => {

@@ -767,6 +767,11 @@ pub enum Pause {
     },
     /// A hit needs its owning level before the tick goes on.
     AfterDamage(DamageResume),
+    /// The effect pass lent the level back for a writable Part.
+    ModEffect {
+        request: ModEffectRequest,
+        resume: DamageResume,
+    },
     /// A landing's farmland decision, before its superclass hurt.
     Trample(sunrise_world::block_landing::FarmlandTrample),
     /// A vehicle must propagate the selected fall before this move continues.
@@ -818,6 +823,47 @@ pub struct DamageResume {
     tail: DamageTail,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ModEffectRequest {
+    pub effect: usize,
+    pub tick_count: i32,
+    pub amplifier: i32,
+    slot: usize,
+    revision: u64,
+}
+impl ModEffectRequest {
+    pub fn still_due(self, m: &Mob, base: &EntityBase) -> bool {
+        self.revision == m.extra.effects_revision
+            && m.extra.effects.get(self.slot).is_some_and(|e| {
+                e.pass_slot == self.slot + 1
+                    && e.registry_index == Some(self.effect)
+                    && e.amplifier == self.amplifier
+                    && (if e.duration == -1 {
+                        base.tick_count as i32
+                    } else {
+                        e.duration
+                    }) == self.tick_count
+            })
+    }
+}
+impl DamageResume {
+    /// File the result on the suspended instance. The effect pass relocates it by stamp on resume.
+    pub fn answer_effect(&mut self, request: ModEffectRequest, answer: super::ModEffectTick) {
+        let DamageTail::Base {
+            next: BaseStage::EffectCountdown(pass),
+            ..
+        } = &mut self.tail
+        else {
+            unreachable!()
+        };
+        let tick = &mut pass.interrupted.as_mut().expect("suspended effect").tick;
+        tick.changes = answer.actions.into_iter();
+        tick.expired = !answer.keep;
+        if !answer.keep {
+            tick.detached_expiry = Some((request.effect, request.amplifier));
+        }
+    }
+}
 #[derive(Debug)]
 enum DamageTail {
     Base {
@@ -1098,7 +1144,8 @@ fn settle_hostless(
         Pause::AfterDamage(resume) => {
             resume_after_damage_at(m, base, synced, w, level, events, resume, None, start)
         }
-        Pause::Equipment { .. }
+        Pause::ModEffect { .. }
+        | Pause::Equipment { .. }
         | Pause::Trample(_)
         | Pause::FallToPassengers(_)
         | Pause::RegisterBehaviors { .. }
@@ -1230,10 +1277,20 @@ fn finish_base_progress(
             start,
         ),
         BaseTick::Air(air) => TickProgress::Paused(Pause::Breathing { air, known_speed }),
-        BaseTick::AfterDamage { next } => TickProgress::Paused(Pause::AfterDamage(DamageResume {
-            join: base.key(),
-            tail: DamageTail::Base { next, known_speed },
-        })),
+        BaseTick::AfterDamage { mut next } => {
+            let request = match &mut next {
+                BaseStage::EffectCountdown(pass) => pass.request.take(),
+                _ => None,
+            };
+            let resume = DamageResume {
+                join: base.key(),
+                tail: DamageTail::Base { next, known_speed },
+            };
+            TickProgress::Paused(match request {
+                Some(request) => Pause::ModEffect { request, resume },
+                None => Pause::AfterDamage(resume),
+            })
+        }
     }
 }
 

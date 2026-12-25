@@ -135,8 +135,8 @@ pub fn area_effect_cloud_to_nbt(c: &Breath, uuid: [i32; 4], raw: Option<&Tag>) -
 /// Effect scratch state; thrown potions are `Family::Projectile` bodies in the level store.
 #[derive(Default)]
 pub struct PotionState {
-    /// Reused holder snapshot for the read-only mod effect tick event.
-    pub tick_keys: std::cell::RefCell<Vec<mod_api::EffectKey>>,
+    /// Reused holder snapshot for writable mod effect tick events.
+    pub tick_keys: Vec<mod_api::EffectKey>,
 }
 
 /// An entity a cloud has affected (`AreaEffectCloud.victims`).
