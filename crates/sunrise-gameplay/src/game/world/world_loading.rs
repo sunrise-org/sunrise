@@ -412,8 +412,11 @@ impl PreparedWorld {
         drop(streaming_step);
         self.session.hold(save.clone());
         streaming.radius = settings.render_distance;
-        let mut world =
-            sunrise_gameplay_common::game::authoritative_world_for_mods(res, level.seed);
+        let mut world = sunrise_gameplay_common::game::authoritative_world_for_mods(
+            res,
+            level.seed,
+            pack.assets.registry,
+        );
         world.attachments = save.load_attachments();
         world.shape = shape;
         world.generator_type = Some(generator_type);

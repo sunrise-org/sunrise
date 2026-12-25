@@ -912,8 +912,6 @@ fn default_items_notifies_for_committed_mod_container_writes() {
             use sunrise_core::{position::ChunkPos, ticks::TickTypeId};
 
             // The fixture stops short of the first block entity tick that loads this table.
-            let containers = game.native_containers();
-            lp.common.lv.world.block_entities.set_mod_containers(containers);
             let pos = [8, 65, 8];
             place(game, lp, level, pos, DEPOT);
             place(game, lp, level, [9, 64, 8], "minecraft:stone");

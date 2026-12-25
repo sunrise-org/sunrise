@@ -2866,8 +2866,11 @@ impl crate::game::ServerGame<'_> {
             terrain.set_biome_keys(&self.biome_key_snapshot());
             terrain.set_worldgen_session(self.server.worldgen_publisher.id());
         }
-        let mut world =
-            sunrise_gameplay_common::game::authoritative_world_for_mods(&self.common.res, seed);
+        let mut world = sunrise_gameplay_common::game::authoritative_world_for_mods(
+            &self.common.res,
+            seed,
+            self.common.pack.assets.registry,
+        );
         world.attachments = save.load_attachments();
         world.shape = shape;
         let parameters = self.common.level_data.weather;

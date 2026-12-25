@@ -167,52 +167,6 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.fire_block_damage_abort(lp, player, name, pos);
     }
-    /// Block `block`'s registered item slots (`WorldlyContainer`), read from
-    /// its per-block declaration when the ticking table is built.
-    /// Registration already checks the saved slot count. The table builder leaves
-    /// out slot references past that count.
-    /// Its menu must be one of the supported menus:
-    /// `containers::MOD_MENUS` or a content mod's menu type
-    /// (`data/<id>/sunrise/menu/`) with as many
-    /// slots, opens when the block is used (its template must open a menu, as
-    /// a chest or a furnace does); another is left out. A mod menu type shows
-    /// on Sunrise clients through the mod's registered screen factory.
-    pub(in crate::game) fn native_block_entity_container(
-        &self,
-        block: &str,
-        container: &mut Option<ModContainer>,
-    ) {
-        *container = mod_api::__private::parts_installation::block_container(block).cloned();
-    }
-    /// Block `block`'s registered energy buffer (`Capabilities.Energy.BLOCK`):
-    /// its capacity, the most one insert and one extract moves, and the faces
-    /// a fill may come through and a drain may leave by.
-    /// Read from its per-block declaration when the ticking
-    /// table is built; a capacity under 1 leaves the buffer out, and the
-    /// limits are clamped to 0..=capacity. The amount is kept in the entity's
-    /// saved compound, as the int `energy`, and the energy helpers below read
-    /// and write it.
-    pub(in crate::game) fn native_block_entity_energy(
-        &self,
-        block: &str,
-        energy: &mut Option<ModEnergyBuffer>,
-    ) {
-        *energy = mod_api::__private::parts_installation::block_energy(block);
-    }
-    /// Block `block`'s registered fluid tanks: each tank's capacity in
-    /// millibuckets, the tanks each face reaches, and the tanks a fill may
-    /// reach and a drain may take. Read from its per-block declaration when the
-    /// ticking table is built; at most 16 tanks, capacities clamped to
-    /// 1..=1 000 000, and tank numbers past the count are left out. The tanks'
-    /// contents are kept in the entity's saved compound, under `fluids`, and
-    /// the fluid helpers below read and write them.
-    pub(in crate::game) fn native_block_entity_fluids(
-        &self,
-        block: &str,
-        fluids: &mut Option<ModFluidTanks>,
-    ) {
-        *fluids = mod_api::__private::parts_installation::block_fluids(block);
-    }
     /// A sculk sensor or shrieker received a vibration for `event` at `pos`.
     /// Set `cancel` to suppress its response. Server-side.
     pub(in crate::game) fn native_block_receive_game(

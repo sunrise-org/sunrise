@@ -171,18 +171,17 @@ pub struct BlockEntities {
     states: Vec<Ticking>,
     mod_ticker_states: Option<Arc<ModTickerStates>>,
     /// The containers of mod blocks' block entities, by block state id;
-    /// built with `states`.
+    /// installed at server world construction.
     mod_containers: FxHashMap<u32, Arc<ModContainer>>, // LOOKUP
     /// The fluid tanks of mod blocks' block entities, by block state id;
-    /// built with `states`, like the containers.
+    /// installed at server world construction.
     mod_fluids: FxHashMap<u32, Arc<ModFluidTanks>>, // LOOKUP
     /// State-aware native factory ownership. Shared across level snapshots;
     /// an empty slice means the declarations have not yet been compiled.
     stateful_entities: Arc<[bool]>,
-    /// The energy buffers of mod blocks' block entities, by block state id;
-    /// built with `states`, like the containers. `None` until the game builds it: the
-    /// declared-buffer table is built only by the server's block entity pass.
-    mod_energy: Option<FxHashMap<u32, Arc<ModEnergyBuffer>>>, // LOOKUP
+    /// Client views cannot resolve server energy capabilities.
+    server_energy: bool,
+    mod_energy: FxHashMap<u32, Arc<ModEnergyBuffer>>, // LOOKUP
     /// The positions of the mod block entities (`BlockEntity::Mod`) by chunk,
     /// for the renderer: the mesher lists block entities by their template,
     /// which leaves out a mod block whose template has none. One taken out
@@ -202,7 +201,7 @@ pub struct BlockEntities {
     active_sculk: FxHashSet<Pos>, // LOOKUP
     /// Positions where a sculk block entity left the map, drained by `sculk_sync_index`.
     retired_sculk: FxHashSet<Pos>, // LOOKUP
-    asleep: FxHashSet<Pos>, // LOOKUP
+    asleep: FxHashSet<Pos>,                           // LOOKUP
     /// The sleeping positions that are hoppers, a subset of `asleep`: the item and
     /// vehicle scans look at these alone, never at another kind's sleep.
     sleeping_hoppers: FxHashSet<Pos>, // LOOKUP
@@ -556,17 +555,16 @@ impl BlockEntities {
             .unwrap_or(false)
     }
     pub fn set_mod_energy(&mut self, energy: FxHashMap<u32, Arc<ModEnergyBuffer>>) {
-        self.mod_energy = Some(energy);
+        self.mod_energy = energy;
+        self.server_energy = true;
     }
-    /// Whether the energy buffer table is built (`set_mod_energy`), even an empty one: until
-    /// then (always on a client, and on a server before its first block entity pass),
-    /// [`Self::mod_energy`] cannot tell a block with no buffer.
+    /// A client has no authoritative energy declarations.
     pub fn has_mod_energy_table(&self) -> bool {
-        self.mod_energy.is_some()
+        self.server_energy
     }
     /// The energy buffer of a mod block's block entity in block state `state`.
     pub fn mod_energy(&self, state: u32) -> Option<&Arc<ModEnergyBuffer>> {
-        self.mod_energy.as_ref()?.get(&state)
+        self.mod_energy.get(&state)
     }
 
     fn next(&mut self) -> u32 {

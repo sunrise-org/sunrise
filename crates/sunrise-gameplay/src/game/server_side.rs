@@ -2235,7 +2235,7 @@ impl<'a> ServerGame<'a> {
                 ),
             )
         })?;
-        let world = sunrise_gameplay_common::game::authoritative_world_for_mods(res, 0);
+        let world = sunrise_gameplay_common::game::authoritative_world_for_mods(res, 0, registry);
         let now = Instant::now();
         // Until a world is opened the streamer is idle.
         let mut streaming = sunrise_level::chunk_streamer::ChunkStreamer::new(

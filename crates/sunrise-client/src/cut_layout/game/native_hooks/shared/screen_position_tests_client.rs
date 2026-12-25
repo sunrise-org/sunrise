@@ -117,12 +117,6 @@ fn a_hopper_layout_mod_menu_opens_its_screen_from_block_packets() {
                                 .default_state("hopper_fixture:machine")
                                 .unwrap();
                             lp.common.lv.world.set(pos.0, pos.1, pos.2, state).unwrap();
-                            let containers = game.native_containers();
-                            lp.common
-                                .lv
-                                .world
-                                .block_entities
-                                .set_mod_containers(containers);
                             lp.common.lv.world.block_entities.insert(
                                 pos,
                                 BlockEntity::Mod(Box::new(ModBlockEntity::new(
