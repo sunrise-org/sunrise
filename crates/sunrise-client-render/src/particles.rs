@@ -950,6 +950,17 @@ impl PendingParticle {
     }
 }
 
+/// A sound that follows the local player (`ClientLevel.playPlayerSound`), with its drawn seed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlayerSound {
+    pub event: &'static str,
+    /// `SoundSource` index.
+    pub source: usize,
+    pub volume: f32,
+    pub pitch: f32,
+    pub seed: i64,
+}
+
 thread_local! {
     static REQUESTED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -1036,6 +1047,8 @@ pub struct ParticleEngine {
     /// Local sounds requested by particles (dripstone drips, firework bursts):
     /// (event, position, volume, pitch, distanceDelay, `SoundSource` index or the event's own).
     pub sounds: Vec<(&'static str, [f64; 3], f32, f32, bool, Option<usize>)>,
+    /// `ClientLevel.playPlayerSound` requests: the game binds each to its local player.
+    pub player_sounds: Vec<PlayerSound>,
     /// How many of each type were made, for `sunrise-ctl status`.
     made: std::collections::BTreeMap<&'static str, u64>,
     /// The item particles' sprites (`BreakingItemParticle`'s slime ball, snowball
@@ -1195,6 +1208,7 @@ impl ParticleEngine {
             camera: [0.0; 3],
             particle_level: 0,
             sounds: Vec::new(),
+            player_sounds: Vec::new(),
             made: Default::default(),
             item_sprites: HashMap::new(),
         }
@@ -1570,6 +1584,23 @@ impl ParticleEngine {
     /// Draw `ClientLevel.random.nextLong()` from a shared borrow (e.g. `ClientHost::play_local_sound`).
     pub fn next_level_random_long(&self) -> i64 {
         self.level_random.borrow_mut().next_long()
+    }
+    /// `ClientLevel.playPlayerSound`: the seed is `ClientLevel.random`'s next long.
+    pub fn play_player_sound(
+        &mut self,
+        event: &'static str,
+        source: usize,
+        volume: f32,
+        pitch: f32,
+    ) {
+        let seed = self.level_random.get_mut().next_long();
+        self.player_sounds.push(PlayerSound {
+            event,
+            source,
+            volume,
+            pitch,
+            seed,
+        });
     }
     /// `ClientLevel.addParticle`: dropped beyond 32 blocks of the camera unless
     /// the type overrides the limiter, and thinned by the Particles option.

@@ -23,6 +23,7 @@ use sunrise_core::{
     geometry::Axis,
     random::{LegacyRandom, RandomSource},
 };
+use sunrise_game_data::sound_source::AMBIENT;
 use sunrise_world::{
     block_collision::BlockCollisionRegistry,
     environment_attributes::AmbientParticle,
@@ -821,9 +822,7 @@ impl AnimateSampling {
             let r = if self.picks.is_multiple_of(2) { 16 } else { 32 };
             self.picks += 1;
             let pos = pick(engine, self.player, r);
-            let Some((state, part, shelves)) =
-                animate_block(tables, engine, ctx, pos, self.player, true)
-            else {
+            let Some((state, part, shelves)) = animate_block(tables, engine, ctx, pos, true) else {
                 continue;
             };
             if shelves {
@@ -866,7 +865,7 @@ pub fn animate_scene(
     }
     for _ in 0..picks {
         let pos = blocks[next_int(engine.random(), count) as usize];
-        let _ = animate_at(tables, engine, ctx, pos, pos, false);
+        let _ = animate_at(tables, engine, ctx, pos, false);
     }
 }
 fn next_int(r: &mut impl RandomSource, bound: i32) -> i32 {
@@ -890,7 +889,7 @@ fn do_animate_tick(
     level: bool,
 ) {
     let pos = pick(engine, center, r);
-    if let Some(mut ambient) = animate_at(tables, engine, ctx, pos, center, level) {
+    if let Some(mut ambient) = animate_at(tables, engine, ctx, pos, level) {
         assert!(ambient.emit(engine, ctx).is_none());
     }
 }
@@ -902,10 +901,9 @@ fn animate_at(
     engine: &mut ParticleEngine,
     ctx: &AnimateContext,
     pos: [i32; 3],
-    center: [i32; 3],
     level: bool,
 ) -> Option<AmbientEmissions> {
-    let (state, ..) = animate_block(tables, engine, ctx, pos, center, false)?;
+    let (state, ..) = animate_block(tables, engine, ctx, pos, false)?;
     animate_rest(tables, engine, ctx, state, pos, level)
 }
 
@@ -919,7 +917,6 @@ fn animate_block(
     engine: &mut ParticleEngine,
     ctx: &AnimateContext,
     pos: [i32; 3],
-    center: [i32; 3],
     ask_shelves: bool,
 ) -> Option<(BlockStateId, bool, bool)> {
     if !ctx.world.loaded(pos[0], pos[2]) {
@@ -938,7 +935,7 @@ fn animate_block(
     {
         return Some((state, part, true));
     }
-    block_animate_tick(tables, engine, ctx, state, pos, center);
+    block_animate_tick(tables, engine, ctx, state, pos);
     Some((state, part, false))
 }
 
@@ -1217,7 +1214,6 @@ fn block_animate_tick(
     ctx: &AnimateContext,
     state: BlockStateId,
     pos: [i32; 3],
-    player: [i32; 3],
 ) {
     let (fx, fy, fz) = (f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
     match tables.kind(state) {
@@ -1695,17 +1691,11 @@ fn block_animate_tick(
             }
         }
         Animate::DryGrass => {
-            // AmbientDesertBlockSoundsPlayer.playAmbientDryGrassSounds:
-            // played at the player.
+            // AmbientDesertBlockSoundsPlayer.playAmbientDryGrassSounds.
             if next_int(engine.random(), 200) == 0
                 && desert_dry_vegetation_sounds(tables, ctx, [pos[0], pos[1] - 1, pos[2]])
             {
-                let at = [
-                    f64::from(player[0]) + 0.5,
-                    f64::from(player[1]),
-                    f64::from(player[2]) + 0.5,
-                ];
-                sound(engine, "minecraft:block.dry_grass.ambient", at, 1.0, 1.0);
+                engine.play_player_sound("minecraft:block.dry_grass.ambient", AMBIENT, 1.0, 1.0);
             }
         }
         Animate::EndPortal => {
@@ -2710,7 +2700,7 @@ mod tests {
             engine.seed_randoms(5, 9, 0);
             engine.created_requests = Some(Vec::new());
             engine.camera = [0.5, 65.0, 0.5];
-            block_animate_tick(&tables, &mut engine, &ctx, state, [0, 64, 0], [0, 64, 0]);
+            block_animate_tick(&tables, &mut engine, &ctx, state, [0, 64, 0]);
             let made = engine.created_requests.take().unwrap();
             assert!(made.iter().all(|(options, ..)| options.ty == T::Portal));
             made.into_iter().map(|(_, p, v)| (p, v)).collect::<Vec<_>>()
@@ -2779,6 +2769,10 @@ mod tests {
         assert!((c[1] - (51.0 / 255.0)).abs() < 0.01);
     }
 }
+
+#[cfg(test)]
+#[path = "animate_tick_player_sound_tests.rs"]
+mod player_sound_tests;
 
 #[cfg(test)]
 #[path = "animate_tick_biome_tests.rs"]

@@ -1218,6 +1218,7 @@ impl crate::game::ClientGame<'_> {
                 (false, None) => self.play_audio(lp, name, Some(at), volume, pitch),
             }
         }
+        self.play_queued_player_sounds(lp);
     }
 
     /// The ticks the frame shows (animated textures, the HUD, a shader pack's clock): the
