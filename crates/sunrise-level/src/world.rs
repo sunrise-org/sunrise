@@ -314,6 +314,12 @@ impl WatchedWrite {
     }
 }
 
+/// The codec and biome generation rules of the generator selected for this level.
+pub struct LevelGenerator {
+    pub id: Identifier,
+    pub biome_settings: sunrise_world::worldgen::live::GeneratorBiomeSettings,
+}
+
 pub struct World {
     // Initialized only for a logical server level, then borrowed by every AI worker.
     path_type_cache: OnceLock<path_type_cache::PathTypeCache>,
@@ -338,9 +344,8 @@ pub struct World {
     /// chunks hold `shape.column()`.
     pub shape: LevelShape,
     pub fast_lava: bool,
-    /// The id of the chunk generator the server built this level with, as
-    /// `BuiltInRegistries.CHUNK_GENERATOR` names its codec; None on a client.
-    pub generator_type: Option<Identifier>,
+    /// The server's active generator, absent on a client.
+    pub generator: Option<LevelGenerator>,
     pub chunks: crate::chunk_map::ChunkMap,
     /// The light the columns that left the level keep (`light_border.rs`).
     pub(crate) border: crate::fast_hash::FxHashMap<(i32, i32), crate::light_border::Border>, // LOOKUP
@@ -602,7 +607,7 @@ impl World {
             revision: 0,
             air,
             fast_lava: false,
-            generator_type: None,
+            generator: None,
             dirty_sections: Default::default(),
             dirty_light: Default::default(),
             light_edits: Vec::new(),
