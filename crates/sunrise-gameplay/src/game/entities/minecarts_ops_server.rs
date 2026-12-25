@@ -5,7 +5,7 @@ use crate::game::minecarts_server::CartHit;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_game_data::sound_source::BLOCKS;
 use sunrise_gameplay_common::game::minecarts::{
-    CART_KEY_Y, CartKind, Minecart, TNT_PRIME_EVENT, cart_is_destroyed, display_offset,
+    CART_KEY_Y, CartKind, CartType, Minecart, TNT_PRIME_EVENT, cart_is_destroyed, display_offset,
 };
 use sunrise_gameplay_common::game::resident_memory::{
     is_destroying_vehicle, is_preparing_vehicle_removal,
@@ -341,10 +341,10 @@ impl ServerGame<'_> {
     pub(in crate::game) fn cart_drop(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        kind: CartKind,
+        cart: CartType,
         id: u32,
     ) -> ItemStack {
-        let mut stack = ItemStack::new(kind.item(), 1);
+        let mut stack = ItemStack::new(cart.drop_item(), 1);
         if let Some(name) = self
             .common
             .persist_raw(&lp.common, id)
@@ -391,11 +391,12 @@ impl ServerGame<'_> {
         {
             return false;
         }
-        let Some(kind) = lp.common.lv.bodies.carts.get(key).map(|c| c.kind) else {
+        let Some(cart) = lp.common.lv.bodies.carts.get(key).map(|c| c.cart_type()) else {
             return false;
         };
+        let kind = cart.kind;
         let mut cancel = false;
-        self.native_vehicle_damage(lp, kind.id(), &mut damage, &mut cancel);
+        self.native_vehicle_damage(lp, cart.id(), &mut damage, &mut cancel);
         if cancel {
             return false;
         }
@@ -456,7 +457,7 @@ impl ServerGame<'_> {
                     }
                 });
             } else {
-                self.native_vehicle_destroy(lp, kind.id(), at);
+                self.native_vehicle_destroy(lp, cart.id(), at);
                 if !lp.common.lv.bodies.carts.contains(key)
                     || lp.common.lv.persist.contains_removal(&target)
                 {
@@ -465,6 +466,8 @@ impl ServerGame<'_> {
                 let Some(slots) = lp.common.lv.bodies.carts.get(key).map(|c| c.items.len()) else {
                     return true;
                 };
+                // The name goes with the row the kill takes.
+                let drop = self.cart_drop(lp, cart, id);
                 let _save_lease = SaveGateLease::enter();
                 if self.kill_vehicle_object(lp, target) && !creative {
                     self.entity_killed_event(lp, at, false);
@@ -474,7 +477,7 @@ impl ServerGame<'_> {
                         .rules
                         .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
                     {
-                        self.spawn_item_own(lp, self.cart_drop(lp, kind, id), at, 10);
+                        self.spawn_item_own(lp, drop, at, 10);
                         self.drop_vehicle_contents(lp, at, &vec![None; slots]);
                         // ...and angers the piglins that see the player who broke it.
                         self.cart_destroy_angers(lp, hit, kind);

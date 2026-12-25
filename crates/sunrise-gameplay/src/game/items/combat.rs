@@ -340,7 +340,7 @@ impl crate::game::ServerGame<'_> {
             self.lan_entity_event(lp, mob as i32, DROWN_EVENT, at);
         }
     }
-    /// The display name of a mob: its custom name or its type's name.
+    /// The display name of a mob (`mob_name`).
     pub(in crate::game::server_side) fn mob_display_name(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -1037,11 +1037,15 @@ pub(in crate::game::server_side) fn has_custom_name(
         && stack.data().is_some_and(|d| d.custom_name.is_some())
 }
 
-/// `Entity.getDisplayName` of a mob: its custom name or its type's name.
+/// `Entity.getDisplayName` of a mob: its type's own fixed one, else its custom name or its
+/// type's name.
 pub(in crate::game::server_side) fn mob_name(
     m: &Mob,
     synced: sunrise_sim::mobs::MobSyncedRef<'_>,
 ) -> Text {
+    if let Some(name) = sunrise_sim::entity_display_names::display_name(&m.kind.id) {
+        return name;
+    }
     match synced
         .custom_name()
         .and_then(sunrise_sim::entity_nbt::decode_custom_name_text)

@@ -3901,6 +3901,8 @@ server = [
     "ItemsBackend::container_slot_backing",
     "ItemsBackend::container_visit_entries",
     "ItemsBackend::entity_automation_size",
+    "ItemsBackend::entity_can_place_item",
+    "ItemsBackend::entity_can_take_item",
     "ItemsBackend::entity_container_size",
     "ItemsBackend::entity_equipment_size",
     "ItemsBackend::item_resource_modify_knockback",

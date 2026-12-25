@@ -724,7 +724,7 @@ impl crate::game::ServerGame<'_> {
             _ if sunrise_gameplay_common::game::boats_common::any_boat_wood(&item).is_some() => {
                 self.dispense_boat(lp, pos, facing, stack)
             }
-            _ if super::minecarts::CartKind::from_id(&item).is_some() => {
+            _ if super::minecarts::CartType::dispensed_from(&item).is_some() => {
                 self.dispense_minecart(lp, pos, facing, stack)
             }
             _ => self.dispense_default_method(lp, pos, facing, stack)?,
@@ -1496,7 +1496,7 @@ impl crate::game::ServerGame<'_> {
         facing: Direction,
         stack: ItemStack,
     ) -> Dispensed {
-        let Some(kind) = super::minecarts::CartKind::from_id(&stack.item) else {
+        let Some(cart) = super::minecarts::CartType::dispensed_from(&stack.item) else {
             return (
                 self.dispense_default_in_level(lp, pos, facing, stack),
                 CLICK,
@@ -1536,7 +1536,7 @@ impl crate::game::ServerGame<'_> {
         let id = self.take_entity_id();
         let base = EntityBase::new(
             EntityId::new(id).expect("take_entity_id mints non-zero ids"),
-            sunrise_gameplay_common::game::minecarts::cart_key(kind),
+            sunrise_gameplay_common::game::minecarts::cart_key(cart),
             sunrise_sim::save::random_uuid(),
             at,
             DEFAULT_MAX_AIR,
@@ -1549,18 +1549,18 @@ impl crate::game::ServerGame<'_> {
             .world
             .modified
             .insert((front.0 >> 4, front.2 >> 4));
-        let key = self.admit_new_cart(lp, base, cold, super::minecarts::Minecart::new(kind, at));
+        let key = self.admit_new_cart(lp, base, cold, super::minecarts::Minecart::new(cart, at));
         // AbstractMinecart.createMinecart: createDefaultStackConfig with no user.
         self.apply_item_stack_config(
             lp,
             super::commands::Target::Cart(id),
-            kind.id(),
+            cart.id(),
             &stack,
             false,
         );
         self.lan_add_joined(lp, key);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
-            self.native_vehicle_create(lp, kind.id(), [at.x, at.y, at.z]);
+            self.native_vehicle_create(lp, cart.id(), [at.x, at.y, at.z]);
         }
         (shrink(stack), CLICK)
     }

@@ -325,9 +325,9 @@ impl crate::game::ServerGame<'_> {
                 &[self.target_name(lp, player)],
             ));
         }
-        // EntityType.clientTrackingRange: only a marker's is zero.
+        // EntityType.clientTrackingRange: a marker's is zero, and a mod's type may be.
         if let Some(t) = target
-            && self.target_type(lp, t) == "minecraft:marker"
+            && sunrise_sim::lan::track::settings_by_name(&self.target_type(lp, t)).0 == 0
         {
             return Err(tr_error(
                 "commands.spectate.cannot_spectate",

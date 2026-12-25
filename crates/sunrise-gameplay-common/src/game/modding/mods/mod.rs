@@ -1428,6 +1428,10 @@ pub fn register_iterated_registries(
         .map_err(|errors| errors.join("\n"))?;
     sunrise_sim::projectiles::bind_arrow_type_keys(mod_api::__private::resolved_entity_type_key)
         .map_err(|errors| errors.join("\n"))?;
+    sunrise_sim::minecart_types::bind_minecart_type_keys(
+        mod_api::__private::resolved_entity_type_key,
+    )
+    .map_err(|errors| errors.join("\n"))?;
     if let Some(ids) = builtin.get("minecraft:game_event") {
         mod_api::__private::resolve_game_events(ids.names.iter().map(String::as_str))
             .map_err(|errors| errors.join("\n"))?;
@@ -1708,21 +1712,34 @@ pub fn validate_entity_type_families(
     Ok(())
 }
 
-/// the mods' entity types' templates, which the tracker reads their settings
-/// from, and their thrown types, as their mob effects: set once, from the
-/// startup root. Living types are mobs, loaded with vanilla's from the
+/// the mods' entity types' templates and own tracking settings, which the tracker
+/// reads, their fixed display names, and their minecart, thrown and arrow types, as
+/// their mob effects: set once, from the startup root. Living types are mobs, loaded with vanilla's from the
 /// content root's `entity-types.json`.
 pub(in crate::game) fn register_entity_types(mods: &[sunrise_sim::mod_content::ContentMod]) {
-    use sunrise_sim::{lan::track, projectiles};
+    use sunrise_sim::{entity_display_names, lan::track, minecart_types, projectiles};
     let mut types = sunrise_sim::mod_content::entity_types(mods);
-    let templates = types.iter().map(|t| (t.id.clone(), t.template.clone()));
+    let names_changed = !entity_display_names::register(types.iter().copied());
+    let templates = types
+        .iter()
+        .map(|t| (t.id.clone(), t.template.clone(), (*t).into()));
     let templates_set = track::register_templates(templates);
     let templates_changed = !templates_set
-        && track::templates()
+        && (track::templates()
             .iter()
             .copied()
-            .ne(types.iter().map(|t| (t.id.as_str(), t.template.as_str())));
-    types.retain(|t| t.item.is_some());
+            .ne(types.iter().map(|t| (t.id.as_str(), t.template.as_str())))
+            || types
+                .iter()
+                .any(|&t| track::own_tracking(&t.id) != track::OwnTracking::from(t)));
+    let carts = types.iter().copied().filter(|t| t.is_minecart());
+    let set = minecart_types::register_minecart_types(carts.clone());
+    let carts_changed = !set
+        && !minecart_types::minecart_types()
+            .iter()
+            .map(|t| (t.id, &t.passenger_attachments))
+            .eq(carts.map(|t| (t.id.as_str(), &t.passenger_attachments)));
+    types.retain(|t| t.item.is_some() && !t.is_minecart());
     let (arrows, thrown): (Vec<_>, Vec<_>) = types.into_iter().partition(|t| t.is_arrow());
     let set = projectiles::register_thrown_types(
         thrown
@@ -1737,7 +1754,7 @@ pub(in crate::game) fn register_entity_types(mods: &[sunrise_sim::mod_content::C
     }));
     let arrows_changed =
         !set && projectiles::declared_arrow_ids().ne(arrows.iter().map(|t| t.id.as_str()));
-    if templates_changed || thrown_changed || arrows_changed {
+    if names_changed || templates_changed || carts_changed || thrown_changed || arrows_changed {
         log::warn!("Sunrise: the mods' entity types changed; restart the game to use them");
     }
 }

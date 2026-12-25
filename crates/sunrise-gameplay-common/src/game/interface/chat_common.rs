@@ -286,6 +286,11 @@ pub fn summonable_entities(
             .iter()
             .map(|t| t.id.to_owned()),
     );
+    summonable.extend(
+        sunrise_sim::minecart_types::minecart_types()
+            .iter()
+            .map(|t| t.id.to_owned()),
+    );
     summonable.sort();
     summonable.dedup();
     summonable

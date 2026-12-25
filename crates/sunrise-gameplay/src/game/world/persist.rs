@@ -2032,7 +2032,7 @@ impl crate::game::ServerGame<'_> {
         let kind = entity_nbt::kind(&tag)?;
         if !self.common.res.mob_types().contains_key(&kind)
             && sunrise_gameplay_common::game::boats_common::any_boat_wood(&kind).is_none()
-            && super::minecarts::CartKind::from_id(&kind).is_none()
+            && super::minecarts::CartType::from_id(&kind).is_none()
             && super::general::general_type_catalog().slot(&kind).is_none()
             && kind != "minecraft:armor_stand"
             && !(Self::other_takes_passengers(&kind) && self.entity_type_exists(&kind))

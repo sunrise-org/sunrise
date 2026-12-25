@@ -443,6 +443,23 @@ pub trait ItemsBackend {
     /// chested mount is not one): none for any other entity, and on a client.
     fn entity_automation_size(&self, entity: u32) -> Option<usize>;
     /// Side: server.
+    /// Whether container entity `entity` of the level in place admits `stack` into `slot`
+    /// through `face`, as [`EntityPart::entity_can_place_item`](crate::EntityPart) answers: yes
+    /// where no part has an answer.
+    #[forward_api_inputs]
+    fn entity_can_place_item(
+        &self,
+        entity: u32,
+        slot: usize,
+        stack: &ItemStack,
+        face: Option<Direction>,
+    ) -> bool;
+    /// Side: server.
+    /// Whether container entity `entity` of the level in place lets the stack in `slot` out
+    /// through `face`, as [`EntityPart::entity_can_take_item`](crate::EntityPart) answers: yes
+    /// where no part has an answer.
+    fn entity_can_take_item(&self, entity: u32, slot: usize, face: Direction) -> bool;
+    /// Side: server.
     /// How many equipment slots living entity `entity`'s [`ENTITY_ITEMS`](crate::ENTITY_ITEMS)
     /// answers (NeoForge's `LivingEntityEquipmentWrapper`): a mob's or an armor stand's
     /// seven (main hand, off hand, feet, legs, chest, head and body, by `EquipmentSlot`'s

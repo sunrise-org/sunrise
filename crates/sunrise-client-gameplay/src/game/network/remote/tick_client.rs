@@ -2370,7 +2370,7 @@ mod mob_fluid_flags_tests;
 mod mob_block_contact_tests;
 
 #[cfg(all(test, feature = "client"))]
-mod previous_tests {
+pub(in crate::game::client_side) mod previous_tests {
     use crate::game::client_side::native_client_session::tests::logged_client;
     use crate::game::client_side::native_entity_refs::tests::with_client_game;
     use crate::game::{ClientGame, ClientTurn};
@@ -2382,7 +2382,7 @@ mod previous_tests {
     use sunrise_sim::store::key::EntityKey;
     use sunrise_sim::store::occupant::ClientOccupant;
 
-    pub(super) fn add_entity(
+    pub(in crate::game::client_side) fn add_entity(
         game: &mut ClientGame<'_>,
         lp: &mut ClientTurn,
         id: i32,

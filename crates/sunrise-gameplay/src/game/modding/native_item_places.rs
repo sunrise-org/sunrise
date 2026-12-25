@@ -27,6 +27,30 @@ fn has_chest(synced: sunrise_sim::mobs::MobSyncedRef<'_>) -> bool {
     synced.species().and_then(|s| s.chested()).unwrap_or(false)
 }
 
+/// The slots of minecart or chest boat `id`, if it has any: the placeholder's while its menu is
+/// open or its items are lent to an item move, else its own.
+pub(in crate::game) fn vehicle_slots(
+    lp: &crate::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<&[Option<ItemStack>]> {
+    let key = entity_key_of(&lp.common.lv.store, id)?;
+    let bodies = &lp.common.lv.bodies;
+    let own = match bodies.carts.get(key).filter(|cart| cart.kind.slots() > 0) {
+        Some(cart) => cart.items.as_slice(),
+        None => bodies
+            .boats
+            .get(key)
+            .filter(|boat| boat.chest)?
+            .items
+            .as_slice(),
+    };
+    let placeholder = (i32::MAX - 15, super::minecarts::CART_KEY_Y, id as i32);
+    match lp.common.lv.world.block_entities.get(&placeholder) {
+        Some(super::BlockEntity::Chest(open)) => Some(open),
+        _ => Some(own),
+    }
+}
+
 /// An occupied inventory cell, addressed within the resolved player's own storage.
 pub(in crate::game) enum PlayerStackSlot {
     Inventory(usize),
@@ -338,25 +362,8 @@ impl ServerGame<'_> {
                     );
                 }
                 let bodies = &lp.common.lv.bodies;
-                let vehicle = bodies
-                    .carts
-                    .get(entity_key)
-                    .filter(|c| c.kind.slots() > 0)
-                    .map(|cart| cart.items.as_slice())
-                    .or_else(|| {
-                        bodies
-                            .boats
-                            .get(entity_key)
-                            .filter(|b| b.chest)
-                            .map(|boat| boat.items.as_slice())
-                    });
-                let slots = if let Some(slots) = vehicle {
-                    // The placeholder owns the live slots while a vehicle's menu is open.
-                    let key = (i32::MAX - 15, super::minecarts::CART_KEY_Y, *entity as i32);
-                    match lp.common.lv.world.block_entities.get(&key) {
-                        Some(super::BlockEntity::Chest(open)) => open.as_slice(),
-                        _ => slots,
-                    }
+                let slots = if let Some(slots) = vehicle_slots(lp, *entity) {
+                    slots
                 } else {
                     let sunrise_sim::mobs::MobRead { mob, synced, .. } =
                         sunrise_sim::mobs::mob_read(&bodies.mobs, &lp.common.lv.store, entity_key)

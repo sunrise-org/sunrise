@@ -406,7 +406,8 @@ impl ServerGame<'_> {
         session.origin = [at.x, at.y, at.z];
         let (id, name) = (
             base.id.get(),
-            read.synced.custom_name().and_then(decode_custom_name_text),
+            sunrise_sim::entity_display_names::display_name(&m.kind.id)
+                .or_else(|| read.synced.custom_name().and_then(decode_custom_name_text)),
         );
         if villager {
             session.reputation = self.villager_reputation(lp, id);

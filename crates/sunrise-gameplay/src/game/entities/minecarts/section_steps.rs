@@ -1,5 +1,5 @@
 use super::*;
-use sunrise_gameplay_common::game::minecarts::player_cart_seat_scaled;
+use sunrise_gameplay_common::game::minecarts::{CartRider, cart_seat};
 use sunrise_sim::store::key::EntityKey;
 
 pub(in crate::game) fn tick(
@@ -51,7 +51,16 @@ pub(in crate::game) fn tick_riding(
     let alive = game.tick_cart(lp, key, &mut cart, intent, &mut CartIndex::default());
     // `MinecartHopper.tick`'s `tryConsumeItems` runs in the rider's turn too.
     game.hopper_cart_tick(lp, key, &mut cart, alive);
-    let at = lp.common.lv.store.base(key).map(|base| base.position());
+    let (at, yaw) = lp
+        .common
+        .lv
+        .store
+        .base(key)
+        .map(|base| (base.position(), base.yaw))
+        .unzip();
+    let yaw = yaw.unwrap_or_default();
+    let seat =
+        u32::try_from(game.own_entity_id(lp)).map_or(0, |me| game.passenger_place(lp, id, me).0);
     let mut player_step = None;
     if alive
         && let Some(at) = at
@@ -60,7 +69,8 @@ pub(in crate::game) fn tick_riding(
     {
         let player_from = player.position;
         game.common.previous_position = player.position;
-        player.position = player_cart_seat_scaled(at, f64::from(player.scale));
+        let rider = CartRider::player(seat, f64::from(player.scale));
+        player.position = cart_seat(&cart, at, yaw, rider);
         player.velocity = Vec3::ZERO;
         player.fall_distance = 0.0;
         player_step = Some((player_from, player.position));

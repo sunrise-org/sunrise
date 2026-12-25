@@ -17,28 +17,46 @@ use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 use sunrise_sim::store::key::EntityKey;
 
 fn with_arrow_game(test: impl FnOnce(&mut ServerGame<'_>)) {
+    let files = [
+        ("item/shaft.json", r#"{"template":"minecraft:stick"}"#),
+        (
+            "entity_type/dart.json",
+            r#"{"template":"minecraft:arrow","item":"ruby:shaft","base_damage":3.5}"#,
+        ),
+    ];
+    with_ruby_game(&files, |game| {
+        assert!(sunrise_sim::lan::track::templates().contains(&("ruby:dart", "minecraft:arrow")));
+        assert!(sunrise_sim::projectiles::is_declared_arrow_id("ruby:dart"));
+        game.with_turn(|game, lp| {
+            assert!(game.run_command(
+                lp,
+                "summon pig 13.5 200 2.5 {UUID:[I;114,0,0,99],NoAI:1b,NoGravity:1b}"
+            ));
+            lp.common.lv.world.random.get_mut().set_seed(114);
+        });
+        test(game);
+    });
+}
+
+/// A creative player over a stone floor at y 199, with the content mod `ruby`: its declarations
+/// are `files`, by path under `data/ruby/sunrise`.
+pub(crate) fn with_ruby_game(files: &[(&str, &str)], test: impl FnOnce(&mut ServerGame<'_>)) {
     mod_platform::__private::test_platform::install();
     let home = std::env::var_os("SUNRISE_HOME").expect("SUNRISE_HOME");
     std::fs::create_dir_all(&home).unwrap();
     let mod_home = tempfile::tempdir_in(&home).unwrap();
     let mod_root = mod_home.path().join("ruby");
-    std::fs::create_dir_all(mod_root.join("data/ruby/sunrise/item")).unwrap();
-    std::fs::create_dir_all(mod_root.join("data/ruby/sunrise/entity_type")).unwrap();
+    std::fs::create_dir_all(&mod_root).unwrap();
     std::fs::write(
         mod_root.join("sunrise-mod.toml"),
         "id = \"ruby\"\nname = \"Ruby\"\nversion = \"1.0.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
     )
     .unwrap();
-    std::fs::write(
-        mod_root.join("data/ruby/sunrise/item/shaft.json"),
-        r#"{"template":"minecraft:stick"}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        mod_root.join("data/ruby/sunrise/entity_type/dart.json"),
-        r#"{"template":"minecraft:arrow","item":"ruby:shaft","base_damage":3.5}"#,
-    )
-    .unwrap();
+    for (path, declaration) in files {
+        let path = mod_root.join("data/ruby/sunrise").join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, declaration).unwrap();
+    }
     let mut sources = sunrise_gameplay_common::game::mods::ModsState {
         dev: vec![mod_root],
         ..Default::default()
@@ -46,8 +64,6 @@ fn with_arrow_game(test: impl FnOnce(&mut ServerGame<'_>)) {
     sources.select(mod_home.path(), &Default::default());
     let base = crate::prepared_test_root::prepared_root(&[]);
     let content_root = sunrise_gameplay_common::game::mods::content_root(&base, &sources).unwrap();
-    assert!(sunrise_sim::lan::track::templates().contains(&("ruby:dart", "minecraft:arrow")));
-    assert!(sunrise_sim::projectiles::is_declared_arrow_id("ruby:dart"));
     let root = content_root.prepared().to_owned();
     let settings = crate::settings::Settings::default();
     let loaded = crate::game::load_resources(
@@ -118,11 +134,6 @@ fn with_arrow_game(test: impl FnOnce(&mut ServerGame<'_>)) {
         );
         lp.common.pl.creative = true;
         assert!(game.run_command(lp, "fill 0 199 0 31 199 31 stone"));
-        assert!(game.run_command(
-            lp,
-            "summon pig 13.5 200 2.5 {UUID:[I;114,0,0,99],NoAI:1b,NoGravity:1b}"
-        ));
-        lp.common.lv.world.random.get_mut().set_seed(114);
     });
     test(&mut game);
     drop((content_root, mod_home));

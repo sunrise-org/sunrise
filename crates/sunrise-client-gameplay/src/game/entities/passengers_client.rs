@@ -1,14 +1,13 @@
 use crate::game::ClientGame;
 use indexmap::IndexMap;
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_gameplay_common::game::minecarts::cart_seat;
+use sunrise_gameplay_common::game::minecarts::{CartRider, cart_seat};
 use sunrise_gameplay_common::game::native_hooks::rider_position::GameHooks as _;
 use sunrise_gameplay_common::game::passengers_common::{
     boat_seat_facing, player_box_top, seat_position_on_cushion, seat_position_on_tnt,
     vehicle_box_width,
 };
 use sunrise_gameplay_common::game::seats_common::Seat;
-use sunrise_gameplay_common::minecart_seat::cart_seat_offset;
 use sunrise_level::camera_math::wrap_degrees;
 use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::mobs::MobRides as _;
@@ -162,7 +161,7 @@ impl ClientGame<'_> {
         if bodies.boats.contains(vehicle) {
             self.client_seat_boat_mobs(lp, vehicle, riders, (base, old, old_yaw), width);
         } else if bodies.carts.contains(vehicle) {
-            self.client_seat_cart_mobs(lp, vehicle, riders, (base, old), width);
+            self.client_seat_cart_mobs(lp, vehicle, riders, (base, old, old_yaw), width);
         } else if bodies.tnts.contains(vehicle) {
             self.client_seat_tnt_mobs(lp, vehicle, riders, (base, old), width);
         } else if bodies.cushions.contains(vehicle) {
@@ -264,9 +263,10 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         vehicle: EntityKey,
         riders: &[EntityKey],
-        (base, old): (EntityBase, Vec3),
+        (base, old, old_yaw): (EntityBase, Vec3, f32),
         width: f32,
     ) {
+        let order = self.client_passenger_order(base.id.get());
         let Some(cart) = lp.common.lv.bodies.carts.get(vehicle) else {
             return;
         };
@@ -275,14 +275,18 @@ impl ClientGame<'_> {
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
-            let attachment = riders::vehicle_attachment(m, width);
-            let offset = cart_seat_offset(m.species(), attachment);
-            m.seated(base.id.get(), attachment, cart_box);
+            let wire = self.client.replicas.wire_of_key(key).map(|id| id.get());
+            let rider = CartRider {
+                species: Some(m.species()),
+                seat: passenger_place(&order, wire).0,
+                vehicle_attachment: riders::vehicle_attachment(m, width),
+            };
+            m.seated(base.id.get(), rider.vehicle_attachment, cart_box);
             m.extra.passenger = true;
             self.place_replica(
                 key,
-                cart_seat(base.position(), offset),
-                cart_seat(old, offset),
+                cart_seat(cart, base.position(), base.yaw, rider),
+                cart_seat(cart, old, old_yaw, rider),
             );
             self.unground_replica(key);
             m.ai.nav.stop();
@@ -412,10 +416,11 @@ impl ClientGame<'_> {
             ));
         }
         if let Some(k) = key
-            && lp.common.lv.bodies.carts.contains(k)
+            && let Some(cart) = lp.common.lv.bodies.carts.get(k)
         {
-            let position = self.client_replica_base(k)?.position();
-            return Some(super::minecarts::cart_general_seat(position));
+            let base = self.client_replica_base(k)?;
+            let rider = CartRider::general(self.client_passenger_place(vehicle, rider).0);
+            return Some(cart_seat(cart, base.position(), base.yaw, rider));
         }
         if let Some(k) = key
             && vehicle != 0
@@ -582,10 +587,12 @@ impl ClientGame<'_> {
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
         if let Some(k) = wire_key
-            && lp.common.lv.bodies.carts.contains(k)
+            && let Some(cart) = lp.common.lv.bodies.carts.get(k)
         {
-            let position = self.client_replica_base(k)?.position();
-            let at = sunrise_gameplay_common::game::minecarts::player_cart_seat(position);
+            let base = self.client_replica_base(k)?;
+            let (seat, _) = passenger_place(&self.client_passenger_order(vehicle), rider);
+            // The passenger point alone: a player rider's 0.6 comes off in `seat_local_on_vehicle`.
+            let at = cart_seat(cart, base.position(), base.yaw, CartRider::general(seat));
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
         if let Some(k) = wire_key
@@ -1183,6 +1190,7 @@ use sunrise_gameplay_common::game::tables::GameItems as _;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::client_side::remote_client::tick::previous_tests::add_entity;
     use crate::game::client_side::remote_vehicles::generic_player_seat;
     use sunrise_gameplay_common::game::CommonGame;
     use sunrise_sim::entities::Cushion;
@@ -1273,5 +1281,150 @@ mod tests {
         let point = glam::DVec3::new(at.x, at.y + f64::from(CUSHION_PASSENGER_Y), at.z);
         let (seat, _) = generic_player_seat(point, point, 1.0);
         assert_eq!(seat, cushion.seat_at(at));
+    }
+
+    const ME: i32 = 7;
+    const VEHICLE: i32 = 31;
+    const RIDER: i32 = 32;
+    const AT: Vec3 = Vec3::new(2.5, 64.0, 2.5);
+    /// `EntityType.MINECART`'s `passengerAttachments(0.1875F)`.
+    const CART_SEAT: f64 = 0.1875;
+
+    /// A logged-in client, its player standing at `AT`, where `add_entity` puts every entity.
+    fn with_rider_game(test: impl FnOnce(&mut ClientGame<'_>, &mut crate::game::ClientTurn)) {
+        mod_platform::testing::with_mods(Default::default(), || {
+            crate::game::native_entity_refs::tests::with_client_game(|game| {
+                game.with_here(|game, lp| {
+                    let _server =
+                        crate::game::client_side::native_client_session::tests::logged_client(
+                            game, lp,
+                        );
+                    lp.common
+                        .pl
+                        .player
+                        .set_live(sunrise_sim::motion::PlayerMotion::new(
+                            game.common.motion,
+                            AT,
+                        ));
+                    test(game, lp);
+                });
+            });
+        });
+    }
+
+    /// `ClientboundUpdateAttributesPacket` setting `minecraft:scale` of `id`.
+    fn set_scale(game: &mut ClientGame<'_>, lp: &mut crate::game::ClientTurn, id: i32, scale: f64) {
+        use sunrise_protocol::packets::play::{AttributeSnapshot, Clientbound, UpdateAttributes};
+        let attributes = game.common.motion.attributes();
+        let attribute = attributes.id("minecraft:scale").unwrap().registry_id();
+        let values = vec![AttributeSnapshot {
+            attribute,
+            base: scale,
+            modifiers: Vec::new(),
+        }];
+        game.handle_packet(
+            lp,
+            Clientbound::UpdateAttributes(UpdateAttributes { id, values }),
+        )
+        .unwrap();
+    }
+
+    /// The passenger point of `VEHICLE` for `rider`.
+    fn riding_point(game: &ClientGame<'_>, lp: &crate::game::ClientTurn, rider: i32) -> Vec3 {
+        let index = FxHashMap::default();
+        let at = game
+            .client_passenger_riding_position_inner(
+                lp,
+                (VEHICLE as u32, Some(rider as u32)),
+                None,
+                None,
+                &index,
+                &mut Vec::new(),
+            )
+            .expect("the vehicle has a passenger point");
+        Vec3::new(at.x, at.y, at.z)
+    }
+
+    /// `Entity.positionRider` on a minecart: an armor stand, a display and an interaction declare no `VEHICLE` attachment, so each sits on the cart's passenger point itself.
+    #[test]
+    #[ignore = "daily"]
+    fn a_minecart_seats_a_non_player_rider_on_its_passenger_point() {
+        with_rider_game(|game, lp| {
+            let seat = Vec3::new(AT.x, AT.y + CART_SEAT, AT.z);
+            for kind in [
+                "minecraft:armor_stand",
+                "minecraft:text_display",
+                "minecraft:interaction",
+            ] {
+                add_entity(game, lp, VEHICLE, "minecraft:minecart");
+                let rider = add_entity(game, lp, RIDER, kind);
+                game.remote_set_passengers(lp, VEHICLE, vec![RIDER]);
+                assert_eq!(riding_point(game, lp, RIDER), seat, "{kind}");
+                game.client_position_riders(lp);
+                let at = match game.display(RIDER) {
+                    Some(display) => {
+                        let p = display.position();
+                        Vec3::new(p.x, p.y, p.z)
+                    }
+                    None => game.client_replica_base(rider).unwrap().position(),
+                };
+                assert_eq!(at, seat, "{kind}");
+            }
+        });
+    }
+
+    /// Another player sits 0.6 times its scale below the passenger point of a minecart, as it does on a boat and a horse: the point is the vehicle's alone, and the rider's own attachment comes off once.
+    #[test]
+    #[ignore = "daily"]
+    fn a_remote_player_sits_its_scaled_attachment_below_any_vehicles_passenger_point() {
+        with_rider_game(|game, lp| {
+            for vehicle in [
+                "minecraft:minecart",
+                "minecraft:oak_boat",
+                "minecraft:horse",
+            ] {
+                for scale in [1.0, 2.0] {
+                    add_entity(game, lp, VEHICLE, vehicle);
+                    let rider = add_entity(game, lp, RIDER, "minecraft:player");
+                    set_scale(game, lp, RIDER, scale);
+                    game.remote_set_passengers(lp, VEHICLE, vec![RIDER]);
+                    let point = riding_point(game, lp, RIDER);
+                    if vehicle == "minecraft:minecart" {
+                        assert_eq!(point.y, AT.y + CART_SEAT);
+                    }
+                    game.client_position_riders(lp);
+                    let at = game.client_replica_base(rider).unwrap().position();
+                    let below = point.y - at.y;
+                    assert!(
+                        (below - 0.6 * scale).abs() < 1e-9,
+                        "{vehicle} at scale {scale}: {below} below"
+                    );
+                }
+            }
+        });
+    }
+
+    /// `Avatar.DEFAULT_VEHICLE_ATTACHMENT` in `LivingEntity.getDimensions`' scale: the local player sits 0.6 times its `minecraft:scale` below a minecart's passenger point, by its own tick and by the re-seat after a vehicle snap alike.
+    #[test]
+    #[ignore = "daily"]
+    fn the_local_player_sits_its_scaled_attachment_below_a_minecarts_passenger_point() {
+        with_rider_game(|game, lp| {
+            add_entity(game, lp, VEHICLE, "minecraft:minecart");
+            game.remote_set_passengers(lp, VEHICLE, vec![ME]);
+            for scale in [1.0, 2.0, 0.5] {
+                set_scale(game, lp, ME, scale);
+                let player = lp.common.pl.player.as_mut().unwrap();
+                player.refresh_dimensions().unwrap();
+                assert_eq!(f64::from(player.scale), scale);
+                let y = AT.y + CART_SEAT - 0.6 * scale;
+                assert!(game.remote_ride(lp, sunrise_sim::sprint::Keys::default()));
+                let ticked = lp.common.pl.player.as_ref().unwrap().position;
+                assert!((ticked.y - y).abs() < 1e-9, "scale {scale}: {ticked:?}");
+                let snapped = game
+                    .seat_local_on_vehicle(lp, VEHICLE as u32, None, true)
+                    .expect("the cart has a seat");
+                assert!((snapped.y - y).abs() < 1e-9, "scale {scale}: {snapped:?}");
+            }
+        });
     }
 }
