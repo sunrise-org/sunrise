@@ -1261,8 +1261,8 @@ impl crate::game::ServerGame<'_> {
                 let key = self.server.lan.as_ref().unwrap().hub.guests[gi].player;
                 let mut players =
                     ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-                if let Some(body) = players.body_parts(key) {
-                    body.presence.sneaking = p.secondary;
+                if let Some(mut body) = players.body_parts(key) {
+                    body.set_sneaking(p.secondary);
                 }
                 let hand = if p.hand == 1 { Hand::Off } else { Hand::Main };
                 let _ = self.guest_interact(lp, conn, gi, p.id, hand, p.location);

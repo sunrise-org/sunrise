@@ -739,15 +739,11 @@ pub enum HostEvent {
         open: bool,
         filtering: bool,
     },
-    /// A guest changed sneaking in a player input packet, already applied.
-    Sneak {
-        conn: u32,
-        sneaking: bool,
-    },
-    /// A loaded guest sent their current player input flags.
+    /// Apply keys after earlier clicks and before the next movement check.
     Input {
         conn: u32,
-        flags: i32,
+        flags: u8,
+        loaded: bool,
     },
     /// A guest was kicked, with the reason rendered by the hub.
     Kicked {

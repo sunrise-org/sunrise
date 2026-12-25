@@ -2204,22 +2204,6 @@ impl crate::game::ServerGame<'_> {
                 HostEvent::Flight { conn, flying } => {
                     self.lan_flight_toggled(lp, conn, flying);
                 }
-                HostEvent::Sneak { conn, sneaking } => {
-                    if !mod_api::__private::listened(mod_api::HookId::PlayerToggleSneak) {
-                        continue;
-                    }
-                    if let Some(g) = self
-                        .server
-                        .lan
-                        .as_ref()
-                        .and_then(|host| host.hub.guest(conn))
-                    {
-                        let (uuid, name) = (g.uuid, g.name.clone());
-                        self.as_player(lp, conn, |game, lp| {
-                            game.native_player_toggle_sneak(lp, uuid, &name, sneaking);
-                        });
-                    }
-                }
                 HostEvent::Kicked {
                     conn,
                     player,
@@ -2245,20 +2229,51 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 HostEvent::PlayerMove(conn) => self.lan_player_move(lp, conn),
-                HostEvent::Input { conn, flags } => {
-                    if !mod_api::__private::listened(mod_api::HookId::PlayerInput) {
+                HostEvent::Input {
+                    conn,
+                    flags,
+                    loaded,
+                } => {
+                    let Some(key) = self.server.lan.as_mut().and_then(|host| {
+                        host.hub.update_guest(conn, |g| {
+                            g.input = flags;
+                            g.player
+                        })
+                    }) else {
+                        continue;
+                    };
+                    if !loaded {
                         continue;
                     }
-                    if let Some(g) = self
-                        .server
-                        .lan
-                        .as_ref()
-                        .and_then(|host| host.hub.guest(conn))
+                    let mut players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                    let Some(mut body) = players.body_parts(key) else {
+                        continue;
+                    };
+                    let sneaking = flags & 32 != 0;
+                    let changed = body.presence.sneaking != sneaking;
+                    body.set_sneaking(sneaking);
+                    let input = mod_api::__private::listened(mod_api::HookId::PlayerInput);
+                    let toggle =
+                        changed && mod_api::__private::listened(mod_api::HookId::PlayerToggleSneak);
+                    if (input || toggle)
+                        && let Some(g) = self
+                            .server
+                            .lan
+                            .as_ref()
+                            .and_then(|host| host.hub.guest(conn))
                     {
                         let (uuid, name) = (g.uuid, g.name.clone());
-                        self.as_player(lp, conn, |game, lp| {
-                            game.native_player_input(lp, uuid, &name, flags);
-                        });
+                        if input {
+                            self.as_player(lp, conn, |game, lp| {
+                                game.native_player_input(lp, uuid, &name, i32::from(flags));
+                            });
+                        }
+                        if toggle {
+                            self.as_player(lp, conn, |game, lp| {
+                                game.native_player_toggle_sneak(lp, uuid, &name, sneaking);
+                            });
+                        }
                     }
                 }
                 HostEvent::ClientInformation(conn, old, new) => {
