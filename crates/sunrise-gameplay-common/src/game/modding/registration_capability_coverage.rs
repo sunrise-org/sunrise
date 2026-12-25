@@ -4,7 +4,7 @@
 //! second inventory of vanilla types. They never need a world, position or stack.
 use crate::game::{
     armor_stands_common, boats_common, composter_data::is_composter, decorated_pot::DECORATED_POT,
-    minecarts::CartKind,
+    minecarts::CartType,
 };
 use mod_api::ProvidedBy;
 use sunrise_gameplay_common::cauldron_contents;
@@ -76,7 +76,7 @@ pub(super) fn block_entity(kind: &str, block: &str) -> bool {
 }
 
 fn automation_container(kind: &str) -> bool {
-    CartKind::from_id(kind).is_some_and(|cart| cart.slots() > 0)
+    CartType::from_id(kind).is_some_and(|cart| cart.kind.slots() > 0)
         || boats_common::any_boat_wood(kind).is_some_and(|(_, chest)| chest)
 }
 

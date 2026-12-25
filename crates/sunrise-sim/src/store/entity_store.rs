@@ -83,6 +83,7 @@ use crate::{
             TrackOutput, TrackedRow, TrackerMapUndo, TrackerUndo, TrackingView, ViewerCaps,
         },
     },
+    minecart_types::{MinecartType, minecart_type_by_key, template_spec},
     turn_changes::{
         ChangeDomain, ChangeReason, ChangeSet, CheckedRevision, ConsumerId, RevisionStamp,
         Revisions, TurnChanges,
@@ -1130,7 +1131,7 @@ pub fn layout_kind_spec(kind: EntityTypeKey, body: Option<&FamilyBody>) -> &'sta
         if crate::projectiles::arrow_type_by_key(kind).is_some() {
             kind_spec(vt::ARROW).expect("arrow is a vanilla kind")
         } else {
-            unregistered_layout_spec(body)
+            template_spec(kind).unwrap_or_else(|| unregistered_layout_spec(body))
         }
     })
 }
@@ -1257,9 +1258,22 @@ impl FamilyBody {
             Self::for_kind(kind)
         } else if crate::projectiles::arrow_type_by_key(kind).is_some() {
             Self::for_kind(vt::ARROW)
+        } else if let Some(cart) = minecart_type_by_key(kind) {
+            Self::for_minecart(cart)
         } else {
             Self::for_unregistered(is_mob, is_thrown_projectile)
         }
+    }
+
+    /// The body of a mod minecart: its template's, with its own `getDefaultDisplayOffset`
+    /// where `defineSynchedData` puts it.
+    fn for_minecart(cart: &MinecartType) -> Self {
+        let template = vt::vanilla_key(cart.template).expect("templates are vanilla kinds");
+        let body = MinecartBody::for_kind(template);
+        Self::Minecart(Box::new(match cart.display_offset {
+            Some(offset) => body.with_default_display_offset(offset),
+            None => body,
+        }))
     }
 
     /// The body of a kind with no generated spec: a mob, a thrown item projectile, or a bare entity.
@@ -5465,8 +5479,11 @@ impl<'a> SyncedCols<'a> {
                 None if crate::projectiles::arrow_type_by_key(base.kind).is_some() => {
                     kind_spec(vt::ARROW).is_some_and(|spec| spec.has_class(class))
                 }
-                None => class_lineage(unregistered_class(self.bodies.get(key)))
-                    .any(|spec| spec.id == class),
+                None => match template_spec(base.kind) {
+                    Some(spec) => spec.has_class(class),
+                    None => class_lineage(unregistered_class(self.bodies.get(key)))
+                        .any(|spec| spec.id == class),
+                },
             });
         }
         if let Some(body) = occupant.player_body() {

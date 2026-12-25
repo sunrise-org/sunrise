@@ -1533,7 +1533,7 @@ impl crate::game::ServerGame<'_> {
                 .bodies
                 .carts
                 .get(key)
-                .map(|c| c.kind.id().to_owned()),
+                .map(|c| c.id().to_owned()),
         });
         let Some(entity_kind) = entity_kind else {
             return !present(&*lp);
@@ -2582,7 +2582,7 @@ pub(in crate::game) use player_resolver;
 
 /// The type ids the minecart kind loads.
 pub(in crate::game::server_side) fn loads_as_cart(kind: &str) -> bool {
-    super::minecarts::CartKind::from_id(kind).is_some()
+    super::minecarts::CartType::from_id(kind).is_some()
 }
 /// The type id the primed TNT kind loads.
 pub(in crate::game::server_side) fn loads_as_tnt(kind: &str) -> bool {
@@ -2828,7 +2828,7 @@ impl ServerEntity for Boat {
 impl ServerEntity for Minecart {
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        sunrise_gameplay_common::game::minecarts::cart_key(self.kind)
+        sunrise_gameplay_common::game::minecarts::cart_key(self.cart_type())
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,

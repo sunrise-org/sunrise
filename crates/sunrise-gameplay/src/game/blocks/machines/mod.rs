@@ -19,6 +19,7 @@ pub(in crate::game) mod crafter;
 pub(in crate::game) mod native_energy;
 pub(in crate::game) mod native_fluids;
 pub(in crate::game) mod native_items;
+pub(in crate::game) mod vehicle_item_rules;
 use mod_api::{
     self, BlockSide, Capability, ENTITY_AUTOMATION, EntityId, EntityRef, ItemResource,
     ResourceHandler,
@@ -99,7 +100,12 @@ impl ServerGame<'_> {
 
 #[derive(Clone, Copy)]
 pub(in crate::game) enum Insertion {
-    Automation(Option<Pos>),
+    /// `HopperBlockEntity.addItem`: `from` is the hopper it comes out of, `face` the side it
+    /// goes in through, none when a hopper pulls it or picks it up.
+    Automation {
+        from: Option<Pos>,
+        face: Option<Direction>,
+    },
     /// The pull transaction keeps just the receiving hopper's slot.
     Pull,
     /// A capability write may need to keep the whole entity.
@@ -400,6 +406,14 @@ impl ServerGame<'_> {
         if !c.can_place(view, slot, &stack, PlacementQuery::Offer(attempt)) {
             return (Some(stack), MoveIn::Skipped);
         }
+        let face = match insertion {
+            Insertion::Automation { face, .. } => face,
+            // A hopper's pull has no face, and a capability write reaches only blocks here.
+            Insertion::Pull | Insertion::Capability(_) => None,
+        };
+        if !self.view_admits(lp, view, slot, &stack, face) {
+            return (Some(stack), MoveIn::Skipped);
+        }
         // Capability operations use the same saved slot as hoppers, but may first
         // access a pot that still has loot. Discovery never reaches this write path.
         if view.kind == Kind::Pot && matches!(insertion, Insertion::Capability(_)) {
@@ -421,7 +435,7 @@ impl ServerGame<'_> {
         }
         let c = self.containers(lp);
         let count = match insertion {
-            Insertion::Automation(_) => stack.count,
+            Insertion::Automation { .. } => stack.count,
             Insertion::Pull => {
                 let count = c.insertion_room(view, slot, &stack).min(stack.count);
                 if count == 0 {
@@ -530,8 +544,8 @@ impl ServerGame<'_> {
         if success && was_empty && view.kind == Kind::Hopper {
             let dest = view.first.0;
             let from_ticked = match insertion {
-                Insertion::Automation(from_hopper) => {
-                    from_hopper.and_then(|p| lp.lv.hoppers.get(&p).map(|h| h.ticked))
+                Insertion::Automation { from, .. } => {
+                    from.and_then(|p| lp.lv.hoppers.get(&p).map(|h| h.ticked))
                 }
                 Insertion::Pull => None,
                 Insertion::Capability(source_ticked) => source_ticked,
@@ -576,7 +590,10 @@ impl ServerGame<'_> {
             rest = self
                 .try_move_in_item(
                     lp,
-                    Insertion::Automation(from_hopper),
+                    Insertion::Automation {
+                        from: from_hopper,
+                        face,
+                    },
                     view,
                     stack,
                     slot,
@@ -1377,9 +1394,8 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         view: &View,
     ) -> [i32; 3] {
-        let (x, y, z) = view.first.0;
-        if x == i32::MAX - 15 && y == super::minecarts::CART_KEY_Y {
-            let at = live_key(lp, z as u32)
+        if let Some(id) = vehicle_item_rules::lent_entity(view) {
+            let at = live_key(lp, id)
                 .filter(|&key| is_vehicle(&lp.common.lv.bodies, key))
                 .and_then(|key| lp.common.lv.store.base(key))
                 .map(|base| base.position());
@@ -1387,6 +1403,7 @@ impl ServerGame<'_> {
                 return [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
             }
         }
+        let (x, y, z) = view.first.0;
         [x, y, z]
     }
     /// `InventoryMoveItemEvent` for the item in `slot` of `holder` going from `source` to
@@ -1603,7 +1620,9 @@ impl ServerGame<'_> {
                     attempt: &mut attempt,
                     lp: &*lp,
                 };
-                if !c.can_take_into(source, slot, &stack, Direction::Down, hopper, ask) {
+                if !c.can_take_into(source, slot, &stack, Direction::Down, hopper, ask)
+                    || !self.view_yields(lp, source, slot, Direction::Down)
+                {
                     continue;
                 }
             }

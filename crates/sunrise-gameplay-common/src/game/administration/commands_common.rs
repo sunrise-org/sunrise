@@ -1046,7 +1046,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .map_or_else(|| "minecraft:oak_boat".into(), |b| b.entity_type()),
             Target::Cart(id) => key(id)
                 .and_then(|key| bodies.carts.get(key))
-                .map_or_else(|| "minecraft:minecart".into(), |c| c.kind.id().into()),
+                .map_or_else(|| "minecraft:minecart".into(), |c| c.id().into()),
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
                 self.side_state(),
                 lp,

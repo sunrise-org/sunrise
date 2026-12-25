@@ -13,6 +13,7 @@ use sunrise_game_data::scoreboard::pushable_by;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::minecarts::CART_KEY_Y;
 use sunrise_gameplay_common::game::minecarts::CartKind;
+use sunrise_gameplay_common::game::minecarts::CartType;
 use sunrise_gameplay_common::game::minecarts::Minecart;
 use sunrise_gameplay_common::game::minecarts::Rail;
 use sunrise_gameplay_common::game::minecarts::Shape;
@@ -36,6 +37,7 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
+use sunrise_mod_package::content::MinecartPlacement;
 use sunrise_sim::entity_rules::EntityRules;
 use sunrise_sim::mobs::seen_grid::SeenGrid;
 use sunrise_sim::mobs::{Species, Who};
@@ -562,7 +564,7 @@ impl crate::game::ServerGame<'_> {
         };
         let writes = self.body_step_on(
             lp,
-            (id, c.kind.id()),
+            (id, c.id()),
             (position, c.bounds_at(position)),
             &c.ground,
             &mut velocity,
@@ -1940,7 +1942,7 @@ impl crate::game::ServerGame<'_> {
             base,
             cold,
             bounds,
-            FamilyBody::for_kind(kind),
+            FamilyBody::for_entity(kind, false, false),
             &[],
             true,
             move |bodies: &mut LevelBodies, key| {
@@ -1958,7 +1960,7 @@ impl crate::game::ServerGame<'_> {
         hit: &Hit,
         stack: &ItemStack,
     ) -> bool {
-        let Some(kind) = CartKind::from_id(&stack.item) else {
+        let Some(cart) = CartType::placed_by(&stack.item) else {
             return false;
         };
         let Some(rail) = self.rail(lp, None, hit.pos[0], hit.pos[1], hit.pos[2]) else {
@@ -1977,7 +1979,7 @@ impl crate::game::ServerGame<'_> {
         };
         let base = EntityBase::new(
             entity_id,
-            cart_key(kind),
+            cart_key(cart),
             sunrise_sim::save::random_uuid(),
             at,
             DEFAULT_MAX_AIR,
@@ -1988,17 +1990,24 @@ impl crate::game::ServerGame<'_> {
             .world
             .modified
             .insert((hit.pos[0] >> 4, hit.pos[2] >> 4));
-        let key = self.admit_new_cart(lp, base, cold, Minecart::new(kind, at));
-        self.apply_item_stack_config(
-            lp,
-            super::commands::Target::Cart(id),
-            kind.id(),
-            stack,
-            true,
-        );
+        let key = self.admit_new_cart(lp, base, cold, Minecart::new(cart, at));
+        // `AbstractMinecart.createMinecart`'s `createDefaultStackConfig`, which a cart its
+        // item adds bare never meets.
+        if cart
+            .custom
+            .is_none_or(|t| t.placement == MinecartPlacement::Vanilla)
+        {
+            self.apply_item_stack_config(
+                lp,
+                super::commands::Target::Cart(id),
+                cart.id(),
+                stack,
+                true,
+            );
+        }
         self.lan_add_joined(lp, key);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
-            self.native_vehicle_create(lp, kind.id(), [at.x, at.y, at.z]);
+            self.native_vehicle_create(lp, cart.id(), [at.x, at.y, at.z]);
         }
         let below = lp
             .common
@@ -2635,7 +2644,7 @@ impl crate::game::ServerGame<'_> {
         #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
         let (Some(id), Some(kind)) = (
             cart_id(lp, key),
-            lp.common.lv.bodies.carts.get(key).map(|c| c.kind.id()),
+            lp.common.lv.bodies.carts.get(key).map(|c| c.id()),
         ) else {
             return false;
         };
@@ -2666,7 +2675,7 @@ impl crate::game::ServerGame<'_> {
     ) -> sunrise_game_data::Result<()> {
         let (Some(id), Some(kind)) = (
             cart_id(lp, key),
-            lp.common.lv.bodies.carts.get(key).map(|c| c.kind.id()),
+            lp.common.lv.bodies.carts.get(key).map(|c| c.id()),
         ) else {
             return Ok(());
         };

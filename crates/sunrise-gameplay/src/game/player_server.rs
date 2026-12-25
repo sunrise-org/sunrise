@@ -20,13 +20,14 @@ use sunrise_gameplay_common::game::{
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
     lan::{player_record::PlayerBody, playerdata::ints_uuid},
+    minecart_types::behavior_spec,
     store::{
         base::{
             EntityPose, SHARED_FLAG_FALL_FLYING, SHARED_FLAG_GLOWING, SHARED_FLAG_INVISIBLE,
             SHARED_FLAG_ON_FIRE, SHARED_FLAG_SHIFT_KEY_DOWN, SHARED_FLAG_SPRINTING,
             SHARED_FLAG_SWIMMING,
         },
-        classes_generated::{EntityC, LivingEntityC, PlayerC, kind_spec},
+        classes_generated::{EntityC, LivingEntityC, PlayerC},
         codec::RetainedBranch,
         cold::ColdBase,
         column::SlotColumn,
@@ -837,7 +838,7 @@ impl crate::game::ServerGame<'_> {
                 QueryHit::Occupant(o) => {
                     if let Some(key) = o.entity_key()
                         && let Some(base) = store.base(key)
-                        && let Some(spec) = kind_spec(base.kind)
+                        && let Some(spec) = behavior_spec(base.kind)
                         && let Some((bounds, radius)) = self.server_pickable(lp, key, spec.family)
                     {
                         visit(base.id.get(), bounds, radius);
