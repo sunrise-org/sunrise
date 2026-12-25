@@ -3693,34 +3693,25 @@ impl crate::game::ServerGame<'_> {
             lp.lv.lan_queues.entity_events.push((id, event));
         }
     }
-    /// `ServerPlayer.onEquippedItemBroken` for the acting player (the guest whose turn it
-    /// is, else the host): the broken statistic, then `level.broadcastEntityEvent` of the
-    /// slot's break event, which each client answers with `breakItem` (the sound and the
-    /// crumbs, `remote_equipment_break`).
+    /// `ServerPlayer.onEquippedItemBroken`: break event, location-effect teardown, then `broken` stat.
     pub fn player_equipment_broke(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         slot: sunrise_core::equipment_slot::EquipmentSlot,
         stack: &sunrise_items::items::ItemStack,
     ) {
-        use sunrise_core::equipment_slot::EquipmentSlot;
+        let event = sunrise_sim::mobs::item_break::equipment_break_event(slot);
+        if let Some(player) = lp.common.pl.player.as_ref() {
+            if self.server.players.actor_conn().is_some() {
+                lp.pl.out.equipment_breaks.push(event);
+            } else {
+                let id = player.entity_id;
+                let at = [player.position.x, player.position.y, player.position.z];
+                self.deliver_entity_event(lp, id, event, at);
+            }
+            self.stop_player_location_based_effects(lp, slot, stack);
+        }
         self.award_stat(lp, "broken", &stack.item, 1);
-        let event = match slot {
-            EquipmentSlot::MainHand => 47,
-            EquipmentSlot::OffHand => 48,
-            EquipmentSlot::Head => 49,
-            EquipmentSlot::Chest => 50,
-            EquipmentSlot::Legs => 51,
-            EquipmentSlot::Feet => 52,
-            EquipmentSlot::Body => 65,
-            EquipmentSlot::Saddle => 68,
-        };
-        if lp.common.pl.player.is_none() {
-            return;
-        }
-        if self.server.players.actor_conn().is_some() {
-            lp.pl.out.equipment_breaks.push(event);
-        }
     }
     /// `ServerPlayer.crit` (or `magicCrit` when `magic`): queues an animation
     /// for the attacker's client and observers once the hub is back in place.

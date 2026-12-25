@@ -490,6 +490,39 @@ fn run_isolated() {
                     .unwrap();
                 assert!(lp.common.pl.armor[0].is_some() && lp.common.pl.offhand.is_none());
                 assert!(observer.0.lock().unwrap().notices.is_empty());
+                // `LivingRef::broadcast_item_break` reports the original stack and slot hand and counts `broken` once.
+                assert!(game.server.players.actor_conn().is_none());
+                for (slot, hand) in [
+                    (mod_api::EquipmentSlot::MainHand, Some(Hand::Main)),
+                    (mod_api::EquipmentSlot::OffHand, Some(Hand::Off)),
+                    (mod_api::EquipmentSlot::Head, None),
+                    (mod_api::EquipmentSlot::Body, None),
+                    (mod_api::EquipmentSlot::Saddle, None),
+                ] {
+                    let original = named_stack("minecraft:diamond_pickaxe", 1);
+                    let api = original.try_into_api().unwrap();
+                    let before = lp
+                        .common
+                        .pl
+                        .stats
+                        .get("broken", "minecraft:diamond_pickaxe");
+                    {
+                        let server: &mut dyn mod_api::ServerHost =
+                            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                        let entity = server.entity(71).unwrap();
+                        let living = server.living(entity).unwrap();
+                        assert!(living.broadcast_item_break(server, slot, &api), "{slot:?}");
+                    }
+                    assert_eq!(
+                        lp.common
+                            .pl
+                            .stats
+                            .get("broken", "minecraft:diamond_pickaxe"),
+                        before + 1
+                    );
+                    let notice = take_notice(&observer, hand, "minecraft:diamond_pickaxe", 0);
+                    assert_eq!(notice.original, api);
+                }
             });
         });
         native_entity_refs::tests::with_client_game(|game| {

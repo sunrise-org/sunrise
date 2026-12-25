@@ -4100,6 +4100,7 @@ server = [
     "LivingBackendMut::living_add_effect",
     "LivingBackendMut::living_apply_consume_effect",
     "LivingBackendMut::living_arrow_count",
+    "LivingBackendMut::living_broadcast_item_break",
     "LivingBackendMut::living_clear_sleeping_pos",
     "LivingBackendMut::living_drop",
     "LivingBackendMut::living_heal",
