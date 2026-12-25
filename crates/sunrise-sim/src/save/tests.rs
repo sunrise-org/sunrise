@@ -5422,9 +5422,9 @@ fn a_nested_items_path_loads_into_the_slots_and_a_default_path_is_unchanged() {
 }
 
 /// Declares `slots` and `path` as every block's container for this test thread.
-struct DeclaredContainer;
+pub(super) struct DeclaredContainer;
 impl DeclaredContainer {
-    fn new(slots: usize, path: &[&str]) -> Self {
+    pub(super) fn new(slots: usize, path: &[&str]) -> Self {
         let path: &'static [String] = Box::leak(
             path.iter()
                 .map(|key| key.to_string())

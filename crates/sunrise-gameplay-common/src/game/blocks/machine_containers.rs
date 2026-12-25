@@ -373,10 +373,10 @@ impl Containers<'_> {
             });
         }
         // Non-container block entities (signs, banners, beacons, skulls, etc.,
-        // or beehives/campfires/brushables) are not `Container`s
+        // or beehives/campfires/brushables/ender chests) are not `Container`s
         // (HopperBlockEntity.getContainerAt), so a dropper drops in front of
         // them and a hopper leaves them alone.
-        let size = entity.slots().len();
+        let size = entity.container_slots(name).len();
         if size == 0 {
             return None;
         }
@@ -889,7 +889,8 @@ impl Containers<'_> {
         side: Option<Direction>,
         entity: Option<&BlockEntity>,
     ) -> Option<ItemTarget> {
-        match self.name(state) {
+        let name = self.name(state);
+        match name {
             // NeoForge `ComposterWrapper.get`: no unsided or horizontal port. Inactive
             // ports use the level-7 container's transfer rules but still have a handler.
             "minecraft:composter" => {
@@ -910,7 +911,9 @@ impl Containers<'_> {
                     .block_entities
                     .mod_container(state.0)
                     .map(|_| ItemTarget::Container),
-                entity => (!entity.slots().is_empty()).then_some(ItemTarget::Container),
+                entity => {
+                    (!entity.container_slots(name).is_empty()).then_some(ItemTarget::Container)
+                }
             },
         }
     }

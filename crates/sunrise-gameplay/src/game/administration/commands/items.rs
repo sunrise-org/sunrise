@@ -444,20 +444,23 @@ impl crate::game::ServerGame<'_> {
         };
         self.block_can_place(lp, *p, *i, stack.unwrap_or(&air))
     }
+    /// `BlockItemAccessor.getContainer`: the slots of the block's `Container`, none without one.
     pub(in crate::game::server_side) fn block_container_size(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         p: [i32; 3],
     ) -> Option<usize> {
-        let size = match lp.common.lv.world.block_entities.get(&(p[0], p[1], p[2]))? {
-            BlockEntity::Mod(_) => lp
-                .common
-                .lv
-                .world
+        let world = &lp.common.lv.world;
+        let state = world.block(p[0], p[1], p[2]);
+        let size = match world.block_entities.get(&(p[0], p[1], p[2]))? {
+            BlockEntity::Mod(_) => world
                 .block_entities
-                .mod_container(lp.common.lv.world.block(p[0], p[1], p[2]).0)
+                .mod_container(state.0)
                 .map_or(0, |c| c.slots),
-            entity => entity.slots().len(),
+            entity => {
+                let name = &self.common.res.facts().get(state).name;
+                entity.container_slots(name).len()
+            }
         };
         (size > 0).then_some(size)
     }

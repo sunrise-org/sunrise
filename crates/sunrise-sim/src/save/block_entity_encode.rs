@@ -213,7 +213,7 @@ fn fields(
     let mut entries = Vec::new();
     match e {
         // EnderChestBlockEntity saves nothing of its own: the items are the player's.
-        BlockEntity::Chest(_) if block == "minecraft:ender_chest" => {}
+        BlockEntity::Chest(_) if crate::containers::is_ender_chest(block) => {}
         BlockEntity::Chest(items) => {
             // Pending loot normally suppresses Items, but preserve a live
             // nonempty modeled inventory just as the raw inspection boundary does.
