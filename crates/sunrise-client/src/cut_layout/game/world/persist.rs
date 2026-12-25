@@ -19,6 +19,9 @@ mod anger_tests;
 #[path = "persist/lookup_order_tests.rs"]
 pub(crate) mod lookup_order_tests;
 
+#[cfg(test)]
+#[path = "persist/peaceful_load_tests.rs"]
+mod peaceful_load_tests;
 #[cfg(any(test, feature = "parity-fixtures"))]
 #[path = "persist/tests.rs"]
 pub(crate) mod tests;

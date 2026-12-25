@@ -616,7 +616,7 @@ impl crate::game::ServerGame<'_> {
         r: &SpawnerSpawn,
         rng: &mut LevelRandom,
     ) -> Option<(Uuid, crate::game::persist::StagedEntityTree)> {
-        let mut tree = self.load_spawner_entity_tree(lp, r.entity, r.id, r.position)?;
+        let mut tree = self.load_spawner_entity_tree(r.entity, r.id, r.position)?;
         let uuid = sunrise_sim::entity_nbt::entity_uuid(tree.tag())
             .unwrap_or_else(sunrise_sim::save::random_uuid);
         snap_tree_yaw(tree.tag_mut(), rng);

@@ -1691,7 +1691,7 @@ impl sunrise_sim::mobs::spawner::SpawnerLevel for GameLevel<'_, '_> {
         id: &str,
         at: [f64; 3],
     ) -> bool {
-        let tree = self.game.load_spawner_entity_tree(self.lp, entity, id, at);
+        let tree = self.game.load_spawner_entity_tree(entity, id, at);
         let loaded = tree.is_some();
         *self.spawner_loaded.borrow_mut() = tree;
         loaded

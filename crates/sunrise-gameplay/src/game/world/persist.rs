@@ -2100,6 +2100,27 @@ impl crate::game::ServerGame<'_> {
         let owner = state.authority().owner_of_occurrence(&slot);
         owner == sunrise_sim::save::handoff::OccurrenceOwner::Stale
     }
+    /// `ServerPlayer.loadAndSpawnParentVehicle`: `EntityType.canSpawn` refuses the saved root, or the branch holding
+    /// the ride `attach`, so the player rides nothing and the saved tree is gone.
+    pub(in crate::game::server_side) fn saved_vehicle_refused(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        attach: [i32; 4],
+        raw: Option<&Tag>,
+    ) -> bool {
+        if self.vehicle_by_uuid(lp, attach).is_some() {
+            return false;
+        }
+        let Some(saved) = raw
+            .and_then(|raw| raw.get("RootVehicle")?.get("Entity"))
+            .filter(|saved| self.summon_tree_uuids(saved).contains(&attach))
+        else {
+            return false;
+        };
+        let mut tree = saved.clone();
+        !self.retain_spawnable_entity_tree(&mut tree)
+            || !self.summon_tree_uuids(&tree).contains(&attach)
+    }
     /// K11.O §7.5: after a restore attempt the saved tree's persisted owner follows who rides it now.
     pub(in crate::game::server_side) fn settle_saved_vehicle_owner(
         &mut self,
@@ -2134,19 +2155,20 @@ impl crate::game::ServerGame<'_> {
         };
         let raw = lp.pl.data.persistent.clone();
         let player = self.common.level.ensure_player_uuid();
-        let stale = self.saved_vehicle_stale(player, raw.as_ref());
-        let restored = if stale {
+        let gone = self.saved_vehicle_stale(player, raw.as_ref())
+            || self.saved_vehicle_refused(lp, uuid, raw.as_ref());
+        let restored = if gone {
             None
         } else {
             self.restore_saved_vehicle(lp, uuid, raw.as_ref())
         };
-        if stale || restored.is_some() {
+        if gone || restored.is_some() {
             if let Some(Tag::Compound(p)) = &mut lp.pl.data.persistent {
                 p.remove(&"RootVehicle".into());
             }
             self.server.pending_vehicle = None;
         }
-        if stale {
+        if gone {
             return;
         }
         // `PlayerList.placeNewPlayer` boards the saved vehicle through `startRiding`, so `addPassenger` places it.
@@ -3447,6 +3469,69 @@ use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::entity_initialization_common::EntityInitializationCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
+
+#[cfg(test)]
+mod saved_vehicle_peaceful_tests {
+    use super::*;
+    use crate::game::native_entity_refs::tests::{bind_local_player, with_game};
+    use sunrise_sim::motion::PlayerMotion;
+
+    const RIDE: [i32; 4] = [26, 3, 0, 1];
+
+    /// Restores the player's saved `root`, whose tree holds [`RIDE`], at `difficulty`: whether the
+    /// player rides it, and how many entities joined.
+    fn restore(difficulty: u8, root: &str) -> (bool, usize) {
+        let mut result = None;
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                let body = PlayerMotion::new(game.motion, Vec3::new(4.5, 64.0, 4.5));
+                game.hold_console_body(lp, Box::new(body));
+                bind_local_player(game, lp, 99, 99);
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+                game.set_difficulty_forced(lp, difficulty);
+                let (entity, _) = sunrise_core::nbt::parse_snbt(root).unwrap();
+                lp.pl.data.persistent = Some(Tag::compound([(
+                    "RootVehicle",
+                    Tag::compound([("Attach", Tag::IntArray(RIDE.to_vec())), ("Entity", entity)]),
+                )]));
+                game.server.pending_vehicle = Some(RIDE);
+                let before = lp.common.lv.store.iter_live_bases().count();
+                game.restore_root_vehicle(lp);
+                // Ridden or lost, the file's ride is settled by the one attempt.
+                assert_eq!(game.server.pending_vehicle, None, "{root}");
+                let saved = lp.pl.data.persistent.as_ref().unwrap();
+                assert!(saved.get("RootVehicle").is_none(), "{root}");
+                let ridden = game.server_acting_vehicle_id(lp);
+                assert_eq!(ridden, game.vehicle_by_uuid(lp, RIDE), "{root}");
+                let joined = lp.common.lv.store.iter_live_bases().count() - before;
+                result = Some((ridden.is_some(), joined));
+            });
+        });
+        result.unwrap()
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_saved_ride_that_cannot_exist_in_peaceful_is_lost() {
+        const HOSTILE: &str = r#"{id:"minecraft:zombie",Pos:[4.5d,64d,4.5d],UUID:[I;26,3,0,1]}"#;
+        const HOSTILE_IN_BOAT: &str = r#"{id:"minecraft:oak_boat",Pos:[4.5d,64d,4.5d],UUID:[I;26,3,0,2],
+            Passengers:[{id:"minecraft:zombie",Pos:[4.5d,64d,4.5d],UUID:[I;26,3,0,1]}]}"#;
+        const PIG_WITH_HOSTILE: &str = r#"{id:"minecraft:pig",Pos:[4.5d,64d,4.5d],UUID:[I;26,3,0,1],
+            Passengers:[{id:"minecraft:zombie",Pos:[4.5d,64d,4.5d],UUID:[I;26,3,0,2]}]}"#;
+        for (root, peaceful, easy) in [
+            (HOSTILE, (false, 0), (true, 1)),
+            (HOSTILE_IN_BOAT, (false, 0), (true, 2)),
+            (PIG_WITH_HOSTILE, (true, 1), (true, 2)),
+        ] {
+            assert_eq!(restore(0, root), peaceful, "Peaceful: {root}");
+            assert_eq!(restore(1, root), easy, "Easy: {root}");
+        }
+    }
+}
 
 #[cfg(test)]
 mod departure_order_tests {

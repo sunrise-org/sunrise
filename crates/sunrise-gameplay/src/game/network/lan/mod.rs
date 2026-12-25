@@ -1263,7 +1263,9 @@ impl crate::game::ServerGame<'_> {
                 .data
                 .persistent
                 .clone();
-            if self.saved_vehicle_stale(playerdata::uuid_ints(guest_uuid), raw.as_ref()) {
+            if self.saved_vehicle_stale(playerdata::uuid_ints(guest_uuid), raw.as_ref())
+                || self.saved_vehicle_refused(lp, uuid, raw.as_ref())
+            {
                 self.forget_guest_saved_vehicle(lp, key);
                 continue;
             }

@@ -772,7 +772,7 @@ impl crate::game::ServerGame<'_> {
         mut tag: Tag,
         mount: Option<u32>,
     ) -> Option<u32> {
-        if !self.retain_feature_eligible_entity_tree(&mut tag) {
+        if !self.retain_spawnable_entity_tree(&mut tag) {
             return None;
         }
         self.load_mob_tree(lp, tag, mount)
