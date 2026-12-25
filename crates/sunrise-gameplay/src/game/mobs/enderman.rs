@@ -319,7 +319,7 @@ impl ServerGame<'_> {
             return true;
         }
         let mut guest_boxes = Vec::new();
-        self.lan_block_trigger_boxes_into(lp, &mut guest_boxes);
+        self.lan_alive_block_contact_boxes_into(lp, &mut guest_boxes);
         player
             .into_iter()
             .chain(guest_boxes.into_iter().map(boxed))

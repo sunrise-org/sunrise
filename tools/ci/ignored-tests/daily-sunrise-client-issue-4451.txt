@@ -534,6 +534,7 @@ sunrise-client cut_layout::game::server_side::enderman_hurt_teleport_tests::a_te
 sunrise-client cut_layout::game::server_side::enderman_hurt_teleport_tests::an_explosion_teleports_endermen_before_it_returns lib daily resources
 sunrise-client cut_layout::game::server_side::enderman_hurt_teleport_tests::an_infested_endermans_silverfish_come_out_where_it_was_hurt lib daily resources
 sunrise-client cut_layout::game::enderman_placement_tests::a_placement_listener_discarding_the_enderman_refuses_the_attempt lib daily resources
+sunrise-client cut_layout::game::enderman_placement_tests::a_dead_guest_body_does_not_obstruct_enderman_placement lib daily resources
 sunrise-client cut_layout::game::enderman_placement_tests::an_air_normalized_placement_empties_the_hand_without_a_block_change_notice lib daily resources
 sunrise-client cut_layout::game::enderman_placement_tests::canceled_normalized_placements_keep_the_original_carried_block lib daily resources
 sunrise-client cut_layout::game::enderman_placement_tests::leave_block_goal_uses_real_neighbor_shapes_and_keeps_air_placement lib daily resources

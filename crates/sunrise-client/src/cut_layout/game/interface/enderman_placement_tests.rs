@@ -283,6 +283,84 @@ fn leave_block_goal_uses_real_neighbor_shapes_and_keeps_air_placement() {
     });
 }
 
+/// A dead LAN guest body does not obstruct Enderman placement.
+#[test]
+#[ignore = "daily"]
+fn a_dead_guest_body_does_not_obstruct_enderman_placement() {
+    sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
+        game.with_turn(|game, lp| {
+            lp.common
+                .lv
+                .world
+                .chunks
+                .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+            lp.common
+                .lv
+                .block_ticks
+                .add_empty_chunk(ChunkPos::new(0, 0))
+                .unwrap();
+            let registry = game.pack.assets.registry;
+            let air = registry.default_state("minecraft:air").unwrap();
+            let stone = registry.default_state("minecraft:stone").unwrap();
+            lp.common.lv.world.set(3, 3, 3, stone).unwrap();
+            assert_eq!(lp.common.lv.world.block(3, 4, 3), air);
+            lp.common.pl.player.as_mut().unwrap().position = Vec3::new(10.5, 64.0, 10.5);
+
+            sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
+            let guest_key = game
+                .server
+                .lan
+                .as_mut()
+                .unwrap()
+                .hub
+                .guests
+                .update(0, |guest| {
+                    guest.dimension = sunrise_gameplay_common::game::Dim::Overworld.id().into();
+                    guest.loaded = true;
+                    guest.player
+                });
+            {
+                let mut guest_body = game.server.players.get_mut(guest_key).unwrap().body_parts();
+                guest_body.body.set_position([3.5, 4.0, 3.5]);
+                guest_body.body.set_health(0.0);
+                guest_body.death.dead = true;
+            }
+
+            let kind = game
+                .res
+                .mob_types()
+                .get("minecraft:enderman")
+                .unwrap()
+                .clone();
+            let mob = Mob::new(kind, 0.0);
+            let mut synced = MobSyncedWork::for_mob(&mob, None);
+            set_carried_state(&mut synced, Some(stone));
+            let mob_key = game.admit_new_mob_with_synced(
+                lp,
+                mob_base(327, &mob, Vec3::new(7.5, 4.0, 7.5)),
+                ColdBase::new(),
+                mob,
+                &synced,
+            );
+
+            game.handle_mob_events(
+                lp,
+                vec![MobEvent::EndermanPlaceBlock {
+                    mob: 327,
+                    pos: [3, 4, 3],
+                    carried: stone,
+                    occupants: Vec::new(),
+                }],
+            )
+            .unwrap();
+
+            assert_eq!(lp.common.lv.world.block(3, 4, 3), stone);
+            assert_eq!(carried_state(lp, mob_key), None);
+            assert_eq!(lp.common.lv.world.block(3, 3, 3), stone);
+        });
+    });
+}
+
 /// Normalization must not bypass the existing entity_place cancel contract:
 /// even a carried flower that becomes AIR stays in the enderman's hand.
 #[test]
