@@ -3558,6 +3558,7 @@ client = [
     "ClientRenderClientHost::refresh_block_model_properties",
     "ClientRenderClientHost::refresh_render_visibility",
     "ClientRenderClientHost::set_block_extra_models",
+    "ClientRenderClientHost::set_block_tint_data",
     "ClientRenderClientHost::set_blocks_dirty",
     "ClientRenderClientHost::set_section_dirty",
     "ClientViewClientHost::camera",

@@ -184,6 +184,7 @@ paths = [
   "crates/sunrise-gameplay-common/src/game/world/world_entry.rs", "crates/sunrise-world/src/chunk*",
 ]
 cargo = [
+  { package = "sunrise-level", target = "lib", filter = "world::tint_data::tests::" },
   { package = "sunrise-level", target = "lib", filter = "chunk_streamer" },
   { package = "sunrise-level", target = "lib", filter = "world::tests::biome_name_at_names_the_biome_the_zoom_picks" },
   { package = "sunrise-client-render", target = "lib", filter = "streaming" },
@@ -517,6 +518,7 @@ harnesses = ["wire_stream", "x11_mouse_look", "protocol_*", "item_wire", "stop_s
 name = "mod-api"
 about = "the native mod API: hooks, the Host, handles and parts"
 paths = [
+  "crates/sunrise-client-gameplay/src/game/modding/native_block_tint_data.rs",
   "crates/sunrise-mod-*", "crates/cargo-sunrise-mod/*", "crates/sunrise-native-build/*", "tools/fixtures/cross-line-proof/*",
   "crates/sunrise-client/src/cut_layout/game/modding/native_entity_refs/parked_entities_tests.rs",
   "crates/sunrise-client/src/cut_layout/game/modding/native_datapack_values_tests.rs",
