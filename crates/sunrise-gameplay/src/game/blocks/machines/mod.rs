@@ -16,6 +16,8 @@ use sunrise_gameplay_common::game::spill_common as spill;
 mod can_take_item_through_face_tests;
 pub mod cauldron_contents;
 pub(in crate::game) mod crafter;
+#[cfg(test)]
+mod hopper_item_catch_tests;
 pub(in crate::game) mod native_energy;
 pub(in crate::game) mod native_fluids;
 pub(in crate::game) mod native_items;
@@ -32,6 +34,7 @@ use sunrise_level::containers::ModContainer;
 use sunrise_level::containers::{BlockEntity, HOPPER_SLOTS};
 use sunrise_sim::save;
 use sunrise_sim::store::{
+    base::BaseFlags,
     entity_store::{EntityStore, FamilyBody},
     key::EntityKey,
     occupant::ServerOccupant,
@@ -924,6 +927,8 @@ impl ServerGame<'_> {
     /// tick: an item whose box meets the hopper's bowl (`Hopper.INSIDE`) and
     /// its suck area runs `tryMoveItems` with that item as the pickup, in the
     /// entity phase, before the hopper's own tick counts its cooldown down.
+    /// An item whose tick ran with `noPhysics` (its box met a collision shape)
+    /// is not affected by blocks; `suckInItems` can still take it.
     pub(in crate::game::server_side) fn hoppers_catch_items(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -947,6 +952,10 @@ impl ServerGame<'_> {
             ) else {
                 continue;
             };
+            // `checkInsideBlocks` runs in the item's own tick, and only if `Entity.isAffectedByBlocks`.
+            if base.tick_count == 0 || base.flags.contains(BaseFlags::NO_PHYSICS) {
+                continue;
+            }
             // `ItemEntity.tick` moves 1 of 4 ticks at rest, and `checkInsideBlocks` follows a move.
             let moved = base.position() != item.previous
                 || base

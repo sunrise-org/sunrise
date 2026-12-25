@@ -24,6 +24,8 @@ struct BodyState {
     fire: i32,
     ticks: u32,
     on_ground: bool,
+    /// `Entity.noPhysics`.
+    no_physics: bool,
 }
 
 impl BodyState {
@@ -35,6 +37,7 @@ impl BodyState {
             fire: base.fire_ticks,
             ticks: base.tick_count,
             on_ground: false,
+            no_physics: base.flags.contains(BaseFlags::NO_PHYSICS),
         }
     }
 }
@@ -178,6 +181,7 @@ impl crate::game::ServerGame<'_> {
             &mut |splash| entered.push(splash),
         );
         state.on_ground = item.ground.on_ground;
+        state.no_physics = no_physics;
         let (previous, health, age, bounds) = (
             item.previous,
             item.health,
@@ -355,7 +359,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Writes a turn's position, velocity, fall, fire, tick count and ground flag back through the store.
+    /// Writes a turn's position, velocity, fall, fire, tick count, ground flag and `noPhysics` back through the store.
     fn commit_body_state(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -370,6 +374,9 @@ impl crate::game::ServerGame<'_> {
             actor.set_fall_distance(state.fall);
             actor.set_fire_ticks(state.fire);
             actor.set_on_ground(state.on_ground);
+            actor
+                .flags_mut()
+                .set(BaseFlags::NO_PHYSICS, state.no_physics);
         }
     }
 
