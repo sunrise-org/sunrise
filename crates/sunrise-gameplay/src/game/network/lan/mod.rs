@@ -517,7 +517,7 @@ impl crate::game::ServerGame<'_> {
                 })
                 .clone(),
         );
-        self.lan_update_tag_sources(&mut encoder);
+        self.lan_update_tag_sources(lp, &mut encoder);
         let lan = super::lan_configuration_tasks::start(sync.clone(), net)?;
         #[cfg(feature = "net-trace")]
         lan.shared.set_capture_tick(self.level_data.game_time);
@@ -2338,6 +2338,7 @@ impl crate::game::ServerGame<'_> {
     /// `MinecraftServer.processQueuedPackets` once per server tick before any level: poll, each connection's packets in its own level, then handshakes and configuration; joins land in the turn's level.
     pub fn tick_lan_ingress(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let _rng = crate::rng_count::guard_consumer(crate::rng_count::Consumer::LanPackets);
+        self.sync_encoder_send_level(lp);
         let Some(mut host) = self.server.lan.take() else {
             return;
         };
@@ -2550,6 +2551,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Option<usize> {
+        self.sync_encoder_send_level(lp);
         if let Some(host) = self.server.lan.as_mut() {
             let level = lp.lv.hub_level();
             host.hub.broadcast_changes(level, &mut lp.common.lv.world);
@@ -2944,6 +2946,7 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .is_some_and(|host| !host.hub.guests.is_empty());
             self.fill_move_solids(lp, &mut solids, guests);
+            self.sync_encoder_send_level(lp);
             let rest = lp.common.lv.store.level_at_rest();
             let inputs = match rest {
                 Some(_) => self.lan_live_inputs(lp),
@@ -3546,6 +3549,7 @@ impl crate::game::ServerGame<'_> {
                 }};
             }
             let joining = {
+                game.sync_encoder_send_level(lp);
                 let ctx = join_ctx!();
                 let mut players =
                     ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);
@@ -3557,6 +3561,7 @@ impl crate::game::ServerGame<'_> {
             };
             if joining {
                 game.send_player_command_tree(lp, conn);
+                game.sync_encoder_send_level(lp);
                 let ctx = join_ctx!();
                 let mut players =
                     ServerPlayers::new(&mut game.server.players, &mut lp.common.pl, &mut lp.pl);

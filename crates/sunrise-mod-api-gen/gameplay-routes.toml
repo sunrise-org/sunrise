@@ -1570,7 +1570,12 @@ borrow = "shared"
 kind = "common"
 owner = "::sunrise_gameplay_common::game::CommonGame"
 
-[host.server."ConfigServerHost::tick_rate_is_frozen"]
+[host.client."ConfigHost::tick_rate_is_frozen"]
+borrow = "shared"
+kind = "common"
+owner = "::sunrise_gameplay_common::game::CommonGame"
+
+[host.server."ConfigHost::tick_rate_is_frozen"]
 borrow = "shared"
 kind = "common"
 owner = "::sunrise_gameplay_common::game::CommonGame"
