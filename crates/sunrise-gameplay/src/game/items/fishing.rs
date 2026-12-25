@@ -290,7 +290,7 @@ impl crate::game::ServerGame<'_> {
         rolled.map_err(|fault| RollFailure::Loan(format!("{fault:?}")))?
     }
     /// Admits a cast hook to the level with the random its constructor and shot drew from.
-    pub(in crate::game) fn spawn_fishing_hook(
+    pub(in crate::game) fn admit_fishing_hook(
         &mut self,
         lp: &mut ServerTurn,
         base: EntityBase,
@@ -354,6 +354,7 @@ impl crate::game::ServerGame<'_> {
         edit.remove(key, RemovalReason::Discarded);
         drop(edit);
         lp.common.lv.bodies.hooks.remove(key);
+        self.native_entity_left(lp, _id);
         crate::game::record_departure!(
             lp.common.lv.dim(),
             _id,
@@ -386,7 +387,7 @@ impl crate::game::ServerGame<'_> {
                     continue;
                 };
                 let Some(key) =
-                    self.spawn_fishing_hook(lp, base, seeded_random(seed), Hook::remote(at))
+                    self.admit_fishing_hook(lp, base, seeded_random(seed), Hook::remote(at))
                 else {
                     continue;
                 };
@@ -439,7 +440,7 @@ impl crate::game::ServerGame<'_> {
             let mut hook = Hook::remote(position);
             hook.nibble = 10;
             hook.owner_ref = self.own_profile_uuid(lp).map(EntityOwner::new);
-            self.spawn_fishing_hook(lp, base, seeded_random(seed), hook);
+            self.admit_fishing_hook(lp, base, seeded_random(seed), hook);
             let bodies = &lp.common.lv.bodies;
             let items_before: Vec<EntityKey> = bodies.items.iter().map(|(key, _)| key).collect();
             let orbs_before: Vec<EntityKey> = bodies.orbs.iter().map(|(key, _)| key).collect();
@@ -509,7 +510,7 @@ impl crate::game::ServerGame<'_> {
             hook.state = State::Bobbing;
             hook.nibble = 0;
             hook.owner_ref = self.own_profile_uuid(lp).map(EntityOwner::new);
-            let Some(key) = self.spawn_fishing_hook(lp, base, seeded_random(seed), hook) else {
+            let Some(key) = self.admit_fishing_hook(lp, base, seeded_random(seed), hook) else {
                 continue;
             };
             self.sync_hook_pose(
@@ -629,13 +630,7 @@ impl crate::game::ServerGame<'_> {
                 return true;
             }
         }
-        let Some((pos, eye_height)) = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .map(|p| (p.position, p.dimensions.eye_height))
-        else {
+        let Some(pos) = lp.common.pl.player.as_ref().map(|p| p.position) else {
             return false;
         };
         let at = [pos.x, pos.y, pos.z];
@@ -651,15 +646,6 @@ impl crate::game::ServerGame<'_> {
         } else {
             let pitch = 0.4 / (lp.common.lv.world.random.get_mut().next_float() * 0.4 + 0.8);
             self.server_play_sound("minecraft:entity.fishing_bobber.throw", at, 0.5, pitch);
-            let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
-            let (y_sin, y_cos, dir_y) = cast_direction(yaw, pitch);
-            let eye_y = pos.y + f64::from(eye_height);
-            // snapTo(x, getEyeY(), z): the hook's feet start at the owner's eye.
-            let start = Vec3::new(
-                pos.x - f64::from(y_sin) * 0.3,
-                eye_y,
-                pos.z - f64::from(y_cos) * 0.3,
-            );
             // FishingRodItem samples lure time, then luck, from the fisher's stream.
             let shooter = self.own_entity_id(lp) as u32;
             let lure = self.entity_enchantment_value(
@@ -680,33 +666,7 @@ impl crate::game::ServerGame<'_> {
                 0.0,
             ) as i32)
                 .max(0);
-            // The hook's own random (`Entity.random`), then its UUID, then the shot's triangle draws.
-            let mut random = random_source::entity();
-            let uuid = sunrise_sim::save::insecure_uuid(&mut random);
-            let mut hook = Hook::remote(start);
-            let v = cast_velocity(y_sin, y_cos, dir_y, &mut random);
-            let [hook_yaw, hook_pitch] = hook_rotation(v);
-            hook.yaw = hook_yaw;
-            hook.pitch = hook_pitch;
-            // Projectile.shoot ends with yRotO = getYRot(), xRotO = getXRot().
-            hook.previous_yaw = hook_yaw;
-            hook.previous_pitch = hook_pitch;
-            hook.luck = luck;
-            hook.lure = lure;
-            hook.owner_ref = self.own_profile_uuid(lp).map(EntityOwner::new);
-            let id =
-                EntityId::new(self.take_entity_id()).expect("take_entity_id mints non-zero ids");
-            let mut base = EntityBase::new(
-                id,
-                mod_api::__private::entity_types::FISHING_BOBBER,
-                uuid,
-                start,
-                DEFAULT_MAX_AIR,
-            );
-            base.velocity = v;
-            base.yaw = hook_yaw;
-            base.pitch = hook_pitch;
-            self.spawn_fishing_hook(lp, base, random, hook);
+            self.cast_fishing_hook(lp, luck, lure);
             // FishingRodItem.use counts a cast, not a reel-in.
             self.award_stat(lp, "used", &stack.item, 1);
             self.use_vibration(lp, stack, "minecraft:item_interact_start");
@@ -714,21 +674,116 @@ impl crate::game::ServerGame<'_> {
         self.swing_arm(lp);
         true
     }
-    /// `FishingHook.retrieve`: the rod damage it costs.
+    /// Shared by rod use and the server host. Recheck the admitted key after join callbacks.
+    pub(super) fn cast_fishing_hook(
+        &mut self,
+        lp: &mut ServerTurn,
+        luck: i32,
+        lure: i32,
+    ) -> Option<EntityKey> {
+        let owner = self.own_profile_uuid(lp)?;
+        let player = self.native_live_acting_body(lp)?;
+        if player.health.dead
+            || self.entity_ids_exhausted()
+            || self.own_hook_key(lp).is_some()
+            || self.server.fishing_turns.contains(&owner)
+        {
+            return None;
+        }
+        let (pos, eye_height) = (player.position, player.dimensions.eye_height);
+        let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
+        let (y_sin, y_cos, dir_y) = cast_direction(yaw, pitch);
+        let eye_y = pos.y + f64::from(eye_height);
+        // snapTo(x, getEyeY(), z): the hook's feet start at the owner's eye.
+        let start = Vec3::new(
+            pos.x - f64::from(y_sin) * 0.3,
+            eye_y,
+            pos.z - f64::from(y_cos) * 0.3,
+        );
+        // The hook's own random (`Entity.random`), then its UUID, then the shot's triangle draws.
+        let mut random = random_source::entity();
+        let uuid = sunrise_sim::save::insecure_uuid(&mut random);
+        let mut hook = Hook::remote(start);
+        let v = cast_velocity(y_sin, y_cos, dir_y, &mut random);
+        let [hook_yaw, hook_pitch] = hook_rotation(v);
+        hook.yaw = hook_yaw;
+        hook.pitch = hook_pitch;
+        // Projectile.shoot ends with yRotO = getYRot(), xRotO = getXRot().
+        hook.previous_yaw = hook_yaw;
+        hook.previous_pitch = hook_pitch;
+        hook.luck = luck.max(0);
+        hook.lure = lure.max(0);
+        hook.owner_ref = Some(EntityOwner::new(owner));
+        let id = EntityId::new(self.take_entity_id()).expect("take_entity_id mints non-zero ids");
+        let mut base = EntityBase::new(
+            id,
+            mod_api::__private::entity_types::FISHING_BOBBER,
+            uuid,
+            start,
+            DEFAULT_MAX_AIR,
+        );
+        base.velocity = v;
+        base.yaw = hook_yaw;
+        base.pitch = hook_pitch;
+
+        let key = self.admit_fishing_hook(lp, base, random, hook)?;
+        (self.add_fresh(lp, key, id.get()) && self.own_hook_key(lp) == Some(key)).then_some(key)
+    }
+
+    fn with_fishing_turn<R>(&mut self, owner: u128, work: impl FnOnce(&mut Self) -> R) -> R {
+        self.server.fishing_turns.push(owner);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(self)));
+        self.server.fishing_turns.pop();
+        result.unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+    }
+
+    fn should_stop_fishing(&self, lp: &ServerTurn, pos: Vec3) -> bool {
+        let Some(player) = self.native_live_acting_body(lp) else {
+            return true;
+        };
+        let owner = player.position;
+        let d2 = (pos.x - owner.x).powi(2) + (pos.y - owner.y).powi(2) + (pos.z - owner.z).powi(2);
+        player.health.dead
+            || self.common.spectator(&lp.common)
+            || !self.holds_rod(lp)
+            || d2.is_nan()
+            || d2 > 1024.0
+    }
+
+    /// Rod use applies only nonnegative wear.
     pub fn retrieve_hook(&mut self, lp: &mut ServerTurn, rod: &ItemStack) -> u32 {
-        let Some(key) = self.own_hook_key(lp) else {
-            return 0;
-        };
-        let Some(hook) = lp.common.lv.bodies.hooks.remove(key) else {
-            return 0;
-        };
-        let Some(base) = lp.common.lv.store.base(key) else {
-            return 0;
-        };
+        self.own_hook_key(lp)
+            .and_then(|key| self.retrieve_hook_damage(lp, key, rod))
+            .unwrap_or(0)
+            .max(0) as u32
+    }
+    pub(super) fn retrieve_hook_damage(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        rod: &ItemStack,
+    ) -> Option<i32> {
+        let owner = self.own_profile_uuid(lp)?;
+        if self.own_hook_key(lp) != Some(key) {
+            return None;
+        }
+        let base = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .filter(|base| !base.is_removed())?;
         let (id, pos) = (base.id.get(), base.position());
-        let damage = self.retrieve_hook_extracted(lp, rod, &hook, key, id, pos);
+        let hook = lp.common.lv.bodies.hooks.remove(key)?;
+        let damage = self.with_fishing_turn(owner, |game| {
+            if game.should_stop_fishing(lp, pos) {
+                0
+            } else {
+                game.retrieve_hook_extracted(lp, rod, &hook, key, id, pos)
+            }
+        });
         self.discard_fishing_hook(lp, key);
-        damage
+        Some(damage)
     }
     /// `pullEntity` on the entity `id` the hook holds; whether it was an item.
     fn pull_hooked_entity(
@@ -787,7 +842,7 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         id: u32,
         pos: Vec3,
-    ) -> u32 {
+    ) -> i32 {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return 0;
         };
@@ -885,7 +940,7 @@ impl crate::game::ServerGame<'_> {
                     &mut cancel,
                 );
                 if cancel {
-                    return rod_damage.max(0) as u32;
+                    return rod_damage;
                 }
             }
             // CriteriaTriggers.FISHING_ROD_HOOKED: the hook itself is the entity.
@@ -919,7 +974,7 @@ impl crate::game::ServerGame<'_> {
                     self.award_custom_stat(lp, "fish_caught", 1);
                 }
             }
-            return rod_damage.max(0) as u32;
+            return rod_damage;
         }
         if hook.ground.on_ground {
             damage = 2;
@@ -1147,10 +1202,14 @@ impl crate::game::ServerGame<'_> {
         };
         crate::game::record_turn!(lp.common.lv.dim(), _id, "minecraft:fishing_bobber", None);
         let owner = hook.owner_ref.and_then(|owner| self.hook_owner(lp, &owner));
-        let kept = match owner {
-            Some(Target::Guest(conn)) if Some(conn) != self.server.players.actor_conn() => {
+        let Some(caster) = hook.owner_ref.map(|o| o.uuid()) else {
+            self.discard_fishing_hook(lp, key);
+            return Ok(());
+        };
+        let kept = self.with_fishing_turn(caster, |game| match owner {
+            Some(Target::Guest(conn)) if Some(conn) != game.server.players.actor_conn() => {
                 let mut slot = Some(hook);
-                let ran = self.as_player(lp, conn, |game, lp| {
+                let ran = game.as_player(lp, conn, |game, lp| {
                     game.tick_hook(lp, key, slot.take()?, (&mut pos, &mut vel))
                 });
                 match ran {
@@ -1158,9 +1217,12 @@ impl crate::game::ServerGame<'_> {
                     None => slot,
                 }
             }
-            Some(_) => self.tick_hook(lp, key, hook, (&mut pos, &mut vel)),
+            Some(_) => game.tick_hook(lp, key, hook, (&mut pos, &mut vel)),
             None => None,
-        };
+        });
+        if !self.join_held(lp, key, _id) {
+            return Ok(());
+        }
         match kept {
             Some(mut hook) => {
                 let (yaw, pitch, on_ground, fall_distance) = (
@@ -1194,11 +1256,7 @@ impl crate::game::ServerGame<'_> {
         h.sync_random
             .set_seed(synchronized_seed(uuid, self.level_data.game_time));
         let owner_feet = lp.common.pl.player.as_ref().map(|p| p.position)?;
-        // shouldStopFishing: a rod in either hand, within 32 blocks.
-        let d2 = (pos.x - owner_feet.x).powi(2)
-            + (pos.y - owner_feet.y).powi(2)
-            + (pos.z - owner_feet.z).powi(2);
-        if !self.holds_rod(lp) || d2 > 1024.0 {
+        if self.should_stop_fishing(lp, *pos) {
             return None;
         }
         let advanced = tick_count.wrapping_add(1);

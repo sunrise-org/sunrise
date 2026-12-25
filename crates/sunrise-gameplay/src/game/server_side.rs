@@ -1106,6 +1106,8 @@ impl LevelAccessScratch {
 }
 
 pub struct ServerState {
+    /// Owners whose hook body is lent to a tick or retrieval, including nested turns.
+    pub(in crate::game::server_side) fishing_turns: Vec<u128>,
     /// Wind bursts from a guest's turn per originating level, waiting for it to end (game/interface/wind.rs).
     pub(in crate::game::server_side) wind_bursts: Vec<(
         sunrise_sim::lan::hub::levels::HubLevelId,
@@ -1762,6 +1764,7 @@ impl ServerState {
             posed_rider: None,
         });
         let server = Box::new(Self {
+            fishing_turns: Vec::new(),
             wind_bursts,
             hook_pulls,
             smash_pushes,
