@@ -284,6 +284,8 @@ lan = ["sleep-reload", "leash_reload", "reopen_player"]
 name = "motion"
 about = "entity and player movement, collision, vehicles and riding, projectiles"
 paths = [
+  "crates/sunrise-gameplay/src/game/entities/entity.rs",
+  "crates/sunrise-sim/src/block_contact.rs",
   "crates/sunrise-sim/src/motion*", "crates/sunrise-sim/src/projectiles.rs", "crates/sunrise-sim/src/entities/arrows*",
   "crates/sunrise-world/src/entity_move.rs", "crates/sunrise-world/src/player_travel.rs",
   "crates/sunrise-world/src/*collision*", "crates/sunrise-world/src/movement_*", "crates/sunrise-world/src/living_motion.rs",
@@ -517,6 +519,8 @@ harnesses = ["wire_stream", "x11_mouse_look", "protocol_*", "item_wire", "stop_s
 name = "mod-api"
 about = "the native mod API: hooks, the Host, handles and parts"
 paths = [
+  "crates/sunrise-gameplay-common/src/game/native_hooks/fluid_entity_inside.rs",
+  "crates/sunrise-sim/src/block_contact.rs",
   "crates/sunrise-mod-*", "crates/cargo-sunrise-mod/*", "crates/sunrise-native-build/*", "tools/fixtures/cross-line-proof/*",
   "crates/sunrise-client/src/cut_layout/game/modding/native_entity_refs/parked_entities_tests.rs",
   "crates/sunrise-client/src/cut_layout/game/modding/native_datapack_values_tests.rs",
