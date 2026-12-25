@@ -1055,12 +1055,11 @@ impl crate::game::ServerGame<'_> {
             match target {
                 Target::Player => self.stop_riding(lp),
                 Target::Mob(rider) => self.dismount_mob(lp, rider),
-                Target::Bolt(rider) => {
-                    if let Some(actor) = self.mint_wire_actor(lp, rider) {
-                        let _ = self.stop_riding_actor(lp, actor, true);
+                _ => {
+                    if let (Some(rider), Some(vehicle)) = (target.entity_id(), v.entity_id()) {
+                        self.dismount_entity(lp, rider, vehicle);
                     }
                 }
-                _ => {}
             }
             self.feedback(
                 lp,

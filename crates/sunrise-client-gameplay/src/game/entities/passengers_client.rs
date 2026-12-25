@@ -792,7 +792,7 @@ impl ClientGame<'_> {
         m.ai.nav.stop();
     }
 
-    /// Client-side `Entity.positionRider` for mobs, displays, interactions, and stands.
+    /// Client-side `Entity.positionRider` for every passenger.
     pub fn client_position_riders(&mut self, lp: &mut crate::game::ClientTurn) {
         {
             let graph = self.client.replica_store.view().riding();
@@ -888,22 +888,8 @@ impl ClientGame<'_> {
                 self.client_seat_interaction(id, at);
             }
         }
-        let stands: Vec<(EntityKey, u32)> = {
-            let graph = self.client.replica_store.view().riding();
-            lp.common
-                .lv
-                .bodies
-                .armor_stands
-                .iter()
-                .filter_map(|(key, _)| {
-                    let vehicle = graph.vehicle_of(ClientOccupant(key))?;
-                    let wire = self.client.replicas.wire_of_key(vehicle.key())?.get();
-                    Some((key, wire))
-                })
-                .collect()
-        };
-        for (key, vehicle) in stands {
-            self.client_seat_stand(lp, key, vehicle, (me, own_seat), &index);
+        for (key, vehicle) in self.client_body_riders(lp) {
+            self.client_seat_body(lp, key, vehicle, (me, own_seat), &index);
         }
         self.sync_seated_pick_sections(lp);
         self.client.local_chain_seated.clear();
@@ -934,8 +920,51 @@ impl ClientGame<'_> {
         }
     }
 
-    /// Seats an armor stand on the passenger point of `vehicle`.
-    fn client_seat_stand(
+    /// The passengers no other pass places (not mobs, general rows, displays or interactions),
+    /// each with its vehicle's wire id, a vehicle before its own riders.
+    fn client_body_riders(&self, lp: &crate::game::ClientTurn) -> Vec<(EntityKey, u32)> {
+        let view = self.client.replica_store.view();
+        let graph = view.riding();
+        if !graph.has_entity_riders() {
+            return Vec::new();
+        }
+        let me = self.client.replicas.local_id().map(|id| id.wire.get());
+        let rows = self
+            .client
+            .remote
+            .as_ref()
+            .map(|remote| &remote.general.rows);
+        let mut riders: Vec<(usize, u32, EntityKey, u32)> = graph
+            .iter_entity_riders()
+            .filter_map(|(rider, vehicle)| {
+                let key = rider.key();
+                view.base(key)?;
+                let wire = self.client.replicas.wire_of_key(key)?.get();
+                if Some(wire) == me
+                    || lp.common.lv.bodies.mobs.contains(key)
+                    || rows.is_some_and(|rows| rows.contains_key(&(wire as i32)))
+                    || self.display_key(wire as i32).is_some()
+                    || self.client.interactions.contains_key(&(wire as i32))
+                {
+                    return None;
+                }
+                let vehicle = self.client.replicas.wire_of_key(vehicle.key())?.get();
+                let depth = std::iter::successors(Some(rider), |&r| graph.vehicle_of(r))
+                    .take(64)
+                    .count();
+                Some((depth, wire, key, vehicle))
+            })
+            .collect();
+        riders.sort_unstable_by_key(|&(depth, wire, ..)| (depth, wire));
+        riders
+            .into_iter()
+            .map(|(_, _, key, vehicle)| (key, vehicle))
+            .collect()
+    }
+
+    /// Seats a passenger that is no player or mob on the passenger point of `vehicle`: it has
+    /// no vehicle attachment of its own.
+    fn client_seat_body(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         key: EntityKey,
@@ -943,10 +972,14 @@ impl ClientGame<'_> {
         (me, own_seat): (Option<u32>, Option<Vec3>),
         index: &FxHashMap<u32, EntityKey>, // LOOKUP
     ) {
-        let stand = self.client.replicas.wire_of_key(key).map(|id| id.get());
-        let Some(at) =
-            self.client_passenger_riding_position_for(lp, vehicle, stand, me, own_seat, index)
-        else {
+        let rider = self.client.replicas.wire_of_key(key).map(|id| id.get());
+        let at = match rider {
+            Some(rider) if Some(vehicle) != me => self
+                .client_general_passenger_position(lp, vehicle, rider)
+                .map(|at| glam::DVec3::new(at.x, at.y, at.z)),
+            _ => self.client_passenger_riding_position_for(lp, vehicle, rider, me, own_seat, index),
+        };
+        let Some(at) = at else {
             return;
         };
         let Some(old) = self.client.replicas.live_pose(key).map(|p| p.old_pos) else {
@@ -958,7 +991,7 @@ impl ClientGame<'_> {
                 let v = lp.common.lv.bodies.mobs.get(j)?;
                 let pose = self.client.replicas.live_pose(j)?;
                 let vehicle_base = self.client_replica_base(j)?;
-                let (seat, count) = passenger_place(&self.client_passenger_order(vehicle), stand);
+                let (seat, count) = passenger_place(&self.client_passenger_order(vehicle), rider);
                 let attachment =
                     sunrise_gameplay_common::game::CommonGame::mob_passenger_attachment(
                         v,
@@ -1067,8 +1100,8 @@ impl ClientGame<'_> {
             ) {
                 self.client_seat_interaction(rider_wire as i32, at);
             }
-        } else if lp.common.lv.bodies.armor_stands.contains(rider) {
-            self.client_seat_stand(lp, rider, vehicle_wire, (None, None), index);
+        } else {
+            self.client_seat_body(lp, rider, vehicle_wire, (None, None), index);
         }
     }
 

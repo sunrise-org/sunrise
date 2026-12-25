@@ -1,0 +1,3 @@
+sunrise-gameplay game::server_side::native_entity_riding::tests::riding_positions_use_immediate_vehicle_in_data_and_chunk_passengers lib daily resources
+sunrise-gameplay game::server_side::native_entity_riding::tests::riding_stand_finds_free_space_when_vehicle_is_removed lib daily resources
+sunrise-gameplay game::server_side::native_entity_riding::tests::riding_stand_uses_standing_clearance_and_nonliving_riders_stay_put lib daily resources

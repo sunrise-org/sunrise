@@ -761,7 +761,7 @@ impl crate::game::ServerGame<'_> {
             self.place_riders(lp, &[(ServerOccupant::Entity(rider), at)]);
             self.snap_mob_passengers(lp, wire);
         }
-        self.dismount_general_passengers(lp, id);
+        self.dismount_entity_passengers(lp, id);
     }
     /// The mobs seated in boat `key`, seat order, removed or dying ones included.
     fn boat_mobs_seated(

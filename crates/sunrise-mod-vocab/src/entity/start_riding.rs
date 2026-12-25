@@ -19,7 +19,7 @@ pub enum StartRidingRefusal {
     /// it reads `force`, and the player type is one: a player's save keeps no
     /// passengers, so nothing may ride a player.
     PlayerVehicle,
-    /// The rider is not a player, mob or declared general entity.
+    /// The rider is a part of an entity, not an entity of its own.
     UnsupportedRider,
     /// The entity cannot carry passengers: for example, a marker, an
     /// unsupported family, or a general type declared `NoSave`.
@@ -51,7 +51,7 @@ impl std::fmt::Display for StartRidingRefusal {
         f.write_str(match self {
             Self::NoEntity => "a handle names no entity of this server level",
             Self::PlayerVehicle => "nothing may ride a player",
-            Self::UnsupportedRider => "only a player, mob or general entity can ride",
+            Self::UnsupportedRider => "a part of an entity cannot ride",
             Self::UnsupportedVehicle => "the vehicle takes no passenger",
             Self::SameEntity => "an entity cannot ride itself",
             Self::AlreadyRiding => "the rider already rides this vehicle",

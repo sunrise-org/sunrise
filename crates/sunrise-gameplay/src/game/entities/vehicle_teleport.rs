@@ -74,9 +74,29 @@ impl ServerGame<'_> {
     pub(in crate::game) fn cart_dismount_point_from(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        (cart, cart_base): (&super::minecarts::Minecart, &EntityBase),
+        cart: (&super::minecarts::Minecart, &EntityBase),
         rider: &sunrise_sim::mobs::Mob,
     ) -> Option<Vec3> {
+        Some(self.standing_cart_dismount(lp, cart, rider.width(), rider.height()))
+    }
+
+    pub(in crate::game::server_side) fn stand_cart_dismount(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: u32,
+        width: f32,
+        height: f32,
+    ) -> Option<Vec3> {
+        Some(self.standing_cart_dismount(lp, cart_row(lp, vehicle)?, width, height))
+    }
+
+    fn standing_cart_dismount(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        (cart, cart_base): (&super::minecarts::Minecart, &EntityBase),
+        width: f32,
+        height: f32,
+    ) -> Vec3 {
         use sunrise_core::geometry::Aabb;
         let direction =
             (f64::from(cart.yaw) / 90.0 + 0.5).floor() as i32 + if cart.flipped { 3 } else { 1 };
@@ -94,7 +114,7 @@ impl ServerGame<'_> {
         ];
         let at = cart_base.position();
         let [bx, by, bz] = [at.x, at.y, at.z].map(|v| v.floor() as i32);
-        let half = f64::from(rider.width().min(1.0) / 2.0);
+        let half = f64::from(width.min(1.0) / 2.0);
         for dy in [0, 1, -1] {
             for (dx, dz) in offsets {
                 let p = [bx + dx, by + dy, bz + dz];
@@ -109,15 +129,15 @@ impl ServerGame<'_> {
                     );
                     let bounds = Aabb::new(
                         Vec3::new(at.x - half, at.y, at.z - half),
-                        Vec3::new(at.x + half, at.y + f64::from(rider.height()), at.z + half),
+                        Vec3::new(at.x + half, at.y + f64::from(height), at.z + half),
                     );
                     if self.can_dismount_to(lp, bounds) {
-                        return Some(at);
+                        return at;
                     }
                 }
             }
         }
-        Some(Vec3::new(at.x, at.y + super::minecarts::HEIGHT, at.z))
+        Vec3::new(at.x, at.y + super::minecarts::HEIGHT, at.z)
     }
 
     /// `AbstractHorse.getDismountLocationForPassenger`: try either side
@@ -144,17 +164,29 @@ impl ServerGame<'_> {
         (mount, mount_base): (&sunrise_sim::mobs::Mob, &EntityBase),
         (rider, rider_synced): (&sunrise_sim::mobs::Mob, sunrise_sim::mobs::MobSyncedRef<'_>),
     ) -> Option<Vec3> {
+        self.standing_horse_dismount(
+            lp,
+            (mount, mount_base),
+            rider.width(),
+            rider.height(),
+            rider_synced.main_arm_left(),
+        )
+    }
+
+    pub(in crate::game::server_side) fn standing_horse_dismount(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        (mount, mount_base): (&sunrise_sim::mobs::Mob, &EntityBase),
+        width: f32,
+        height: f32,
+        left: bool,
+    ) -> Option<Vec3> {
         use sunrise_core::geometry::{Aabb, trig};
         if !is_horse(mount.species()) {
             return None;
         }
-        let turn = if rider_synced.main_arm_left() {
-            -90.0
-        } else {
-            90.0
-        };
-        let reach =
-            (f64::from(mount.width()) + f64::from(rider.width()) + f64::from(1e-5_f32)) / 2.0;
+        let turn = if left { -90.0 } else { 90.0 };
+        let reach = (f64::from(mount.width()) + f64::from(width) + f64::from(1e-5_f32)) / 2.0;
         let at = mount_base.position();
         let limit = mount.bounds(mount_base).max_position().y + 0.75;
         for turn in [turn, -turn] {
@@ -174,10 +206,10 @@ impl ServerGame<'_> {
                 }
                 if !floor.is_infinite() && floor < 1.0 {
                     let at = Vec3::new(x, f64::from(y) + floor, z);
-                    let half = f64::from(rider.width()) / 2.0;
+                    let half = f64::from(width) / 2.0;
                     let bounds = Aabb::new(
                         Vec3::new(x - half, at.y, z - half),
-                        Vec3::new(x + half, at.y + f64::from(rider.height()), z + half),
+                        Vec3::new(x + half, at.y + f64::from(height), z + half),
                     );
                     if self.can_dismount_to(lp, bounds) {
                         return Some(at);
