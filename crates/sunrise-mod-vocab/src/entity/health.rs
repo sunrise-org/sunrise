@@ -420,6 +420,18 @@ pub struct ShieldBlock {
     /// The damage sequence's `shield_damage` value.
     pub shield_damage: i32,
 }
+/// Blocking outcome predicted by [`LivingRef::resolve_blocked_damage`](crate::LivingRef::resolve_blocked_damage) when a hit reaches a raised `blocks_attacks` item.
+#[derive(Clone, Copy, Debug, PartialEq)]
+// exhaustive: the game builds it with a literal; mods only read it
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct BlockedHit {
+    /// Damage stopped by `BlocksAttacks.resolveBlockedDamage`, clamped to `0..=damage` (0 when the angle misses or no reduction matches while the item is still reached for `hurtBlockingItem`).
+    pub blocked: f32,
+    /// Incoming `damage - blocked` remaining after blocking (before difficulty scaling, armor, enchantments, or effects).
+    pub damage: f32,
+    /// Non-negative durability wear `BlocksAttacks.hurtBlockingItem` applies for `blocked` (`ItemDamageFunction::apply(blocked).max(0)` for players; `0` for non-player living entities).
+    pub shield_damage: i32,
+}
 
 /// Which living entity of a hit a [`LivingView`] reads.
 // hidden: the engine keys its reads by it; listeners hold a LivingView.
