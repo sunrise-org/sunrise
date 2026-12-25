@@ -213,6 +213,7 @@ impl ServerGame<'_> {
                         });
                 if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
                     m.extra.set_body_stack(held);
+                    m.set_guaranteed_drop(sunrise_items::equipment::BODY);
                 }
                 self.llama_sound(lp, key, "entity.llama.swag", 1.0);
                 self.consume_held(lp);

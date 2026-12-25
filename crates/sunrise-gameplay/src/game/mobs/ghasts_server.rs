@@ -38,6 +38,7 @@ impl ServerGame<'_> {
                 });
             if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
                 m.extra.set_body_stack(held);
+                m.set_guaranteed_drop(sunrise_items::equipment::BODY);
             }
             self.server_play_sound("minecraft:entity.happy_ghast.equip", at, 1.0, 1.0);
             self.consume_held(lp);

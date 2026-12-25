@@ -158,6 +158,7 @@ impl ServerGame<'_> {
                     return false;
                 };
                 m.set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
+                m.set_guaranteed_drop(sunrise_items::equipment::SADDLE);
                 let sound = nautilus::saddle_sound(m);
                 self.nautilus_sound(lp, key, sound);
                 self.consume_held(lp);
@@ -171,6 +172,7 @@ impl ServerGame<'_> {
                 };
                 m.extra
                     .set_body_stack(held.map(|s| ItemStack { count: 1, ..s }));
+                m.set_guaranteed_drop(sunrise_items::equipment::BODY);
                 self.nautilus_sound(lp, key, "item.armor.equip_nautilus");
                 self.consume_held(lp);
                 self.mob_equip_event(lp, id, at, true);

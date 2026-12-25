@@ -822,8 +822,8 @@ pub struct Extra {
     pub trap_time: i32,
     /// Enchantments on the equipment.
     pub gear: Option<Box<gear::Gear>>,
-    /// `Mob.dropChances` by `EquipmentSlot` (`drops::SLOTS` order) when set
-    /// explicitly; None uses the defaults of `drops::drop_chance`.
+    /// `Mob.dropChances` by `EquipmentSlot` (`drops::SLOTS` order) once a slot's
+    /// was set; None is `DropChances.DEFAULT`.
     pub drop_chances: Option<Box<[f32; 8]>>,
     /// `Zombie.canBreakDoors`.
     pub can_break_doors: bool,
@@ -5913,6 +5913,12 @@ impl Mob {
         self.extra
             .equipment
             .set(sunrise_items::equipment::SADDLE, saddle);
+    }
+    /// `Mob.setGuaranteedDrop`: what the mob has in `slot` (`EquipmentSlot`
+    /// ordinal) drops whole, whoever kills it. Taking the item off keeps the
+    /// chance, as `setItemSlot` never writes it.
+    pub fn set_guaranteed_drop(&mut self, slot: usize) {
+        finalize::set_drop_chance(self, slot, drops::PRESERVE_DROP_CHANCE);
     }
 }
 

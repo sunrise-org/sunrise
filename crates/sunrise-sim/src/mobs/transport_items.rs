@@ -72,17 +72,12 @@ impl Default for Transport {
 
 /// The golem's held stack (`getMainHandItem`).
 pub fn held(m: &Mob) -> Option<&ItemStack> {
-    m.extra.items.first().and_then(Option::as_ref)
+    m.extra.main_hand_stack()
 }
-/// `setItemSlot(MAINHAND, ..)`, keeping the rendered copy in step.
+/// `setItemSlot(MAINHAND, ..)`.
 pub fn set_held(m: &mut Mob, stack: Option<ItemStack>) {
     let stack = stack.filter(|s| s.count > 0);
-    m.extra.set_main_hand_stack(stack.clone());
-    m.extra.ints[1] = stack.as_ref().map_or(0, |s| s.count as i32);
-    if m.extra.items.is_empty() {
-        m.extra.items.push(None);
-    }
-    m.extra.items[0] = stack;
+    m.extra.set_main_hand_stack(stack);
 }
 
 fn name_at(w: &MobWorld, p: [i32; 3]) -> String {
@@ -682,6 +677,7 @@ impl Transport {
                 });
             }
             set_held(m, Some(got));
+            m.set_guaranteed_drop(sunrise_items::equipment::MAINHAND);
         }
         self.clear_memories(m);
     }
@@ -885,6 +881,94 @@ mod namespace_tests {
         assert_eq!(
             chest_hinge_sound("minecraft:waxed_copper_chest", true),
             "minecraft:block.copper_chest.open"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mobs::MobSyncedWork;
+    use std::sync::Arc;
+    use sunrise_core::nbt::Tag;
+
+    #[test]
+    #[ignore = "daily"]
+    fn copper_chest_pickup_keeps_the_guaranteed_chance_after_deposit() {
+        crate::mobs::world::with_prepared_built_test_world(
+            &[],
+            |world, registry| {
+                world
+                    .chunks
+                    .insert((0, 0), Arc::new(crate::chunk::Chunk::empty(0, 0)));
+                for (x, block) in [(0, "minecraft:copper_chest"), (2, "minecraft:chest")] {
+                    world
+                        .set(x, 64, 0, registry.default_state(block).unwrap())
+                        .unwrap();
+                    let mut slots = vec![None; 27];
+                    if x == 0 {
+                        slots[3] = Some(ItemStack::new("minecraft:stone", 20));
+                    }
+                    world
+                        .block_entities
+                        .insert((x, 64, 0), BlockEntity::Chest(slots));
+                }
+            },
+            |w, types| {
+                let mut m = Mob::new(Arc::new(types.types["minecraft:copper_golem"].clone()), 0.0);
+                crate::mobs::animal_brain::init(&mut m, 1);
+                let mut level = crate::health::TestLevel::new(42);
+                let mut cx = Bx {
+                    w,
+                    base: &mut crate::mobs::living::test_base(&m, 1, Vec3::ZERO),
+                    synced: &mut MobSyncedWork::for_mob(&m, None),
+                    level: &mut level.level(),
+                    events: &mut Vec::new(),
+                    now: 0,
+                };
+                let mut transport = Transport::default();
+                for (x, pickup) in [(0, true), (2, false)] {
+                    let pos = [x, 64, 0];
+                    assert!(wanted(w, &m, &name_at(w, pos)));
+                    let halves = container(w, pos).unwrap();
+                    let items = slots(w, &halves);
+                    if pickup {
+                        transport.pick_up(&mut m, &mut cx, &halves, &items);
+                        assert_eq!(held(&m), Some(&ItemStack::new("minecraft:stone", 16)));
+                    } else {
+                        transport.put_down(&mut m, &mut cx, &halves, items);
+                        assert!(held(&m).is_none());
+                    }
+                    let Some(MobEvent::ChestSlot { chest, slot, stack }) = cx.events.pop() else {
+                        panic!("missing chest update")
+                    };
+                    assert_eq!(chest, pos);
+                    assert_eq!(slot, if pickup { 3 } else { 0 });
+                    assert_eq!(
+                        stack,
+                        Some(ItemStack::new(
+                            "minecraft:stone",
+                            if pickup { 4 } else { 16 }
+                        ))
+                    );
+                    let saved = crate::entity_nbt::mob_to_nbt(
+                        &m,
+                        cx.base,
+                        cx.synced.read(),
+                        None,
+                        None,
+                        |_| None,
+                        &Default::default(),
+                    );
+                    assert_eq!(
+                        saved.get("drop_chances"),
+                        Some(&Tag::compound([(
+                            "mainhand",
+                            Tag::Float(2.0_f32.to_bits())
+                        )]))
+                    );
+                }
+            },
         );
     }
 }

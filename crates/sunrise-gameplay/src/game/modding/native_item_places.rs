@@ -476,18 +476,19 @@ impl ServerGame<'_> {
                     .base(entity_key)
                     .is_some_and(|b| !b.is_removed());
                 let bodies = &mut lp.common.lv.bodies;
-                let (equipment, mob_gear, prepared) =
+                let (equipment, mob_gear, mob_drop_chances, prepared) =
                     if let Some(mob) = bodies.mobs.get_mut(entity_key).filter(|_| live) {
                         let prepared = prepare(finalize::equipment_slot(mob, slot))?;
                         (
                             &mut mob.extra.equipment,
                             Some(&mut mob.extra.gear),
+                            Some(&mob.extra.drop_chances),
                             prepared,
                         )
                     } else if let Some(stand) = bodies.armor_stands.get_mut(entity_key) {
                         let prepared =
                             prepare(stand.equipment.get(index).map(EquipmentRead::resident))?;
-                        (&mut stand.equipment, None, prepared)
+                        (&mut stand.equipment, None, None, prepared)
                     } else {
                         return Err(ItemPlaceEditError::NotHeld);
                     };
@@ -495,7 +496,8 @@ impl ServerGame<'_> {
                     return Ok(());
                 };
                 if let Some(journal) = self.common.transactions.level_mut(level) {
-                    journal.keep_equipment(entity, equipment, mob_gear.as_deref());
+                    let mob = mob_gear.as_deref().zip(mob_drop_chances);
+                    journal.keep_equipment(entity, equipment, mob);
                 }
                 let held = equipment[index].as_mut().expect("prepared equipment slot");
                 apply(held, patch);
