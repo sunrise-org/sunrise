@@ -1697,7 +1697,14 @@ impl crate::game::ServerGame<'_> {
             lp: &*lp,
         };
         let w = mob_at.mob_world_base(&[]);
-        if !spawn_rules::is_valid_spawn(Species::ZombifiedPiglin, &w, pos[0], y, pos[2]) {
+        if !spawn_rules::is_valid_spawn(
+            "minecraft:zombified_piglin",
+            Species::ZombifiedPiglin,
+            &w,
+            pos[0],
+            y,
+            pos[2],
+        ) {
             return;
         }
         let at = [

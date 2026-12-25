@@ -128,6 +128,23 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
     fn can_entity_destroy(&self, mob: u32, pos: [i32; 3], vanilla: bool) -> bool {
         self.g.entity_may_destroy(self.lp, mob, pos, vanilla)
     }
+    fn block_spawnable(
+        &self,
+        entity: &str,
+        pos: [i32; 3],
+        state: sunrise_world::registry::BlockStateId,
+        declared: bool,
+    ) -> bool {
+        crate::game::ServerGame::block_spawnable_at(
+            self.g,
+            self.lp,
+            || self.g.level(self.lp, self.lp.common.lv.dim().id()),
+            entity,
+            pos,
+            state,
+            declared,
+        )
+    }
     fn living_visibility(&self, player: &PlayerView, looking: u32, visibility: f64) -> f64 {
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(player.uuid);
         let Some(player) = self.g.player(self.lp, uuid) else {
