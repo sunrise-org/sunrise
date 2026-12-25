@@ -472,7 +472,17 @@ pub fn stock_factory(name: &str) -> Option<&str> {
     }
     vanilla_factory(crate::block_entity_types::factory_block(name))
 }
-/// The item slots of the container `name`'s block carries, if any.
+/// Whether `block`'s block entity is an `EnderChestBlockEntity`, the one slotted entity
+/// here that is not a `Container` in Java: its slots only size the menu of the player's
+/// own ender inventory.
+pub fn is_ender_chest(block: &str) -> bool {
+    // A vanilla block is its own factory, so only a content block asks the table.
+    block == "minecraft:ender_chest"
+        || (!block.starts_with("minecraft:")
+            && crate::block_entity_types::factory_block(block) == "minecraft:ender_chest")
+}
+/// The item slots of the block entity `name`'s block carries, if any. All but the ender
+/// chest's are a `Container`'s ([`BlockEntity::container_slots`]).
 fn container_size(name: &str) -> Option<usize> {
     match name {
         "minecraft:chest"
@@ -599,11 +609,14 @@ impl Crafter {
     }
 }
 impl BlockEntity {
-    /// Whether the stock factory gives this block item slots. Shares the factory's
-    /// classifier without constructing an entity or consulting a world instance.
+    /// Whether the stock factory gives this block a `Container` with item slots, which an
+    /// ender chest's entity is not. Shares the factory's classifier without constructing an
+    /// entity or consulting a world instance.
     /// `minecraft:` ids only: `false` for any other namespace, whatever the id ends in.
     pub fn has_builtin_item_container(name: &str) -> bool {
-        vanilla_factory(name).is_some_and(|name| StockItemContainer::for_factory(name).is_some())
+        vanilla_factory(name).is_some_and(|name| {
+            !is_ender_chest(name) && StockItemContainer::for_factory(name).is_some()
+        })
     }
 
     /// The item-bearing stock factory's entity identity, before the block-specific
@@ -931,6 +944,14 @@ impl BlockEntity {
             | Self::CommandBlock(_)
             // Not a Container (only Clearable): hoppers don't reach in.
             | Self::Campfire(_) => &[],
+        }
+    }
+    /// The slots hoppers, droppers, commands and comparators reach at `block`: [`Self::slots`],
+    /// or none for an ender chest, whose `EnderChestBlockEntity` is not a `Container`.
+    pub fn container_slots(&self, block: &str) -> &[Option<ItemStack>] {
+        match self {
+            Self::Chest(_) if is_ender_chest(block) => &[],
+            _ => self.slots(),
         }
     }
     /// An individual slot write claims just that slot from a mod's saved payload.
@@ -1430,6 +1451,45 @@ mod vanilla_namespace_tests {
             "mymod:copper_chest",
         ] {
             assert!(!BlockEntity::has_builtin_item_container(block), "{block}");
+        }
+    }
+
+    /// `EnderChestBlockEntity extends BlockEntity implements LidBlockEntity`: its slots back
+    /// a menu, and no hopper, command or comparator reaches them.
+    #[test]
+    fn only_an_ender_chest_has_slots_that_are_not_a_container() {
+        let ender = BlockEntity::for_block("minecraft:ender_chest").unwrap();
+        assert_eq!(ender.slots().len(), 27);
+        assert!(ender.container_slots("minecraft:ender_chest").is_empty());
+        assert!(!BlockEntity::has_builtin_item_container(
+            "minecraft:ender_chest"
+        ));
+        for block in [
+            "minecraft:chest",
+            "minecraft:trapped_chest",
+            "minecraft:barrel",
+            "minecraft:copper_chest",
+            "minecraft:hopper",
+            "minecraft:dispenser",
+            "minecraft:dropper",
+            "minecraft:shulker_box",
+            "minecraft:furnace",
+            "minecraft:blast_furnace",
+            "minecraft:smoker",
+            "minecraft:crafter",
+            "minecraft:brewing_stand",
+            "minecraft:jukebox",
+            "minecraft:oak_shelf",
+            "minecraft:chiseled_bookshelf",
+        ] {
+            let entity = BlockEntity::for_block(block).unwrap();
+            assert!(!entity.slots().is_empty(), "{block}");
+            assert_eq!(
+                entity.container_slots(block).len(),
+                entity.slots().len(),
+                "{block}"
+            );
+            assert!(BlockEntity::has_builtin_item_container(block), "{block}");
         }
     }
 
