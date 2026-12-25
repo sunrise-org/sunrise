@@ -242,6 +242,11 @@ macro_rules! level_bodies {
                 *self = Self::default();
             }
 
+            /// Whether the family column still contains the holder named by this store key.
+            pub fn contains_body(&self,family:Family,key:EntityKey)->bool{
+               match family {$(Family::$family=>self.$field.get(key).is_some(),)*}
+            }
+
             /// The attachment lifetime slot of the body `key` holds in `family`'s column; none for a kind without one or an empty slot.
             pub fn attachment_lifetime_mut(
                 &mut self,

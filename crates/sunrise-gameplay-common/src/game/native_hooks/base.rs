@@ -1068,6 +1068,12 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn attachments<'a>(at: &'a mut Self::At<'_>) -> &'a mut dyn AttachmentStore {
         crate::game::SideAt::attachment_store(at)
     }
+    /// The host view lends its maps without a mutable turn.
+    fn attachments_read(
+        at: &impl mod_api::AttachmentStoreRead,
+    ) -> &dyn mod_api::AttachmentStoreRead {
+        at
+    }
     /// Whether the player left mod `mod_id` on in Options > Mods. A mod
     /// turned off does nothing (check this first in each hook) until the
     /// launcher's next build leaves it out.

@@ -1182,6 +1182,12 @@ by_view = true
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_hooks::base::BaseGameExt1<'_>"
 
+[host.client."ModStateHost::attachments_read"]
+borrow = "shared"
+by_view = true
+kind = "shared_trait"
+owner = "::sunrise_gameplay_common::game::native_hooks::base::BaseGameExt1<'_>"
+
 [host.client."PayloadDropsHost::payload_drop_counts"]
 borrow = "shared"
 kind = "common"
@@ -2557,6 +2563,12 @@ owner = "::sunrise_gameplay_common::game::CommonGame"
 
 [host.server."ModStateHost::attachments"]
 borrow = "mutable"
+by_view = true
+kind = "shared_trait"
+owner = "::sunrise_gameplay_common::game::native_hooks::base::BaseGameExt1<'_>"
+
+[host.server."ModStateHost::attachments_read"]
+borrow = "shared"
 by_view = true
 kind = "shared_trait"
 owner = "::sunrise_gameplay_common::game::native_hooks::base::BaseGameExt1<'_>"
