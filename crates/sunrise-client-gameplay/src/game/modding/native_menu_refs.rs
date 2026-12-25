@@ -1493,6 +1493,291 @@ pub mod tests {
             },
         );
     }
+
+    /// The slot click gestures of the tests below, at the slots' own places in the window.
+    #[cfg(test)]
+    struct Pointer {
+        batch: super::super::HudBatch,
+    }
+
+    #[cfg(test)]
+    impl Pointer {
+        fn hover(
+            &self,
+            game: &mut crate::game::ClientGame<'_>,
+            lp: &crate::game::ClientTurn,
+            slot: usize,
+        ) {
+            let (ox, oy) = game.inventory_origin(lp, &self.batch);
+            let (x, y) = game.slot_position(lp, slot);
+            game.client.cursor = (ox + x + 8.0, oy + y + 8.0);
+            assert_eq!(game.inventory_target(lp), (Some(slot), false));
+        }
+
+        /// Presses on the first slot, crosses the rest and releases on the last.
+        fn drag(
+            &self,
+            game: &mut crate::game::ClientGame<'_>,
+            lp: &mut crate::game::ClientTurn,
+            right: bool,
+            slots: &[usize],
+        ) {
+            self.hover(game, lp, slots[0]);
+            assert!(game.inventory_press(lp, right));
+            for &slot in &slots[1..] {
+                self.hover(game, lp, slot);
+                assert!(game.inventory_drag_move(lp));
+            }
+            game.inventory_mouse_release(lp, right);
+        }
+
+        /// A click that is no double click with an earlier one.
+        fn click(
+            &self,
+            game: &mut crate::game::ClientGame<'_>,
+            lp: &mut crate::game::ClientTurn,
+            slot: usize,
+        ) {
+            game.client.last_inv_click = None;
+            self.drag(game, lp, false, &[slot]);
+        }
+
+        /// Two left clicks on `slot`, the second within 250 ms however slow the test runs.
+        fn double_click(
+            &self,
+            game: &mut crate::game::ClientGame<'_>,
+            lp: &mut crate::game::ClientTurn,
+            slot: usize,
+        ) {
+            self.click(game, lp, slot);
+            game.client.last_inv_click.as_mut().unwrap().0 = std::time::Instant::now();
+            self.drag(game, lp, false, &[slot]);
+        }
+    }
+
+    /// A drag spreads the carried stack over a mod menu's slots as over a chest's
+    /// (`AbstractContainerScreen.mouseDragged`): left splits it, right leaves one in each.
+    #[cfg(test)]
+    #[test]
+    #[ignore = "daily"]
+    fn a_drag_spreads_over_mod_menu_slots() {
+        use sunrise_gameplay_common::game::inventory_slots::MOD_MENU_SLOT_BASE;
+        sunrise_gameplay_common::game::in_own_process(
+            "game::client_side::native_menu_refs::tests::a_drag_spreads_over_mod_menu_slots",
+            || {
+                with_panel_here(3, |game, lp, _| {
+                    let _window = offscreen_window(game, lp);
+                    open_panel(game, lp);
+                    let pointer = Pointer {
+                        batch: window_batch(game),
+                    };
+                    let slots = [0, 1, 2].map(|i| MOD_MENU_SLOT_BASE + i);
+                    let diamonds = |n| Some(ItemStack::new("minecraft:diamond", n));
+                    for (right, each, left) in [(false, 3, None), (true, 1, diamonds(6))] {
+                        for slot in slots {
+                            *game.slot_mut(lp, slot) = None;
+                        }
+                        lp.common.pl.carried = diamonds(9);
+                        pointer.drag(game, lp, right, &slots);
+                        assert_eq!(
+                            slots.map(|slot| game.slot_view(lp, slot)),
+                            [(); 3].map(|()| diamonds(each)),
+                            "right button: {right}"
+                        );
+                        assert_eq!(lp.common.pl.carried, left, "right button: {right}");
+                    }
+                    // The pick button's drag starts on a mod slot too.
+                    lp.common.pl.creative = true;
+                    for slot in slots {
+                        *game.slot_mut(lp, slot) = None;
+                    }
+                    lp.common.pl.carried = diamonds(1);
+                    pointer.hover(game, lp, slots[0]);
+                    assert!(game.inventory_pick_press(lp));
+                    assert_eq!(game.client.inv_drag, Some((2, vec![slots[0]])));
+                });
+            },
+        );
+    }
+
+    /// An item tab's display slots take no part in a drag (`ItemPickerMenu.canDragTo`) and no
+    /// PICKUP_ALL (`canTakeItemForPickAll`): a second click adds one more to the hand.
+    #[cfg(test)]
+    #[test]
+    #[ignore = "daily"]
+    fn creative_display_slots_take_no_drag_or_double_click() {
+        use sunrise_client::creative::Creative;
+        sunrise_gameplay_common::game::in_own_process(
+            "game::client_side::native_menu_refs::tests::creative_display_slots_take_no_drag_or_double_click",
+            || {
+                with_panel_here(0, |game, lp, _| {
+                    let _window = offscreen_window(game, lp);
+                    lp.common.pl.creative = true;
+                    game.client.screen = super::super::Screen::Creative;
+                    game.refresh_creative_tabs(lp);
+                    creative_tab(game, |t| !t.inventory && !t.search && !t.items.is_empty());
+                    let pointer = Pointer {
+                        batch: window_batch(game),
+                    };
+                    let stone = |n| Some(ItemStack::new("minecraft:stone", n));
+
+                    lp.common.pl.carried = stone(8);
+                    pointer.hover(game, lp, 0);
+                    assert!(game.inventory_press(lp, false));
+                    for slot in [Creative::DISPLAY, Creative::DISPLAY + 1, 1] {
+                        pointer.hover(game, lp, slot);
+                        assert!(game.inventory_drag_move(lp));
+                    }
+                    assert_eq!(game.client.inv_drag, Some((0, vec![0, 1])));
+                    game.inventory_mouse_release(lp, false);
+                    assert_eq!(lp.common.pl.inventory[..2], [stone(4), stone(4)]);
+                    assert_eq!(lp.common.pl.carried, None);
+
+                    let shown = game.creative_display_stack(Creative::DISPLAY).unwrap();
+                    let of = |n| {
+                        let mut stack = shown.clone();
+                        stack.count = n;
+                        Some(stack)
+                    };
+                    lp.common.pl.inventory[0] = of(5);
+                    pointer.double_click(game, lp, Creative::DISPLAY);
+                    assert_eq!(lp.common.pl.carried, of(2));
+                    assert_eq!(lp.common.pl.inventory[0], of(5));
+                });
+            },
+        );
+    }
+
+    /// `AbstractContainerScreen.mouseReleased`: the release of a double click gathers whether
+    /// its press picked the stack up (the first click put it down) or already held it, and a
+    /// Shift double click moves every stack like the last one it quick-moved.
+    #[cfg(test)]
+    fn double_click_gathers(modded: bool) {
+        use sunrise_gameplay_common::game::inventory_slots::MOD_MENU_SLOT_BASE;
+        use sunrise_level::{chunk::Chunk, containers::BlockEntity};
+        with_panel_here(5, |game, lp, _| {
+            let _window = offscreen_window(game, lp);
+            // The panel's menu has no player slots: all of its sand is in the panel.
+            let (base, own, other, spare) = if modded {
+                open_panel(game, lp);
+                let base = MOD_MENU_SLOT_BASE;
+                (base, base + 3, base + 4, base + 2)
+            } else {
+                let pos = (0, 0, 0);
+                let world = &mut lp.common.lv.world;
+                world.chunks.insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                let barrel = game
+                    .common
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:barrel")
+                    .unwrap();
+                world.set(pos.0, pos.1, pos.2, barrel).unwrap();
+                world
+                    .block_entities
+                    .insert(pos, BlockEntity::Chest(vec![None; 27]));
+                game.client
+                    .remote
+                    .as_mut()
+                    .unwrap()
+                    .menu
+                    .set(Some((1, "minecraft:generic_9x3".to_owned())));
+                lp.common.pl.container = Some(pos);
+                game.open_player_inventory(lp);
+                (300, 9, 10, 20)
+            };
+            let pointer = Pointer {
+                batch: window_batch(game),
+            };
+            let sand = |n| Some(ItemStack::new("minecraft:sand", n));
+            let stick = Some(ItemStack::new("minecraft:stick", 1));
+            let fill = |game: &mut crate::game::ClientGame<'_>,
+                        lp: &mut crate::game::ClientTurn| {
+                *game.slot_mut(lp, base) = sand(5);
+                *game.slot_mut(lp, base + 1) = sand(7);
+                *game.slot_mut(lp, base + 2) = None;
+                lp.common.pl.inventory.fill(None);
+                *game.slot_mut(lp, own) = sand(4);
+                *game.slot_mut(lp, other) = sand(9);
+                lp.common.pl.carried = None;
+            };
+            let counts = |game: &crate::game::ClientGame<'_>, lp: &crate::game::ClientTurn| {
+                [base, base + 1, base + 2, own, other, spare]
+                    .map(|slot| game.slot_view(lp, slot).map_or(0, |s| s.count))
+            };
+
+            // A carried stack over an empty slot, the player's and the container's.
+            for empty in [spare, base + 2] {
+                fill(game, lp);
+                pointer.click(game, lp, own);
+                assert_eq!(lp.common.pl.carried, sand(4));
+                pointer.double_click(game, lp, empty);
+                assert_eq!(lp.common.pl.carried, sand(25), "{modded} {empty}");
+                assert_eq!(counts(game, lp), [0; 6], "{modded} {empty}");
+            }
+            // An empty hand over a filled slot.
+            for filled in [own, base] {
+                fill(game, lp);
+                pointer.double_click(game, lp, filled);
+                assert_eq!(lp.common.pl.carried, sand(25), "{modded} {filled}");
+                assert_eq!(counts(game, lp), [0; 6], "{modded} {filled}");
+            }
+            // The press alone gathers nothing.
+            fill(game, lp);
+            pointer.click(game, lp, own);
+            game.client.last_inv_click.as_mut().unwrap().0 = std::time::Instant::now();
+            assert!(game.inventory_press(lp, false));
+            assert_eq!(lp.common.pl.carried, sand(4));
+            game.inventory_mouse_release(lp, false);
+            assert_eq!(lp.common.pl.carried, sand(25));
+            // Two clicks that are too far apart do not gather.
+            fill(game, lp);
+            pointer.click(game, lp, own);
+            pointer.click(game, lp, spare);
+            pointer.click(game, lp, spare);
+            assert_eq!(lp.common.pl.carried, sand(4));
+            assert_eq!(counts(game, lp), [5, 7, 0, 0, 9, 0]);
+
+            // A quick move out of the panel has nowhere to go.
+            if modded {
+                return;
+            }
+            // Shift with a stack in the hand: both clicks are releases, and the
+            // second moves the rest of the container's sand.
+            game.client.modifiers = winit::keyboard::ModifiersState::SHIFT;
+            fill(game, lp);
+            lp.common.pl.carried = stick.clone();
+            pointer.double_click(game, lp, base);
+            assert_eq!(counts(game, lp)[..2], [0, 0]);
+            assert_eq!(lp.common.pl.carried, stick);
+            // With an empty hand the second press finds the slot empty and
+            // remembers nothing to move.
+            fill(game, lp);
+            pointer.double_click(game, lp, base);
+            assert_eq!(counts(game, lp)[..2], [0, 7]);
+        });
+    }
+
+    #[cfg(test)]
+    #[test]
+    #[ignore = "daily"]
+    fn a_double_click_gathers_over_a_barrel() {
+        sunrise_gameplay_common::game::in_own_process(
+            "game::client_side::native_menu_refs::tests::a_double_click_gathers_over_a_barrel",
+            || double_click_gathers(false),
+        );
+    }
+
+    #[cfg(test)]
+    #[test]
+    #[ignore = "daily"]
+    fn a_double_click_gathers_over_a_mod_menu() {
+        sunrise_gameplay_common::game::in_own_process(
+            "game::client_side::native_menu_refs::tests::a_double_click_gathers_over_a_mod_menu",
+            || double_click_gathers(true),
+        );
+    }
 }
 
 use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1 as _;

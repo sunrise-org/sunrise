@@ -147,7 +147,7 @@ impl crate::game::ClientGame<'_> {
         let hover =
             match self.slot_at_in(lp, frame.size(), self.client.cursor.0, self.client.cursor.1) {
                 None => Hover::Nothing,
-                Some(slot) if slot >= Creative::DISPLAY => Hover::Display {
+                Some(slot) if self.is_creative_display(slot) => Hover::Display {
                     filled: self.creative_display_stack(slot).is_some(),
                 },
                 Some(_) => Hover::Slot,
@@ -225,8 +225,14 @@ impl crate::game::ClientGame<'_> {
         };
         let _ = self.click_open_inventory(lp, Some(slot), 0, sunrise_sim::menu::Input::Clone);
     }
+    /// Whether `slot` is a display cell of the open creative item tab. The number alone does
+    /// not say: a mod menu's slots (`MOD_MENU_SLOT_BASE..`) are past `Creative::DISPLAY` too.
+    fn is_creative_display(&self, slot: usize) -> bool {
+        slot >= Creative::DISPLAY && self.creative_tab_open()
+    }
     /// The plain inventory mouse press: starts a quick craft drag when a
-    /// stack is held, gathers on a double click, else the normal click.
+    /// stack is held, else the normal click. A double click is only noted
+    /// here: its release gathers (`double_click_release`).
     pub(in crate::game::client_side) fn inventory_press(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -272,6 +278,7 @@ impl crate::game::ClientGame<'_> {
             shift,
             false,
         );
+        self.client.inv_clicks.set_double_click(double);
         if outside {
             // slotId -999: an empty hand throws nothing; a carried stack
             // starts a drag whose release drops it.
@@ -285,60 +292,15 @@ impl crate::game::ClientGame<'_> {
             return true;
         }
         if let Some(slot) = slot
-            && shift
-            && slot != 200
+            && input == Some(Input::QuickMove)
         {
-            // mouseClicked's QUICK_MOVE (and Sunrise's at-press QUICK_MOVE
-            // of a carried stack, mouseReleased's in vanilla) remember the
-            // stack it moves.
-            if input == Some(Input::QuickMove) || (lp.common.pl.carried.is_some() && !double) {
-                self.client.last_quick_moved = self.slot_view(lp, slot);
-            }
-            if double && !right {
-                // mouseReleased: every stack of lastQuickMoved's item in the
-                // clicked slot's container is quick-moved.
-                if let Some(input) = input
-                    && !self.click_open_inventory(lp, Some(slot), 0, input)
-                {
-                    // A screen the menu engine doesn't model: its own click.
-                    self.click_inventory(lp, right);
-                    return true;
-                }
-                if let Some(moved) = self.client.last_quick_moved.clone() {
-                    // The creative screen clicks its own menu, on a server too.
-                    if self.client.remote.is_some() && self.client.screen != Screen::Creative {
-                        self.remote_quick_move_all(lp, slot, &moved);
-                    } else {
-                        self.menu_session(lp, |menu, env, to_menu| {
-                            Some(menu.quick_move_all(env, to_menu(slot)?, &moved).is_ok())
-                        });
-                        if self.client.remote.is_some() {
-                            self.send_creative_slots(lp);
-                        }
-                    }
-                }
-                self.client.last_inv_click = None;
-                self.client.inv_clicks.skip_release();
-                return true;
-            }
+            self.remember_quick_moved(lp, slot);
         }
         if let Some(slot) = slot
             && slot != 200
         {
-            // An item tab's display slots take no drags or PICKUP_ALL.
-            let display = slot >= Creative::DISPLAY;
-            let double = double
-                && !shift
-                && !right
-                && !display
-                && lp.common.pl.carried.is_some()
-                && self.pick_all_allowed(lp, slot);
-            if double && self.click_open_inventory(lp, Some(slot), 0, Input::PickupAll) {
-                self.client.last_inv_click = None;
-                // The double click's own release (`mouseReleased`'s PICKUP_ALL).
-                self.client.inv_clicks.skip_release();
-                return true;
-            }
+            // An item tab's display slots take no drags.
+            let display = self.is_creative_display(slot);
             if lp.common.pl.carried.is_some() {
                 let ty = i32::from(right);
                 // `mouseClicked` starts a quick craft drag whenever the hand holds a stack,
@@ -386,12 +348,51 @@ impl crate::game::ClientGame<'_> {
         if let Some(slot) =
             self.slot_at_in(lp, frame.size(), self.client.cursor.0, self.client.cursor.1)
             && slot != 200
-            && slot < Creative::DISPLAY
+            && !self.is_creative_display(slot)
             && !slots.contains(&slot)
             && self.quick_craft_accepts(lp, slot, ty, slots.len())
             && let Some((_, slots)) = self.client.inv_drag.as_mut()
         {
             slots.push(slot);
+        }
+        true
+    }
+    /// `lastQuickMoved`: the stack a QUICK_MOVE on `slot` is about to move.
+    fn remember_quick_moved(&mut self, lp: &crate::game::ClientTurn, slot: usize) {
+        self.client.last_quick_moved = if self.is_creative_display(slot) {
+            self.creative_display_stack(slot)
+        } else {
+            self.slot_view(lp, slot)
+        };
+    }
+    /// `mouseReleased` of a left double click over `slot`: PICKUP_ALL, or under Shift a
+    /// QUICK_MOVE of every stack of `lastQuickMoved`'s item in the slot's container. It does
+    /// not ask what the hand held at the press: that click has already picked the stack up, or
+    /// started a drag this ends. False when the release is an ordinary one.
+    fn double_click_release(&mut self, lp: &mut crate::game::ClientTurn, slot: usize) -> bool {
+        if slot == 200 || self.is_creative_display(slot) || !self.pick_all_allowed(lp, slot) {
+            return false;
+        }
+        if !self.has_shift_down() {
+            return self.click_open_inventory(
+                lp,
+                Some(slot),
+                0,
+                sunrise_sim::menu::Input::PickupAll,
+            );
+        }
+        if let Some(moved) = self.client.last_quick_moved.clone() {
+            // The creative screen clicks its own menu, on a server too.
+            if self.client.remote.is_some() && self.client.screen != Screen::Creative {
+                self.remote_quick_move_all(lp, slot, &moved);
+            } else {
+                self.menu_session(lp, |menu, env, to_menu| {
+                    Some(menu.quick_move_all(env, to_menu(slot)?, &moved).is_ok())
+                });
+                if self.client.remote.is_some() {
+                    self.send_creative_slots(lp);
+                }
+            }
         }
         true
     }
@@ -595,6 +596,17 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         use sunrise_client::container_screen::{Release, Target};
         let (slot, outside) = self.inventory_target(lp);
+        if let Some(slot) = slot.filter(|_| !outside)
+            && self
+                .client
+                .inv_clicks
+                .take_double_click(Self::screen_button(right))
+            && self.double_click_release(lp, slot)
+        {
+            self.client.inv_drag = None;
+            self.client.inv_clicks.end_drag();
+            return false;
+        }
         let dragged = self
             .client
             .inv_drag
@@ -618,6 +630,9 @@ impl crate::game::ClientGame<'_> {
             (Release::Click(input), Target::Slot(slot)) if had_drag => {
                 // The drag never reached a slot: a plain click where it ends.
                 self.client.inv_drag = None;
+                if input == sunrise_sim::menu::Input::QuickMove {
+                    self.remember_quick_moved(lp, slot);
+                }
                 if !self.click_open_inventory(lp, Some(slot), i32::from(right), input) {
                     self.click_inventory(lp, right);
                 }
@@ -642,6 +657,9 @@ impl crate::game::ClientGame<'_> {
     ) -> bool {
         use sunrise_client::container_screen::{Button, Target};
         let (slot, outside) = self.inventory_target(lp);
+        // `lastClickButton`: this press ends another button's double click.
+        self.client.last_inv_click = None;
+        self.client.inv_clicks.set_double_click(false);
         let was_crafting = self.client.inv_clicks.quick_crafting().is_some();
         let input = self.client.inv_clicks.press(
             &Target::of(slot, outside),
@@ -658,7 +676,9 @@ impl crate::game::ClientGame<'_> {
             (None, _) if !was_crafting && self.client.inv_clicks.quick_crafting().is_some() => {
                 // Item tab display slots take no drags.
                 let first = slot.filter(|&s| {
-                    s != 200 && s < Creative::DISPLAY && self.quick_craft_accepts(lp, s, 2, 0)
+                    s != 200
+                        && !self.is_creative_display(s)
+                        && self.quick_craft_accepts(lp, s, 2, 0)
                 });
                 self.client.inv_drag = Some((2, first.into_iter().collect()));
             }
