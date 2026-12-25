@@ -960,26 +960,22 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn remote_rabbit_hop(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
-        let key = self.client.replicas.key_by_wire_i32(id);
-        let hop = mob_in_mut(&self.client.replicas, lp, id).and_then(|m| {
-            let sample = key
-                .and_then(|key| self.client.replica_store.view().base(key).copied())
-                .map(|base| {
-                    (
-                        base.position(),
-                        base.velocity,
-                        f64::from(m.width()),
-                        m.ground.supporting_block.map(|p| [p.x, p.y, p.z]),
-                    )
-                });
-            sunrise_sim::mobs::rabbit::hop_event(m);
-            sample
-        });
-        if let Some((position, movement, width, support)) = hop {
-            self.sprint_particle(lp, position, movement, support, width, |game, lp| {
-                mob_in_mut(&game.client.replicas, lp, id)
-                    .map(|m| (m.random.next_double(), m.random.next_double()))
+        use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+        let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
+            return;
+        };
+        let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+            return;
+        };
+        let support = m.ground.supporting_block.map(|p| [p.x, p.y, p.z]);
+        if let Some(base) = self.client.replica_store.base(key) {
+            let entity = self.entity(lp, id as u32);
+            self.sprint_particle(lp, base.position(), support, entity, |game, lp| {
+                game.replica_sprint_sample(lp, key)
             });
+        }
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            sunrise_sim::mobs::rabbit::hop_event(m);
         }
     }
 

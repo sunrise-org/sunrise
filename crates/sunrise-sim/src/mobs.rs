@@ -581,6 +581,8 @@ pub struct Attrs {
 /// Species-specific persistent state (variants, colours, taming, ageing...).
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
+    /// Pending sprint dust from this replica’s base tick.
+    pub client_sprint_particle: bool,
     pub client_side: bool, // `Level.isClientSide`: a client copy, which `Entity.hurt` leaves alone.
     /// Tags a mod gave the mob before it joined a level (`finalize_spawn`'s
     /// `UnspawnedMobEditor`): the level keeps a joined entity's tags with its
