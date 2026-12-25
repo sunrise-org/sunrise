@@ -111,16 +111,17 @@ pub fn boat_seat_facing(
     (boat_yaw + turn, boat_previous_yaw + turn)
 }
 
-/// `Player`'s passenger attachment for synced pose `pose` (the `Pose` id): the top of its box in `Player.POSES`, at the player's scale.
+/// `Player`'s passenger attachment for synced pose `pose` (the `Pose` id): the top of its box in `Avatar.POSES`, at the player's scale; the sleeping and dying boxes are `EntityDimensions.fixed` and ignore it.
 pub fn player_box_top(pose: u8, scale: f64) -> f64 {
     let height: f32 = match pose {
         // FALL_FLYING, SWIMMING, SPIN_ATTACK: 0.6 x 0.6.
         1 | 3 | 4 => 0.6,
-        // SLEEPING and DYING: 0.2 x 0.2.
-        2 | 7 => 0.2,
+        // SLEEPING and DYING: 0.2 x 0.2, whatever the scale.
+        2 | 7 => return f64::from(0.2_f32),
         // CROUCHING: 0.6 x 1.5.
         5 => 1.5,
         _ => 1.8,
     };
-    f64::from(height * scale as f32)
+    // `EntityAttachments.scale`: the attachment is a double before the scale multiplies it.
+    f64::from(height) * scale
 }

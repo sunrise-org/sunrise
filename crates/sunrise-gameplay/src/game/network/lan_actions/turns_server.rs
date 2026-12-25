@@ -2288,7 +2288,7 @@ mod tests {
                 let mut seat = None;
                 game.as_player(lp, 12, |game, lp| {
                     let found = game.seat(lp, 850).expect("a stand is a seat");
-                    seat = Some(found.player_seat());
+                    seat = Some(found.player_seat(1.0));
                     game.board_seat(lp, 850, found);
                 })
                 .expect("guest 12 takes a turn");

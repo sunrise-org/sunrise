@@ -560,6 +560,17 @@ impl crate::game::ServerGame<'_> {
         ))
     }
 
+    /// `LivingEntity.getScale` of `body`, read from the player boxes: the `minecraft:scale` its box was last sized with, 1 when it has no live body.
+    pub(in crate::game) fn live_player_scale(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        body: PlayerBody,
+    ) -> f32 {
+        self.live_player_boxes(lp, body)
+            .and_then(|(common, _)| common.player.as_ref())
+            .map_or(1.0, |motion| motion.scale)
+    }
+
     /// Builds an initial `PlayerSyncedBody` seeded with the player's real pose, health, and cold state.
     pub(in crate::game) fn initial_player_synced_body(
         common: &sunrise_gameplay_common::game::CommonPlayer,

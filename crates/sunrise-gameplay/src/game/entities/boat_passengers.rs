@@ -4,7 +4,7 @@ use std::cell::Cell;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_game_data::scoreboard::pushable_by;
 use sunrise_gameplay_common::game::{
-    boats_common::{PLAYER_RIDING_OFFSET, boat_pushes, push_impulse},
+    boats_common::{boat_pushes, push_impulse},
     commands_common::Target,
 };
 use sunrise_sim::{
@@ -12,6 +12,7 @@ use sunrise_sim::{
     mobs::{
         BoxReach, Mob, MobRides, MobSyncedRef, Species, Who, mob_synced_ref, seen_grid::SeenGrid,
     },
+    pose::Dimensions,
     store::{
         base::{EntityBase, RemovalReason},
         family::Family,
@@ -318,19 +319,20 @@ impl crate::game::ServerGame<'_> {
                 _ => (0, seated.len() + 1),
             },
         };
-        let scale = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .filter(|_| u32::try_from(self.own_entity_id(lp)).ok() == Some(rider_wire))
-            .map_or(1.0, |p| f64::from(p.scale));
+        let acting = u32::try_from(self.own_entity_id(lp)).ok() == Some(rider_wire);
+        let scale = if acting {
+            lp.common.pl.player.as_ref().map_or(1.0, |p| p.scale)
+        } else {
+            self.level_occupant(lp, rider_wire)
+                .and_then(ServerOccupant::player)
+                .map_or(1.0, |body| self.live_player_scale(lp, body))
+        };
         b.seat(
             pos,
             index,
             count,
             false,
-            PLAYER_RIDING_OFFSET * scale,
+            Dimensions::avatar_vehicle_attachment(scale),
             false,
         )
     }
