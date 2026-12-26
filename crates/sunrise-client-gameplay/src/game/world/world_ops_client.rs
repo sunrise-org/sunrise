@@ -269,6 +269,7 @@ impl crate::game::ClientGame<'_> {
             trigger_hooks: &trigger_hooks,
             trigger_extras: &trigger_extras,
             world: &mut lp.common.lv.world,
+            chunk_loader: None,
             facts: self.common.res.facts(),
             // The client's state holds no world tables: its level's suffocation rules are the
             // game's own.

@@ -1,0 +1,6 @@
+# LevelWriteHost::load_chunk (Level.getChunk) and the ticks scheduled in a chunk right after it is loaded on demand.
+sunrise-client cut_layout::game::dynamic_light_emission_tests::a_load_from_a_level_hook_lights_by_state_and_asks_at_the_next_light_update lib daily child-process
+sunrise-client cut_layout::game::native_level_load_chunk_tests::a_lamp_unpowered_right_after_a_level_hook_loads_its_chunk_keeps_its_tick lib daily child-process
+sunrise-client cut_layout::game::native_level_load_chunk_tests::a_level_handle_schedules_in_the_chunk_it_just_loaded_in_place_or_parked lib daily child-process
+sunrise-client cut_layout::game::native_level_load_chunk_tests::a_level_hook_load_answers_as_the_level_handle_does lib daily child-process
+sunrise-client cut_layout::game::native_level_load_chunk_tests::a_transaction_loads_a_chunk_and_commits_the_tick_it_schedules_there lib daily child-process

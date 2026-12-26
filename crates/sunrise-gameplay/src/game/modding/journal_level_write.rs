@@ -549,6 +549,14 @@ impl LevelWriteHost for JournalLevelWrite<'_, '_> {
         self.queue_teleport(entity, Some(dimension), pos, rotation)
     }
 
+    /// The load stays when the transaction aborts, as `LevelRef::load_chunk`'s does.
+    #[inline]
+    fn load_chunk(&mut self, pos: [i32; 2]) -> Result<(), mod_api::ChunkLoadError> {
+        self.at
+            .g
+            .level_load_chunk(&mut *self.at.lp, self.level, pos)
+    }
+
     #[inline]
     fn set_block(&mut self, pos: [i32; 3], state: BlockState, flags: BlockUpdateFlags) -> bool {
         state

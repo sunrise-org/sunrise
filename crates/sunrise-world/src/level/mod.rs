@@ -483,6 +483,8 @@ pub enum LevelEvent {
         old: BlockStateId,
         new: BlockStateId,
     },
+    /// Chunks a mod loaded from the level's write host came in: the server tells the mods of them.
+    ChunksLoaded,
 }
 
 /// What spreads from one block to another (`LevelAccess::allow_spread`).

@@ -1572,6 +1572,7 @@ impl crate::game::ServerGame<'_> {
                 LevelEvent::PushEntitiesUp { pos, old, new } => {
                     self.push_entities_up(lp, pos, old, new, |_, _lp| true);
                 }
+                LevelEvent::ChunksLoaded => self.native_chunks_loaded(lp),
                 LevelEvent::GrowTree { .. }
                 | LevelEvent::PlaceFeature { .. }
                 | LevelEvent::BlockEvent { .. } => {}
@@ -3024,6 +3025,8 @@ impl crate::game::ServerGame<'_> {
             let items = server_world_items!(self);
             let tag_items = tags_ready.then_some(items);
             let level_dim = lp.common.lv.dim();
+            let side = server_game_side!(lp; self; level_dim);
+            let biome_zoom = lp.lv.streaming.biome_zoom;
             let day_time = self.common.day_time(&lp.common.lv);
             let native_player_incarnation = self
                 .server_acting_body(lp)
@@ -3056,6 +3059,13 @@ impl crate::game::ServerGame<'_> {
                 trigger_hooks: &scratch.trigger_hooks,
                 trigger_extras: &scratch.trigger_extras,
                 world: &mut lp.common.lv.world,
+                chunk_loader: Some(
+                    sunrise_gameplay_common::game::chunk_tick_registry::LevelChunkLoader {
+                        streaming: &mut lp.lv.streaming,
+                        membership: &mut lp.lv.tick_chunks,
+                        light: &self.common.pack.chunk_context.light,
+                    },
+                ),
                 facts: self.common.res.facts(),
                 tables: native_block_tables::BlockTables::new(&self.common.res, &self.common.pack)
                     .with_side_tables(
@@ -3093,7 +3103,7 @@ impl crate::game::ServerGame<'_> {
                         .map(|t| &*t.data_maps.biome_keys)
                 })
                 .flatten(),
-                biome_zoom: lp.lv.streaming.biome_zoom,
+                biome_zoom,
                 seed: self.common.level.seed,
                 behaviours: self.common.res.behaviours(),
                 items,
@@ -3129,7 +3139,7 @@ impl crate::game::ServerGame<'_> {
                 debug: self.server.world_debug,
                 native_sounds: &mut self.server.pending_native_sounds,
                 loop_context: &self.common.loop_context,
-                side: server_game_side!(lp; self; level_dim),
+                side,
                 native_particles: &mut self.server.pending_particles,
                 sound_seeds: self.server.lan.as_ref().map(|host| &host.hub),
                 drop_tool: None,

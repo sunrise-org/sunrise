@@ -486,6 +486,14 @@ for a stale handle, a client, a level the server has not opened, a chunk past `C
 generation is paused or stopped; `Err(ChunkLoadError::Failed)` when a mod's chunk generator panicked for the chunk
 or one its generation needs, which the call reports instead of waiting forever.
 
+The chunk takes scheduled ticks as soon as the call returns, as vanilla's does: a block written there in the same
+hook (a redstone lamp losing its power) keeps the tick it schedules. A chunk that is only loaded does not tick, so the
+tick runs once the chunk ticks, and is saved with it if it unloads first.
+
+A block hook that holds a `LevelWriteHost` (`random_tick`, `tick_block` and the like) calls `level.load_chunk([x, z])`
+with the same wait and answers. The level is the hook's during the call, so the `chunk_load` listeners run when the
+write that runs the hook is done; inside a transaction they run during the call.
+
 For bulk or background loads that must not block the server tick, use `level.request_chunk(host, [x, z])` to queue a
 non-blocking level-33 (`FULL`, non-ticking) load at priority below player views and `/forceload`, drain finished
 [`ChunkSnapshot`] results on subsequent ticks with `level.drain_chunk_requests(host)`, or release a queued ticket

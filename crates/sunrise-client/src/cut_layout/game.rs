@@ -321,6 +321,9 @@ mod native_level_block_states_tests;
 #[cfg(test)]
 #[path = "game/modding/native_level_bonemeal_tests.rs"]
 mod native_level_bonemeal_tests;
+#[cfg(all(test, feature = "client"))]
+#[path = "game/modding/native_level_load_chunk_tests.rs"]
+mod native_level_load_chunk_tests;
 #[cfg(test)]
 #[path = "game/modding/native_level_move_entities_tests.rs"]
 mod native_level_move_entities_tests;

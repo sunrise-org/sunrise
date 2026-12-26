@@ -233,48 +233,59 @@ impl crate::game::CommonGame<'_> {
         saved: Option<&ChunkExtras>,
     ) {
         lp.lv.block_ticks.load_moving_piston(pos, piston);
-        let Some(tag) = saved
-            .into_iter()
-            .flat_map(|s| &s.block_entities)
-            .find(|tag| crate::game::piston_nbt::block_entity_pos(tag) == [pos.x, pos.y, pos.z])
-            .and_then(|tag| tag.get(CARRIED_KEY))
-        else {
-            return;
-        };
-        let block = &self.res.facts().get(piston.moved_state).name;
-        match sunrise_sim::save::decode_block_entity_for_block(tag, block) {
-            Some((_, entity)) => {
-                let attachments = match attachment_compound(tag.get(ATTACHMENTS_KEY)) {
-                    Ok(Some(data)) => Some(Attachments::from_nbt(data.clone())),
-                    Ok(None) => None,
-                    Err(_) => {
-                        log::warn!(
-                            "Sunrise: unreadable attachments on the block entity in the moving piston at {} {} {}; it lands without them",
-                            pos.x,
-                            pos.y,
-                            pos.z
-                        );
-                        None
-                    }
-                };
-                lp.lv.world.block_entities.hold_carried(
-                    (pos.x, pos.y, pos.z),
-                    Carried {
-                        entity,
-                        position_data: match tag.get("sunrise:position_data") {
-                            Some(Tag::Compound(data)) => data.clone(),
-                            _ => Default::default(),
-                        },
-                        attachments,
+        restore_carried_block_entity(self.res.facts(), &mut lp.lv.world, pos, &piston, saved);
+    }
+}
+
+/// Holds again the block entity the moving piston at `pos` carries in its saved tag in `saved`.
+pub(in crate::game) fn restore_carried_block_entity(
+    facts: &sunrise_items::blocks::BlockFacts,
+    world: &mut sunrise_level::world::World,
+    pos: BlockPos,
+    piston: &MovingPiston,
+    saved: Option<&ChunkExtras>,
+) {
+    let Some(tag) = saved
+        .into_iter()
+        .flat_map(|s| &s.block_entities)
+        .find(|tag| crate::game::piston_nbt::block_entity_pos(tag) == [pos.x, pos.y, pos.z])
+        .and_then(|tag| tag.get(CARRIED_KEY))
+    else {
+        return;
+    };
+    let block = &facts.get(piston.moved_state).name;
+    match sunrise_sim::save::decode_block_entity_for_block(tag, block) {
+        Some((_, entity)) => {
+            let attachments = match attachment_compound(tag.get(ATTACHMENTS_KEY)) {
+                Ok(Some(data)) => Some(Attachments::from_nbt(data.clone())),
+                Ok(None) => None,
+                Err(_) => {
+                    log::warn!(
+                        "Sunrise: unreadable attachments on the block entity in the moving piston at {} {} {}; it lands without them",
+                        pos.x,
+                        pos.y,
+                        pos.z
+                    );
+                    None
+                }
+            };
+            world.block_entities.hold_carried(
+                (pos.x, pos.y, pos.z),
+                Carried {
+                    entity,
+                    position_data: match tag.get("sunrise:position_data") {
+                        Some(Tag::Compound(data)) => data.clone(),
+                        _ => Default::default(),
                     },
-                );
-            }
-            None => log::warn!(
-                "Sunrise: unreadable block entity in the moving piston at {} {} {}; it lands without it",
-                pos.x,
-                pos.y,
-                pos.z
-            ),
+                    attachments,
+                },
+            );
         }
+        None => log::warn!(
+            "Sunrise: unreadable block entity in the moving piston at {} {} {}; it lands without it",
+            pos.x,
+            pos.y,
+            pos.z
+        ),
     }
 }

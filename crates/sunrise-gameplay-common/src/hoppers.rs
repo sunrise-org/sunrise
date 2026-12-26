@@ -49,9 +49,12 @@ impl HopperState {
     }
 }
 
+/// A level's hoppers by position. LOOKUP: read and written by key.
+pub type HopperMap = std::collections::HashMap<Pos, HopperState>;
+
 /// The cooldown of the hopper at `pos`, from its state or its saved block entity, over the hoppers' state and the world.
 pub fn hopper_cooldown_in(
-    hoppers: &std::collections::HashMap<Pos, HopperState>,
+    hoppers: &HopperMap,
     world: &sunrise_level::world::World,
     pos: Pos,
 ) -> i32 {

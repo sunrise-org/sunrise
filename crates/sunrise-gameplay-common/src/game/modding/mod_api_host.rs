@@ -1619,6 +1619,10 @@ impl<'a: 'b, 'b, T: std::ops::DerefMut<Target = Ticks>> mod_api::LevelWriteHost
         self.level.native_game_event(event, at, context)
     }
 
+    fn load_chunk(&mut self, pos: [i32; 2]) -> Result<(), mod_api::ChunkLoadError> {
+        self.level.native_load_chunk(&mut self.ticks, pos)
+    }
+
     fn set_block(
         &mut self,
         pos: [i32; 3],

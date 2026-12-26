@@ -21,6 +21,7 @@ mod unload_sweep;
 
 use super::FallingBlock;
 use {
+    sunrise_gameplay_common::game::chunk_tick_registry::ChunkTickRegistry,
     sunrise_gameplay_common::game::end_state::EyeOfEnder,
     sunrise_gameplay_common::game::entity_memory::EntityMemory,
     sunrise_gameplay_common::game::interactions_common::InteractionState,
@@ -36,10 +37,9 @@ use std::{
 };
 use sunrise_core::{
     fast_hash::{FxHashMap, FxHashSet},
-    geometry::{Direction, Vec3},
+    geometry::Vec3,
     position::{BlockPos, ChunkPos},
     random::RandomSource,
-    ticks::ChunkTicks,
 };
 use sunrise_game_data::{Result, scoreboard::Scoreboard};
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
@@ -66,7 +66,7 @@ use {
     super::entity_io,
     sunrise_core::{geometry::Aabb, nbt::Tag},
     sunrise_gameplay_common::game::resident_state::LevelBodies,
-    sunrise_world::{level::MovingPiston, registry::BlockStateId},
+    sunrise_world::registry::BlockStateId,
 };
 
 /// The UUID an entity loads with: the saved one, else the one its constructor made.
@@ -572,156 +572,22 @@ impl crate::game::ServerGame<'_> {
         }
         chunk.saved = Some(Arc::new(extras));
     }
-    /// Register a newly resident chunk with the tick scheduler, with the
-    /// block and fluid ticks it was saved with (`LevelChunk.registerTickContainerInLevel`
-    /// at FULL). They are unpacked when the chunk starts ticking
-    /// (`start_ticking_chunks`).
+    /// `ChunkTickRegistry::register` for the level in place: a newly resident chunk with the
+    /// ticks it was saved with, which `start_ticking_chunks` unpacks.
     pub fn register_chunk_ticks(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: (i32, i32),
     ) {
-        let pos = ChunkPos::new(key.0, key.1);
-        let saved = lp
-            .common
-            .lv
-            .world
-            .chunks
-            .get(&key)
-            .and_then(|c| c.saved.clone());
-        // Load before the first block-entity tick, including while ticks are
-        // frozen. The scheduler's maps are authoritative from this point on.
-        if let Some(saved) = saved.as_deref() {
-            for tag in &saved.block_entities {
-                let p = block_entity_pos(tag);
-                if text(tag.get("id")).as_deref() == Some("minecraft:comparator")
-                    && self.common.data_block_name(&lp.common, p) == "minecraft:comparator"
-                    && let Some(tag) = sunrise_game_data::block_entity_nbt::canonical(tag)
-                    && let Some(Tag::Int(output)) = tag.get("OutputSignal")
-                {
-                    lp.common
-                        .lv
-                        .block_ticks
-                        .comparator_outputs
-                        .insert(BlockPos::new(p[0], p[1], p[2]), *output);
-                }
-            }
-            for (p, tag) in &saved.block_entity_sources {
-                if text(tag.get("id")).as_deref() == Some("minecraft:hopper")
-                    && self.common.data_block_name(&lp.common, [p.0, p.1, p.2])
-                        == "minecraft:hopper"
-                {
-                    lp.lv
-                        .hoppers
-                        .insert(*p, super::machines::HopperState::load(tag));
-                }
-            }
+        ChunkTickRegistry {
+            world: &mut lp.common.lv.world,
+            ticks: &mut lp.common.lv.block_ticks,
+            hoppers: &mut lp.lv.hoppers,
+            membership: &mut lp.lv.tick_chunks,
+            facts: self.common.res.facts(),
+            registry: self.common.pack.assets.registry,
         }
-        // ChunkAccess.inhabitedTime as saved.
-        if let Some(Tag::Long(t)) = saved
-            .as_deref()
-            .and_then(|s| s.root.get_str("InhabitedTime"))
-        {
-            lp.common.lv.world.inhabited.insert(key, *t);
-        }
-        let (blocks, fluids) = saved.as_deref().map_or((Vec::new(), Vec::new()), |s| {
-            (s.block_ticks.clone(), s.fluid_ticks.clone())
-        });
-        let loaded = !blocks.is_empty() || !fluids.is_empty();
-        if lp
-            .common
-            .lv
-            .block_ticks
-            .add_chunk(
-                pos,
-                ChunkTicks::from_saved(blocks),
-                ChunkTicks::from_saved(fluids),
-            )
-            .is_ok()
-            && loaded
-        {
-            lp.lv.tick_chunks.wait(key);
-        }
-        // The saved list is consumed: later saves take the scheduler's ticks.
-        if loaded && let Some(c) = lp.common.lv.world.chunks.get_mut(&key) {
-            let c = Arc::make_mut(c);
-            if let Some(s) = c.saved.as_mut() {
-                let s = Arc::make_mut(s);
-                s.block_ticks.clear();
-                s.fluid_ticks.clear();
-            }
-        }
-        // PistonMovingBlockEntity.loadAdditional: blocks saved mid-move carry
-        // on moving; later saves take them from the level (#3310).
-        let pistons: Vec<_> = saved.as_deref().map_or_else(Vec::new, |s| {
-            s.block_entities
-                .iter()
-                .filter_map(|tag| self.moving_piston_from_nbt(lp, tag))
-                .collect()
-        });
-        if pistons.is_empty() {
-            return;
-        }
-        for &(pos, piston) in &pistons {
-            self.common
-                .restore_moving_piston(&mut lp.common, pos, piston, saved.as_deref());
-        }
-        if let Some(c) = lp.common.lv.world.chunks.get_mut(&key) {
-            let c = Arc::make_mut(c);
-            if let Some(s) = c.saved.as_mut() {
-                Arc::make_mut(s).block_entities.retain(|tag| {
-                    let at = block_entity_pos(tag);
-                    !pistons.iter().any(|(p, _)| [p.x, p.y, p.z] == at)
-                });
-            }
-        }
-    }
-    /// `PistonMovingBlockEntity.loadAdditional`, for a `minecraft:piston`
-    /// entity whose block is still a moving piston.
-    fn moving_piston_from_nbt(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        tag: &Tag,
-    ) -> Option<(BlockPos, MovingPiston)> {
-        use sunrise_sim::save::{float, number, text};
-        if text(tag.get("id")).as_deref() != Some("minecraft:piston") {
-            return None;
-        }
-        let [x, y, z] = block_entity_pos(tag);
-        let here = lp.common.lv.world.block(x, y, z);
-        if &*self.common.res.facts().get(here).name != "minecraft:moving_piston" {
-            return None;
-        }
-        let moved_state = tag
-            .get("blockState")
-            .and_then(|t| self.state_from_nbt(t))
-            .or_else(|| {
-                self.common
-                    .pack
-                    .assets
-                    .registry
-                    .default_state("minecraft:air")
-            })?;
-        let direction = usize::try_from(number(tag.get("facing")).unwrap_or(0))
-            .ok()
-            .and_then(|i| Direction::ALL.get(i).copied())
-            .unwrap_or(Direction::Down);
-        let progress = float(tag.get("progress")).unwrap_or(0.0) as f32;
-        let flag = |k: &str| number(tag.get(k)).unwrap_or(0) != 0;
-        Some((
-            BlockPos::new(x, y, z),
-            MovingPiston {
-                moved_state,
-                direction,
-                extending: flag("extending"),
-                source: flag("source"),
-                progress,
-                progress_o: progress,
-                last_ticked: 0,
-                death_ticks: 0,
-                id: 0,
-            },
-        ))
+        .register(key);
     }
     /// The families `load_listed` does not hold: `Err` hands the compound back when `kind` is not one of them.
     pub fn load_unlisted(
