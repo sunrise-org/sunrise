@@ -1638,7 +1638,8 @@ impl crate::game::ServerGame<'_> {
         );
         // The lock is outside the model: a tag that only changes it still
         // changes the block entity.
-        let lock_changed = lp.common.lv.world.block_lock(key) != tag.get("lock");
+        let lock_changed =
+            lp.common.lv.world.block_lock(key) != sunrise_sim::block_entity_nbt::lock(&tag);
         // So is the custom name.
         let name_changed = self.common.load_block_name(&mut lp.common, key, &new, &tag);
         let cooldown_changed = if name == "minecraft:hopper" {

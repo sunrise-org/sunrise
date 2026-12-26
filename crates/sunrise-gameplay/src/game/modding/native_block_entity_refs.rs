@@ -225,6 +225,7 @@ impl ServerGame<'_> {
     }
 
     /// Change the lock through the same storage used by container opening and saving.
+    /// Ok(false) when it stays as it is, or for a type that has none.
     pub(in crate::game) fn block_entity_set_lock(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -234,11 +235,6 @@ impl ServerGame<'_> {
         let (key, block) = self
             .native_block_entity_write_target(lp, entity)
             .ok_or(BlockEntityError::Stale)?;
-        if matches!((lp.common.lv.world.block_lock(key), &lock), (None, None))
-            || matches!((lp.common.lv.world.block_lock(key), &lock), (Some(Tag::Compound(old)), Some(new)) if old == new)
-        {
-            return Ok(false);
-        }
         let Some(mut tag) = lp
             .common
             .lv
@@ -265,8 +261,12 @@ impl ServerGame<'_> {
                 tag.remove_str("lock");
             }
         }
+        let tag = Tag::Compound(tag);
+        if lp.common.lv.world.block_lock(key) == block_entity_nbt::lock(&tag) {
+            return Ok(false);
+        }
         self.journal_block_entity(lp, key);
-        lp.common.lv.world.set_block_lock(key, &Tag::Compound(tag));
+        lp.common.lv.world.set_block_lock(key, &tag);
         self.block_entity_updated(lp, key);
         self.container_changed(lp, key);
         Ok(true)

@@ -492,6 +492,126 @@ pub(crate) mod styled_name_model_tests {
 
     #[test]
     #[ignore = "daily"]
+    fn only_the_types_that_read_a_name_or_a_lock_keep_them() {
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.build_registries();
+                game.set_allow_commands(true);
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                lp.common
+                    .lv
+                    .block_ticks
+                    .add_empty_chunk(BlockPos::new(0, 0, 0).chunk())
+                    .unwrap();
+                assert!(game.run_command(lp, "forceload add 0 0"));
+                assert!(game.run_command(lp, "fill 0 199 0 15 199 15 stone"));
+                let name = Tag::String("Larder".into());
+                let lock = parse("{items:\"minecraft:stick\"}");
+                for (i, (kind, named, locked)) in [
+                    ("lectern", false, false),
+                    ("chiseled_bookshelf", false, false),
+                    ("campfire", false, false),
+                    ("jukebox", false, false),
+                    ("bell", false, false),
+                    ("beehive", false, false),
+                    ("ender_chest", false, false),
+                    ("oak_sign", false, false),
+                    ("trial_spawner", false, false),
+                    ("enchanting_table", true, false),
+                    ("white_banner", true, false),
+                    ("command_block", true, false),
+                    ("chest", true, true),
+                    ("trapped_chest", true, true),
+                    ("barrel", true, true),
+                    ("hopper", true, true),
+                    ("dispenser", true, true),
+                    ("furnace", true, true),
+                    ("brewing_stand", true, true),
+                    ("shulker_box", true, true),
+                    ("crafter", true, true),
+                    ("beacon", true, true),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let (x, z) = (1 + 2 * (i as i32 % 7), 1 + 2 * (i as i32 / 7));
+                    let pos = (x, 200, z);
+                    assert!(game.run_command(
+                        lp,
+                        &format!(
+                            "setblock {x} 200 {z} {kind}{{CustomName:Larder,lock:{{items:\"minecraft:stick\"}}}}"
+                        )
+                    ));
+                    let want = (named.then_some(&name), locked.then_some(&lock));
+                    let view = game.block_entity_nbt(lp, [x, 200, z]).unwrap();
+                    assert_eq!(
+                        (view.get("CustomName"), view.get("lock")),
+                        want,
+                        "{kind} in /data get"
+                    );
+                    assert_eq!(lp.common.lv.world.block_lock(pos), want.1, "{kind} lock");
+                    let held = lp.common.lv.world.block_names.contains_key(&pos);
+                    assert!(named || !held, "{kind} name");
+                    let mut saved = chunk_saved(game, lp, pos);
+                    assert_eq!(
+                        (saved.get("CustomName"), saved.get("lock")),
+                        want,
+                        "{kind} in the chunk"
+                    );
+
+                    let Tag::Compound(map) = &mut saved else {
+                        panic!("a saved {kind} is a compound")
+                    };
+                    map.insert("CustomName".into(), name.clone());
+                    map.insert("lock".into(), lock.clone());
+                    let resident = lp.common.lv.world.chunks.get(&(0, 0)).unwrap();
+                    let snapshot = game.with_entities(lp, [resident]).remove(0);
+                    let mut encoded = save::encode(
+                        &snapshot,
+                        game.pack.assets.registry,
+                        game.res.biomes(),
+                        &Default::default(),
+                    );
+                    let Tag::Compound(root) = &mut encoded.tag else {
+                        panic!("a chunk is a compound")
+                    };
+                    root.insert("block_entities".into(), Tag::List(vec![saved]));
+                    let loaded =
+                        save::decode(&encoded, game.pack.assets.registry, game.res.biomes())
+                            .unwrap();
+                    assert_eq!(
+                        loaded.block_names.iter().any(|(at, _)| *at == pos),
+                        named,
+                        "{kind} name from disk"
+                    );
+                    let source_lock = loaded
+                        .saved
+                        .as_ref()
+                        .and_then(|saved| {
+                            saved.block_entity_sources.iter().find(|(at, _)| *at == pos)
+                        })
+                        .and_then(|(_, tag)| tag.get("lock"));
+                    assert_eq!(source_lock, want.1, "{kind} lock from disk");
+                }
+                for (x, kind) in [(1, "decorated_pot"), (3, "comparator")] {
+                    assert!(game.run_command(
+                        lp,
+                        &format!(
+                            "setblock {x} 200 13 {kind}{{CustomName:Larder,lock:{{items:\"minecraft:stick\"}}}}"
+                        )
+                    ));
+                    let view = game.block_entity_nbt(lp, [x, 200, 13]).unwrap();
+                    assert_eq!((view.get("CustomName"), view.get("lock")), (None, None), "{kind}");
+                }
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
     fn actual_container_names_load_place_mutate_and_save_without_raw() {
         with_game(|game| {
             game.with_turn(|game, lp| {

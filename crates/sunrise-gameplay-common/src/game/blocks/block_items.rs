@@ -191,7 +191,7 @@ impl crate::game::CommonGame<'_> {
 
     /// The `CustomName` a block entity loads from `tag`
     /// (`BaseContainerBlockEntity.loadAdditional`): kept beside the model in
-    /// `block_names`, and dropped when the tag has none. Banners and signs
+    /// `block_names`, and dropped when the tag has none or its type reads none. Banners
     /// keep their name themselves. True when the name changed.
     pub fn load_block_name(
         &mut self,
@@ -200,10 +200,10 @@ impl crate::game::CommonGame<'_> {
         entity: &BlockEntity,
         tag: &Tag,
     ) -> bool {
-        if matches!(entity, BlockEntity::Banner(_) | BlockEntity::Sign(_)) {
+        if matches!(entity, BlockEntity::Banner(_)) {
             return false;
         }
-        let name = tag.get("CustomName").and_then(block_entity_nbt::component);
+        let name = block_entity_nbt::custom_name(tag);
         if lp.lv.world.block_names.get(&key) == name.as_ref() {
             return false;
         }

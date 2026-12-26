@@ -896,15 +896,10 @@ fn decode_column(
                             sunrise_mod_runtime::attachments::Attachments::from_nbt(data.clone()),
                         ));
                     }
-                    let name = if matches!(
-                        be.1,
-                        crate::containers::BlockEntity::Banner(_)
-                            | crate::containers::BlockEntity::Sign(_)
-                    ) {
+                    let name = if matches!(be.1, crate::containers::BlockEntity::Banner(_)) {
                         text(e.get("CustomName")).map(|name| string(&name))
                     } else {
-                        e.get("CustomName")
-                            .and_then(crate::block_entity_nbt::component)
+                        crate::block_entity_nbt::custom_name(e)
                     };
                     if let Some(name) = name {
                         chunk.block_names.push((be.0, name));
@@ -918,6 +913,13 @@ fn decode_column(
                     }
                     let mut source = e.clone();
                     if let Tag::Compound(map) = &mut source {
+                        let id = crate::block_entity_nbt::id(e).unwrap_or_default();
+                        if !crate::block_entity_nbt::keeps_custom_name(&id) {
+                            map.remove_str("CustomName");
+                        }
+                        if !crate::block_entity_nbt::keeps_lock(&id) {
+                            map.remove_str("lock");
+                        }
                         if randomizable {
                             map.remove_str("LootTable");
                             map.remove_str("LootTableSeed");
