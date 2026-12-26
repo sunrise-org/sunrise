@@ -83,7 +83,7 @@ CreakingAi.initIdleActivity	port	crates/sunrise-sim/src/mobs/monster_brain.rs::c
 CreakingAi.initFightActivity	port	crates/sunrise-sim/src/mobs/monster_brain.rs::creaking_packages	fight: walk to target, melee on a 40 tick cooldown, stop when unreachable
 AbstractCubeMob.registerGoals	port	crates/sunrise-sim/src/mobs/cube.rs::register	float, random direction, keep jumping, attack goal and player and golem targets
 AbstractCubeMob.addAdditionalSaveData	port	crates/sunrise-sim/src/entity_nbt/mob_write.rs::mob_to_nbt	Size stored minus one, and wasOnGround
-AbstractCubeMob.refreshDimensions	skip:other		bounds are read from the size on each use, so there is no separate refresh; the position is never reset
+AbstractCubeMob.refreshDimensions	inline	crates/sunrise-sim/src/mobs/living.rs::Mob::fudge_position_after_size_change	bounds are read from the size on each use; a cube that grew is left where it stood
 AbstractCubeMob.onSyncedDataUpdated	missing		no size sync from a spawn or a data update: `mobs/living.rs` takes a mob's dimensions from its own size, and `game/network/remote/mod.rs` applies no cube size
 AbstractCubeMob.setUpSplitCube	port	crates/sunrise-gameplay/src/game/mobs/creatures/mod_server.rs::Game::split_dead_cube	gap: minor: children get half size and the same fixed offsets, but no random yaw
 AbstractCubeMob.push	inline	crates/sunrise-sim/src/mobs/cube.rs::hurt_touching_golems	an iron golem whose box overlaps a cube that can deal damage is hurt through dealDamage (MobEvent::CubeHurtMob, with the attack sound after a landed hit)

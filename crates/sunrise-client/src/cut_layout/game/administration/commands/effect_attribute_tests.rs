@@ -163,6 +163,8 @@ fn attribute_reports_and_removes_a_reloaded_mobs_saved_effect_modifier() {
         ));
         assert_eq!(read(game, lp, value), None);
         assert_eq!(read(game, lp, get).as_deref(), Some("1.0"));
+        // `LivingEntity.tick`'s `refreshDirtyAttributes` sizes it again.
+        game.tick_creature_entities(lp).unwrap();
         assert_eq!(scale(game, lp), 1.0);
     });
     });

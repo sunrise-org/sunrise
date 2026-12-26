@@ -1276,7 +1276,6 @@ allow_attributions = []
 "CollisionContext.placementContext" = 1
 "CollisionGetter.borderCollision" = 2
 "CollisionGetter.clipIncludingBorder" = 2
-"CollisionGetter.findFreePosition" = 1
 "CollisionGetter.getBlockCollisions" = 1
 "CollisionGetter.isUnobstructed" = 1
 "CollisionGetter.noBlockCollision" = 1

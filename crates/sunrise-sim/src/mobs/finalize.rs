@@ -752,6 +752,38 @@ pub fn scale_changed(m: &mut Mob) {
         m.extra.model_scale = scale as f32;
     }
 }
+/// How far `onAttributeUpdated(SCALE)` got for a mob whose `minecraft:scale` changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum ScaleRefresh {
+    /// Nothing is owed.
+    #[default]
+    Clean,
+    /// An attribute write dirtied it: the box follows at the end of the tick.
+    Dirty,
+    /// An effect resized the box, which was `width` by `height`: the nudge is left.
+    Resized { width: f64, height: f64 },
+}
+/// `AttributeMap.onAttributeModified` of the scale: the box keeps its size
+/// until the mob's tick ends ([`refresh_scale`]).
+pub fn dirty_scale(m: &mut Mob) {
+    if m.extra.scale_refresh == ScaleRefresh::Clean {
+        m.extra.scale_refresh = ScaleRefresh::Dirty;
+    }
+}
+/// `refreshDirtyAttributes` for the scale, as the mob's tick ends: the box
+/// takes it, and a mob that grew into a block moves out of it.
+pub fn refresh_scale(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
+    let (width, height) = match std::mem::take(&mut m.extra.scale_refresh) {
+        ScaleRefresh::Clean => return,
+        ScaleRefresh::Dirty => {
+            let (width, height, _) = m.dims();
+            (width, height)
+        }
+        ScaleRefresh::Resized { width, height } => (width, height),
+    };
+    scale_changed(m);
+    m.fudge_position_after_size_change(base, w, width, height);
+}
 /// One effect modifier on an attribute of the mob's attribute maps
 /// ([`in_attribute_maps`]), where the mob's other attribute writes go: its
 /// attribute map (`generic_attributes`, the one `/attribute` writes, armor
@@ -1116,7 +1148,8 @@ impl Mob {
     /// health above the new maximum as `onAttributeUpdated(MAX_HEALTH)` does
     /// and never heals; a max absorption change lowers an absorption above
     /// the new maximum (`onAttributeUpdated(MAX_ABSORPTION)`); a scale change
-    /// refreshes the dimensions ([`scale_changed`]).
+    /// refreshes the dimensions ([`scale_changed`]), and the mob's tick, which
+    /// has the level, nudges it out of a block it grew into ([`refresh_scale`]).
     pub fn refresh_dirty_attributes(&mut self, synced: &mut MobSyncedWork, dirty: DirtyAttributes) {
         if dirty.max_health {
             health_boost_changed(self, synced);
@@ -1125,6 +1158,10 @@ impl Mob {
             self.absorption = self.absorption.min(value(self, Attr::MaxAbsorption) as f32);
         }
         if dirty.scale {
+            if !matches!(self.extra.scale_refresh, ScaleRefresh::Resized { .. }) {
+                let (width, height, _) = self.dims();
+                self.extra.scale_refresh = ScaleRefresh::Resized { width, height };
+            }
             scale_changed(self);
         }
     }

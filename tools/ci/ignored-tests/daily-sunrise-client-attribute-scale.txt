@@ -1,0 +1,9 @@
+# A mob whose minecraft:scale changes is resized by its next tick and moved out of the blocks it grew into, on a booted game.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+sunrise-client cut_layout::game::server_side::commands::world_cmds::attribute_scale_tests::a_cube_that_grows_beside_a_wall_stays lib daily resources
+sunrise-client cut_layout::game::server_side::commands::world_cmds::attribute_scale_tests::a_mob_that_grows_beside_a_wall_moves_off_it lib daily resources
+sunrise-client cut_layout::game::server_side::commands::world_cmds::attribute_scale_tests::a_mob_that_grows_in_the_air_keeps_its_middle lib daily resources
+sunrise-client cut_layout::game::server_side::commands::world_cmds::attribute_scale_tests::a_mob_that_grows_past_four_blocks_stays lib daily resources
+sunrise-client cut_layout::game::server_side::commands::world_cmds::attribute_scale_tests::a_mob_that_shrinks_stays lib daily resources
+sunrise-client cut_layout::game::server_side::commands::world_cmds::attribute_scale_tests::a_mob_too_tall_for_the_room_still_moves_off_the_wall lib daily resources
+sunrise-client cut_layout::game::server_side::commands::world_cmds::attribute_scale_tests::a_mob_with_no_free_spot_stays lib daily resources

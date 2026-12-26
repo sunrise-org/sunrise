@@ -1,0 +1,3 @@
+# A mob an effect's scale modifier grew into a wall is moved off it, in a mob world of prepared blocks.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+sunrise-sim mobs::ai::scale_nudge_tests::an_effects_scale_moves_a_mob_off_a_wall_inside_the_border lib daily resources

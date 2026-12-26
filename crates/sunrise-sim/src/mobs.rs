@@ -602,6 +602,8 @@ pub struct Extra {
     /// the local player's own, and on a server every living entity's from its
     /// attribute updates; 0 is the default, 1 (`Mob::model_scale`).
     pub model_scale: f32,
+    /// What the next tick's `LivingEntity.refreshDirtyAttributes` still owes a changed `minecraft:scale`. Not saved.
+    pub scale_refresh: finalize::ScaleRefresh,
     pub no_overlay: bool,
     /// A player's or mannequin's synced pose (`Entity.DATA_POSE`), which
     /// sets its box (`Avatar.POSES`).

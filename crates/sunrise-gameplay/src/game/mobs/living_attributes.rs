@@ -752,25 +752,12 @@ impl ServerGame<'_> {
             .ok()?;
         if done {
             self.write_live_attributes(lp, t, name, write, default);
-            // `onAttributeUpdated(SCALE)`: the mob's dimensions follow.
+            // The mob's dimensions follow at the end of its tick.
             if name == "minecraft:scale"
                 && let Target::Mob(id) = t
-                && let Some((key, pos)) = self
-                    .mob_and_base(lp, id)
-                    .filter(|(_, _, base)| !base.is_removed())
-                    .map(|(key, _, base)| (key, base.position()))
-                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+                && let Some(m) = self.mob_object_mut(lp, id)
             {
-                sunrise_sim::mobs::finalize::scale_changed(m);
-                let (width, height, eye) = m.dims();
-                let bounds = m.bounds_at(pos);
-                self.edit_server(lp).set_bounds(
-                    sunrise_sim::store::occupant::ServerOccupant::Entity(key),
-                    width as f32,
-                    height as f32,
-                    eye as f32,
-                    bounds,
-                );
+                finalize::dirty_scale(m);
             }
         }
         Some(done)

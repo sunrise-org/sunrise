@@ -2343,6 +2343,7 @@ pub fn finish_tick(
     tick_swing(m);
     if start.is_none() {
         flower_contact_effects(m, base, synced, w);
+        super::finalize::refresh_scale(m, base, w);
     }
     // The species' own tick after the living tick, with or without AI.
     match m.species() {
@@ -4710,6 +4711,9 @@ mod ridden_tests;
 #[cfg(test)]
 #[path = "ai/tests/same_vehicle_push_tests.rs"]
 mod same_vehicle_push_tests;
+#[cfg(test)]
+#[path = "ai/tests/scale_nudge_tests.rs"]
+mod scale_nudge_tests;
 #[cfg(test)]
 #[path = "ai/tests/selector_restore_tests.rs"]
 mod selector_restore_tests;

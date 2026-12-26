@@ -334,6 +334,11 @@ impl crate::game::ServerGame<'_> {
                     // LivingEntity.lastEquipmentItems is runtime state Entity.load
                     // keeps: the next tick swaps the archetype modifiers.
                     slot.extra.adopted_body = old.extra.adopted_body;
+                    // A loaded scale only dirties the attribute: the entity
+                    // keeps its box until the end of its tick.
+                    slot.extra.model_scale = old.extra.model_scale;
+                    slot.extra.scale_refresh = old.extra.scale_refresh;
+                    sunrise_sim::mobs::finalize::dirty_scale(slot);
                     let old_age = key
                         .and_then(|k| lp.common.lv.store.base(k))
                         .map_or(0, |b| b.tick_count);

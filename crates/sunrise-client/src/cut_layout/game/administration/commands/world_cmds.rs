@@ -371,6 +371,10 @@ pub(crate) mod particle_command_tests;
 pub(crate) mod attribute_tests;
 
 #[cfg(test)]
+#[path = "attribute_scale_tests.rs"]
+mod attribute_scale_tests;
+
+#[cfg(test)]
 #[path = "effect_attribute_tests.rs"]
 pub(crate) mod effect_attribute_tests;
 
