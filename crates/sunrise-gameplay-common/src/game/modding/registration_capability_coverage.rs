@@ -115,7 +115,6 @@ mod tests {
                 "minecraft:trapped_chest",
                 "minecraft:oxidized_copper_chest",
                 "minecraft:barrel",
-                "minecraft:ender_chest",
                 "minecraft:red_shulker_box",
                 "minecraft:furnace",
                 "minecraft:blast_furnace",
@@ -139,6 +138,7 @@ mod tests {
             for kind in [
                 "minecraft:stone",
                 "minecraft:campfire",
+                "minecraft:ender_chest",
                 "minecraft:lectern",
                 "minecraft:beehive",
                 "minecraft:suspicious_sand",

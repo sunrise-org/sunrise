@@ -203,7 +203,7 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
 
         let before = run(
             game,
-            lp, r#"data merge block 2 64 2 {fuel:41,Opaque:{added:9s},Items:[{Slot:1b,id:"minecraft:diamond",count:3,components:{"minecraft:custom_data":{stamp:8b}}},{Slot:3b,raw:"keep"}]}"#,
+            lp, r#"data merge block 2 64 2 {fuel:41,Opaque:{added:9s},Items:[{Slot:1b,id:"minecraft:coal"},{Slot:1,id:"minecraft:diamond",count:3,more:1b,components:{"minecraft:custom_data":{stamp:8b}}},{Slot:3b,raw:"keep"}]}"#,
         );
         changed(game, lp, before);
         let loaded = entity(game, lp);
