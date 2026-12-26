@@ -15,7 +15,7 @@ AbstractBoat.checkInWater	inline	crates/sunrise-gameplay-common/src/game/entitie
 AbstractBoat.isUnderwater	inline	crates/sunrise-gameplay-common/src/game/entities/boats_common.rs::Game::boat_status	the under-water and flowing-water check runs first in boat_status
 AbstractBoat.floatBoat	inline	crates/sunrise-gameplay-common/src/game/entities/boats_common.rs::Game::tick_boat	buoyancy, friction and the first-water-touch snap are in tick_boat
 AbstractBoat.controlBoat	inline	crates/sunrise-gameplay-common/src/game/entities/boats_common.rs::Game::tick_boat	steering, acceleration and paddle flags in the controlled branch of tick_boat
-AbstractBoat.getDismountLocationForPassenger	port	crates/sunrise-gameplay/src/game/entities/boats/mod.rs::Game::boat_dismount_target	gap: minor: no dismount pose check; the floor and water tests are there
+AbstractBoat.getDismountLocationForPassenger	port	crates/sunrise-gameplay/src/game/entities/boats/mod.rs::Game::boat_dismount	checks step-below floor, water, and dismount poses
 AbstractBoat.clampRotation	port	crates/sunrise-level/src/camera_math.rs::clamp_boat_rotation	the rider's yaw is clamped to 105 degrees off the boat; mobs get the head clamp in boat_passengers.rs seat_boat_mobs
 AbstractBoat.calculatePassengerBodyYRot	inline	crates/sunrise-gameplay-common/src/game/entities/passengers_common.rs::boat_seat_facing	animal turned 90 or 270 degrees when the boat is full
 AbstractBoat.onPassengerTurned	inline	crates/sunrise-client-gameplay/src/game/interface/perspective.rs::Game::apply_player_turn	the rider's view is clamped at the end of each turn

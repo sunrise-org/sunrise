@@ -746,8 +746,8 @@ impl crate::game::ServerGame<'_> {
             let Some((m, rbase, _)) = live_mob(lp, rider) else {
                 continue;
             };
-            let (wire, width, yaw) = (rbase.id.get(), f64::from(m.width()), rbase.yaw);
-            let at = self.boat_dismount_target(lp, key, width, yaw);
+            let wire = rbase.id.get();
+            let at = self.boat_mob_dismount_target(lp, key, m, rbase.yaw);
             let Some(actor) = self.mint_wire_actor(lp, wire) else {
                 continue;
             };

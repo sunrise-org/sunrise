@@ -1351,10 +1351,9 @@ impl crate::game::ServerGame<'_> {
                 y,
             ));
         }
-        let (width, yaw) = (f64::from(mob.width()), mob_base.yaw);
         if let Some(key) = super::entity_key_of(store, v).filter(|&key| bodies.boats.contains(key))
         {
-            return Some(self.boat_dismount_target(lp, key, width, yaw));
+            return Some(self.boat_mob_dismount_target(lp, key, mob, mob_base.yaw));
         }
         self.horse_dismount_point(lp, v, rider)
             .or_else(|| self.cart_dismount_point(lp, v, rider))
