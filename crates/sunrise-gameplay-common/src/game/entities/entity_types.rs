@@ -12,7 +12,7 @@ use sunrise_sim::entities::{ArmorStand, ExperienceOrb, ItemEntity};
 use sunrise_sim::entity_rules::EntityRules;
 use sunrise_sim::mobs::{Mob, MobEntityMut, Species};
 use sunrise_sim::projectiles::Projectile;
-use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::base::{BaseFlags, EntityBase};
 use sunrise_sim::store::entity_store::SyncBits;
 use sunrise_sim::thrown_trident::ThrownTrident;
 use sunrise_world::{
@@ -171,6 +171,11 @@ pub trait Entity: EntityRules {
     /// (`applyEffectsFromBlocks`). A kind that function sweeps another way, or
     /// whose tick skips that step, says no.
     fn sweeps_blocks_inside(&self) -> bool {
+        true
+    }
+    /// `Entity.isAffectedByBlocks` as this kind's last tick left it, for the passes that run
+    /// `entityInside` outside that tick.
+    fn is_affected_by_blocks(&self, _base: &EntityBase) -> bool {
         true
     }
     /// `Entity.thunderHit` for this kind.
@@ -578,6 +583,11 @@ impl Entity for ItemEntity {
     }
     fn piston_slime_bounce(&mut self, velocity: &mut Vec3, movement: Direction) {
         ItemEntity::piston_slime_bounce(self, velocity, movement);
+    }
+    /// `ItemEntity.tick` sets `noPhysics` while the item's box meets a collision shape. An item
+    /// that has not ticked yet has not run `applyEffectsFromBlocks` either.
+    fn is_affected_by_blocks(&self, base: &EntityBase) -> bool {
+        base.tick_count > 0 && !base.flags.contains(BaseFlags::NO_PHYSICS)
     }
 }
 

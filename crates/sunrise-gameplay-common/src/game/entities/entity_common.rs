@@ -555,24 +555,24 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             ) {
                 return (false, true);
             }
+            item.finish_move_block_effects(
+                *pos,
+                vel,
+                fall,
+                &lp.common.lv.world,
+                self.res.facts(),
+                step,
+            );
+            sunrise_sim::motion::bubble_column_push_over(
+                &lp.common.lv.world,
+                self.pack.assets.registry,
+                self.res.facts(),
+                self.collision,
+                item.bounds_at(*pos),
+                vel,
+                |_| {},
+            );
         }
-        item.finish_move_block_effects(
-            *pos,
-            vel,
-            fall,
-            &lp.common.lv.world,
-            self.res.facts(),
-            step,
-        );
-        sunrise_sim::motion::bubble_column_push_over(
-            &lp.common.lv.world,
-            self.pack.assets.registry,
-            self.res.facts(),
-            self.collision,
-            item.bounds_at(*pos),
-            vel,
-            |_| {},
-        );
         let side = game_side!(lp; self, self.side_game_side_fields(&lp.common, &lp.pl));
         let alive = item.tick_settle(
             id,

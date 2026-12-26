@@ -16,7 +16,10 @@ fn touch_entity<E: Entity>(
     let Some(base) = store.base(key) else {
         return;
     };
-    if entity.triggers_blocks(base) && entity.sweeps_blocks_inside() {
+    if entity.triggers_blocks(base)
+        && entity.sweeps_blocks_inside()
+        && entity.is_affected_by_blocks(base)
+    {
         let at = base.position();
         if entity_ticking(at.x.floor() as i32, at.z.floor() as i32) {
             touch(entity.bounds(base));

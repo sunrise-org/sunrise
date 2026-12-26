@@ -129,7 +129,8 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
         None
     }
     /// Whether this tick's movement can have entered a portal block: a stuck
-    /// arrow or a trident in the ground that did not move enters none.
+    /// arrow or a trident in the ground that did not move enters none, nor does
+    /// an item with `noPhysics`.
     fn portal_sweeps(&self, _base: &EntityBase) -> bool {
         true
     }
@@ -2747,6 +2748,9 @@ impl ServerEntity for ItemEntity {
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
         Some((0.25, 0.25))
+    }
+    fn portal_sweeps(&self, base: &EntityBase) -> bool {
+        self.is_affected_by_blocks(base)
     }
 }
 

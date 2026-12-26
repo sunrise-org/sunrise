@@ -11,6 +11,7 @@ use sunrise_core::{
 };
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::end_state::{END_SPAWN, EyeOfEnder, GatewayArrival, GatewayJob};
+use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
@@ -1015,6 +1016,12 @@ impl crate::game::ServerGame<'_> {
                 ) {
                     pearls.push((id, pearl.owner, pearl.guest, pos));
                 }
+                continue;
+            }
+            if let Some(item) = lp.common.lv.bodies.items.get(key)
+                && let Some(base) = lp.common.lv.store.base(key)
+                && !item.is_affected_by_blocks(base)
+            {
                 continue;
             }
             let from = self.server.portals.before.get(&id).copied().unwrap_or(to);

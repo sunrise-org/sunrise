@@ -214,6 +214,9 @@ pub(in crate::game) mod infiniburn;
 pub(in crate::game) mod initial_spawn;
 #[path = "world/integrated.rs"]
 pub mod integrated;
+#[cfg(test)]
+#[path = "items/item_block_effects_tests.rs"]
+mod item_block_effects_tests;
 #[path = "items/item_durability.rs"]
 pub(in crate::game) mod item_durability;
 #[path = "items/item_entities.rs"]

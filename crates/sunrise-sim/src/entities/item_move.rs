@@ -47,8 +47,8 @@ impl ItemEntity {
         }
         if !no_physics {
             self.apply_move_and_vanilla_step(id, *pos, vel, motion, step);
+            self.finish_move_block_effects(*pos, vel, fall, world, facts, step);
         }
-        self.finish_move_block_effects(*pos, vel, fall, world, facts, step);
         step
     }
 
