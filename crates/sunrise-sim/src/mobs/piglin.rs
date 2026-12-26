@@ -3241,7 +3241,7 @@ mod conversion_tests {
                     extra: None,
                 },
             ];
-            m.extra.inventory = stacks.clone();
+            m.extra.inventory = stacks.iter().cloned().collect();
             m.extra.set_slot_id(
                 sunrise_items::equipment::OFFHAND,
                 Some("minecraft:gold_ingot".into()),
@@ -3276,7 +3276,7 @@ mod conversion_tests {
             assert_eq!(after, super::super::conversion::After::Nausea);
             // The game drains the inventory as it handles `DropInventory`, after the brain's
             // `FinishAdmiring` (`game::piglin_conversion_tests`).
-            assert_eq!(m.extra.inventory, stacks);
+            assert_eq!(m.extra.inventory, stacks.into_iter().collect());
         });
         // Without the vanilla data there is nothing to check.
         assert!(ran, "vanilla data is missing");

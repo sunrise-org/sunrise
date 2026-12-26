@@ -662,6 +662,47 @@ fn loot_replace_block_uses_the_container_rule_for_each_slot() {
     });
 }
 
+/// A mod container has the slots it declares: a range past them fills those its rules take and
+/// then fails, and one that starts past them names the slot.
+#[test]
+#[ignore = "daily"]
+fn loot_replace_block_past_a_mod_containers_slots_fails() {
+    fixture(|game| {
+        game.with_turn(|game, lp| {
+            game.build_registries();
+            let mut replace = |range: &str| {
+                game.server.chat_capture = Some(Vec::new());
+                let ok = game.as_console(lp, |game, lp| {
+                    game.run_command(lp, &format!(
+                        r#"loot replace block 8 64 8 {range} loot {{"pools":[{{"rolls":3,"entries":[{{"type":"minecraft:item","name":"minecraft:stone"}}]}}]}}"#
+                    ))
+                });
+                let said = game.server.chat_capture.take().unwrap();
+                let items = target(game, lp).items.clone();
+                (ok, said.iter().map(|t| t.plain()).collect::<Vec<_>>(), items)
+            };
+            let stone = Some(ItemStack::new("minecraft:stone", 1));
+            // Slot 0 refuses every item, and slot 2 one while slot 1 is filled.
+            assert_eq!(
+                replace("container.0 4"),
+                (
+                    false,
+                    vec!["An unexpected error occurred while trying to execute that command".to_owned()],
+                    vec![None, stone.clone(), None],
+                )
+            );
+            assert_eq!(
+                replace("container.3 1"),
+                (
+                    false,
+                    vec!["The target does not have slot 3".to_owned()],
+                    vec![None, stone, None],
+                )
+            );
+        });
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn no_answer_falls_back_to_the_declared_insert_rule() {

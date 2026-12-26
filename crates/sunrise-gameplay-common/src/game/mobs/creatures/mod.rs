@@ -891,7 +891,7 @@ pub trait CreaturesControlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 state["warden"] = serde_json::json!(sunrise_sim::mobs::warden::describe(m));
                 state["villager"] = serde_json::json!(sunrise_sim::mobs::villager::ext(m).map(|e| serde_json::json!({
                     "food_level": e.food_level,
-                    "inventory": e.inventory.iter().map(|s| format!("{}x{}", s.count, s.item)).collect::<Vec<_>>(),
+                    "inventory": e.inventory.stacks().map(|(_, s)| format!("{}x{}", s.count, s.item)).collect::<Vec<_>>(),
                     "gossips": e.gossips.len(),
                     "last_slept": e.last_slept,
                     "raid": e.raid,

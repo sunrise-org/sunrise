@@ -3133,9 +3133,9 @@ impl crate::game::ServerGame<'_> {
                 MobEvent::DropInventory { mob, at } => {
                     let stacks = self
                         .mob_object_mut(lp, mob)
-                        .map(|m| std::mem::take(&mut m.extra.inventory))
+                        .map(|m| m.extra.inventory.take_all())
                         .unwrap_or_default();
-                    for stack in stacks.into_iter().filter(|stack| stack.count > 0) {
+                    for stack in stacks {
                         self.native_entity_drop_item(lp, mob, &stack.item, stack.count as i32, at);
                         self.spawn_item_own(lp, stack, at, 10);
                     }

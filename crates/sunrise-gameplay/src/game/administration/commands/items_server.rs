@@ -13,7 +13,7 @@ use sunrise_game_data::text::Text;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_level::world::loan::RandomLoan;
-use sunrise_sim::{furnace::FurnaceCooking, scoreboard_cmd::Tracker};
+use sunrise_sim::{furnace::FurnaceCooking, mobs::carrier, scoreboard_cmd::Tracker};
 use sunrise_world::loot::access::{LootCx, LootItems, LootOps};
 use sunrise_world::loot::bind::{InlineKind, InlineNode, InlineRoot};
 use sunrise_world::loot::eval::apply_function;
@@ -629,6 +629,19 @@ impl crate::game::ServerGame<'_> {
             Slot::Offhand => lp.common.pl.offhand.clone(),
             Slot::Equipment(i) => lp.common.pl.equipment.get(*i).cloned(),
             Slot::Ender(i) => lp.pl.ender_items.get(*i).cloned().flatten(),
+            Slot::Cursor => lp.common.pl.carried.clone(),
+            Slot::Craft(i) => lp.pl.craft2.get(*i).cloned().flatten(),
+            Slot::Carrier(id, i) => {
+                let m = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, *id)?;
+                carrier::inventory(m)?.get(*i).cloned()
+            }
+            Slot::MountChest(id) => {
+                let row = crate::game::server_side::native_mob_refs::mob_read_row(lp, *id)?;
+                (row.synced.species()?.chested()?).then(|| ItemStack::new("minecraft:chest", 1))
+            }
+            Slot::Mount(id, i) => self
+                .edit_entity_slots(lp, *id, |slots, _| slots.get(*i).cloned().flatten())
+                .flatten(),
             Slot::Mob(id, key) => {
                 let m = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, *id)?;
                 m.equipment_stacks()[mob_slot(key)?].clone()
@@ -659,6 +672,35 @@ impl crate::game::ServerGame<'_> {
             Slot::Block(p, i) => self.loot_inventory_item(lp, (p[0], p[1], p[2]), *i),
         }
     }
+    /// The `horse.chest` slot's `set` (`AbstractChestedHorse.getSlot`): a chest or nothing, and a
+    /// chest put on or taken off starts empty.
+    fn set_mount_chest(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        stack: Option<&ItemStack>,
+    ) -> bool {
+        let chest = match stack.filter(|s| &*s.item != "minecraft:air" && s.count > 0) {
+            Some(stack) if &*stack.item != "minecraft:chest" => return false,
+            stack => stack.is_some(),
+        };
+        let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+            return false;
+        };
+        let Some(changed) = self.with_mob_synced(lp, key, |synced| {
+            synced.species_mut().is_some_and(|species| {
+                let changed = species.chested() != Some(chest);
+                species.set_chested(chest);
+                changed
+            })
+        }) else {
+            return false;
+        };
+        if changed && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            m.extra.items.clear();
+        }
+        true
+    }
     /// The shared slot writer, with stand events suppressed for transactional replay.
     pub(in crate::game::server_side) fn slot_set_with_effects(
         &mut self,
@@ -669,7 +711,12 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         if matches!(
             s,
-            Slot::Inv(_) | Slot::MainHand | Slot::Armor(_) | Slot::Offhand | Slot::Equipment(_)
+            Slot::Inv(_)
+                | Slot::MainHand
+                | Slot::Armor(_)
+                | Slot::Offhand
+                | Slot::Equipment(_)
+                | Slot::Cursor
         ) {
             let uuid = self.native_acting_id(lp);
             self.journal_player(lp, uuid);
@@ -748,6 +795,42 @@ impl crate::game::ServerGame<'_> {
                 }
                 None => false,
             },
+            Slot::Cursor => {
+                lp.common.pl.carried = stack;
+                true
+            }
+            Slot::Craft(i) => {
+                if let Some(player) = self.native_acting_player(lp) {
+                    self.journal_menus(lp, player);
+                }
+                let Some(slot) = lp.pl.craft2.get_mut(*i) else {
+                    return false;
+                };
+                *slot = stack;
+                // `InventoryMenu.slotsChanged`; an open transaction does it as it commits.
+                if !self.has_open_transaction()
+                    && let Some(conn) = self.server.players.actor_conn()
+                {
+                    self.guest_craft_result(lp, conn);
+                }
+                true
+            }
+            Slot::Carrier(id, i) => {
+                body_by_id_mut(&lp.common.lv.store, &mut lp.common.lv.bodies.mobs, *id)
+                    .and_then(carrier::inventory_mut)
+                    .map(|inventory| inventory.set(*i, stack))
+                    .is_some()
+            }
+            Slot::MountChest(id) => self.set_mount_chest(lp, *id, stack.as_ref()),
+            Slot::Mount(id, i) => self
+                .edit_entity_slots(lp, *id, |slots, _| match slots.get_mut(*i) {
+                    Some(slot) => {
+                        *slot = stack;
+                        true
+                    }
+                    None => false,
+                })
+                .unwrap_or(false),
             Slot::Mob(id, key) => {
                 let Some(entity) = entity_key_of(&lp.common.lv.store, *id) else {
                     return false;

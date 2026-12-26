@@ -348,10 +348,11 @@ fn mob_from_nbt_at(
     if m.species() == crate::mobs::Species::Ghast {
         crate::mobs::nether::from_nbt(&mut m, tag);
     }
-    // InventoryCarrier.readInventoryFromTag, using the existing occupied-stack model.
+    // InventoryCarrier.readInventoryFromTag.
     let carrier_slots = match m.species() {
-        crate::mobs::Species::Pillager => 5,
-        crate::mobs::Species::WanderingTrader => 8,
+        species @ (crate::mobs::Species::Pillager | crate::mobs::Species::WanderingTrader) => {
+            crate::mobs::carrier::inventory_slots(species)
+        }
         _ => 0,
     };
     if carrier_slots != 0

@@ -651,6 +651,21 @@ impl ServerGame<'_> {
         spill::put_saved_entity(&mut lp.common.lv.world, [pos.0, pos.1, pos.2], tag.clone());
         self.mark_block_entity_updated(lp, pos);
     }
+    /// `DecoratedPotBlockEntity.setTheItem`: unpacks the pot's loot and stores the stack, with
+    /// no `setChanged`; the chunk is still marked to be saved.
+    pub(in crate::game::server_side) fn pot_set_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+        item: Option<ItemStack>,
+    ) {
+        if let Some(mut tag) = self.pot_tag(lp, pos) {
+            Self::set_pot_slot(self.common.res.items(), &mut tag, item);
+            let world = &mut lp.common.lv.world;
+            spill::put_saved_entity(world, pos, tag);
+            world.modified.insert((pos[0] >> 4, pos[2] >> 4));
+        }
+    }
     pub(in crate::game::server_side) fn set_pot_slot(
         items: &sunrise_items::items::Items,
         tag: &mut Tag,

@@ -143,3 +143,29 @@ fn give_still_drops_what_does_not_fit() {
         assert_eq!(item_entities(lp), 1, "/give drops its overflow");
     });
 }
+
+/// `LootCommand.setSlots` on players: `hotbar.8` is slot 8, and the main inventory comes after it.
+#[test]
+#[ignore = "daily"]
+fn loot_replace_entity_runs_from_the_hotbar_into_the_inventory() {
+    with_full_players(|game, lp| {
+        let command = format!("loot replace entity @a hotbar.8 3 loot {TEN_DIAMONDS}");
+        let (said, result) = run(game, lp, &command);
+        assert_eq!((said.as_deref(), result), (Some("Dropped 9 items"), 9));
+        let slots = |lp: &Turn| {
+            [7, 8, 9, 10, 11].map(|i| {
+                lp.common.pl.inventory[i]
+                    .as_ref()
+                    .map(|s| (s.item.to_string(), s.count))
+            })
+        };
+        let stone = Some(("minecraft:cobblestone".to_owned(), 64));
+        let diamonds = Some(("minecraft:diamond".to_owned(), 10));
+        let expected = [stone.clone(), diamonds, None, None, stone];
+        assert_eq!(slots(lp), expected);
+        for conn in [12, 13] {
+            let guest = game.as_player(lp, conn, |_, lp| slots(lp)).unwrap();
+            assert_eq!(guest, expected, "guest {conn}");
+        }
+    });
+}

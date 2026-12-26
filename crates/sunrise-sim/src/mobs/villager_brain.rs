@@ -721,17 +721,12 @@ fn harvest_tick(
     }
     if air && farmland(w, [p[0], p[1] - 1, p[2]]) {
         let e = super::villager::ext_mut(m);
-        if let Some((slot, crop)) = e
+        let seed = e
             .inventory
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| s.count > 0)
-            .find_map(|(i, s)| seed_crop(w, &s.item).map(|crop| (i, crop)))
-        {
-            e.inventory[slot].count -= 1;
-            if e.inventory[slot].count == 0 {
-                e.inventory.remove(slot);
-            }
+            .stacks()
+            .find_map(|(i, s)| seed_crop(w, &s.item).map(|crop| (i, crop)));
+        if let Some((slot, crop)) = seed {
+            e.inventory.shrink(slot, 1);
             cx.events.push(MobEvent::SetBlock {
                 pos: p,
                 state: crop,

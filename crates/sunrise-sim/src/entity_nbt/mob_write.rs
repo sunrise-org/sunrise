@@ -768,8 +768,8 @@ pub fn write_mob(
             Tag::List(
                 m.extra
                     .inventory
-                    .iter()
-                    .map(|stack| crate::save::item_to_nbt(stack, items))
+                    .stacks()
+                    .map(|(_, stack)| crate::save::item_to_nbt(stack, items))
                     .collect(),
             ),
         );
@@ -1010,8 +1010,8 @@ pub fn write_mob(
                     Tag::List(
                         m.extra
                             .inventory
-                            .iter()
-                            .map(|stack| crate::save::item_to_nbt(stack, items))
+                            .stacks()
+                            .map(|(_, stack)| crate::save::item_to_nbt(stack, items))
                             .collect(),
                     ),
                 );

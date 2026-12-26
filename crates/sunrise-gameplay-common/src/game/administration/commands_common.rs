@@ -587,6 +587,16 @@ pub enum Slot {
     /// The player's body or saddle (`EquipmentSlot` ordinal, `Game::equipment`).
     Equipment(usize),
     Ender(usize),
+    /// The stack on the cursor of the player's open menu (`containerMenu.getCarried`).
+    Cursor,
+    /// The player's own crafting grid (`inventoryMenu.getCraftSlots`), never a crafting table's.
+    Craft(usize),
+    /// A villager's, wandering trader's, piglin's or pillager's inventory (`InventoryCarrier`).
+    Carrier(u32, usize),
+    /// Whether a donkey, mule or llama carries a chest, as the chest item.
+    MountChest(u32),
+    /// A slot of the chest a donkey, mule or llama carries (`AbstractHorse.inventory`).
+    Mount(u32, usize),
     /// A mob's equipment by name (`mainhand`, `offhand`, `head`, ...).
     Mob(u32, &'static str),
     /// An armor stand's equipment (`EquipmentSlot` ordinal).

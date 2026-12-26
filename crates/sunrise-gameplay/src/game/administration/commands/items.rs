@@ -4,9 +4,12 @@ use super::{Arg, Context, R, Target, err};
 use sunrise_command::{CommandError, args::ItemInput};
 use sunrise_core::nbt::Tag;
 use sunrise_game_data::text::Text;
+use sunrise_gameplay_common::mount_rules::mount_columns;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
+use sunrise_sim::mobs::{carrier, equine};
 use sunrise_sim::scoreboard_cmd::Holder;
+use sunrise_world::loot::pool::slot_range_ids;
 
 pub(in crate::game) mod contents;
 pub(in crate::game) mod slot_sources;
@@ -39,19 +42,17 @@ pub(in crate::game) fn mob_slot(name: &str) -> Option<usize> {
     })
 }
 
-/// The player's slot names and the inventory index each addresses.
-pub(in crate::game) fn player_slot_names() -> Vec<(String, usize)> {
-    let mut v = Vec::new();
-    for i in 0..36 {
-        v.push((format!("container.{i}"), i));
-    }
-    for i in 0..9 {
-        v.push((format!("hotbar.{i}"), i));
-    }
-    for i in 0..27 {
-        v.push((format!("inventory.{i}"), 9 + i));
-    }
-    v
+/// The highest slot number an entity can have: `horse.14`.
+pub(in crate::game) const LAST_SLOT_ID: i32 = 514;
+
+/// `LivingEntity.getEquipmentSlot`: the `EquipmentSlot` ordinal of a slot number.
+fn equipment_index(id: i32) -> Option<usize> {
+    let ordinal = match id {
+        98..=103 => id - 98,
+        105 | 106 => id - 99,
+        _ => return None,
+    };
+    usize::try_from(ordinal).ok()
 }
 /// `name` against a group: `container.*` matches every `container.N`.
 pub(in crate::game) fn matches_name(pattern: &str, name: &str) -> bool {
@@ -91,128 +92,92 @@ impl crate::game::ServerGame<'_> {
         owner: &Owner,
         name: &str,
     ) -> Vec<Slot> {
-        if let Owner::Entity(Target::Guest(conn)) = *owner {
-            let slots = self.for_player(lp, Target::Guest(conn), |g, lp| {
-                g.slots_named(lp, &Owner::Entity(Target::Player), name)
-            });
+        match owner {
+            Owner::Block(p) => {
+                let size = self.block_container_size(lp, *p).unwrap_or(0);
+                (0..size)
+                    .filter(|i| matches_name(name, &format!("container.{i}")))
+                    .map(|i| Slot::Block(*p, i))
+                    .collect()
+            }
+            Owner::Entity(target) => {
+                let ids = slot_range_ids(name).unwrap_or_default();
+                self.entity_slots(lp, *target, &ids)
+            }
+        }
+    }
+    /// `SlotProvider.getSlotsFromRange` on an entity: a number it has no slot for is left out.
+    pub(in crate::game) fn entity_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Target,
+        ids: &[i32],
+    ) -> Vec<Slot> {
+        if let Target::Guest(conn) = target {
+            let slots =
+                self.for_player(lp, target, |g, lp| g.entity_slots(lp, Target::Player, ids));
             return slots
                 .unwrap_or_default()
                 .into_iter()
                 .map(|s| Slot::Guest(conn, Box::new(s)))
                 .collect();
         }
-        let mut out = Vec::new();
-        let mut add = |s: Slot| out.push(s);
-        match owner {
-            Owner::Block(p) => {
-                let size = self.block_container_size(lp, *p).unwrap_or(0);
-                for i in 0..size {
-                    if matches_name(name, &format!("container.{i}")) {
-                        add(Slot::Block(*p, i));
-                    }
+        ids.iter()
+            .filter_map(|id| Self::entity_slot(lp, target, *id))
+            .collect()
+    }
+    /// `Entity.getSlot`.
+    fn entity_slot(
+        lp: &crate::game::server_side::ServerTurn,
+        target: Target,
+        id: i32,
+    ) -> Option<Slot> {
+        // Slot `id` as an index into the `size` slots numbered from `first`.
+        let index = |first: i32, size: usize| {
+            usize::try_from(id - first)
+                .ok()
+                .filter(|index| *index < size)
+        };
+        match target {
+            Target::Player => match id {
+                0..=35 => Some(Slot::Inv(index(0, 36)?)),
+                98 => Some(Slot::MainHand),
+                99 => Some(Slot::Offhand),
+                // `armor` counts from the head down.
+                100..=103 => Some(Slot::Armor(3 - index(100, 4)?)),
+                105 | 106 => Some(Slot::Equipment(equipment_index(id)?)),
+                200..=226 => Some(Slot::Ender(index(200, 27)?)),
+                499 => Some(Slot::Cursor),
+                500..=503 => Some(Slot::Craft(index(500, 4)?)),
+                _ => None,
+            },
+            Target::Mob(mob) => {
+                if let Some(slot) = equipment_index(id) {
+                    return Some(Slot::Mob(mob, sunrise_items::equipment::SLOT_NAMES[slot]));
                 }
-            }
-            Owner::Entity(Target::Player) => {
-                for (n, i) in player_slot_names() {
-                    if matches_name(name, &n) {
-                        add(Slot::Inv(i));
-                    }
+                let row = crate::game::server_side::native_mob_refs::mob_read_row(lp, mob)?;
+                let species = row.mob.species();
+                if id == 499 {
+                    return equine::is_chested(species).then_some(Slot::MountChest(mob));
                 }
-                for (i, n) in ["armor.head", "armor.chest", "armor.legs", "armor.feet"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    if matches_name(name, n) {
-                        add(Slot::Armor(i));
-                    }
-                }
-                if matches_name(name, "weapon") || matches_name(name, "weapon.mainhand") {
-                    add(Slot::MainHand);
-                }
-                if matches_name(name, "weapon.offhand") {
-                    add(Slot::Offhand);
-                }
-                for (i, n) in [
-                    (sunrise_items::equipment::BODY, "armor.body"),
-                    (sunrise_items::equipment::SADDLE, "saddle"),
-                ] {
-                    if matches_name(name, n) {
-                        add(Slot::Equipment(i));
-                    }
-                }
-                for i in 0..27 {
-                    if matches_name(name, &format!("enderchest.{i}")) {
-                        add(Slot::Ender(i));
-                    }
-                }
-            }
-            Owner::Entity(Target::Mob(id)) => {
-                for (n, key) in [
-                    ("weapon", "mainhand"),
-                    ("weapon.mainhand", "mainhand"),
-                    ("weapon.offhand", "offhand"),
-                    ("armor.head", "head"),
-                    ("armor.chest", "chest"),
-                    ("armor.legs", "legs"),
-                    ("armor.feet", "feet"),
-                    ("armor.body", "body"),
-                    ("saddle", "saddle"),
-                ] {
-                    if matches_name(name, n) {
-                        add(Slot::Mob(*id, key));
-                    }
-                }
+                let chest = mount_columns(row.mob, row.synced) * 3;
+                index(300, carrier::inventory_slots(species))
+                    .map(|i| Slot::Carrier(mob, i))
+                    .or_else(|| index(500, chest).map(|i| Slot::Mount(mob, i)))
             }
             // A stand and the dragon hold the shared `Equipment`: every slot.
-            Owner::Entity(target @ (Target::Stand(id) | Target::Dragon(id))) => {
-                for (i, key) in sunrise_items::equipment::SLOT_NAMES.iter().enumerate() {
-                    let aliases: &[&str] = match *key {
-                        "mainhand" => &["weapon", "weapon.mainhand"],
-                        "offhand" => &["weapon.offhand"],
-                        "feet" => &["armor.feet"],
-                        "legs" => &["armor.legs"],
-                        "chest" => &["armor.chest"],
-                        "head" => &["armor.head"],
-                        "body" => &["armor.body"],
-                        _ => &["saddle"],
-                    };
-                    if aliases.iter().any(|a| matches_name(name, a)) {
-                        add(if matches!(target, Target::Dragon(_)) {
-                            Slot::Dragon(*id, i)
-                        } else {
-                            Slot::Stand(*id, i)
-                        });
-                    }
-                }
-            }
-            Owner::Entity(Target::Frame(id)) => {
-                if matches_name(name, "container.0") || matches_name(name, "contents") {
-                    add(Slot::Frame(*id));
-                }
-            }
-            // `ItemEntity.getSlot(0)`: `contents`, `container.0` and `hotbar.0`
-            // are all slot 0 (`SlotRanges`), and it holds the stack.
-            Owner::Entity(Target::Item(id)) => {
-                if matches_name(name, "contents")
-                    || matches_name(name, "container.0")
-                    || matches_name(name, "hotbar.0")
-                {
-                    add(Slot::Item(*id));
-                }
-            }
+            Target::Stand(stand) => Some(Slot::Stand(stand, equipment_index(id)?)),
+            Target::Dragon(dragon) => Some(Slot::Dragon(dragon, equipment_index(id)?)),
+            Target::Frame(frame) => (id == 0).then_some(Slot::Frame(frame)),
+            Target::Item(item) => (id == 0).then_some(Slot::Item(item)),
             // `getChestVehicleSlot` takes any index below `getContainerSize`.
-            Owner::Entity(Target::Cart(id)) => {
-                let size = super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, *id)
+            Target::Cart(cart) => {
+                let size = super::body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, cart)
                     .map_or(0, |c| c.kind.slots());
-                for i in 0..size {
-                    if matches_name(name, &format!("container.{i}")) {
-                        add(Slot::Cart(*id, i));
-                    }
-                }
+                index(0, size).map(|i| Slot::Cart(cart, i))
             }
-            Owner::Entity(_) => {}
+            _ => None,
         }
-        out
     }
     /// `ItemCommands.getSlotsFromProvider`: evaluate inline sources against
     /// the accessor's live owner. Named ranges retain their existing adapter.
@@ -994,6 +959,43 @@ pub(in crate::game) mod transient_modifier_tests {
 
 #[cfg(test)]
 pub(in crate::game) mod item_entity_contents_tests;
+
+#[cfg(test)]
+mod slot_id_tests {
+    use super::{LAST_SLOT_ID, equipment_index};
+    use sunrise_items::equipment::SLOT_NAMES;
+    use sunrise_world::loot::pool::slot_range_ids;
+
+    #[test]
+    fn equipment_slot_names_have_their_ordinals() {
+        for (name, slot) in [
+            ("weapon", "mainhand"),
+            ("weapon.mainhand", "mainhand"),
+            ("weapon.offhand", "offhand"),
+            ("armor.feet", "feet"),
+            ("armor.legs", "legs"),
+            ("armor.chest", "chest"),
+            ("armor.head", "head"),
+            ("armor.body", "body"),
+            ("saddle", "saddle"),
+        ] {
+            let ids = slot_range_ids(name).unwrap();
+            assert_eq!(SLOT_NAMES[equipment_index(ids[0]).unwrap()], slot, "{name}");
+        }
+        assert_eq!(equipment_index(97), None);
+        assert_eq!(equipment_index(104), None);
+        assert_eq!(equipment_index(107), None);
+    }
+
+    #[test]
+    fn no_slot_name_goes_past_the_last_slot_number() {
+        let last = sunrise_command::args::slot_ranges()
+            .iter()
+            .flat_map(|(name, _)| slot_range_ids(name).unwrap())
+            .max();
+        assert_eq!(last, Some(LAST_SLOT_ID));
+    }
+}
 
 #[cfg(test)]
 mod enchantment_predicate_tests;
