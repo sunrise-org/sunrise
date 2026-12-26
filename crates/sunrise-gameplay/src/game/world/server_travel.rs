@@ -26,10 +26,9 @@ use sunrise_core::{geometry::Vec3, position::BlockPos};
 use sunrise_gameplay_common::game::end_state::GatewayJob;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::{PlayerBodies as _, PlayerProgress as _, PlayerRecords as _};
+use sunrise_sim::minecart_types::behavior_spec;
 use sunrise_sim::nether_portal::PLAYER_DELAY;
-use sunrise_sim::store::{
-    classes_generated::kind_spec, family::Family, occupant::ServerOccupant, owner::ServerTarget,
-};
+use sunrise_sim::store::{family::Family, occupant::ServerOccupant, owner::ServerTarget};
 use sunrise_sim::{lan::hub::TickCtx, world_spawn::PlayerSpawnFinder};
 
 /// Why an entity changes level (`entity_travel_to_dimension`'s `cause`).
@@ -1094,7 +1093,7 @@ impl crate::game::ServerGame<'_> {
                     ServerOccupant::Player(_) => None,
                 })
                 .filter(|base| !base.is_removed());
-            base.and_then(|base| kind_spec(base.kind))
+            base.and_then(|base| behavior_spec(base.kind))
                 .is_some_and(|spec| {
                     matches!(spec.family, Family::Mob | Family::Boat | Family::Cart)
                 })
@@ -1907,7 +1906,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let pitch = base.pitch;
-        let cart = kind_spec(base.kind).is_some_and(|spec| spec.family == Family::Cart);
+        let cart = behavior_spec(base.kind).is_some_and(|spec| spec.family == Family::Cart);
         let carried = self.server.portals.carried_motion.remove(&id);
         // A boat or mob arrives still; a cart rolls on at the known motion it crossed with.
         let motion = ArrivalMotion::Set(if cart {

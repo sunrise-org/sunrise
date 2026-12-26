@@ -685,7 +685,7 @@ impl crate::game::ServerGame<'_> {
         let bodies = &lp.common.lv.bodies;
         let name = match target {
             Target::Boat(_) => bodies.boats.get(key).map(|b| b.entity_type_name()),
-            Target::Cart(_) => bodies.carts.get(key).map(|c| c.kind.id()),
+            Target::Cart(_) => bodies.carts.get(key).map(|c| c.id()),
             _ => unreachable!(),
         };
         #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
@@ -761,7 +761,7 @@ impl crate::game::ServerGame<'_> {
             self.place_riders(lp, &[(ServerOccupant::Entity(rider), at)]);
             self.snap_mob_passengers(lp, wire);
         }
-        self.dismount_general_passengers(lp, id);
+        self.dismount_entity_passengers(lp, id);
     }
     /// The mobs seated in boat `key`, seat order, removed or dying ones included.
     fn boat_mobs_seated(

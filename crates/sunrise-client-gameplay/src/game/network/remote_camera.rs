@@ -20,14 +20,15 @@ use sunrise_level::camera_math::{CameraEntity, FovPlayer, LivingCamera, UseItem}
 use sunrise_level::effects::PlayerEffects;
 use sunrise_sim::{
     entities::{ArmorStand, ItemFrame, Painting},
+    minecart_types::behavior_spec,
     mobs::{
         Mob, MobSyncedRef, Species,
         finalize::{self, Attr},
         mob_synced_ref, villager,
     },
     store::{
-        base::EntityBase, classes_generated::kind_spec, entity_store::FamilyBody, family::Family,
-        key::EntityKey, occupant::ClientOccupant,
+        base::EntityBase, entity_store::FamilyBody, family::Family, key::EntityKey,
+        occupant::ClientOccupant,
     },
 };
 use sunrise_world::collision_context::EntityContextKind;
@@ -37,7 +38,7 @@ fn client_body_family(kind: mod_api::EntityTypeKey) -> Option<Family> {
     if kind == mod_api::__private::entity_types::PLAYER {
         return Some(Family::Mob);
     }
-    kind_spec(kind).map(|spec| spec.family)
+    behavior_spec(kind).map(|spec| spec.family)
 }
 
 /// Hurt and death timers carried by a living camera entity for `GameRenderer.bobHurt`.

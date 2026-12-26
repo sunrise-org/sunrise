@@ -988,6 +988,18 @@ impl crate::prelude::ItemsBackend for FakeHost {
     fn entity_automation_size(&self, _: u32) -> Option<usize> {
         None
     }
+    fn entity_can_place_item(
+        &self,
+        _: u32,
+        _: usize,
+        _: &ItemStack,
+        _: Option<crate::Direction>,
+    ) -> bool {
+        true
+    }
+    fn entity_can_take_item(&self, _: u32, _: usize, _: crate::Direction) -> bool {
+        true
+    }
     fn entity_equipment_size(&self, _: u32) -> Option<usize> {
         None
     }

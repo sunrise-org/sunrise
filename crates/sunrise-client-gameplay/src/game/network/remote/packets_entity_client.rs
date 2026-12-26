@@ -8,12 +8,13 @@ use mod_api::__private::entity_types as vt;
 #[cfg(feature = "client")]
 use sunrise_items::equipment::{BODY, MAINHAND, OFFHAND, SADDLE};
 #[cfg(feature = "client")]
+use sunrise_sim::minecart_types::behavior_spec;
+#[cfg(feature = "client")]
 use sunrise_sim::mobs::mob_synced_ref;
 #[cfg(feature = "client")]
 use sunrise_sim::store::{
     classes_generated::{
         ClassId, CreeperC, EntityC, ExperienceOrbC, LivingEntityC, PlayerC, SlotSpec, StriderC,
-        kind_spec,
     },
     entity_store::EntityStore,
     key::EntityKey,
@@ -595,7 +596,7 @@ impl crate::game::ClientGame<'_> {
         {
             return Ok(());
         }
-        let event_chain: &'static [ClassId] = if let Some(spec) = kind_spec(kind) {
+        let event_chain: &'static [ClassId] = if let Some(spec) = behavior_spec(kind) {
             spec.traits.event_chain
         } else if key.is_some_and(|k| lp.common.lv.bodies.mobs.contains(k)) {
             &[ClassId::Entity, ClassId::LivingEntity, ClassId::Mob]

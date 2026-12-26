@@ -1051,7 +1051,8 @@ returns `None` before the effect registry is complete; it never guesses a catego
 #### Entity types
 
 A mod entity type is declared in `data/<id>/sunrise/entity_type/<name>.json`. It copies a vanilla type:
-`minecraft:snowball`, a thrown item projectile, `minecraft:arrow`, an arrow (below), or a living mob (below). A thrown
+`minecraft:snowball`, a thrown item projectile, `minecraft:arrow`, an arrow (below), `minecraft:hopper_minecart`, a
+minecart (below), or a living mob (below). A thrown
 type's `item` is one of the mod's own items (one type per item), and `damage` (0 by default) is what a hit deals to
 anything it hits, as `thrown` damage from the thrower (the snowball's 3 to blazes is not copied):
 
@@ -1119,6 +1120,43 @@ damage, explosions, particles, summons, functions, item damage) is refused befor
 Owner launch also refuses unsupported requirement contexts (including entity flags),
 and invalid clamped level-value ranges before insertion. Supported requirements
 are entity type predicates, random chance, and their boolean combinations.
+
+A minecart type copies vanilla's hopper minecart: it rolls, holds five slots, pulls from above, picks up items and is
+switched by an activator rail as `MinecartHopper` does. `item` is what it drops when destroyed (`getDropItem`), under
+the cart's custom name:
+
+```json
+{
+  "template": "minecraft:hopper_minecart",
+  "item": "ruby:sorter_cart",
+  "pick_item": "ruby:sorter_cart",
+  "dispensable": true,
+  "display_block": "ruby:sorter",
+  "display_offset": 6,
+  "title": "container.ruby.sorter"
+}
+```
+
+| Key | What it does | When omitted |
+| --- | --- | --- |
+| `pick_item` | What a middle click on the cart gives (`getPickResult`). | `minecraft:hopper_minecart`, as for a subclass that overrides only `getDropItem` |
+| `placement` | How using `item` on a rail places the cart: `vanilla` as `MinecartItem` does, with the stack's custom name and entity data; `bare` without them; `none` not at all, for an item your code places. | `vanilla` |
+| `dispensable` | Whether a dispenser puts the cart on a rail in front of it. | `false`: the item is thrown out as an item, since vanilla registers `MinecartDispenseItemBehavior` for its own six carts only |
+| `display_block` | The block whose default state the cart carries (`getDefaultDisplayBlockState`). | the template's hopper |
+| `display_block_fixed` | `true` always shows `display_block`, as a class overriding `getDisplayBlockState` does: a `DisplayState` in the cart's data is saved but not shown. | `false` |
+| `display_offset` | The block's height in the cart, in sixteenths of a block (`getDefaultDisplayOffset`). | the template's 1 |
+| `title` | A translation key for the menu's title, whatever the cart is named. | the cart's own title |
+| `menu` | The menu the cart opens: `minecraft:hopper`, or one of the mod's own [menus](client/screens.md) with exactly five plain container slots and no `data_slots`, `crafting` or other link to a block. | `minecraft:hopper` |
+
+While `item` places the cart or a dispenser does, it must be one of the mod's own items, and one type per item. With
+`placement` `none` and no `dispensable` it is only the drop, and may be any item. The thrown, arrow and living types'
+own keys are refused on a minecart, and the keys in the table on any other type.
+
+The cart is saved with its chunk under its own id, `/summon <id>:<name>` makes one, `@e[type=<id>:<name>]` finds it and
+`/data` reads and writes it as a hopper minecart. It has the hopper minecart's row in `entity-types.json` and its model
+and texture. A code mod reaches it as it reaches vanilla's carts, through `MinecartRef` and entity attachments, and its
+[entity part](../concepts/parts/entity-parts-and-mob-goals.md#items-a-container-entity-moves) can refuse items the game
+would move into or out of it.
 
 A living type may set optional `shadow_radius` and `shadow_strength` next to `template`:
 `{ "template": "minecraft:zombie", "shadow_radius": 0.2, "shadow_strength": 0.6 }`.

@@ -19,6 +19,7 @@ use sunrise_level::potent_sulfur_level::{
     SulfurLevel, can_be_reached_by_noxious_gas, unobstructed_block_count,
 };
 use sunrise_level::{block_entities::Pos, containers::BlockEntity, effects::EffectInstance};
+use sunrise_sim::minecart_types::behavior_spec;
 use sunrise_sim::store::{
     base::EntityBase,
     classes_generated::kind_spec,
@@ -267,7 +268,7 @@ impl ServerGame<'_> {
         let push = f64::from(0.2f32);
         let launched = |base: &EntityBase| {
             matches!(
-                kind_spec(base.kind).map(|spec| spec.family),
+                behavior_spec(base.kind).map(|spec| spec.family),
                 Some(
                     Family::Mob
                         | Family::Item

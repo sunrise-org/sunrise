@@ -1060,13 +1060,11 @@ impl crate::game::ServerGame<'_> {
                     self.lan_add_joined(lp, key);
                     name = self.target_name(lp, Target::Crystal(id));
                 }
-                _ if super::minecarts::CartKind::from_id(&kind).is_some() => {
-                    let cart_kind = super::minecarts::CartKind::from_id(&kind)
-                        .unwrap_or(super::minecarts::CartKind::Rideable);
+                _ if let Some(cart_type) = super::minecarts::CartType::from_id(&kind) => {
                     advance_entity_id_counter(&mut self.server.next_entity);
                     let id = self.server.next_entity;
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
-                    let mut cart = super::minecarts::Minecart::new(cart_kind, at);
+                    let mut cart = super::minecarts::Minecart::new(cart_type, at);
                     // SummonCommand.createEntity loads even an empty compound, so a
                     // spawner minecart's BaseSpawner.load runs: SpawnPotentials becomes
                     // WeightedList.of(new SpawnData()).
@@ -1081,7 +1079,7 @@ impl crate::game::ServerGame<'_> {
                     let base = sunrise_sim::store::base::EntityBase::new(
                         mod_api::EntityId::new(id)
                             .ok_or_else(|| err("commands.summon.failed.uuid", &[]))?,
-                        sunrise_gameplay_common::game::minecarts::cart_key(cart_kind),
+                        sunrise_gameplay_common::game::minecarts::cart_key(cart_type),
                         uuid,
                         at,
                         sunrise_sim::store::base::DEFAULT_MAX_AIR,

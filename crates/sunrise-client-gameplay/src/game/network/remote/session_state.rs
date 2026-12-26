@@ -699,7 +699,7 @@ impl crate::game::ClientGame<'_> {
             return Some((b.entity_type(), false));
         }
         if let Some(c) = bodies.carts.get(key) {
-            return Some((c.kind.id().to_owned(), false));
+            return Some((c.id().to_owned(), false));
         }
         if bodies.armor_stands.contains(key) {
             return Some(("minecraft:armor_stand".to_owned(), true));

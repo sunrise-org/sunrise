@@ -674,7 +674,7 @@ impl Entity for Minecart {
         self.fall_distance = 0.0;
     }
     fn native_type(&self) -> Cow<'_, str> {
-        self.kind.id().into()
+        self.id().into()
     }
     fn is_vehicle(&self) -> bool {
         true

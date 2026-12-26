@@ -11,6 +11,7 @@ use sunrise_gameplay_common::game::general::{
 };
 use sunrise_sim::store::{
     base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase},
+    codec::SiblingMark,
     cold::ColdBase,
     key::EntityKey,
     occupant::ServerOccupant,
@@ -121,7 +122,7 @@ impl crate::game::ServerGame<'_> {
                 && record.passengers.iter().all(missing_types_owned)
         }
         let missing_tree = general_type_catalog().slot(kind).is_some()
-            && read_general_record(tag, &|rider| self.loads_as_mob_passenger(rider))
+            && read_general_record(tag, &|rider| self.is_foreign_rider(rider))
                 .is_ok_and(|record| missing_types_owned(&record));
         if mod_namespace_loaded(namespace) && !missing_tree {
             log::warn!(
@@ -183,10 +184,7 @@ impl crate::game::ServerGame<'_> {
             };
             let slot = catalog.slot(&kind);
             // An unavailable mod's raw record is opaque and stays intact for quarantine.
-            if slot.is_none()
-                && quarantined_kind(&kind)
-                && !game.res.mob_types().contains_key(&kind)
-            {
+            if slot.is_none() && quarantined_kind(&kind) && !game.loads_as_passenger(&kind) {
                 return true;
             }
             if let Some(slot) = slot
@@ -239,7 +237,7 @@ impl crate::game::ServerGame<'_> {
         tag: &Tag,
         mount: Option<u32>,
     ) -> Result<Option<u32>, ()> {
-        let record = match read_general_record(tag, &|rider| self.loads_as_mob_passenger(rider)) {
+        let record = match read_general_record(tag, &|rider| self.is_foreign_rider(rider)) {
             Ok(record) => record,
             Err(error) => {
                 log::warn!(
@@ -317,6 +315,11 @@ impl crate::game::ServerGame<'_> {
         Some((slot, record))
     }
 
+    /// Whether another loader than the general types' reads the rider record `rider`.
+    fn is_foreign_rider(&self, rider: &Tag) -> bool {
+        sunrise_sim::entity_nbt::kind(rider).is_some_and(|kind| self.loads_outside_general(&kind))
+    }
+
     /// Insert one saved general record and its riders in seat order.
     fn insert_general_record(
         &mut self,
@@ -332,11 +335,20 @@ impl crate::game::ServerGame<'_> {
         let id = self.insert_general_row(lp, slot, record, tag, mount);
         if let Some(Tag::List(list)) = tag.get(format::PASSENGERS) {
             let mut general = riders.into_iter();
-            for rider in list {
-                if self.loads_as_mob_passenger(rider) {
-                    self.load_mob(lp, rider.clone(), Some(id));
+            let mut after = None;
+            for (ordinal, rider) in list.iter().enumerate() {
+                if self.is_foreign_rider(rider) {
+                    match self.load_passenger(lp, id, rider.clone(), ordinal, after) {
+                        Ok(mark) => after = mark.or(after),
+                        Err(_) => log::warn!(
+                            "Sunrise: refusing a general entity's passenger: a live entity owns its uuid"
+                        ),
+                    }
                 } else if let Some(record) = general.next() {
-                    self.insert_general_record(lp, record, rider, Some(id));
+                    let seated = self.insert_general_record(lp, record, rider, Some(id));
+                    after = mod_api::EntityId::new(seated)
+                        .map(SiblingMark::Live)
+                        .or(after);
                 }
             }
         }
