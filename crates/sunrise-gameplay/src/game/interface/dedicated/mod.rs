@@ -45,6 +45,8 @@ use sunrise_sim::lan::{
 };
 
 pub(in crate::game) mod biome_regions;
+#[cfg(test)]
+mod initial_packs_tests;
 mod missing_mods;
 pub use missing_mods::is_missing_mods_refusal;
 pub(in crate::game) mod events;
@@ -682,6 +684,40 @@ impl crate::game::ServerGame<'_> {
         Ok(new_world)
     }
 
+    /// The request that opens the world at `dir`. Only a new one takes the packs of
+    /// `initial-enabled-packs` and `initial-disabled-packs`
+    /// (`DedicatedServerProperties.initialDataPackConfiguration`).
+    fn world_request(
+        &self,
+        dir: &std::path::Path,
+        level_name: &str,
+        props: &ServerProperties,
+        new_world: bool,
+    ) -> Result<WorldRequest> {
+        use sunrise_gameplay_common::game::pack_discovery;
+        let mut request = WorldRequest::new(
+            &dir.to_string_lossy(),
+            Some(level_name),
+            Some(props.seed),
+            props.game_mode == 1,
+            None,
+            Arc::new(sunrise_gameplay_common::game::api_values::game_rule_registry()),
+        )?;
+        if new_world {
+            let packs = pack_discovery::data_repository(
+                dir,
+                &self.common.options.resources,
+                &pack_discovery::data_packs(&self.common.mods),
+            );
+            request.initial_packs = Some(sunrise_level::datapack::WorldPacks::initial(
+                &packs,
+                &props.initial_enabled_packs,
+                &props.initial_disabled_packs,
+            ));
+        }
+        Ok(request)
+    }
+
     /// DedicatedServerProperties.createDimensions for a world that doesn't
     /// exist yet: `level-type`'s preset, a flat world's `generator-settings`
     /// and `generate-structures`, written before the world opens so that
@@ -1060,7 +1096,6 @@ impl crate::game::ServerGame<'_> {
         let new_world = self.with_turn(|g, lp| {
             g.prepare_world_metadata(lp, &world_dir, &props, allow_missing_mods)
         })?;
-        let folder = world_dir.to_string_lossy().into_owned();
         // The mods' common and server configs, read before the server starts.
         self.with_turn(|g, lp| g.native_configs_server_start(lp, &world_dir, true));
         if safe_mode {
@@ -1069,14 +1104,7 @@ impl crate::game::ServerGame<'_> {
                 "Safe mode active, only vanilla datapack will be loaded",
             );
         }
-        let mut request = WorldRequest::new(
-            &folder,
-            Some(&level_name),
-            Some(props.seed),
-            game_mode == 1,
-            None,
-            Arc::new(sunrise_gameplay_common::game::api_values::game_rule_registry()),
-        )?;
+        let mut request = self.world_request(&world_dir, &level_name, &props, new_world)?;
         request.safe_mode = safe_mode;
         let prepared = self.prepare_world_and_rules(request)?;
         self.with_turn(|g, lp| {
