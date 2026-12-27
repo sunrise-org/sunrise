@@ -304,8 +304,6 @@ fn a_dead_guest_body_does_not_obstruct_enderman_placement() {
             let stone = registry.default_state("minecraft:stone").unwrap();
             lp.common.lv.world.set(3, 3, 3, stone).unwrap();
             assert_eq!(lp.common.lv.world.block(3, 4, 3), air);
-            lp.common.pl.player.as_mut().unwrap().position = Vec3::new(10.5, 64.0, 10.5);
-
             sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
             let guest_key = game
                 .server
