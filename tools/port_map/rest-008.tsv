@@ -46,7 +46,7 @@ Vec3i.cross	inline	crates/sunrise-gameplay/src/game/mobs/golems.rs::Game::find_g
 Vec3i.distToCenterSqr	inline	crates/sunrise-sim/src/mobs/doors.rs::closer_to_center	gap: minor: returns only the closer-than test, not the squared distance
 Vec3i.distToLowCornerSqr	inline	crates/sunrise-world/src/worldgen/end_spike.rs::EndSpikeFeature::place_spike	the spike radius test
 Vec3i.distChessboard	inline	crates/sunrise-world/src/level/sculk.rs::Sim::sculk_update_cursors	gap: minor: only the sculk cursor distance; GlobalPos.isWithinDistance is not covered
-Vec3i.differsHorizontally	inline	crates/sunrise-sim/src/mobs/frog.rs::LaySpawn::find	the frog's land search skips its own column with x and z compared inline, which is `TryFindLandNearLiquid`'s use of it; `TryFindLand`'s own copy is not written
+Vec3i.differsHorizontally	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::find_land_cell	the frog's land searches skip their own column with x and z compared inline
 Vec3i.toString	skip:debug		debug string
 CauldronInteraction.Dispatcher.put	skip:java		item-to-interaction table; Sunrise matches items in cauldron.rs::interact
 CauldronInteractions.newDispatcher	skip:java		table constructor

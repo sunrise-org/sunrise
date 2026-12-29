@@ -189,13 +189,16 @@ fn memory_present(m: &Mob, memory: mod_api::BrainMemory) -> Option<bool> {
         | Species::CopperGolem
         | Species::Tadpole
         | Species::HappyGhast
-        | Species::Axolotl => {
+        | Species::Axolotl
+        | Species::Frog => {
             let mem = super::animal_brain::mem_ref(m)?;
             let present = match memory {
                 mod_api::BrainMemory::WalkTarget => mem.walk_target.present(),
                 mod_api::BrainMemory::LookTarget => mem.look_target.present(),
-                // Only the axolotl's brain registers an attack target.
-                mod_api::BrainMemory::AttackTarget if m.species() == Species::Axolotl => {
+                // Only the axolotl's and frog's brains register an attack target.
+                mod_api::BrainMemory::AttackTarget
+                    if matches!(m.species(), Species::Axolotl | Species::Frog) =>
+                {
                     mem.attack_target.present()
                 }
                 _ => return None,
@@ -262,7 +265,8 @@ pub fn walk_target(m: &Mob, w: &MobWorld<'_>) -> Option<mod_api::BrainWalkTarget
         | Species::CopperGolem
         | Species::Tadpole
         | Species::HappyGhast
-        | Species::Axolotl => {
+        | Species::Axolotl
+        | Species::Frog => {
             let walk = super::animal_brain::mem_ref(m)?.walk_target.value()?;
             let at = walk.target.position(w)?;
             Some(mod_api::BrainWalkTarget::new(
@@ -287,7 +291,8 @@ pub fn look_target(m: &Mob, w: &MobWorld<'_>) -> Option<[f64; 3]> {
         | Species::CopperGolem
         | Species::Tadpole
         | Species::HappyGhast
-        | Species::Axolotl => super::animal_brain::mem_ref(m)?
+        | Species::Axolotl
+        | Species::Frog => super::animal_brain::mem_ref(m)?
             .look_target
             .value()?
             .position(w),
@@ -316,7 +321,8 @@ pub fn set_walk_target(m: &mut Mob, at: [i32; 3], speed: f64, close: i32) {
         | Species::CopperGolem
         | Species::Tadpole
         | Species::HappyGhast
-        | Species::Axolotl => {
+        | Species::Axolotl
+        | Species::Frog => {
             super::animal_brain::mem(m)
                 .walk_target
                 .set(super::animal_brain::WalkTarget {
@@ -362,6 +368,7 @@ pub fn has_brain(s: Species) -> bool {
             | Species::Tadpole
             | Species::HappyGhast
             | Species::Axolotl
+            | Species::Frog
             | Species::Breeze
             | Species::Creaking
             | Species::Warden

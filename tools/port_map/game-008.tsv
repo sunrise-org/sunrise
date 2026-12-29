@@ -19,18 +19,18 @@ JumpOnBed.onOrOverBed	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::t
 JumpOnBed.tiredOfWalking	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::tick_or_stop	folded into the still-using test
 JumpOnBed.tiredOfJumping	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::tick_or_stop	folded into the still-using test
 LocateHidingPlace.create	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	LocateHidingPlace arm: a home POI within close+1 and near, else a shuffled one within the radius, else the home memory; sets the hiding place and walks there when far
-LongJumpMidJump.stop	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::end	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToPreferredBlock.start	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::start	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain); wanting_preferred marks the preferred-block jump
-LongJumpToPreferredBlock.getJumpCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::candidate	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.defaultAcceptableLandingSpot	inline	crates/sunrise-sim/src/mobs/frog.rs::default_acceptable_landing	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.checkExtraStartConditions	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::can_use	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.canStillUse	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::can_continue	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.start	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::start	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.tick	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::tick	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.pickCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::pick	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.getJumpCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::draw	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.isAcceptableLandingPosition	inline	crates/sunrise-sim/src/mobs/frog.rs::acceptable_landing	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
-LongJumpToRandomPos.calculateOptimalJumpVector	inline	crates/sunrise-sim/src/mobs/frog.rs::optimal_jump_vector	goal stand-in for the frog and goat brains (#3946; no tick parity: the probe has no frog or goat brain)
+LongJumpMidJump.stop	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::end	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToPreferredBlock.start	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::start	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToPreferredBlock.getJumpCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::candidate	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.defaultAcceptableLandingSpot	inline	crates/sunrise-sim/src/mobs/frog.rs::default_acceptable_landing	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.checkExtraStartConditions	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::can_use	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.canStillUse	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::can_continue	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.start	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::start	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.tick	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::tick	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.pickCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::pick	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.getJumpCandidate	inline	crates/sunrise-sim/src/mobs/frog.rs::LongJump::draw	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.isAcceptableLandingPosition	inline	crates/sunrise-sim/src/mobs/frog.rs::acceptable_landing	shared state machine for the goat goal and the frog brain LongJump activity
+LongJumpToRandomPos.calculateOptimalJumpVector	inline	crates/sunrise-sim/src/mobs/frog.rs::optimal_jump_vector	shared state machine for the goat goal and the frog brain LongJump activity
 LookAndFollowTradingPlayerSink.followPlayer	port	crates/sunrise-sim/src/mobs/villager_brain/tasks.rs::follow_trading_player
 LookAtTargetSink.canStillUse	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::tick_or_stop	the look target must still be visible; the sniffer, warden and breeze brains have the same arm
 LookAtTargetSink.tick	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::tick_or_stop	look_at the target position
@@ -53,11 +53,11 @@ PrepareRamNearestTarget.canStillUse	port	crates/sunrise-sim/src/mobs/goat.rs::Ra
 PrepareRamNearestTarget.getEdgeOfBlock	inline	crates/sunrise-sim/src/mobs/goat.rs::prepare_tick	half block offset by the sign toward the target
 RandomStroll.fly	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::B::trigger	Stroll arm with fly set (ghastling); only without a walk target
 RandomStroll.strollFlyOrSwim	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::B::trigger	Stroll arm: only without a walk target, walk target set or erased; the monster and warden brains have their own stroll arms
-RandomStroll.getTargetSwimPos	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::axolotl_action	SwimStroll arm: the (1,1) to (10,7) tiers with the fallback
+RandomStroll.getTargetSwimPos	port	crates/sunrise-sim/src/mobs/animal_brain.rs::swim_stroll_target	the distance tiers and fallback shared by aquatic brains and the frog swim fallback
 RandomStroll.getTargetFlyPos	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::B::trigger	air_and_water_random_pos along the view vector, -2 vertical offset
 SetClosestHomeAsWalkTarget.create	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	ClosestHomeAsWalkTarget arm: nearest home within 48, five per batch, 40 tick cache
 SetEntityLookTarget.create	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	LookAtEntity arm (species, player or mob category within 8); the sniffer and warden brains have their own; piglins use the LookAtPlayer goal
-SetEntityLookTargetSometimes.create	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::B::trigger	LookAtPlayerSometimes arm (copper golem, axolotl); the creaking has its own in monster_brain.rs; goal mobs use LookAtPlayer goals
+SetEntityLookTargetSometimes.create	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::B::trigger	LookAtPlayerSometimes arm (copper golem, axolotl, frog); the creaking has its own in monster_brain.rs; goal mobs use LookAtPlayer goals
 SetEntityLookTargetSometimes.Ticker.tickDownAndCheck	inline	crates/sunrise-sim/src/mobs/animal_brain.rs::B::trigger	the tick counter inside the arm
 SetLookAndInteract.create	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	SetLookAndInteract arm: nearest visible player within 4 blocks becomes interaction and look target
 SetWalkTargetAwayFrom.create	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	WalkAwayFrom arm (nearest hostile and last attacker within 6 blocks, away 16 and 7, ten tries); piglins and hoglins use AvoidEntity and repellent goals
@@ -140,8 +140,8 @@ TransportItemsBetweenContainers.enterCooldownAfterNoMatchingTargetFound	port	cra
 TransportItemsBetweenContainers.TransportItemTarget.tryCreatePossibleTarget	inline	crates/sunrise-sim/src/mobs/transport_items.rs::Transport::find_target	the target is built from container() when a chest has one
 TransportItemsBetweenContainers.TransportItemTarget.getBlockEntityContainer	port	crates/sunrise-sim/src/mobs/transport_items.rs::container	gap: minor: a cat sitting on the chest does not block it, only a redstone conductor above does
 TriggerGate.triggerGate	inline	crates/sunrise-sim/src/mobs/villager_brain.rs::B::try_start	TriggerGate arm: shuffle by weight, then each trigger until one fires; the piglin's idle gate is part of its goals
-TryFindLand.create	inline	crates/sunrise-sim/src/mobs/goals.rs::Stroll::can_use	gap: minor: a frog in water strolls to a random land spot within 15 blocks (water-avoiding stroll, every tick) instead of the nearest standable block within 6 to 8 with a 60 tick cooldown, at speed 1.0 not 1.5
-TryFindLand.canStandOn	inline	crates/sunrise-sim/src/mobs/frog.rs::LaySpawn::land_near_water	an empty collision shape at the cell and a non-empty block below (a solid test stands in for isFaceSturdy(UP))
-TryFindLandNearLiquid.create	port	crates/sunrise-sim/src/mobs/frog.rs::LaySpawn::find	the 8 block manhattan scan for land beside water, its 40 tick retry and the walk target on the spot found
+TryFindLand.create	port	crates/sunrise-sim/src/mobs/frog_brain.rs::FrogBehavior::try_start	frog brain idle (6, 1.0) and swim (8, 1.5) shore searches with the 60-tick retry deadline, absent attack/walk gates and the shared look/walk memories
+TryFindLand.canStandOn	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::find_land_cell	empty collision shape at the candidate with the frog's live context, with a sturdy upper face below
+TryFindLandNearLiquid.create	port	crates/sunrise-sim/src/mobs/frog_brain.rs::FrogBehavior::try_start	the 8 block manhattan scan for land beside water, its 40 tick retry and the look/walk targets on the spot found
 TryFindLiquid.create	port	crates/sunrise-sim/src/mobs/animal_brain.rs::axolotl_action	FindLiquid arm: nearest water within 6, speed 0.15, re-run every 40 ticks
-TryLaySpawnOnFluidNearLand.create	inline	crates/sunrise-sim/src/mobs/frog.rs::LaySpawn::can_use	goal stand-in for the frog brain (no tick parity: the probe has no frog brain): feeding, pregnancy, walk to land beside water, frogspawn
+TryLaySpawnOnFluidNearLand.create	inline	crates/sunrise-sim/src/mobs/frog_brain.rs::FrogBehavior::try_start	the frog brain LaySpawn activity: a dry ground frog beside water places frogspawn, posts block_place and the lay sound, and erases the pregnancy

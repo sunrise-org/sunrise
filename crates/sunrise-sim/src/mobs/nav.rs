@@ -345,8 +345,13 @@ impl Mob {
         let pm = self.path_mob(base, synced);
         let max_visited =
             (self.ai.nav.max_visited_nodes as f32 * self.ai.nav.max_visited_multiplier) as i32;
-        let finder = Finder::new(w, &pm, self.ai.nav.evaluator());
+        let evaluator = self.ai.nav.evaluator();
+        let finder = Finder::new(w, &pm, evaluator);
         let path = finder.find(targets, max_len, reach, max_visited);
+        // AmphibiousNodeEvaluator.prepare sets WATER malus to 0 and done() never restores it, so later random strolls see water as free.
+        if matches!(evaluator, Evaluator::Amphibious { .. }) {
+            self.ai.malus[PathType::Water as usize] = Some(0.0);
+        }
         if let Some(p) = &path {
             self.ai.nav.target_pos = Some(p.target);
             self.ai.nav.reach_range = reach;
@@ -721,8 +726,10 @@ impl Mob {
         let zd = (base.position().z - (f64::from(n.z) + 0.5)).abs();
         let max = f64::from(self.ai.nav.max_distance_to_waypoint);
         let close = xd < max && zd < max && yd < vertical;
-        if (close
-            || Navigation::can_cut_corner(n.kind) && self.should_target_next_node(base, w, mob_pos))
+        // `FrogPathNavigation.canCutCorner` keeps water-edge nodes in the route.
+        let can_cut_corner = Navigation::can_cut_corner(n.kind)
+            && !(self.species() == super::Species::Frog && n.kind == PathType::WaterBorder);
+        if (close || can_cut_corner && self.should_target_next_node(base, w, mob_pos))
             && let Some(p) = &mut self.ai.nav.path
         {
             p.advance();

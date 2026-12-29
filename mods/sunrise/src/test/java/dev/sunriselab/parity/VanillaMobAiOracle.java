@@ -662,6 +662,11 @@ public final class VanillaMobAiOracle {
                             mob.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new net.minecraft.world.item.ItemStack(
                                 BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(ic[0])), Integer.parseInt(ic[1])));
                         }
+                        case "feet" -> {
+                            String[] ic = v.split("\\*");
+                            mob.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, new net.minecraft.world.item.ItemStack(
+                                BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(ic[0])), Integer.parseInt(ic[1])));
+                        }
                         case "cooldown" -> {
                             // Set after the seeded constructor draw (below).
                         }

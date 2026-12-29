@@ -39,6 +39,7 @@ pub mod farm;
 pub mod finalize;
 pub mod fox;
 pub mod frog;
+pub mod frog_brain;
 pub mod gear;
 pub mod goals;
 pub mod goat;
