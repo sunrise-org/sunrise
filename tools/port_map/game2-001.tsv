@@ -73,7 +73,6 @@ DragonStrafePlayerPhase.navigateToNextPathNode	port	crates/sunrise-gameplay/src/
 DragonStrafePlayerPhase.begin	inline	crates/sunrise-gameplay/src/game/mobs/dragon.rs::Game::tick_phase	fresh strafe state (charge 0, no path or target) when entered
 EnderDragonPhaseManager.getPhase	skip:java		lazy cache of phase instances; Sunrise phases are enum values
 WitherBoss.createNavigation	port	crates/sunrise-sim/src/mobs/wither.rs::register	gap: minor: door and float flags are not set here
-WitherBoss.canBeAffected	port	crates/sunrise-sim/src/mobs.rs::Mob::can_be_affected	the wither effect; the wither rose's own refusal is now that one
 WitherBoss.registerGoals	port	crates/sunrise-sim/src/mobs/wither.rs::register
 WitherBoss.defineSynchedData	port	crates/sunrise-sim/src/store/classes_generated.rs::class_spec	the class's synched slots are generated from the vanilla class (store/classes_generated.rs, WitherBossC)
 WitherBoss.readAdditionalSaveData	port	crates/sunrise-sim/src/entity_nbt/mob_load.rs::mob_from_nbt	Invul read; boss bar name not checked here

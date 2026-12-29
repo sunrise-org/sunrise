@@ -32,9 +32,9 @@ if __name__ == '__main__':
     for op, row in zip(recorded, java):
         if 'expect_results' in op:
             assert row['results'] == op['expect_results'], ('Java action/callback admission', op, row)
-        if op['label'] in DELIVERY_ORACLE[driver.lab.VERSION]:
+        if op['label'] in DELIVERY_ORACLE:
             text = [''.join(span[0] for span in message) for message in row['messages']]
-            assert (text, row['results']) == DELIVERY_ORACLE[driver.lab.VERSION][op['label']], ('pinned oracle', op, row)
+            assert (text, row['results']) == DELIVERY_ORACLE[op['label']], ('pinned oracle', op, row)
     if '--reference-only' not in sys.argv:
         source = build / 'vanilla.jsonl' if full else (reference or build / 'vanilla.jsonl')
         if reference and not full:

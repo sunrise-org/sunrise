@@ -253,21 +253,20 @@ def registry_samples(registries, registry, allow_tag, allow_inline=False):
     return valid, bad
 
 
-def pools(parser, props, registries):
-    """(valid samples, bad samples) for one argument node."""
-    props = props or {}
-    if parser == 'brigadier:bool':
+def pools(argument, registries):
+    """(valid samples, bad samples) for one argument node's `argument` object."""
+    parser = argument['type']
+    if parser == 'minecraft:bool':
         return BOOLS, BAD_BOOLS
-    if parser == 'brigadier:integer' or parser == 'brigadier:long':
-        return int_samples(props)
-    if parser in ('brigadier:double', 'brigadier:float'):
-        return double_samples(props)
-    if parser == 'brigadier:string':
-        kind = props.get('type', 'word')
-        if kind == 'greedy':
-            return ['hello world', 'a', '@a x', '"q" r', ''], []
-        if kind == 'phrase':
-            return ['word', '"quoted phrase"', '"esc\\"aped"', '"a\\\\b"', "'single'"], ['"unterminated', '"bad\\escape"', '"x\\']
+    if parser in ('minecraft:integer', 'minecraft:long'):
+        return int_samples(argument)
+    if parser in ('minecraft:double', 'minecraft:float'):
+        return double_samples(argument)
+    if parser == 'minecraft:greedy_string':
+        return ['hello world', 'a', '@a x', '"q" r', ''], []
+    if parser == 'minecraft:quoted_string':
+        return ['word', '"quoted phrase"', '"esc\\"aped"', '"a\\\\b"', "'single'"], ['"unterminated', '"bad\\escape"', '"x\\']
+    if parser == 'minecraft:word':
         return ['word', 'a.b-c_d+e', 'a1'], []
     if parser == 'minecraft:block_pos':
         return BLOCK_POS, BAD_BLOCK_POS
@@ -321,12 +320,12 @@ def pools(parser, props, registries):
         return TIMES, BAD_TIMES
     if parser == 'minecraft:resource_location':
         return RESOURCE_LOCATIONS, BAD_RESOURCE_LOCATIONS
-    if parser in ('minecraft:resource', 'minecraft:resource_key'):
-        return registry_samples(registries, props.get('registry', ''), False)
-    if parser in ('minecraft:resource_or_tag', 'minecraft:resource_or_tag_key'):
-        return registry_samples(registries, props.get('registry', ''), True)
+    if parser == 'minecraft:resource':
+        return registry_samples(registries, argument['registry'], False)
+    if parser == 'minecraft:resource_or_tag':
+        return registry_samples(registries, argument['registry'], True)
     if parser == 'minecraft:resource_selector':
-        valid, bad = registry_samples(registries, props.get('registry', ''), True)
+        valid, bad = registry_samples(registries, argument['registry'], True)
         return valid + ['*', 'minecraft:*', '#minecraft:*'], bad
     if parser == 'minecraft:dimension':
         return DIMENSIONS, BAD_DIMENSIONS
@@ -372,7 +371,7 @@ def pools(parser, props, registries):
         return valid + ['{}', '{type:"minecraft:chest",pools:[]}', '{"function":"minecraft:set_count","count":1}'], bad + ['{', '{"function":"nope"}']
     if parser == 'minecraft:feature':
         return registry_samples(registries, 'minecraft:worldgen/configured_feature', False)
-    return ['0'], ['@@bad@@']
+    raise ValueError(f'no samples for argument type {parser}')
 
 
 def resolve(tree, path):
@@ -404,10 +403,10 @@ def walk(tree, registries, limit_per_root=0):
                 tokens.append(name)
                 kinds.append(None)
             else:
-                valid, bad = pools(child['parser'], child.get('properties'), registries)
+                valid, bad = pools(child['argument'], registries)
                 pick = valid[0]
                 tokens.append(pick)
-                kinds.append((valid, bad, child['parser'], name))
+                kinds.append((valid, bad, child['argument']['type'], name))
             rec(child, tokens, kinds, redirects, counter)
             tokens.pop()
             kinds.pop()

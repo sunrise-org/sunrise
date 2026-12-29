@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture real carried grass/cross models from a vanilla 26.3 server.
+"""Capture real carried grass/cross models from a vanilla 26.4 server.
 
 Uses fresh scratch homes and a scratch flat world. The vanilla server supplies
 carriedBlockState metadata (including properties); Sunrise renders the frames.

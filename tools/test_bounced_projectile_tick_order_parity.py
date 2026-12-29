@@ -354,7 +354,7 @@ def main():
         '--record', '--record-only', '--record-wind-witness',
         dest='record',
         action='store_true',
-        help='run only the vanilla 26.3 server and write the local wind-charge continuation witness into .local',
+        help='run only the vanilla 26.4 server and write the local wind-charge continuation witness into .local',
     )
     parser.add_argument(
         '--resources',

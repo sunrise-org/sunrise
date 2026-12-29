@@ -18,7 +18,7 @@ and checks, from the files the server leaves:
   the vehicle they alone ride: the bystander's file holds the diamonds and the boat, and the world
   saved after them no longer has the boat (it would be there twice). The interrupted
   player keeps the files the previous clean stop wrote, and a lost hub saves only the world.
-- Vanilla: the pinned 26.3 server runs the same bystander and crashes while they ride
+- Vanilla: the pinned 26.4 server runs the same bystander and crashes while they ride
   (`VanillaCrashServer`); what it leaves of them (their diamonds, their RootVehicle, the boat in the
   world) must be Sunrise's. A second pair of runs refuses every player write during the crash. Each
   server must show the bystander on the tagged boat, log their refused write and leave no data file

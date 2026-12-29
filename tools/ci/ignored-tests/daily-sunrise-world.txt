@@ -7,4 +7,3 @@ sunrise-world native_load_context::tests::validates_open_handle_after_entry_repl
 sunrise-world state_provider_bounds::bound_recursive_providers_and_registry_lists_before_sampling test:it daily slow
 sunrise-world weighted_provider::branching_provider_decoders_share_a_total_node_budget test:it daily slow
 sunrise-world worldgen::climate::index::tests::search_matches_the_reference_with_ties_and_wrapping lib daily slow
-sunrise-world worldgen::generator::tests::uniform_surface_biomes_preserve_zoom_and_missing_corner_errors lib daily slow

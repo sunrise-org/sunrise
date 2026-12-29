@@ -50,7 +50,7 @@ def _sample_witness():
         route_data[route_name] = {"fixture": dict(SAMPLE_FIXTURE), "rotations": rots, "actions": []}
     return {
         **diff.LOOK_WITNESS_FORMAT,
-        "recording": ".local/witness/26.3/x11_mouse_look/x11_mouse_look_recording.jsonl",
+        "recording": ".local/witness/<version>/x11_mouse_look/x11_mouse_look_recording.jsonl",
         "recording_file_sha256": "a" * 64,
         "recording_digest": "b" * 64,
         "settings_digest": "c" * 64,
@@ -294,7 +294,7 @@ class X11MouseLookParity263Tests(unittest.TestCase):
             rep = diff.compare_look_runs(diff.runs_of(Path(folder), "vanilla"),
                                          diff.runs_of(Path(folder), "sunrise"), routes.MOUSE_LOOK)
             self.assertTrue(rep["bit_exact"], diff.describe_look(rep))
-            self.assertEqual(rep["minecraft"], "26.3")
+            self.assertEqual(rep["minecraft"], lab.VERSION)
         # One ULP difference in a single witness yaw float must fail with zero tolerance.
         first_rot = witness["routes"]["look_x"]["rotations"][0]
         yaw_u32 = int(first_rot["yaw_bits"], 16)
@@ -390,7 +390,7 @@ class X11MouseLookParity263Tests(unittest.TestCase):
                 recording_file_sha256=witness["recording_file_sha256"],
                 java_version=witness["java_version"],
             )
-            self.assertEqual(rebuilt["minecraft"], "26.3")
+            self.assertEqual(rebuilt["minecraft"], lab.VERSION)
             self.assertEqual(rebuilt["runs_verified"], 2)
             self.assertEqual(rebuilt["java_version"], witness["java_version"])
             witness_path = Path(folder) / "witness-26.3.json"

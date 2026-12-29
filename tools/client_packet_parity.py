@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Client packet parity for anticheats: the vanilla 26.3 client and Sunrise's, each in its own Xvfb display, play
-the same input recording on the same vanilla 26.3 server, and their serverbound packets are compared
+"""Client packet parity for anticheats: the vanilla 26.4 client and Sunrise's, each in its own Xvfb display, play
+the same input recording on the same vanilla 26.4 server, and their serverbound packets are compared
 (tools/client_packet_diff.py). Anticheats (Grim, Vulcan, Polar...) judge a client by exactly these packets.
 
   client_packet_parity.py world                                 # once: the seeded world with the test course

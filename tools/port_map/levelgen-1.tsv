@@ -8,7 +8,7 @@ Aquifer.NoiseBasedAquifer.computeFluidType	inline	crates/sunrise-world/src/world
 Beardifier.getBuryContribution	port	crates/sunrise-core/src/density/beardifier.rs::bury
 Beardifier.getBeardContribution	port	crates/sunrise-core/src/density/beardifier.rs::beard
 Beardifier.computeBeardContribution	inline	crates/sunrise-core/src/density/beardifier.rs::kernel	fills the beard kernel table
-BelowZeroRetrogen.getBiomeResolver	port	crates/sunrise-world/src/retrogen.rs::RetrogenBiomeResolver::sample	keeps lush caves, dripstone caves and deep dark, else the old column biome
+RetroGen.getBiomeResolver	port	crates/sunrise-world/src/retrogen.rs::RetrogenBiomeResolver::sample	keeps candidates in the generated_in_below_zero_retrogen tag, else the old column biome
 BitRandomSource.nextInt	port	crates/sunrise-core/src/random.rs::LegacyRandom::next_int_bound	bounded and unbounded forms; only the legacy source is bit based
 BitRandomSource.nextDouble	port	crates/sunrise-core/src/random.rs::LegacyRandom::next_double
 Column.create	inline	crates/sunrise-world/src/worldgen/dripstone.rs::Speleothem::scan	the Column struct holds optional floor and ceiling

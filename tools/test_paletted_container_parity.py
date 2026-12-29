@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Compare Sunrise's resident PalettedContainer with the client's own.
 
-Scripted edits run through vanilla's PalettedContainer (block-state and biome
-strategies: single-value, linear, hash-map and global palettes, resizing, network
+Scripted edits run through vanilla's PalettedContainer (block-state, biome
+and noise-biome strategies: single-value, linear, hash-map and global palettes, resizing, network
 write and read, pack and unpack) and through sunrise_core::paletted. Both sides
 print the set results, the serialized container after every few edits, the
-container read back from the wire, the saved form (palette, bit width, storage)
-and the container loaded from it, as hashes.
+container read back from the wire, the saved form (palette, bit width, storage),
+the container loaded from it and the container recreated for each listed bit
+width, as hashes.
 """
 import argparse
 import json
@@ -22,7 +23,8 @@ sys.path.insert(0, str(ROOT))
 from tools import lab, test_rust_parity as base
 
 BUILD = lab.ROOT / 'target/paletted-container-parity'
-LIMITS = {'blocks': (4096, 35723), 'biomes': (64, 67)}
+# Entries per container and registry size. 700 biomes reach the global palette past 8 bits.
+LIMITS = {'blocks': (4096, 37840), 'biomes': (4096, 700), 'noise_biomes': (64, 68)}
 
 
 def corpus():
@@ -30,7 +32,7 @@ def corpus():
     counts = [1, 2, 3, 4, 5, 8, 9, 15, 16, 17, 31, 32, 33, 64, 100, 128, 129, 200, 256, 257, 300, 700, 2000]
     for kind, (entries, ids) in LIMITS.items():
         for count in counts:
-            if kind == 'biomes' and count > 70:
+            if kind != 'blocks' and count > ids + 3:
                 continue
             for trial in range(6):
                 pool = rng.sample(range(ids), min(count, ids))

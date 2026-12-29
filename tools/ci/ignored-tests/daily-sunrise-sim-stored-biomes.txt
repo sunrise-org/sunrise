@@ -1,0 +1,2 @@
+# A mob's level reads the biome stored for the block (26.4 full-resolution biomes); needs prepared resources.
+sunrise-sim mobs::world::stored_biome_tests::a_mobs_level_reads_the_biome_stored_for_the_block lib daily resources

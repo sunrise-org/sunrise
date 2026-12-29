@@ -1,0 +1,2 @@
+sunrise-gameplay game::server_side::lan::admission_tests::failed_packet_handling_disconnects_offending_client_and_keeps_other_sessions_isolated lib daily resources
+sunrise-gameplay game::server_side::lan::admission_tests::code_of_conduct_concurrent_accept_reject_and_reconnect_do_not_crash_server lib daily resources

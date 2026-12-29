@@ -5,7 +5,7 @@ Vanilla side: VanillaChunkGenerationOracle drives the actual ChunkGenerator
 stages (structure starts and references, biomes, terrain with surface and
 carvers, then biome decoration with every placed feature and structure piece)
 through real WorldGenRegion instances. Sunrise side: the chunk_dump probe
-runs the same stages in the same order. Every block state, quart biome and
+runs the same stages in the same order. Every block state, block biome and
 block entity (canonical NBT) of each target chunk is compared.
 
 Cases: terrain sites for several seeds across the overworld, the Nether and the
@@ -95,10 +95,10 @@ def parse(path):
         if line.startswith('chunk '):
             _, x, z = line.split()
             current = (int(x), int(z))
-            chunks[current] = {'q': {}, 'y': {}, 'be': {}, 't': [], 'p': []}
-        elif line.startswith('q '):
-            _, q, row = line.split(' ', 2)
-            chunks[current]['q'][int(q)] = row
+            chunks[current] = {'b': {}, 'y': {}, 'be': {}, 't': [], 'p': []}
+        elif line.startswith('b '):
+            _, section, row = line.split(' ', 2)
+            chunks[current]['b'][int(section)] = row
         elif line.startswith('y '):
             _, y, row = line.split(' ', 2)
             chunks[current]['y'][int(y)] = row
@@ -111,6 +111,18 @@ def parse(path):
             parts = head.split(' ')
             chunks[current]['be'][(int(parts[1]), int(parts[2]), int(parts[3]))] = forms
     return chunks
+
+
+def section_biomes(row):
+    """The 4096 block biomes (y, z, x order) of a dump's `NAMES RUNS` section row."""
+    names, runs = row.split(' ')
+    names, biomes = names.split(','), []
+    for run in runs.split(','):
+        index, blocks = run.split('*')
+        biomes += [names[int(index)]] * int(blocks)
+    if len(biomes) != 4096:
+        raise ValueError(f'a biome section holds {len(biomes)} blocks')
+    return biomes
 
 
 def parse_nbt(text, i=0):
@@ -208,7 +220,7 @@ VAULT_REWARD = ('loot_table', ('str', 'minecraft:chests/trial_chambers/reward'))
 
 
 def compare(vanilla, rust, names, label, limit=6, quiet=False):
-    """Returns (differing chunks, differing blocks, differing biome cells, differing block entities)."""
+    """Returns (differing chunks, differing blocks, differing block biomes, differing block entities)."""
     chunks = blocks = biomes = entities = 0
     for pos in sorted(vanilla):
         a, b = vanilla[pos], rust.get(pos)
@@ -229,13 +241,15 @@ def compare(vanilla, rust, names, label, limit=6, quiet=False):
             for i, (u, v) in enumerate(zip(ra.split(' '), rb.split(' '))):
                 if u != v:
                     block_diffs.append((pos[0] * 16 + i % 16, y, pos[1] * 16 + i // 16, names[int(u)], names[int(v)]))
-        for q in sorted(a['q']):
-            if q not in b['q']:
-                continue  # biomes of sections Sunrise does not generate (above the noise height)
-            if a['q'][q] != b['q'].get(q):
-                for i, (u, v) in enumerate(zip(a['q'][q].split(' '), b['q'].get(q, '').split(' '))):
-                    if u != v:
-                        biome_diffs.append((pos[0] * 4 + i % 4, q, pos[1] * 4 + i // 4, u, v))
+        if not a['b'] or not b['b']:
+            raise ValueError(f'{label} chunk {pos}: a side printed no biome sections')
+        for section in sorted(a['b']):
+            if section not in b['b']:
+                continue  # sections Sunrise does not generate (above the noise height)
+            if a['b'][section] != b['b'][section]:
+                pairs = zip(section_biomes(a['b'][section]), section_biomes(b['b'][section]))
+                biome_diffs += [(pos[0] * 16 + i % 16, section * 16 + i // 256, pos[1] * 16 + i // 16 % 16, u, v)
+                                for i, (u, v) in enumerate(pairs) if u != v]
         for key in sorted(set(a['be']) | set(b['be'])):
             if not entity_matches(a['be'].get(key), b['be'].get(key)):
                 entity_diffs.append((key, a['be'].get(key, [None])[0], (b['be'].get(key) or [None])[0]))
@@ -263,11 +277,11 @@ def compare(vanilla, rust, names, label, limit=6, quiet=False):
             entities += len(entity_diffs)
             if quiet:
                 continue
-            print(f'  {label} chunk {pos}: {len(block_diffs)} blocks, {len(biome_diffs)} biome cells, {len(entity_diffs)} block entities')
+            print(f'  {label} chunk {pos}: {len(block_diffs)} blocks, {len(biome_diffs)} block biomes, {len(entity_diffs)} block entities')
             for d in block_diffs[:limit]:
                 print(f'    block {d[0]} {d[1]} {d[2]}: vanilla {d[3]} / sunrise {d[4]}')
             for d in biome_diffs[:2]:
-                print(f'    biome quart {d[0]} {d[1]} {d[2]}: vanilla {d[3]} / sunrise {d[4]}')
+                print(f'    biome {d[0]} {d[1]} {d[2]}: vanilla {d[3]} / sunrise {d[4]}')
             for d in entity_diffs[:3]:
                 print(f'    block entity {d[0]}: vanilla {d[1]} / sunrise {d[2]}')
     return chunks, blocks, biomes, entities
@@ -376,17 +390,17 @@ def main():
                 part = {k: v for k, v in vanilla.items() if x0 <= k[0] <= x1 and z0 <= k[1] <= z1}
                 one = compare(part, rust, names, f'{tag} {label}', limit=args.limit, quiet=args.summary)
                 if one[0]:
-                    print(f'{tag} {label}: {one[0]} chunks differ ({one[1]} blocks, {one[2]} biome cells, {one[3]} block entities)')
+                    print(f'{tag} {label}: {one[0]} chunks differ ({one[1]} blocks, {one[2]} block biomes, {one[3]} block entities)')
                 counts = [a + b for a, b in zip(counts, one)]
             totals.update(dict(zip(['chunks', 'blocks', 'biomes', 'entities'], counts)))
             totals['compared'] += len(vanilla)
             for chunk in vanilla.values():
-                for row in chunk['q'].values():
-                    biome_seen.update(row)
-            print(f'{tag}: {len(rects)} sites, {len(vanilla)} chunks, differing chunks {counts[0]} (blocks {counts[1]}, biome cells {counts[2]}, block entities {counts[3]}); vanilla {t1 - t0:.0f}s, both sides {t2 - t0:.0f}s', flush=True)
+                for row in chunk['b'].values():
+                    biome_seen.update(row.split(' ')[0].split(','))
+            print(f'{tag}: {len(rects)} sites, {len(vanilla)} chunks, differing chunks {counts[0]} (blocks {counts[1]}, block biomes {counts[2]}, block entities {counts[3]}); vanilla {t1 - t0:.0f}s, both sides {t2 - t0:.0f}s', flush=True)
     print(f'Compared {totals["compared"]} chunks across {len(biome_seen)} biomes and {sum(structure_seen.values())} structure sites in {time.time() - started:.0f}s')
     print('structure sites:', dict(sorted(structure_seen.items())))
-    print(f'Differences: {totals["chunks"]} chunks, {totals["blocks"]} blocks, {totals["biomes"]} biome cells, {totals["entities"]} block entities')
+    print(f'Differences: {totals["chunks"]} chunks, {totals["blocks"]} blocks, {totals["biomes"]} block biomes, {totals["entities"]} block entities')
     if totals['chunks']:
         sys.exit(1)
 

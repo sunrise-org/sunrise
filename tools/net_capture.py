@@ -27,6 +27,9 @@ from itertools import count
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import login_options  # noqa: E402
+
 STATES = ["handshake", "status", "login", "configuration", "play"]
 MAX_INFLATED = 8 * 1024 * 1024
 DRAIN_SECONDS = 1
@@ -46,6 +49,11 @@ def load_names(path=ROOT / "crates/sunrise-protocol/src/ids.rs"):
             if part:
                 names[(state, direction)] = re.findall(r'"([^"]+)"', part.group(1))
     return names
+
+
+def packet_id(state, direction, name):
+    """The wire id of a packet of the pinned version, from the generated tables."""
+    return load_names()[(state, direction)].index(name)
 
 
 def read_varint(data, pos):
@@ -89,6 +97,7 @@ class Session:
         self.id = conn_id
         self.state = {"clientbound": "handshake", "serverbound": "handshake"}
         self.threshold = -1
+        self.login_options = login_options.LoginOptions()
         self.out = out
         self.names = names
         self.lock = lock
@@ -167,13 +176,18 @@ class Session:
                 nxt = {1: "status", 2: "login", 3: "login"}.get(intent, "login")
                 s["serverbound"] = s["clientbound"] = nxt
             elif s["serverbound"] == "login" and name == "login_acknowledged":
+                self.threshold = self.login_options.answered(self.threshold)
                 s["serverbound"] = s["clientbound"] = "configuration"
+            elif s["serverbound"] == "login" and name == "options_applied":
+                self.threshold = self.login_options.answered(self.threshold)
             elif s["serverbound"] == "configuration" and name == "finish_configuration":
                 s["serverbound"] = s["clientbound"] = "play"
             elif s["serverbound"] == "play" and name == "configuration_acknowledged":
                 s["serverbound"] = s["clientbound"] = "configuration"
         elif s["clientbound"] == "login" and name == "setup_compression":
-            self.pending_threshold = read_varint(payload, 0)[0]
+            self.login_options.stage_compression(read_varint(payload, 0)[0])
+        elif s["clientbound"] == "login" and name in ("login_finished", "apply_options"):
+            self.login_options.announce(payload)
 
 
 class Pipe(threading.Thread):
@@ -214,10 +228,6 @@ class Pipe(threading.Thread):
                 payload = body[p:]
                 drop = s.swallow is not None and s.swallow(s, self.direction, state, name, payload)
                 s.record(self.direction, packet_id, payload)
-                pending = getattr(s, "pending_threshold", None)
-                if pending is not None:
-                    s.threshold = pending
-                    s.pending_threshold = None
                 if not drop:
                     self.dst.sendall(raw_frame)
                     if s.after_forward is not None:
@@ -358,8 +368,6 @@ class SealedDecoder:
             state, name = s.state[direction], s.name(direction, packet_id)
             payload = body[pos:]
             s.transition(direction, name, payload)
-            if direction == "clientbound" and state == "login" and name == "setup_compression":
-                s.threshold = s.pending_threshold
             self.writer.write(s.id, elapsed, direction, state, packet_id, name, payload)
         finally:
             self.writer.release(inflated_charge)

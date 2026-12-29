@@ -123,7 +123,7 @@ class PortReportTests(unittest.TestCase):
         self.assertEqual(kinds, sorted(kinds, key=lambda k: k[0]))
         regenerated = {i["files"][0] for i in built["items"] if i["kind"] == "regenerate"}
         self.assertEqual(regenerated, {"crates/sunrise-core/src/version.rs", "crates/sunrise-protocol/src/ids.rs",
-                                       "crates/sunrise-world/src/component_value/component.rs",
+                                       "crates/sunrise-core/src/component_types.rs",
                                        "crates/sunrise-mod-runtime/src/vanilla_entity_types.rs",
                                        "crates/sunrise-mod-vocab/src/entity/vanilla_types.rs",
                                        "crates/sunrise-sim/src/store/classes_generated.rs"})

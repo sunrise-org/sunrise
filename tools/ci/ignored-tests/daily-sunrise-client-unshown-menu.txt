@@ -1,0 +1,2 @@
+# OpenScreen for a menu type the client has no screen for reads the menu registry of the prepared resources.
+sunrise-client cut_layout::game::client_side::remote_client::tests::unshown_menu_tests::a_jukebox_or_unknown_menu_is_closed_and_named lib daily resources

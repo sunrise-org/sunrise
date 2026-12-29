@@ -1,0 +1,2 @@
+# Pausing by any way sends CANCEL_USE_ITEM for an item in use (prepared resources).
+sunrise-client-gameplay game::client_side::pointer_capture::pause_cancels_use_tests::every_way_to_pause_cancels_a_drawn_bow lib daily resources

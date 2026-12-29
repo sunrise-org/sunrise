@@ -1,0 +1,2 @@
+# A content mod's sapling, loaded through the written resources (PACKAGE TEST TARGET daily REASON).
+sunrise-sim mod_content::sapling_tests::a_content_sapling_keeps_its_templates_grower lib daily resources

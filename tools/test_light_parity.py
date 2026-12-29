@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare Sunrise's light engine with the vanilla 26.3 server.
+"""Compare Sunrise's light engine with the vanilla 26.4 server.
 
 Builds a scene of slabs, stairs, snow layers, trapdoors, lanterns, glass,
 leaves, water and glowstone in a fresh vanilla world, lets the vanilla light

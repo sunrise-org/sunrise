@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools import datafix_paths, datafix_scene as scene, datafix_scene_12 as scene12
+from tools import datafix_paths, datafix_scene as scene, datafix_scene_12 as scene12, login_options
 from tools.lab import free_port, offline_uuid, parse_varint, varint
 
 LOCAL = datafix_paths.writable_root()
@@ -73,9 +73,10 @@ STATE_GRID = {'1.13.2'}
 UUID_BASE = 0x6000
 SAVE_TIMEOUT = 600   # a cold save-all flush of the forceloaded scene can outlast the 60 s command wait (#4268)
 # The clientbound configuration packet id of select_known_packs, by protocol: 14 from 1.20.5 (766) to 26.2 (776); 26.3 (777)
-# puts post_effects before it, which makes it 15 (crates/sunrise-protocol/src/ids.rs). The older ids are those of the
+# puts post_effects before it, which makes it 15 there and in 26.4 (778) (crates/sunrise-protocol/src/ids.rs). The older ids are those of the
 # per-version packet tables removed in 9dd33d4e1b2 (crates/sunrise-protocol/src/adapter/v*.rs, from the packets reports).
-SELECT_KNOWN_PACKS_ID = {**dict.fromkeys(range(766, 777), 14), 777: 15}
+SELECT_KNOWN_PACKS_ID = {**dict.fromkeys(range(766, 777), 14), 777: 15, 778: 15}
+LOGIN_OPTIONS_PROTOCOL = 778   # 26.4: the first whose login_finished carries the options byte
 
 
 def fetch(path, url, sha1, what):
@@ -323,16 +324,25 @@ class Bot:
                 self.send(0, mcstring(name) + b'\x01' + offline_uuid(name).bytes)
             else:
                 self.send(0, mcstring(name) + offline_uuid(name).bytes)
+            options = login_options.LoginOptions()
+            staged = protocol >= LOGIN_OPTIONS_PROTOCOL
             while True:
                 pid, data = self.receive()
                 if pid == 3:
-                    self.threshold = parse_varint(data, 0)[1]
+                    threshold = parse_varint(data, 0)[1]
+                    if staged:
+                        options.stage_compression(threshold)
+                    else:
+                        self.threshold = threshold   # before 26.4 the server compresses right after this packet
                 elif pid == 2:
+                    if staged:
+                        options.announce(data)
                     break
                 elif pid == 0:
                     raise RuntimeError(f'login refused: {data!r}')
             if protocol >= 764:
                 self.send(3)  # login acknowledged -> configuration
+                self.threshold = options.answered(self.threshold)
                 self.configure()
         except BaseException:
             self.sock.close()   # the caller never gets the bot, so nothing else would close it

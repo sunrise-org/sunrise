@@ -30,7 +30,7 @@ SHRIEK = 'minecraft:block.sculk_shrieker.shriek'
 CONTROL = 'minecraft:block.note_block.pling'
 FIELDS = ['event', 'source', 'position', 'volume_bits', 'pitch_bits']
 CASES = [('dry', False), ('waterlogged', True)]
-HELPERS = ['tools/anvil_dump.py','tools/net_capture.py','tools/test_hostile_sound_categories_parity.py',
+HELPERS = ['tools/anvil_dump.py','tools/net_capture.py','tools/login_options.py','tools/test_hostile_sound_categories_parity.py',
            'tools/test_locator_bar_parity.py','tools/test_dedicated_server_parity.py',
            'mods/sunrise/src/test/java/dev/sunriselab/parity/LocatorBarClient.java',
            'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaPacketCodecOracle.java']

@@ -2,7 +2,7 @@
 """Compare play packet bundles, post_effects lifecycle, strict entity_data decoding, and a new player's
 sent input and sprint with vanilla 26.3.
 
-Compiles and runs VanillaNetworkParityOracle against the pinned 26.3 client jar on JDK 25,
+Compiles and runs VanillaNetworkParityOracle against the pinned 26.4 client jar on JDK 25,
 writing bundle.json, post_effects.json, entity_data.json, sent_input.json, and meta.json into a private witness
 directory, then runs each Rust parity test in its own process via SUNRISE_NETWORK_WITNESS_DIR."""
 import argparse

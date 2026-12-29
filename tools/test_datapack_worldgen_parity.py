@@ -8,7 +8,7 @@ which selects every pack of the folder after vanilla, as a world does, and
 loads the registries through vanilla's own pack repository. Sunrise side:
 chunk_dump with the same variable, reading the packs through
 worldgen::overrides into GeneratorData::load_with. The same terrain sites are
-compared for every block state, quart biome and block entity, first after
+compared for every block state, block biome and block entity, first after
 TERRAIN, then with decoration. Sunrise without the packs must differ from
 vanilla with them, so the packs are known to take effect.
 
@@ -62,7 +62,7 @@ def main():
             counts = chunks.compare(vanilla, rust, names, f'{tag} packs')
             differing += counts[0]
             print(f'{tag}: {len(vanilla)} chunks with the packs, differing chunks {counts[0]} '
-                  f'(blocks {counts[1]}, biome cells {counts[2]}, block entities {counts[3]})', flush=True)
+                  f'(blocks {counts[1]}, block biomes {counts[2]}, block entities {counts[3]})', flush=True)
             chunks.run_rust(binary, plain_path, seed, 'overworld', rects)
             plain = chunks.compare(vanilla, chunks.parse(plain_path), names, f'{tag} without packs', quiet=True)
             pack_effect += plain[0]

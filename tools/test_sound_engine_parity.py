@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the sound engine's bookkeeping with the vanilla 26.3 client.
+"""Compare the sound engine's bookkeeping with the vanilla 26.4 client.
 
 The oracle runs the real `SoundManager`/`SoundEngine` on OpenAL Soft's "No
 Output" device (see VanillaSoundRig) and replays scripts of plays (simple,
@@ -226,7 +226,7 @@ def scripted(s):
     s.add('stopmatch', click, 10)
     s.tick(2)
     s.reset()
-    # Unknown, empty and intentionally empty events; replaying an instance.
+    # Unknown events, the ids 26.4 removed among them; replaying an instance.
     for i, event in enumerate(['minecraft:not.a.sound', 'minecraft:intentionally_empty', 'minecraft:empty', 'minecraft:entity.generic.eat']):
         s.play(f'x{i}', event, 6, seed=50 + i)
     s.add('replay', 'x3')

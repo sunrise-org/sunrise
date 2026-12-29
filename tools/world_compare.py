@@ -30,6 +30,11 @@ import os
 import struct
 import sys
 import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from tools.anvil_dump import biome_count, chunk_status, has_block_biomes  # noqa: E402
 
 # The blocks reported: terrain first, then what decoration places.
 WATCH = [
@@ -43,7 +48,8 @@ WATCH = [
 TERRAIN = ['minecraft:stone', 'minecraft:deepslate', 'minecraft:water']
 TERRAIN_FLOOR = 0.99
 # Before these a chunk has no biomes of its own.
-NO_BIOMES = {'minecraft:empty', 'minecraft:structure_starts', 'minecraft:structure_references'}
+NO_BIOMES = {'minecraft:empty', 'minecraft:structure_starts', 'minecraft:structure_references',
+             'minecraft:noise_biomes'}
 AIR = ('minecraft:air', ())
 
 
@@ -173,7 +179,7 @@ def blocks(chunk):
 def biomes(chunk):
     out = {}
     for sec in chunk.get('sections', []):
-        values = container(sec.get('biomes'), 64, 1)
+        values = container(sec.get('biomes'), biome_count(chunk), 1)
         if values is not None:
             out[sec['Y']] = [v[0] for v in values]
     return out
@@ -185,7 +191,7 @@ def structure_starts(chunk):
 
 
 def full_pairs(a, b):
-    return [k for k in sorted(set(a) & set(b)) if a[k].get('Status') == 'minecraft:full' == b[k].get('Status')]
+    return [k for k in sorted(set(a) & set(b)) if chunk_status(a[k]) == 'minecraft:full' == chunk_status(b[k])]
 
 
 def overlap(a, b):
@@ -214,14 +220,16 @@ def share(v):
 def compare_biomes(a, b):
     chunks = same = cells = wrong = 0
     for key in sorted(set(a) & set(b)):
-        if a[key].get('Status') in NO_BIOMES or b[key].get('Status') in NO_BIOMES:
+        if chunk_status(a[key]) in NO_BIOMES or chunk_status(b[key]) in NO_BIOMES:
             continue
+        if has_block_biomes(a[key]) != has_block_biomes(b[key]):
+            sys.exit('chunk %s: one world saved a biome per block, the other one per 4x4x4 cell' % (key,))
         ba, bb = biomes(a[key]), biomes(b[key])
         if not ba or not bb:
             continue
         chunks += 1
         d = sum(x != z for y in set(ba) & set(bb) for x, z in zip(ba[y], bb[y]))
-        cells += 64 * len(set(ba) & set(bb))
+        cells += biome_count(a[key]) * len(set(ba) & set(bb))
         wrong += d
         same += d == 0
     return chunks, same, cells, wrong

@@ -258,16 +258,6 @@ def classpaths(root, version):
             for side in ("client", "server")}
 
 
-def gen_suggestions(root, version, store, build):
-    client = classpaths(root, version)["client"]
-    classes = compile_oracle(root, version, client, [root / PARITY / "VanillaCommandSuggestionsExporter.java"],
-                             build / "suggestions")
-    tsv = build / "suggestions.tsv"
-    run(["java", "-Xmx1G", "-cp", os.pathsep.join(map(str, [classes, *client])),
-         "dev.sunriselab.parity.VanillaCommandSuggestionsExporter", tsv], build)
-    return [python(), "tools/generate_command_suggestions.py", tsv]
-
-
 def gen_vanilla_order(root, version, store, build):
     """vanilla's tree (the command-parse oracle's export) against Sunrise's (command_parse_fixture tree)."""
     server = classpaths(root, version)["server"]
@@ -290,7 +280,9 @@ GENERATORS = [
      lambda root, version, store, build: [python(), "tools/gen_version_consts.py"]),
     ("packet_ids", ["crates/sunrise-protocol/src/ids.rs"],
      lambda root, version, store, build: [python(), "tools/generate_packet_ids.py"]),
-    ("component_ids", ["crates/sunrise-world/src/component_value/component.rs"],
+    ("command_argument_types", ["crates/sunrise-protocol/data/command_argument_types.txt"],
+     lambda root, version, store, build: [python(), "tools/generate_command_argument_types.py"]),
+    ("component_ids", ["crates/sunrise-core/src/component_types.rs"],
      lambda root, version, store, build: [python(), "tools/generate_component_ids.py"]),
     ("entity_registry", ["crates/sunrise-mod-runtime/src/vanilla_entity_types.rs",
                           "crates/sunrise-mod-vocab/src/entity/vanilla_types.rs"],
@@ -302,7 +294,6 @@ GENERATORS = [
                                           "--server-sources", root / ".local" / "minecraft" / version / "sources" / "server" / "net" / "minecraft"]),
     ("lan_command_order", ["crates/sunrise-sim/src/lan/command_order.rs"],
      lambda root, version, store, build: [python(), "tools/generate_lan_command_order.py"]),
-    ("command_suggestions", ["crates/sunrise-sim/src/lan/command_suggestions.rs"], gen_suggestions),
     ("vanilla_command_order", ["crates/sunrise-command/src/vanilla_order.rs"], gen_vanilla_order),
 ]
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare terrain section vertical render-distance clamping against real Minecraft 26.3.
 
-Compiles and runs VanillaSectionVisibilityOracle against the pinned 26.3 client jar on JDK 25,
+Compiles and runs VanillaSectionVisibilityOracle against the pinned 26.4 client jar on JDK 25,
 writing the witness and meta.json into .local/witness/<version>/visibility/, then runs the
 Rust client_probe visibility_fixture against it."""
 import argparse

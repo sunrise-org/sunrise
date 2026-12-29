@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two players in one boat, against the pinned 26.3 server jar.
+"""Two players in one boat, against the pinned 26.4 server jar.
 
 The jar and Sunrise's dedicated server (`sunrise-client --dedicated --nogui`) each serve a fresh flat world with the
 same server.properties. Two real Sunrise clients join each server through their own capture proxy (`net_capture`,

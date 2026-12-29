@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate `sunrise-world/src/block_entity_types.rs`: vanilla `BlockEntityType` valid blocks.
 
-Reads `BlockEntityTypes.java` and `BlockEntityTypeIds.java` from the decompiled 26.3 server
+Reads `BlockEntityTypes.java` and `BlockEntityTypeIds.java` from the pinned version's decompiled server
 sources for each type's valid blocks, expands the `ColorCollection` and
 `WeatheringCopperCollection` groups of `Blocks.java` through the block classes in the prepared
 `block-behaviours.json`, and writes the block-to-type table.
@@ -19,8 +19,11 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SOURCES = ROOT / ".local/minecraft/26.3/sources/server/net/minecraft/world/level/block"
-BEHAVIOURS = ROOT / ".local/sunrise-client/26.3/block-behaviours.json"
+sys.path.insert(0, str(ROOT))
+from tools import lab
+
+SOURCES = lab.GAME / "sources/server/net/minecraft/world/level/block"
+BEHAVIOURS = lab.RESOURCES / "block-behaviours.json"
 OUT = ROOT / "crates/sunrise-world/src/block_entity_types.rs"
 
 TUPLE_WIDTH = 62  # rustfmt's width for a tuple on one line

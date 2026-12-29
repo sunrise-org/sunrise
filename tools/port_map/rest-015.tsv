@@ -7,8 +7,7 @@ FetchProfileCommand.resolveId	port	crates/sunrise-gameplay/src/game/administrati
 FetchProfileCommand.printForEntity	port	crates/sunrise-gameplay/src/game/administration/commands/extra_server.rs::Game::cmd_fetchprofile	entity branch: player profile links; other entities get no_profile error
 FetchProfileCommand.reportResolvedProfile	port	crates/sunrise-gameplay/src/game/administration/commands/extra.rs::Game::report_resolved_profile	the profile as ResolvableProfile.CODEC encodes it, four clickable actions and the head object, sent successfully without broadcasting
 FillBiomeCommand.register	port	crates/sunrise-command/src/tree_world.rs::fillbiome	syntax of /fillbiome incl. replace filter
-FillBiomeCommand.quantize	inline	crates/sunrise-gameplay/src/game/administration/commands/terrain_cmds.rs::Game::cmd_fillbiome	quart snap (v >> 2) << 2 done in cmd_fillbiome
-FillBiomeCommand.makeResolver	inline	crates/sunrise-gameplay/src/game/administration/commands/terrain_cmds.rs::Game::cmd_fillbiome	biome cells inside the box set in cmd_fillbiome, filter honoured
+FillBiomeCommand.makeResolver	port	crates/sunrise-gameplay/src/game/administration/commands/terrain_cmds.rs::fill_section_biomes	the blocks inside the box, section by section, filter honoured
 FillCommand.register	port	crates/sunrise-command/src/vanilla.rs::registered	fill literal with replace/keep/filter/mode branches
 FillCommand.fillBlocks	port	crates/sunrise-gameplay/src/game/administration/commands/mod_server.rs::Game::cmd_fill	fill with area limit, hollow/outline/destroy/strict/keep modes
 FillCommand.wrapWithMode	port	crates/sunrise-command/src/vanilla.rs::fill_modes	the mode literals outline, hollow, destroy and strict laid over the fill node

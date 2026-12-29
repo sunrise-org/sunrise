@@ -1,0 +1,2 @@
+# #8169: 26.4 position syncs and stepped paths on the client (prepared client resources).
+sunrise-client-gameplay game::client_side::remote_client::packets_object::tests::position_packets_start_immediately_turn_the_head_and_add_motion lib daily resources

@@ -1,0 +1,1 @@
+sunrise-client-render gfx::mod_pipelines::tests::mod_oit_variants_accept_the_prepared_vanilla_depth_bin_shaders lib daily resources

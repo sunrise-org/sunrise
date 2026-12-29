@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Frozen piston client lifecycle against an actual vanilla 26.3 server.
+"""Frozen piston client lifecycle against an actual vanilla 26.4 server.
 
 Checks extension/retraction in two directions and an unfreeze control. Each
 frozen snapshot waits 20 client ticks: a piston must remain a moving block
@@ -30,7 +30,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game', type=Path, default=ROOT / 'target/fast/sunrise-client')
     parser.add_argument('--ctl', type=Path, default=ROOT / 'target/fast/sunrise-ctl')
-    parser.add_argument('--resources', type=Path, default=ROOT / '.local/sunrise-client/26.3')
+    parser.add_argument('--resources', type=Path, default=lab.RESOURCES)
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     output = (args.output or Path(tempfile.mkdtemp(prefix='piston-step-'))).resolve()

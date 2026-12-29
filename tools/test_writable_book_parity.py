@@ -68,7 +68,7 @@ def record_witness(build):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", "--record-only", action="store_true",
-                        help="Run only the vanilla 26.3 JVM oracle and write the witness under .local/witness/.")
+                        help="Run only the vanilla 26.4 JVM oracle and write the witness under .local/witness/.")
     parser.add_argument("--resources", type=Path,
                         default=Path(os.environ.get("SUNRISE_TEST_RESOURCES", lab.RESOURCES)))
     args = parser.parse_args()

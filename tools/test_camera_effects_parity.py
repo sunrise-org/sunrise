@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare a spectated entity's blindness, nightVision and darknessFactor with vanilla 26.3, frame by frame (#4126).
 
-Compiles and runs VanillaCameraEffectsOracle against the pinned 26.3 client jar on this corpus: per case a fresh
+Compiles and runs VanillaCameraEffectsOracle against the pinned 26.4 client jar on this corpus: per case a fresh
 zombie or armor stand the view is on, effect packets (decoded from their wire bytes and handled by vanilla's own
 ClientPacketListener) adding, updating and removing blindness, night vision and darkness (darkness unblended and
 blended, each counted down through zero), ticks run by vanilla's own ClientLevel.tickEntities in a running and a

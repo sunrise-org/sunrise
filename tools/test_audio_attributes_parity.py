@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the audio environment attributes with the vanilla 26.3 data pack.
+"""Compare the audio environment attributes with the vanilla 26.4 data pack.
 
 The oracle evaluates vanilla's `EnvironmentAttributeSystem` (dimension layer,
 biome positional layer, dimension timelines, weather layers) for every

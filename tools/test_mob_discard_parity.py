@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare immediate discarded-entity lookup/save visibility with real 26.3 JARs."""
+"""Compare immediate discarded-entity lookup/save visibility with real 26.4 JARs."""
 import argparse
 import hashlib
 import json

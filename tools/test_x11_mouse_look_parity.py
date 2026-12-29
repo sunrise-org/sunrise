@@ -5,7 +5,7 @@ Writes the scripted 4-route XTEST recording (look_x, look_y, look_counts, regrab
 vanilla 26.3 witness JSON, and meta.json into .local/witness/<version>/x11_mouse_look/ (gitignored).
 Replays the recording on Xvfb with unscaled input through tools/client_packet_parity.py and compares
 every serverbound rotation's raw IEEE-754 float bits and look-dependent action fields against the
-pinned vanilla 26.3 client.
+pinned vanilla 26.4 client.
 
   python3 tools/test_x11_mouse_look_parity.py --record --runs 2
   python3 tools/test_x11_mouse_look_parity.py --bin target/fast --runs 2
@@ -115,7 +115,7 @@ def _witness_is_fresh(witness_path, recording_path, runs, *, settings_digest=Non
 
 
 def record_witness(recording_path=None, witness_path=None, runs=2, label=DEFAULT_LABEL, rebuild_world=False):
-    """Runs vanilla 26.3 on Xvfb via client_packet_parity and writes the verified witness JSON and meta.json."""
+    """Runs vanilla 26.4 on Xvfb via client_packet_parity and writes the verified witness JSON and meta.json."""
     recording_path = ensure_recording(recording_path)
     witness_path = Path(witness_path) if witness_path is not None else default_witness_path()
     recording = input_recording.read(recording_path)
@@ -169,7 +169,7 @@ def record_witness(recording_path=None, witness_path=None, runs=2, label=DEFAULT
 
 
 def verify_live(recording_path, bins, runs=2, label=DEFAULT_LABEL, rebuild_world=False, out_json=None):
-    """Runs vanilla 26.3 and Sunrise on Xvfb with unscaled input and compares raw float bits."""
+    """Runs vanilla 26.4 and Sunrise on Xvfb with unscaled input and compares raw float bits."""
     recording_path = ensure_recording(recording_path)
     recording = input_recording.read(recording_path)
     route_names = [name for name, _ in input_recording.routes(recording)]
@@ -223,9 +223,9 @@ def verify_against_witness(recording_path, witness_path, bins, runs=2, label=DEF
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--record", action="store_true",
-                        help="run vanilla 26.3 on Xvfb and write the recorded witness JSON and meta.json under .local")
+                        help="run vanilla 26.4 on Xvfb and write the recorded witness JSON and meta.json under .local")
     parser.add_argument("--live", action="store_true",
-                        help="run both vanilla 26.3 and Sunrise live on Xvfb instead of using a recorded witness")
+                        help="run both vanilla 26.4 and Sunrise live on Xvfb instead of using a recorded witness")
     parser.add_argument("--compare", type=Path,
                         help="offline: compare two captured run prefixes in this runs folder (no game launch)")
     parser.add_argument("--compare-witness", type=Path,

@@ -19,16 +19,16 @@ from tools import lab, test_rust_parity as base
 def corpus():
     def bits(v):return struct.pack('>d',float(v)).hex()
     def single(v):return struct.pack('>f',float(v)).hex()
-    def cell(kind=2,height=8/9,flow=(1,0,.25)):
+    def cell(kind=1,height=8/9,flow=(1,0,.25)):
         return dict(kind=kind,height=single(height),flow=[bits(v) for v in flow])
     def op(**kw):
-        v=dict(mode='update',bounds=[.1,.1,.1,.9,.9,.9],base_y=0,eye=.8,block=[0,0,0],ignore=False,min_section=-1,wet=[False,True,False],missing=[],sturdy=False,cells={},default=cell(),tags=[6,24,30,0],velocity=[0,0,0],after_velocity=[1,2,3],after_block=[1,0,1],mutate_at=-1,fail=-1,tag=0,speed=.014)
+        v=dict(mode='update',bounds=[.1,.1,.1,.9,.9,.9],base_y=0,eye=.8,block=[0,0,0],ignore=False,min_section=-1,wet=[False,True,False],missing=[],sturdy=False,cells={},default=cell(),tags=[2,4,6,0],fast_lava=False,velocity=[0,0,0],after_velocity=[1,2,3],after_block=[1,0,1],mutate_at=-1,fail=-1)
         v.update(kw)
-        for k in ['base_y','eye','speed']:v[k]=bits(v[k])
+        for k in ['base_y','eye']:v[k]=bits(v[k])
         for k in ['bounds','velocity','after_velocity']:
             if v[k] is not None:v[k]=[bits(n) for n in v[k]]
         return v
-    def row(ops,player=False,order=(0,1,2)):return dict(ops=ops,player=player,order=order)
+    def row(ops,player=False):return dict(ops=ops,player=player)
     # Dropped items: the 0.25-wide box is deflated by Entity before scanning.
     # Cover surface grazing, buoyancy depth, cell boundaries and repeated pushes.
     for x in [.5, 1.0, 15.99]:
@@ -39,22 +39,25 @@ def corpus():
                           default=cell(flow=flow))
                 yield row([update,op(mode='apply'),update,op(mode='apply')])
     values=[-float('inf'),-1,-.0,0,.1,.39999998,.4,.40000004,8/9,1,2,float('inf'),float('nan')]
-    for kind in range(5):
+    for kind in range(3):
         for height in values:
             for eye in values:
                 for sturdy in [False,True]:
                     yield row([op(default=cell(kind,height),eye=eye,sturdy=sturdy),op(mode='apply'),op(bounds=None),op(bounds=None)])
     for player in [False,True]:
         for flow in [(0,0,0),(.0031622776,0,0),(.0031622777,0,0),(1,0,.25),(-1,0,1),(1,float('nan'),2),(float('inf'),0,0)]:
-            for speed in values+[.003,.0045,.004500000000000001]:
+            for kind,fast in [(1,False),(2,False),(2,True)]:
                 for velocity in [(0,0,0),(.003,0,0),(.0029999999999,0,0),(0,0,.003),(float('nan'),0,0)]:
-                    yield row([op(bounds=[0,0,0,2,1,1],default=cell(flow=flow)),op(mode='apply',speed=speed,velocity=velocity)],player)
-    cells={'0 0 0':cell(1,.2,(1,0,0)),'0 0 1':cell(2,.3,(0,1,0)),'0 1 0':cell(3,.4,(0,0,1)),'0 1 1':cell(4,.5,(-1,0,0)),'1 0 0':cell(1,.1,(0,-1,0))}
-    for order in [[],[0],[0,1,2],[2,0,1],[0,0,1],[3,1,0]]:
+                    yield row([op(bounds=[0,0,0,2,1,1],default=cell(kind,flow=flow),fast_lava=fast),op(mode='apply',velocity=velocity,fast_lava=fast)],player)
+    def mixed(kinds):return {'0 0 0':cell(kinds[0],.2,(1,0,0)),'0 0 1':cell(kinds[1],.3,(0,1,0)),'0 1 0':cell(kinds[2],.4,(0,0,1)),'0 1 1':cell(kinds[3],.5,(-1,0,0)),'1 0 0':cell(kinds[4],.1,(0,-1,0))}
+    # Trackers keep the order in which the scan meets each fluid.
+    for kinds in [(1,1,2,2,1),(2,2,1,1,2),(1,2,1,2,1),(0,2,0,1,0),(1,1,1,1,1),(0,0,0,0,0)]:
+        cells=mixed(kinds)
         for ignore in [False,True]:
             for fail in range(-1,70):
                 for mutate in [-1,9]:
-                    yield row([op(bounds=[0,0,0,2,2,2],cells=cells,default=cell(0),ignore=ignore,fail=fail,mutate_at=mutate),*[op(mode='apply',tag=t,mutate_at=0) for t in range(4)],op(default=cell(3),tags=[24,6,30,0]),op(default=cell(0)),op(default=cell(0))],order=order)
+                    yield row([op(bounds=[0,0,0,2,2,2],cells=cells,default=cell(0),ignore=ignore,fail=fail,mutate_at=mutate),*[op(mode='apply',fast_lava=fast,mutate_at=0) for fast in (False,True)],op(default=cell(2),tags=[4,2,6,0]),op(default=cell(0)),op(default=cell(0))])
+    cells=mixed((1,1,2,2,1))
     for bounds in [[0,0,0,0,0,0],[-17,-17,-17,-16,-16,-16],[-.1,15.9,-.1,.1,16.1,.1],[15,0,15,17,1,17],[17,0,17,15,1,15],[0,32,0,1,33,1]]:
         for wet in [[False,False,False],[True,False,False],[False,True,False],[False,False,True],[True,True,True]]:
             for missing in [[],['0 0'],['1 1'],['-1 -1']]:yield row([op(bounds=bounds,wet=wet,missing=missing)])
@@ -66,8 +69,8 @@ def corpus():
     for _ in range(3000):
         ops=[]
         for i in range(rng.randrange(1,7)):
-            ops.append(op(mode=rng.choice(['update','update','apply']),bounds=rng.choice([None,[0,0,0,2,2,2],[.1,.1,.1,.9,.9,.9],[-1,-1,-1,1,1,1]]),cells=cells,default=cell(rng.randrange(5),rng.choice(values),tuple(rng.choice(values) for _ in range(3))),base_y=rng.choice(values),eye=rng.choice(values),sturdy=bool(rng.randrange(2)),ignore=bool(rng.randrange(2)),tags=[rng.randrange(32) for _ in range(4)],fail=rng.choice([-1,-1,*range(25)]),mutate_at=rng.choice([-1,-1,*range(15)]),speed=rng.choice(values),tag=rng.randrange(4)))
-        yield row(ops,bool(rng.randrange(2)),rng.sample(range(4),rng.randrange(5)))
+            ops.append(op(mode=rng.choice(['update','update','apply']),bounds=rng.choice([None,[0,0,0,2,2,2],[.1,.1,.1,.9,.9,.9],[-1,-1,-1,1,1,1]]),cells=cells,default=cell(rng.randrange(3),rng.choice(values),tuple(rng.choice(values) for _ in range(3))),base_y=rng.choice(values),eye=rng.choice(values),sturdy=bool(rng.randrange(2)),ignore=bool(rng.randrange(2)),tags=[rng.randrange(8) for _ in range(4)],fail=rng.choice([-1,-1,*range(25)]),mutate_at=rng.choice([-1,-1,*range(15)]),fast_lava=bool(rng.randrange(2))))
+        yield row(ops,bool(rng.randrange(2)))
 
 
 def main():

@@ -86,9 +86,14 @@ impl Audio {
     }
 }
 mod play {
+    #[allow(dead_code)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum PlayerActionKind {
+        StartDestroyBlock, ChangeDestroyDirection, AbortDestroyBlock, StopDestroyBlock,
+    }
     #[derive(Debug, PartialEq)]
     pub struct PlayerAction {
-        pub action: u8, pub pos: [i32; 3], pub direction: u8, pub sequence: i32,
+        pub action: PlayerActionKind, pub pos: [i32; 3], pub direction: u8, pub sequence: i32,
     }
 }
 enum S { PlayerAction(play::PlayerAction) }
@@ -188,7 +193,7 @@ fn main() {
     assert!(game.client.remote.as_ref().unwrap().is_destroying);
     assert!(game.stop_remote_mining(&mut lp));
     assert!(!game.stop_remote_mining(&mut lp));
-    assert_eq!(game.packets.iter().map(|p| p.action).collect::<Vec<_>>(), [0, 2]);
+    assert_eq!(game.packets.iter().map(|p| p.action as i32).collect::<Vec<_>>(), [0, 2]);
     // The start tells -1 (no progress yet), a vetoed tick tells nothing, and the stop tells -1
     // once: a dig that is not running has nothing to stop.
     assert_eq!(game.told(), [-1, -1]);
@@ -206,7 +211,7 @@ fn main() {
             assert!(remote.destroying.is_none());
             assert!(lp.common.pl.mining.is_none());
             assert_eq!(game.packets[tick as usize], play::PlayerAction {
-                action: 0, pos: [tick, 64, 0], direction: 1, sequence: tick + 1,
+                action: play::PlayerActionKind::StartDestroyBlock, pos: [tick, 64, 0], direction: 1, sequence: tick + 1,
             });
         }
         assert_eq!(game.packets.len(), 8, "instant breaks only send START");
@@ -227,7 +232,7 @@ fn main() {
     // Half the block a tick: -1 at the start, stage 5 on the next tick, and -1 once the
     // finished break resets the progress.
     assert_eq!(game.told(), [-1, 5, -1]);
-    assert_eq!(game.packets.iter().map(|p| p.action).collect::<Vec<_>>(), [0, 3]);
+    assert_eq!(game.packets.iter().map(|p| p.action as i32).collect::<Vec<_>>(), [0, 3]);
     assert_eq!(game.client.remote.as_ref().unwrap().destroy_delay, 5);
     game.hit.pos[0] = 1;
     for _ in 0..5 {
@@ -236,7 +241,7 @@ fn main() {
     }
     game.remote_mining(&mut lp, false);
     assert_eq!(game.packets.len(), 3);
-    assert_eq!(game.packets[2].action, 0);
+    assert_eq!(game.packets[2].action as i32, 0);
     // Creative also keeps its five-tick delay, even for zero-hardness blocks.
     let (mut game, mut lp) = ClientGame::new(0.0, 1.0, true);
     game.remote_mining(&mut lp, true);
@@ -259,10 +264,10 @@ fn main() {
     // Survival still mines with the same tool. Switching to Creative aborts the crack.
     lp.common.pl.creative = false;
     game.remote_mining(&mut lp, true);
-    assert_eq!(game.packets[0].action, 0);
+    assert_eq!(game.packets[0].action as i32, 0);
     lp.common.pl.creative = true;
     game.remote_mining(&mut lp, false);
-    assert_eq!(game.packets.iter().map(|p| p.action).collect::<Vec<_>>(), [0, 2]);
+    assert_eq!(game.packets.iter().map(|p| p.action as i32).collect::<Vec<_>>(), [0, 2]);
     // stopDestroyBlock keeps destroyBlockPos and the item and zeroes only the progress, so a
     // resumed dig on the same block sends no new START (#4124).
     let stopped = game.client.remote.as_ref().unwrap();
@@ -301,7 +306,7 @@ fn main() {
     game.hit.pos = [3, 64, 0];
     game.remote_mining(&mut lp, true);
     assert_eq!(
-        game.packets.iter().map(|p| (p.action, p.pos)).collect::<Vec<_>>(),
+        game.packets.iter().map(|p| (p.action as i32, p.pos)).collect::<Vec<_>>(),
         [
             (0, [1, 64, 0]),
             (2, [1, 64, 0]),

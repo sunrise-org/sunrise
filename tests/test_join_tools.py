@@ -20,13 +20,18 @@ from tools import join_announce, join_probe, net_capture, server_pack_e2e
 
 NAMES = {
     ('handshake', 'serverbound'): ['intention'],
-    ('login', 'clientbound'): ['login_disconnect', 'key', 'login_finished', 'setup_compression', 'custom_query'],
-    ('login', 'serverbound'): ['hello', 'key', 'custom_query_answer', 'login_acknowledged'],
+    ('login', 'clientbound'): ['login_disconnect', 'key', 'login_finished', 'setup_compression', 'custom_query',
+                               'cookie_request', 'apply_options'],
+    ('login', 'serverbound'): ['hello', 'key', 'custom_query_answer', 'login_acknowledged', 'cookie_response',
+                               'options_applied'],
     ('configuration', 'clientbound'): ['custom_payload', 'disconnect', 'finish_configuration', 'keep_alive',
                                        'ping', 'store_cookie', 'cookie_request', 'select_known_packs', 'transfer'],
     ('configuration', 'serverbound'): ['client_information', 'cookie_response', 'custom_payload',
                                        'finish_configuration', 'keep_alive', 'pong', 'select_known_packs'],
 }
+
+# A login_finished payload is the profile and session, which the proxy does not read, then the options byte.
+LOGIN_FINISHED_COMPRESSED = bytes(33) + b'\x02'
 
 
 class FrameReader:
@@ -78,7 +83,7 @@ class NetCaptureProbeHookTests(unittest.TestCase):
                     srv.settimeout(5)
                     upstream_ready.set()
                     # Connection 1: normal handshake -> setup_compression -> client answers injected custom_query
-                    # (swallowed) -> client sends login_acknowledged (forwarded).
+                    # (swallowed) -> login_finished with the compression flag -> client sends login_acknowledged (forwarded).
                     conn, _ = srv.accept()
                     with conn:
                         conn.settimeout(5)
@@ -86,8 +91,11 @@ class NetCaptureProbeHookTests(unittest.TestCase):
                         upstream_received.append(('c1_handshake', reader.recv(-1)))
                         # Send setup_compression (id 3, threshold=16).
                         conn.sendall(join_probe.frame(-1, join_probe.varint(3) + join_probe.varint(16)))
-                        # Expect ONLY login_acknowledged (id 3) compressed; custom_query_answer (id 2) must be swallowed.
-                        upstream_received.append(('c1_after', reader.recv(16)))
+                        conn.sendall(join_probe.frame(-1, b'\x02' + LOGIN_FINISHED_COMPRESSED))
+                        # Expect ONLY login_acknowledged (id 3), uncompressed; custom_query_answer (id 2) must be swallowed.
+                        upstream_received.append(('c1_after', reader.recv(-1)))
+                        conn.sendall(join_probe.frame(16, b'\x00' + bytes(300)))
+                        upstream_received.append(('c1_configuration', reader.recv(16)))
                     # Connection 2: server sends corrupt zlib after compression to verify error event logging.
                     conn2, _ = srv.accept()
                     with conn2:
@@ -95,6 +103,8 @@ class NetCaptureProbeHookTests(unittest.TestCase):
                         reader2 = FrameReader(conn2)
                         reader2.recv(-1)
                         conn2.sendall(join_probe.frame(-1, join_probe.varint(3) + join_probe.varint(1)))
+                        conn2.sendall(join_probe.frame(-1, b'\x02' + LOGIN_FINISHED_COMPRESSED))
+                        reader2.recv(-1)
                         bad_body = join_probe.varint(10) + b'not-zlib-bytes'
                         conn2.sendall(join_probe.varint(len(bad_body)) + bad_body)
                         conn2.recv(1)
@@ -111,7 +121,8 @@ class NetCaptureProbeHookTests(unittest.TestCase):
                                                 swallow=swallow_hook, after_forward=after_forward, names=NAMES)
             try:
                 # Connection 1: handshake (intent=2 login) -> recv setup_compression -> recv injected custom_query
-                # framed under the new threshold 16 -> send custom_query_answer (swallowed) -> send login_acknowledged.
+                # still uncompressed -> send custom_query_answer (swallowed) -> recv login_finished -> send
+                # login_acknowledged uncompressed -> both directions compress.
                 with socket.create_connection(('127.0.0.1', listen_port), timeout=5) as cli:
                     cli.settimeout(5)
                     cli_reader = FrameReader(cli)
@@ -120,13 +131,16 @@ class NetCaptureProbeHookTests(unittest.TestCase):
                     cli.sendall(join_probe.frame(-1, join_probe.varint(0) + intention))
                     comp_id, comp_body = cli_reader.recv(-1)
                     self.assertEqual((comp_id, comp_body), (3, join_probe.varint(16)))
-                    # Injected packet must arrive framed with threshold=16.
-                    q_id, q_body = cli_reader.recv(16)
+                    # setup_compression only stages its threshold, so the injected packet must arrive uncompressed.
+                    q_id, q_body = cli_reader.recv(-1)
                     self.assertEqual(q_id, 4)
                     self.assertEqual(q_body, join_probe.varint(7) + join_probe.string('probe:q') + b'hi')
                     # Send custom_query_answer (id 2, swallowed) then login_acknowledged (id 3, forwarded).
-                    cli.sendall(join_probe.frame(16, join_probe.varint(2) + join_probe.varint(7) + b'\x00'))
-                    cli.sendall(join_probe.frame(16, join_probe.varint(3)))
+                    cli.sendall(join_probe.frame(-1, join_probe.varint(2) + join_probe.varint(7) + b'\x00'))
+                    self.assertEqual(cli_reader.recv(-1), (2, LOGIN_FINISHED_COMPRESSED))
+                    cli.sendall(join_probe.frame(-1, join_probe.varint(3)))
+                    self.assertEqual(cli_reader.recv(16), (0, bytes(300)))
+                    cli.sendall(join_probe.frame(16, b'\x00' + bytes(200)))
                 # Connection 2: trigger a zlib error on the clientbound pipe and wait for proxy EOF.
                 with socket.create_connection(('127.0.0.1', listen_port), timeout=5) as cli2:
                     cli2.settimeout(5)
@@ -135,14 +149,18 @@ class NetCaptureProbeHookTests(unittest.TestCase):
                                  + struct.pack('>H', listen_port) + join_probe.varint(2))
                     cli2.sendall(join_probe.frame(-1, join_probe.varint(0) + intention))
                     cli2_reader.recv(-1)
+                    cli2_reader.recv(-1)
+                    cli2.sendall(join_probe.frame(-1, join_probe.varint(3)))
                     self.assertEqual(cli2.recv(1), b'')
                 t.join(5)
             finally:
                 stop.close()
 
-            self.assertEqual(upstream_received[1], ('c1_after', (3, b'')))
+            self.assertEqual(upstream_received[1:], [('c1_after', (3, b'')), ('c1_configuration', (0, bytes(200)))])
             entries = net_capture.load(capture)
             c1 = [e for e in entries if e.get('conn') == 1]
+            self.assertEqual([(e['name'], e['data']) for e in c1 if e.get('state') == 'configuration'],
+                             [('custom_payload', '00' * 300), ('client_information', '00' * 200)])
             injected_idx = next(i for i, e in enumerate(c1) if e.get('injected') and e.get('name') == 'custom_query')
             answer_idx = next(i for i, e in enumerate(c1)
                               if e.get('dir') == 'c2s' and e.get('name') == 'custom_query_answer')
@@ -241,11 +259,16 @@ class NetCaptureProbeHookTests(unittest.TestCase):
                         self.assertEqual(to_upstream.recv(-1), (0, intention))
                         upstream.sendall(bytes.fromhex('020308'))
                         self.assertEqual(to_client.recv(-1), (3, b'\x08'))
+                        for sender, receiver, packet_id, payload in (
+                                (upstream, to_client, 4, bytes.fromhex('0603703a7170726f6265')),
+                                (upstream, to_client, 2, LOGIN_FINISHED_COMPRESSED),
+                                (client, to_upstream, 3, b'')):
+                            sender.sendall(join_probe.frame(-1, bytes([packet_id]) + payload))
+                            self.assertEqual(receiver.recv(-1), (packet_id, payload))
+                        # An empty packet, which only the compressed framing can carry, is forwarded and not recorded.
                         upstream.sendall(bytes.fromhex('0100'))
                         self.assertEqual(client.recv(1) + client.recv(1), bytes.fromhex('0100'))
                         flow = [
-                            (upstream, to_client, 4, bytes.fromhex('0603703a7170726f6265')),
-                            (client, to_upstream, 3, b''),
                             (upstream, to_client, 3, b''),
                             (client, to_upstream, 3, b''),
                             (upstream, to_client, 0, b''),
@@ -272,6 +295,7 @@ class NetCaptureProbeHookTests(unittest.TestCase):
             self.assertEqual([(e['state'], e['name'], e['data']) for e in entries if e.get('dir') == 's2c'], [
                 ('login', 'setup_compression', '08'),
                 ('login', 'custom_query', '0603703a7170726f6265'),
+                ('login', 'login_finished', LOGIN_FINISHED_COMPRESSED.hex()),
                 ('configuration', 'finish_configuration', ''),
                 ('play', 'bundle_delimiter', ''),
                 ('play', 'move_entity_pos', '0702000000000001'),
@@ -628,17 +652,20 @@ class NetCaptureProbeHookTests(unittest.TestCase):
         self.assertEqual(calls, [(9, 9)])
         self.assertEqual(recorder.retained, 0)
 
-    def test_recording_replays_compression_before_an_early_enqueued_reply(self):
+    def test_recording_replays_login_finished_before_an_early_enqueued_reply(self):
         out = io.StringIO()
         recorder = net_capture.SealedWriter(out, True)
         session = net_capture.SealedSession(1, net_capture.load_names(), (), recorder)
         session.state = dict.fromkeys(('clientbound', 'serverbound'), 'login')
-        recorder.offer(session, 1, 0, 'serverbound', bytes.fromhex('020003'))
-        recorder.offer(session, 0, 0, 'clientbound', bytes.fromhex('020308'))
+        # login_acknowledged is uncompressed, and the client_information in the same chunk is compressed.
+        reply = bytes.fromhex('0103') + join_probe.frame(8, b'\x00' + bytes(20))
+        recorder.offer(session, 1, 0, 'serverbound', reply)
+        recorder.offer(session, 0, 0, 'clientbound', bytes.fromhex('020308') + bytes.fromhex('020202'))
         self.assertEqual(recorder.finish(), {})
         rows = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual([(r['name'], r['data']) for r in rows],
-                         [('setup_compression', '08'), ('login_acknowledged', '')])
+                         [('setup_compression', '08'), ('login_finished', '02'), ('login_acknowledged', ''),
+                          ('client_information', '00' * 20)])
         self.assertEqual(recorder.retained, 0)
 
     def test_sealed_rejects_zero_length_outer_frame_and_six_byte_varint(self):

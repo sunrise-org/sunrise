@@ -3,7 +3,7 @@
 in its brightest state, alone in dark tunnels, to judge and tune how light sources shine
 in HDR output (#1441).
 
-  hdr_gallery.py --world SAVES/MyWorld [--resources .local/sunrise-client/26.3]
+  hdr_gallery.py --world SAVES/MyWorld [--resources .local/sunrise-client/<version>]
 
 Then, in the world (creative, on a flat open spot, high up is easiest):
 
@@ -28,6 +28,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from tools import lab  # noqa: E402
 
 # Preferred properties where several states share the top light level.
 PREFER = {
@@ -237,7 +239,7 @@ def gallery(names, states):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--world", type=Path, required=True, help="the world's save folder")
-    parser.add_argument("--resources", type=Path, default=ROOT / ".local/sunrise-client/26.3")
+    parser.add_argument("--resources", type=Path, default=lab.RESOURCES)
     args = parser.parse_args()
     if not (args.world / "level.dat").exists():
         sys.exit(f"{args.world}: no level.dat, not a world folder")

@@ -153,7 +153,7 @@ class Scene:
                         self.put(x, y + 2, z, 'water')
 
     def biome_field(self, seed, radius, names, default='plains'):
-        """Noise-biome quart cells: a Voronoi patchwork that shifts with height."""
+        """4x4x4 block cells of stored biomes: a Voronoi patchwork that shifts with height."""
         rng = random.Random(seed)
         sites = [[(rng.uniform(-4, 8), rng.uniform(-4, 8), rng.choice(names)) for _ in range(9)] for _ in range(10)]
         cells = []
@@ -163,7 +163,7 @@ class Scene:
                 for qz in range(-4, 8):
                     best = min(layer, key=lambda site: (site[0] - qx) ** 2 + (site[1] - qz) ** 2)
                     cells.append([qx, qy, qz, 'minecraft:' + best[2]])
-        self.biomes = {'seed': rng.randrange(-2 ** 63, 2 ** 63), 'radius': radius, 'default': 'minecraft:' + default, 'cells': cells}
+        self.biomes = {'radius': radius, 'default': 'minecraft:' + default, 'cells': cells}
 
 
 def corpus(states, full=True):
@@ -338,7 +338,7 @@ def corpus(states, full=True):
             s.put(rng.randrange(-1, 17), rng.randrange(-1, 17), rng.randrange(-1, 17), rng.choice(ids))
         if seed % 2:
             s.noise = seed
-    # Biome tint blending: BiomeManager's zoomed biome at each block's own height, averaged
+    # Biome tint blending: the stored biome at each block's own height, averaged
     # over the blend radius, for real biome colours (colormaps, overrides, modifiers).
     biome_names = sorted(path.stem for path in (RESOURCES / 'data/minecraft/worldgen/biome').glob('*.json'))
     common = ['plains', 'swamp', 'dark_forest', 'desert', 'jungle', 'badlands', 'mangrove_swamp', 'warm_ocean', 'snowy_plains',

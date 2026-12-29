@@ -182,7 +182,7 @@ def corpus(facts,tags,provider_resources=None,catalog_resources=None,fluid_tags=
             yield from predicate_cases({'type':'matching_blocks','blocks':blocks},states,wide=False)
     for blocks in [*['#'+name for name in sorted(tags)], [], ['stone','water','stone'], '#missing', ['#minecraft:logs'], ['missing'], ['stone',None], None, False, {}]:
         yield from predicate_cases({'type':'matching_blocks','blocks':blocks},list(facts['defaults'].values()),wide=False)
-    for fluids in ['empty','flowing_water','water','flowing_lava','lava',*['#'+name for name in sorted(fluid_tags or {})],[],['water','water','flowing_lava'],'missing','#missing',['#minecraft:water'],False,None]:
+    for fluids in ['empty','flowing_water','water','flowing_lava','lava',*['#'+name for name in sorted(fluid_tags or {})],[],['water','water','lava'],'missing','#missing',['#minecraft:water'],False,None]:
         yield from predicate_cases({'type':'matching_fluids','fluids':fluids},all_states,wide=False)
     biome_indices=list(range(len(biomes or {'minecraft:plains':{}})))
     for selected in [*sorted(biomes or {}),*['#'+name for name in sorted(biome_tags or {})],[],['plains','desert','plains'],'plains','missing','#missing',['#minecraft:is_badlands'],False,None]:
@@ -351,11 +351,11 @@ def main():
         survival_rules=survival.bind_definitions(survival_classes,json.loads((build/'survival-placement-classes.json').read_text()),json.loads((build/'survival-support-tags.json').read_text()))
         (build/'survival-rules.json').write_text(json.dumps(survival_rules,separators=(',',':')))
         support_states=json.loads((build/'support-cached-states.json').read_text())
-        if len(support_states)!=35524:raise ValueError('incomplete support state cache')
+        if len(support_states)!=37601:raise ValueError('incomplete support state cache')
         for side in jars:java(side,'export',build/f'facts-{side}.json')
         facts=json.loads((build/'facts-server.json').read_text())
         if facts!=json.loads((build/'facts-client.json').read_text()):raise ValueError('client/server registry metadata differs')
-        if len(facts['states'])!=35723:raise ValueError('incomplete pinned state registry')
+        if len(facts['states'])!=37840:raise ValueError('incomplete pinned state registry')
         def resources(jar):
             with zipfile.ZipFile(jar) as archive:
                 return {name:json.loads(archive.read(name)) for name in sorted(archive.namelist()) if name.startswith('data/minecraft/worldgen/block_state_provider/') and name.endswith('.json')}

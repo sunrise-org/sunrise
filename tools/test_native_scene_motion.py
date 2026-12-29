@@ -844,7 +844,7 @@ def main():
     resources=lab.LOCAL/'sunrise-client'/lock['minecraft']['version']
     resource_hash=client.resource_fingerprint(resources)
     oracle=lab.ROOT/'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaSceneMotionOracle.java'
-    helpers=[oracle.with_name(name+'.java') for name in ['VanillaSceneCollisionOracle','VanillaRegistryCollisionScanOracle',
+    helpers=[oracle.with_name(name+'.java') for name in ['VanillaFluidTags','VanillaBlockSoundSets','VanillaSceneCollisionOracle','VanillaRegistryCollisionScanOracle',
         'VanillaHeightmapOracle','VanillaCollisionOracle','VanillaBlockStateCodecOracle','VanillaSuffocationOracle',
         'VanillaFaceSupportOracle','VanillaEntityAttributeOracle','VanillaBlockLandingOracle','VanillaMovementRegistryOracle','VanillaDamageSourceOracle']]
     if args.sprint_input:helpers.append(oracle.with_name('VanillaSprintInputOracle.java'))

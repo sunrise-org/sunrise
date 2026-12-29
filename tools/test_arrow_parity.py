@@ -224,7 +224,7 @@ def main():
     resources = lab.LOCAL / 'sunrise-client' / lock['minecraft']['version']
     resource_hash = client.resource_fingerprint(resources)
     oracle = lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaArrowOracle.java'
-    helpers = [oracle.with_name(name + '.java') for name in ['VanillaSceneCollisionOracle', 'VanillaRegistryCollisionScanOracle',
+    helpers = [oracle.with_name(name + '.java') for name in ['VanillaFluidTags', 'VanillaBlockSoundSets', 'VanillaSceneCollisionOracle', 'VanillaRegistryCollisionScanOracle',
         'VanillaHeightmapOracle', 'VanillaCollisionOracle', 'VanillaBlockStateCodecOracle', 'VanillaSuffocationOracle',
         'VanillaFaceSupportOracle', 'VanillaEntityAttributeOracle', 'VanillaBlockLandingOracle', 'VanillaMovementRegistryOracle', 'VanillaDamageSourceOracle']]
     sources = [Path(__file__), lab.ROOT / 'tools/test_native_client.py', lab.ROOT / 'tools/test_rust_parity.py', lab.ROOT / 'tools/lab.py',

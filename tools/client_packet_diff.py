@@ -42,7 +42,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import client_packet_routes, wire_stream
+from tools import client_packet_routes, lab, wire_stream
 
 MOVES = wire_stream.MOVES
 # Packets the server's timing decides, or that only the network thread sends: never per tick.
@@ -55,7 +55,7 @@ MANIFEST_KEYS = ("recording", "settings", "course", "routes", "server_jar")
 # Serverbound packets whose payload is an id the server picked: checked by keep_alive_problems, not as rows.
 SERVER_IDS = {"keep_alive", "pong"}
 # Schema header for recorded vanilla 26.3 X11 mouse-look witnesses.
-LOOK_WITNESS_FORMAT = {"format": "sunrise-x11-mouse-look-witness", "version": 1, "minecraft": "26.3"}
+LOOK_WITNESS_FORMAT = {"format": "sunrise-x11-mouse-look-witness", "version": 1, "minecraft": lab.VERSION}
 # Focused 26.3 X11 mouse-look routes compared in raw IEEE-754 float bits.
 DEFAULT_LOOK_ROUTES = ("look_x", "look_y", "look_counts", "regrab")
 
@@ -624,7 +624,7 @@ def compare_look_runs(a, b, routes=DEFAULT_LOOK_ROUTES, names=("vanilla", "sunri
             compared.append(entry)
             if not entry["match"]:
                 differences.append(entry)
-    return {"bit_exact": not problems and not differences, "minecraft": "26.3", "routes": routes,
+    return {"bit_exact": not problems and not differences, "minecraft": lab.VERSION, "routes": routes,
             "problems": problems, "differences": differences, "notes": notes, "pairs": compared}
 
 
@@ -640,25 +640,25 @@ def build_look_witness(vanilla_runs, routes=DEFAULT_LOOK_ROUTES, recording_path=
         if len({json.dumps(m.get(key), sort_keys=True) for m in manifests}) > 1:
             problems.append({"kind": "manifests_differ", "key": key})
     if problems:
-        raise ValueError(f"cannot record 26.3 witness: {problems}")
+        raise ValueError(f"cannot record {lab.VERSION} witness: {problems}")
     ref = vanilla_runs[0]
     ref_fixtures = {p["route"]: p.get("fixture") for p in ref["manifest"].get("played", [])}
     route_data = {}
     for route in routes:
         if route not in ref["ticks"]:
-            raise ValueError(f"cannot record 26.3 witness: route {route!r} missing in {ref['run']}")
+            raise ValueError(f"cannot record {lab.VERSION} witness: route {route!r} missing in {ref['run']}")
         ref_obs = look_observations(ref["ticks"][route])
         if not ref_obs["rotations"]:
-            raise ValueError(f"cannot record 26.3 witness: route {route!r} has no rotations in {ref['run']}")
+            raise ValueError(f"cannot record {lab.VERSION} witness: route {route!r} has no rotations in {ref['run']}")
         for other in vanilla_runs[1:]:
             if route not in other["ticks"]:
-                raise ValueError(f"cannot record 26.3 witness: route {route!r} missing in {other['run']}")
+                raise ValueError(f"cannot record {lab.VERSION} witness: route {route!r} missing in {other['run']}")
             other_fixtures = {p["route"]: p.get("fixture") for p in other["manifest"].get("played", [])}
             if other_fixtures.get(route) != ref_fixtures.get(route):
-                raise ValueError(f"cannot record 26.3 witness: fixture differs on {route!r} in {other['run']}")
+                raise ValueError(f"cannot record {lab.VERSION} witness: fixture differs on {route!r} in {other['run']}")
             other_obs = look_observations(other["ticks"][route])
             if _rotation_bits(other_obs) != _rotation_bits(ref_obs) or other_obs["actions"] != ref_obs["actions"]:
-                raise ValueError(f"cannot record 26.3 witness: vanilla runs disagree on {route!r}: "
+                raise ValueError(f"cannot record {lab.VERSION} witness: vanilla runs disagree on {route!r}: "
                                  f"{ref['run']} vs {other['run']}")
         route_data[route] = {"fixture": ref_fixtures.get(route),
                              "rotations": ref_obs["rotations"], "actions": ref_obs["actions"]}
@@ -701,21 +701,21 @@ def compare_look_against_witness(runs, witness, client_name="sunrise"):
                 problems.append({"kind": "route_missing", "route": route, "runs": [r["run"]]})
                 continue
             if expected.get("fixture") is not None and fixtures.get(route) != expected.get("fixture"):
-                problems.append({"kind": "fixture_differs", "route": route, "runs": ["witness-26.3", r["run"]]})
+                problems.append({"kind": "fixture_differs", "route": route, "runs": [f"witness-{lab.VERSION}", r["run"]]})
             actual = look_observations(r["ticks"][route])
             exp_obs = {"rotations": expected.get("rotations", []), "actions": expected.get("actions", [])}
             if not actual["rotations"] or not exp_obs["rotations"]:
-                problems.append({"kind": "no_rotations", "route": route, "runs": ["witness-26.3", r["run"]],
+                problems.append({"kind": "no_rotations", "route": route, "runs": [f"witness-{lab.VERSION}", r["run"]],
                                  "counts": [len(exp_obs["rotations"]), len(actual["rotations"])]})
             rot_match = _rotation_bits(actual) == _rotation_bits(exp_obs) and bool(actual["rotations"])
             act_match = actual["actions"] == exp_obs["actions"]
-            entry = {"route": route, "runs": ["witness-26.3", r["run"]], "match": rot_match and act_match,
+            entry = {"route": route, "runs": [f"witness-{lab.VERSION}", r["run"]], "match": rot_match and act_match,
                      "rotations": [exp_obs["rotations"], actual["rotations"]],
                      "actions": [exp_obs["actions"], actual["actions"]]}
             compared.append(entry)
             if not entry["match"]:
                 differences.append(entry)
-    return {"bit_exact": not problems and not differences, "minecraft": "26.3", "routes": list(witness_routes),
+    return {"bit_exact": not problems and not differences, "minecraft": lab.VERSION, "routes": list(witness_routes),
             "problems": problems, "differences": differences, "notes": notes, "pairs": compared}
 
 

@@ -18,8 +18,12 @@ from tools import lab, test_rust_parity as base, test_worldgen_parity as worldge
 
 def corpus(facts):
     defaults=facts['defaults']
-    stages=['empty','structure_starts','structure_references','biomes','terrain','features']
-    targets=stages[1:]+['initialize_light','light','spawn','full']
+    stages=['empty','structure_starts','structure_references','noise_biomes','biomes','terrain','features']
+    statuses=stages+['initialize_light','light','spawn','full']
+    targets=statuses[1:]
+    # ProtoChunk.updateRetroGenStatus skips what a list leaves out: a target past the pre-light stages needs the full list.
+    full=lambda target:statuses[1:statuses.index(target)+1]
+    reruns=lambda target:[full(target)]+([[],['biomes']] if target in stages else [])
     states=[defaults['minecraft:'+name] for name in ['bedrock','deepslate','stone','air','water','cave_air','void_air','oak_leaves','oak_slab','snow','powder_snow','lava']]
     masks=[[],[1],[1,-9223372036854775808,0,9223372036854775807],[-1]*4,[0,0,0,0,1]]
     index=0
@@ -29,16 +33,19 @@ def corpus(facts):
                 for words in masks:
                     ops=[['stage',stage]]
                     if index%2==0:ops.append(['prime',63])
-                    ops += [['fill',states,index%len(states)],['dump'],['upgrade','features' if upgrading else None,[1]],['upgrade_info'],['replace_bedrock'],['replace_bedrock'],['dump'],['mask',words],['mask',words],['dump'],['stage','features'],['upgrade_info'],['mask',words],['dump']]
+                    ops += [['fill',states,index%len(states)],['dump'],['upgrade','features' if upgrading else None,[1],full('features')],['upgrade_info'],['replace_bedrock'],['replace_bedrock'],['dump'],['mask',words],['mask',words],['dump'],['stage','features'],['upgrade_info'],['mask',words],['dump']]
                     yield {'chunk':[0,0] if index%2 else [-3,7],'min':minimum,'height':height,'ops':ops}
                     index+=1
-        yield {'chunk':[-3,7],'min':minimum,'height':height,'ops':[['fill',[defaults['minecraft:air']],0],['upgrade','terrain',[-1]*4],['replace_bedrock'],['mask',[-1]*4],['dump'],['upgrade_info']]}
+        yield {'chunk':[-3,7],'min':minimum,'height':height,'ops':[['fill',[defaults['minecraft:air']],0],['upgrade','terrain',[-1]*4,full('terrain')],['replace_bedrock'],['mask',[-1]*4],['dump'],['upgrade_info']]}
     for initial in stages:
         for target in targets:
-            ops=[['stage',initial],['upgrade',target,[1]],['upgrade_info'],['stage',initial],['upgrade_info'],['upgrade',target,[1]],['upgrade_info']]
-            for stage in stages+list(reversed(stages)):ops += [['stage',stage],['upgrade_info']]
-            ops += [['upgrade',target,[1]],['upgrade_info'],['upgrade',None,[]],['upgrade_info']]
-            yield {'chunk':[2147483647,-2147483648],'min':0,'height':16,'ops':ops}
+            for rerun in reruns(target):
+                upgrade=[['upgrade',target,[1],rerun],['upgrade_info']]
+                ops=[['stage',initial],*upgrade,['stage',initial],['upgrade_info'],*upgrade]
+                for stage in stages+list(reversed(stages)):ops += [['stage',stage],['upgrade_info']]
+                for stage in stages:ops += [*upgrade,['stage',stage],['upgrade_info']]
+                ops += [*upgrade,['upgrade',None,[],[]],['upgrade_info']]
+                yield {'chunk':[2147483647,-2147483648],'min':0,'height':16,'ops':ops}
 
 
 def main():
@@ -67,7 +74,7 @@ def main():
     for side in jars:java(side,"export",build/f"facts-{side}.json")
     facts=json.loads((build/"facts-server.json").read_text())
     if facts!=json.loads((build/"facts-client.json").read_text()):raise ValueError("client/server state facts differ")
-    if len(facts["states"])!=35723:raise ValueError("incomplete pinned state table")
+    if len(facts["states"])!=37840:raise ValueError("incomplete pinned state table")
     fixtures=list(corpus(facts));inputs=build/"inputs.txt"
     inputs.write_text("".join(json.dumps(value,separators=(",",":"))+"\n" for value in fixtures),encoding="utf-8")
     (build/"tags.json").write_text(json.dumps(tags,separators=(",",":")),encoding="utf-8")
@@ -88,7 +95,7 @@ def main():
             "java":subprocess.check_output(["java","--version"],text=True).splitlines()[0],"rustc":subprocess.check_output(["rustc","--version"],text=True).strip(),
             "block_states":len(facts["states"]),"block_tag_files":len(tags),"fixtures":len(fixtures),"operation_counts":dict(Counter(op[0] for fixture in fixtures for op in fixture["ops"])),
             "sources_sha256":tested_sources,"fixtures_sha256":tested_fixtures,"rust_output_sha256":lab.digest(build/"rust.txt","sha256"),"references":references,
-            "scope":"Native ProtoChunk below-zero metadata installation/removal, pre-light persisted-stage assignments and target completion cleanup, normal/upgrading generation heights, highest-generated status from retained targets versus current persisted stages, actual BelowZeroRetrogen.replaceOldBedrock and applyBedrockMask. Mixed resident states, legacy five-layer bedrock bands, signed/chunk-relative coordinates, partial vertical overlap, masks with empty/single/sparse/all/out-of-footprint bits, repeated operations, preprimed/stale/missing heightmaps, and clearing under changed generation bounds are compared. Complete raw sections and selected packed heightmaps are checked after each mutation phase. All nine nonempty targets are paired with all six pre-light stages, including installation after an already-advanced status, repeated assignments, backward transitions and explicit removal. Data codecs have a separate comparison. Save-dirty notifications, post-light stages, structure restrictions, biome retention, automatic generation scheduling and complete world/gameplay parity remain outside this comparison."}
+            "scope":"Native ProtoChunk below-zero metadata installation/removal, pre-light persisted-stage assignments through ProtoChunk.updateRetroGenStatus with full, empty and biomes-only rerun lists and target completion cleanup, normal/upgrading generation heights, highest-generated status from retained targets versus current persisted stages, actual RetroGen.replaceOldBedrock and applyBedrockMask. Mixed resident states, legacy five-layer bedrock bands, signed/chunk-relative coordinates, partial vertical overlap, masks with empty/single/sparse/all/out-of-footprint bits, repeated operations, preprimed/stale/missing heightmaps, and clearing under changed generation bounds are compared. Complete raw sections and selected packed heightmaps are checked after each mutation phase. All ten nonempty targets are paired with all seven pre-light stages, including installation after an already-advanced status, repeated assignments, backward transitions and explicit removal. Data codecs have a separate comparison. Save-dirty notifications, post-light stages, structure restrictions, biome retention, automatic generation scheduling and complete world/gameplay parity remain outside this comparison."}
 
     lab.write_json(report_path,report);print(f"Scoped retrogen-chunk parity passed: {report_path}")
 

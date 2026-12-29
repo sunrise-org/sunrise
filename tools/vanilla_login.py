@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Join an offline-mode vanilla 26.3 server as a bare protocol client, stay
+"""Join an offline-mode vanilla 26.4 server as a bare protocol client, stay
 connected for a while (answering keep-alives) and leave.
 
   vanilla_login.py [--host H] [--port P] [--seconds S] NAME
@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab
+from tools import lab, login_options
 
 
 def string(s):
@@ -76,16 +76,19 @@ def join(host, port, name, seconds):
     c = Connection(host, port)
     c.send(0, lab.varint(lab.version_info()['protocol_version']) + string(host) + struct.pack('>H', port) + lab.varint(2))
     c.send(0, string(name) + lab.offline_uuid(name).bytes)
-    # Login: compression, then login finished.
+    # Login: the compression threshold, then login finished, which says whether to use it.
+    options = login_options.LoginOptions()
     while True:
         pid, data = c.receive()
         if pid == 3:
-            c.threshold = lab.parse_varint(data, 0)[1]
+            options.stage_compression(lab.parse_varint(data, 0)[1])
         elif pid == 2:
+            options.announce(data)
             break
         elif pid == 0:
             raise RuntimeError(f'login refused: {data!r}')
     c.send(3)  # login acknowledged -> configuration
+    c.threshold = options.answered(c.threshold)
     while True:
         pid, data = c.receive()
         if pid == 15:  # select known packs: claim none, receive full registries

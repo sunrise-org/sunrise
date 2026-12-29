@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bit-for-bit X25519 key exchange, HKDF-SHA256, HMAC-SHA256, IV, and AES-128-CFB8 parity vs Vanilla 26.4 RC1."""
+"""Bit-for-bit X25519 key exchange, HKDF-SHA256, HMAC-SHA256, IV, and AES-128-CFB8 parity vs Vanilla 26.4."""
 import json
 import os
 from pathlib import Path

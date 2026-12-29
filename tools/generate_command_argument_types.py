@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Sunrise's command-argument wire ID table from prepared vanilla data."""
+"""Generate Sunrise's command-argument wire ID table from the vanilla data generator's registries report."""
 
 from __future__ import annotations
 
@@ -9,7 +9,10 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-REGISTRIES = ROOT / ".local/sunrise-client/26.4/registries.json"
+sys.path.insert(0, str(ROOT))
+from tools import lab
+
+REGISTRIES = lab.LOCAL / "datagen/out/reports/registries.json"
 OUTPUT = ROOT / "crates/sunrise-protocol/data/command_argument_types.txt"
 
 
@@ -21,9 +24,9 @@ def generated() -> str:
             key=lambda row: row[0],
         )
     except (OSError, KeyError, TypeError, ValueError) as error:
-        raise ValueError(f"cannot read 26.4 command_argument_type registry: {error}") from error
+        raise ValueError(f"cannot read the {lab.VERSION} command_argument_type registry: {error}") from error
     if [protocol_id for protocol_id, _ in entries] != list(range(len(entries))):
-        raise ValueError("26.4 command_argument_type protocol IDs must be contiguous from zero")
+        raise ValueError(f"{lab.VERSION} command_argument_type protocol IDs must be contiguous from zero")
     return "".join(f"{name}\n" for _, name in entries)
 
 

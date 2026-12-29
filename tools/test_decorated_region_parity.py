@@ -8,7 +8,7 @@ decorated first. test_chunk_generation_parity.py decorates row-major; this
 harness decorates every site in the order vanilla's chunk scheduler uses
 around a player standing in the site's chunk (sunrise_world's
 decoration_order::vanilla_order, which the game's streamer follows), on both
-sides, and compares every block state, quart biome, block entity and
+sides, and compares every block state, block biome, block entity and
 scheduled tick of the whole decorated area: the square of chunks whose 3x3
 neighbourhood is decorated.
 
@@ -128,9 +128,9 @@ def main():
         totals['compared'] += len(vanilla)
         ticks = sum(len(c['t']) for c in vanilla.values())
         print(f'{label} (seed {seed}, chunk {cx},{cz}): {len(vanilla)} chunks, {ticks} scheduled ticks, differing chunks {counts[0]} '
-              f'(blocks {counts[1]}, biome cells {counts[2]}, block entities {counts[3]}); {time.time() - t0:.0f}s', flush=True)
+              f'(blocks {counts[1]}, block biomes {counts[2]}, block entities {counts[3]}); {time.time() - t0:.0f}s', flush=True)
     print(f'Compared {totals["compared"]} chunks at {len(sites)} sites in {time.time() - started:.0f}s')
-    print(f'Differences: {totals["chunks"]} chunks, {totals["blocks"]} blocks, {totals["biomes"]} biome cells, {totals["entities"]} block entities')
+    print(f'Differences: {totals["chunks"]} chunks, {totals["blocks"]} blocks, {totals["biomes"]} block biomes, {totals["entities"]} block entities')
     if totals['chunks']:
         sys.exit(1)
 

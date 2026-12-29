@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate crates/sunrise-world/src/component_value/component.rs from the vanilla data generator's
+"""Generate crates/sunrise-core/src/component_types.rs from the vanilla data generator's
 registries report (`java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports`).
 
 A data component's wire id is its `minecraft:data_component_type` registry id: the order
@@ -94,7 +94,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", type=Path, default=ROOT / ".local/datagen/out/reports/registries.json")
     parser.add_argument("--client-jar", type=Path, default=None, help="default: the pinned client jar")
-    parser.add_argument("--out", type=Path, default=ROOT / "crates/sunrise-world/src/component_value/component.rs")
+    parser.add_argument("--out", type=Path, default=ROOT / "crates/sunrise-core/src/component_types.rs")
     args = parser.parse_args()
     try:
         raw_report = args.report.read_text(encoding="utf-8")

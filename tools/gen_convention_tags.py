@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate Sunrise's built-in convention tag data and typed `mod_api::tags::c` constants.
 
-With `--from-neoforge <PATH>`, reads NeoForge 26.3's generated tag files
+With `--from-neoforge <PATH>`, reads NeoForge 26.4's generated tag files
 (`<PATH>/src/generated/resources/data/{c,neoforge}/tags/**/*.json`) and `Tags.java`
 to regenerate `crates/sunrise-world/data/convention_tags.json` verbatim (preserving
 exact tag IDs, `#` references, `{"id": ..., "required": false}` entries, and value

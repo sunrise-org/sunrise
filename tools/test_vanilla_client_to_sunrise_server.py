@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Live Vanilla 26.4 RC1 client-codec -> Sunrise server interoperability test.
+"""Live Vanilla 26.4 client-codec -> Sunrise server interoperability test.
 
 Starts a live Sunrise dedicated server with default `network-compression-threshold=256`,
-compiles and runs `VanillaClientToSunriseServerProbe` against Vanilla 26.4 RC1's official
+compiles and runs `VanillaClientToSunriseServerProbe` against Vanilla 26.4's official
 `HandshakeProtocols`, `LoginProtocols`, `ConfigurationProtocols`, and `GameProtocols`
 decoders, and verifies zero decode errors or trailing bytes across all four phases.
 """

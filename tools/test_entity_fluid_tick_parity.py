@@ -26,16 +26,16 @@ def corpus():
         f=copy.deepcopy(f);f['tick_initial']=dict(touch=kw.get('touch',False),first=kw.get('first',False),fall=bits(8))
         for op in f['ops']:
             if op['mode']=='update':op['mode']='tick'
-            op.update(pushed=kw.get('pushed',[True,True]),fast_lava=kw.get('fast',False),after_touch=kw.get('after_touch',True),after_first=kw.get('after_first',True),after_fall=bits(-3))
+            op.update(pushed=kw.get('pushed',[True,True]),fast_lava=kw.get('fast',False),after_first=kw.get('after_first',True),after_fall=bits(-3))
         return f
     cases=list(immersion.corpus())
     for f in cases:
-        yield convert(f,touch=bool(rng.randrange(2)),first=bool(rng.randrange(2)),pushed=rng.choice([[True],[False],[False,True],[True,False]]),fast=bool(rng.randrange(2)),after_touch=bool(rng.randrange(2)),after_first=bool(rng.randrange(2)))
+        yield convert(f,touch=bool(rng.randrange(2)),first=bool(rng.randrange(2)),pushed=rng.choice([[True],[False],[False,True],[True,False]]),fast=bool(rng.randrange(2)),after_first=bool(rng.randrange(2)))
     seed=copy.deepcopy(cases[0]);seed['ops']=seed['ops'][:1]
     op=seed['ops'][0];op['bounds']=[bits(v) for v in [0,0,0,1,1,2]];op['eye']=bits(.5)
-    op['cells']={'0 0 0':dict(kind=2,height=struct.pack('>f',.8).hex(),flow=[bits(v) for v in [1,0,0]]),'0 0 1':dict(kind=4,height=struct.pack('>f',.8).hex(),flow=[bits(v) for v in [0,0,1]])}
+    op['cells']={'0 0 0':dict(kind=1,height=struct.pack('>f',.8).hex(),flow=[bits(v) for v in [1,0,0]]),'0 0 1':dict(kind=2,height=struct.pack('>f',.8).hex(),flow=[bits(v) for v in [0,0,1]])}
     for flags in range(64):
-        f=convert(seed,touch=bool(flags&1),first=bool(flags&2),pushed=[bool(flags&4),bool(flags&8)],fast=bool(flags&16),after_touch=bool(flags&32),after_first=False)
+        f=convert(seed,touch=bool(flags&1),first=bool(flags&2),pushed=[bool(flags&4),bool(flags&8)],fast=bool(flags&16),after_first=bool(flags&32))
         for fail in range(-1,29):
             for mutate in [-1,0,18,21,24]:
                 g=copy.deepcopy(f);g['ops'][0]['fail']=fail;g['ops'][0]['mutate_at']=mutate;yield g

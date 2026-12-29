@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tools import anvil_dump
+
 TOOL = Path(__file__).resolve().parents[1] / "tools" / "anvil_dump.py"
 
 
@@ -43,7 +45,7 @@ LEVEL = named_root([
 CHUNK = named_root([
     entry(3, "xPos", struct.pack(">i", 0)),
     entry(3, "zPos", struct.pack(">i", 0)),
-    entry(8, "Status", tag_string("minecraft:full")),
+    entry(8, "status", tag_string("minecraft:full")),
 ])
 
 
@@ -153,8 +155,20 @@ class DumpTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), {
             "xPos": 0,
             "zPos": 0,
-            "Status": "minecraft:full",
+            "status": "minecraft:full",
         })
+
+
+class ChunkLayoutTests(unittest.TestCase):
+    def test_the_data_version_chooses_the_layout_not_the_key_found(self):
+        both = {"Status": "minecraft:old", "status": "minecraft:new"}
+        for version, status, count in ((None, "minecraft:old", 64), (5115, "minecraft:old", 64),
+                                       (5116, "minecraft:new", 4096)):
+            with self.subTest(version=version):
+                chunk = both if version is None else {**both, "DataVersion": version}
+                self.assertEqual(anvil_dump.chunk_status(chunk), status)
+                self.assertEqual(anvil_dump.biome_count(chunk), count)
+        self.assertIsNone(anvil_dump.chunk_status({"DataVersion": 5116, "Status": "minecraft:full"}))
 
 
 if __name__ == "__main__":

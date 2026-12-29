@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which chunks a server sends a player, and in what order, against the pinned 26.3 server jar.
+"""Which chunks a server sends a player, and in what order, against the pinned 26.4 server jar.
 
 The jar first generates a flat world (fixed seed, respawn_radius 0, nothing spawning, no random ticks) with a square
 of FORCED chunks kept loaded by vanilla's own /forceload, and saves it. The jar and Sunrise's dedicated server

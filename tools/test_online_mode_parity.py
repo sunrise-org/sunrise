@@ -3,18 +3,17 @@
 
 A small mock of the Minecraft services (dev only: the discovery document and
 the session service's join and hasJoined endpoints) stands in for Mojang's.
-The pinned vanilla 26.3 dedicated server runs in online mode and finds the
+The pinned vanilla dedicated server runs in online mode and finds the
 mock through authlib's own override, `-Dminecraft.api.discovery.host`;
 Sunrise's client finds it through `SUNRISE_API_DISCOVERY` and signs in with a
 session file holding a mock token, as the launcher hands it over.
 
-The client must answer the server's encryption request: generate the shared
-secret, hash the server id with it and the server's public key, join through
-the mock, RSA-wrap the secret and the challenge for the server, then encrypt
-the connection with AES/CFB8. The server decrypts the secret with its private
-key, computes the hash itself and asks the mock whether the player joined
-with that hash: so vanilla's own code checks the hash, the RSA wrapping and
-the cipher. Then the client plays as in the dedicated-server harness (stands
+The client must answer the server's X25519 key: derive the shared secret,
+hash it with the server id for the session service, join through the mock,
+prove the secret with its HMAC, then encrypt both directions with AES/CFB8
+once the login finishes. The server derives the same secret, computes the hash
+itself and asks the mock whether the player joined with that hash: so vanilla's
+own code checks the key agreement, the hash and the cipher. Then the client plays as in the dedicated-server harness (stands
 in the world with its chunks, chats, runs /list, leaves).
 
 Also checked, with vanilla's messages:

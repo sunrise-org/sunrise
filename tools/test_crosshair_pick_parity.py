@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare crosshair targeting and hit results against vanilla 26.3.
 
-Compiles and runs VanillaCrosshairPickOracle against the pinned 26.3 client jar on JDK 25,
+Compiles and runs VanillaCrosshairPickOracle against the pinned 26.4 client jar on JDK 25,
 writing witness.json and meta.json into .local/witness/<version>/crosshair_pick/, then runs
 each sunrise-client crosshair parity test in its own fresh process against it via
 SUNRISE_CROSSHAIR_PICK_WITNESS."""

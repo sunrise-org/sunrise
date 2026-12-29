@@ -72,7 +72,7 @@ Cases:
 - osk_chat_suggestions: over chat with the keyboard open, RT fills in the selected command suggestion (Tab) and the
   right stick picks another first (Up and Down), without closing the keyboard.
 Needs built fast binaries (`cargo build --profile fast -p sunrise-game -p sunrise-client-lib --bins`)
-and prepared resources in .local/sunrise-client/26.3. A case that can't run in this window (sunrise_bumpers where every
+and prepared resources in .local/sunrise-client/<version>. A case that can't run in this window (sunrise_bumpers where every
 page fits) prints `skip` with the reason and counts as skipped. Exit status 0 when no case fails and at least one ran,
 1 when one fails, 2 when every case was skipped.
 - radial_commit: holding the opener shows the overlay and pauses nothing; the stick selects; releasing runs the action once.
@@ -3839,7 +3839,7 @@ def radial_precedence(game, check):
 
 # Three saved pages, the third the player's own.
 RADIAL_SEED = ('bindLayout:2\n'
-               'radial_0_name:sunrise.radial.page.general\nradial_0_slots:key.advancements,,key.command,,key.socialInteractions,,,\n'
+               'radial_0_name:sunrise.radial.page.general\nradial_0_slots:key.advancements,,key.command,,key.otherPlayers,,,\n'
                'radial_1_name:sunrise.radial.page.camera\nradial_1_slots:key.screenshot,,key.toggleGui,,key.smoothCamera,,,\n'
                'radial_2_label:Mine\nradial_2_slots:key.chat,,,,,,,\n')
 # The opener's row, D-pad Right as the Bindings page names it, and LB once bound to it.
@@ -4644,7 +4644,7 @@ def radial_narration(game, check):
 
 
 ACTIONS_SEED = ('bindLayout:2\nradial_0_label:Mine\n'
-                'radial_0_slots:key.debug.overlay,mymod:dash,key.quickActions,,key.socialInteractions,,,\n'
+                'radial_0_slots:key.debug.overlay,mymod:dash,key.quickActions,,key.otherPlayers,,,\n'
                 'radial_0_icon:minecraft:diamond\n')
 
 
@@ -4773,7 +4773,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--game', type=Path, default=lab.cargo_target() / f'fast/sunrise-official{EXE}')
     parser.add_argument('--ctl', type=Path, default=lab.cargo_target() / f'fast/sunrise-ctl{EXE}')
-    parser.add_argument('--resources', type=Path, default=ROOT / '.local/sunrise-client/26.3')
+    parser.add_argument('--resources', type=Path, default=lab.RESOURCES)
     parser.add_argument('--only', nargs='*', choices=sorted(CASES), help='run only these cases')
     parser.add_argument('--shots', type=Path, help='keep screenshots in this folder')
     parser.add_argument('--jobs', type=int, default=1, help='cases at once; each has its own game and home')

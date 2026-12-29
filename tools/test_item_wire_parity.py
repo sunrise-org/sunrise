@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Item stacks on the wire: every data component, as vanilla 26.3 encodes it.
+"""Item stacks on the wire: every data component, as vanilla 26.4 encodes it.
 
 VanillaItemWireOracle encodes stacks with ItemStack.OPTIONAL_STREAM_CODEC
 (what a server sends in inventories, recipe books and advancements): each
@@ -22,11 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import lab, test_rust_parity as base
 
-COMPONENT_TYPES = 122
-
 FIXTURES = [
     ('custom_data', '{custom_data:{a:1,b:"x",c:[1,2]}}'),
     ('unbreakable', '{unbreakable:{}}'),
+    ('dispense_behavior registry', '{dispense_behavior:"minecraft:honeycomb"}'),
+    ('dispense_behavior direct', '{dispense_behavior:[{type:"transform_block",transformer:"minecraft:honeycomb"},{type:"shoot_projectile",offset:[0d,0d,0d],scale:1d,uncertainty:6f,power:1f,sound:{sound:"minecraft:entity.blaze.shoot",volume:2f,pitch:{type:"uniform",min_inclusive:0.5f,max_exclusive:1f}}},{type:"drop_item"}]}'),
     ('custom_name', '{custom_name:{text:"Hi",color:"red",bold:1b}}'),
     ('lore', '{lore:["a",{text:"b",italic:0b}]}'),
     ('enchantments', '{enchantments:{"minecraft:sharpness":5,"minecraft:unbreaking":3}}'),
@@ -111,7 +111,13 @@ ITEMS = {'profile name': 'player_head', 'profile full': 'player_head', 'trim reg
          'writable_book_content': 'writable_book', 'tooltip_style custom': 'stone', 'tooltip_style nested': 'stone'}
 
 
-def compare(vanilla, rust):
+def component_types():
+    """The ids of vanilla's `minecraft:data_component_type` registry."""
+    registries = json.loads((lab.RESOURCES / 'registries.json').read_text(encoding='utf-8'))
+    return {entry['protocol_id'] for entry in registries['minecraft:data_component_type']['entries'].values()}
+
+
+def compare(vanilla, rust, component_types):
     """Failures, stacks checked, and the component ids covered."""
     results = {r['label']: r for r in rust}
     failures, covered = [], set()
@@ -127,7 +133,7 @@ def compare(vanilla, rust):
             failures.append(f"{v['label']}: {r['left']} bytes left, ids {r['added']}/{r['removed']}, vanilla {v['added']}/{v['removed']}")
         elif not r['same_bytes'] and not r['typed']:
             failures.append(f"{v['label']}: read past, but encoded back differently")
-    missing = sorted(set(range(COMPONENT_TYPES)) - covered)
+    missing = sorted(component_types - covered)
     if missing:
         failures.append(f'component ids no stack covers: {missing}')
     return failures, len(vanilla), covered
@@ -196,9 +202,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--record-only', action='store_true',
-                        help='Record 26.3 tooltip_style wire witness into .local/witness/<version>/item_wire/ using Java only')
+                        help='Record 26.4 tooltip_style wire witness into .local/witness/<version>/item_wire/ using Java only')
     parser.add_argument('--record-tooltip-style', nargs='?', const='default', default=None,
-                        help='Record 26.3 tooltip_style wire witness JSON using Java only (defaults to .local/witness/<version>/item_wire/tooltip_style_wire.json)')
+                        help='Record 26.4 tooltip_style wire witness JSON using Java only (defaults to .local/witness/<version>/item_wire/tooltip_style_wire.json)')
     args = parser.parse_args()
     record_only = args.record_only or args.record_tooltip_style is not None
     build = lab.LOCAL / 'item-wire-parity'
@@ -237,7 +243,7 @@ def main():
     run(['cargo', 'build', '--profile', 'fast', '-p', 'sunrise-protocol', '--example', 'item_wire_probe'], 'compile-rust')
     binary = lab.cargo_target() / 'fast/examples' / ('item_wire_probe.exe' if os.name == 'nt' else 'item_wire_probe')
     run([binary, vanilla_path, rust_path], 'rust')
-    failures, stacks, covered = compare(vanilla_rows, read(rust_path))
+    failures, stacks, covered = compare(vanilla_rows, read(rust_path), component_types())
     for failure in failures[:40]:
         print(failure)
     if failures:

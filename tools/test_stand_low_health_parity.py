@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record the vanilla 26.3 armor stand low-health/DeathTime witness into .local and run the Rust fixture.
 
-Compiles and runs VanillaCommandExecOracle against the pinned 26.3 server jar on JDK 25 using
+Compiles and runs VanillaCommandExecOracle against the pinned 26.4 server jar on JDK 25 using
 the stand_low_health corpus (tools/stand_command_hurt_corpus.py), writes stand_low_health.tsv
 and meta.json into .local/witness/<version>/stand_low_health/, and then runs the sunrise-client
 witness fixture through lab.parity_fixtures() with SUNRISE_STAND_LOW_HEALTH_WITNESS.

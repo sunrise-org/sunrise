@@ -26,10 +26,10 @@ def corpus(info):
     def cell(state):return dict(seed['default'],state=state)
     def op(**kw):
         v=copy.deepcopy(seed);v.update(mode='registered',default=cell(air),cells={},eye=bits(.9),block_tag=0);v.update(kw);return v
-    def row(ops,player=False,order=(0,1,2)):return dict(ops=ops,player=player,order=order)
+    def row(ops,player=False):return dict(ops=ops,player=player)
     for state in range(len(states)):
         for cells in [{'0 0 0':cell(state)},{'0 0 0':cell(water),'0 1 0':cell(state)}]:
-            yield row([op(cells=cells),op(mode='apply',tag=0),op(mode='apply',tag=1),op(bounds=None),op(bounds=None)])
+            yield row([op(cells=cells),op(mode='apply',fast_lava=False),op(mode='apply',fast_lava=True),op(bounds=None),op(bounds=None)])
     special=[defaults['minecraft:'+n] for n in ['air','stone','water','lava','ice','frosted_ice','blue_ice','packed_ice','shulker_box','moving_piston','scaffolding','bamboo','oak_slab','powder_snow','pointed_dripstone']]
     liquids=[i for i,s in enumerate(states) if s['id'] in ['minecraft:water','minecraft:lava']]
     rng=random.Random(0x454e54524547464c)
@@ -37,13 +37,13 @@ def corpus(info):
         ops=[]
         for i in range(rng.randrange(1,5)):
             cells={f'{x} {y} {z}':cell(rng.choice(special+liquids)) for x in range(-1,3) for y in range(-1,3) for z in range(-1,3)}
-            ops.append(op(bounds=[bits(v) for v in [0,0,0,2,2,2]],cells=cells,base_y=bits(rng.choice([-.1,0,.1,.4,1])),eye=bits(rng.choice([0,.1,.4,8/9,1,1.5,2])),block_tag=rng.randrange(3),tags=[rng.randrange(32) for _ in range(4)],ignore=bool(rng.randrange(2)),fail=rng.choice([-1,-1,*range(50)]),mutate_at=rng.choice([-1,-1,*range(35)])))
-            ops.extend([op(mode='apply',tag=0),op(mode='apply',tag=1)])
-        yield row(ops,bool(rng.randrange(2)),rng.sample(range(4),rng.randrange(5)))
+            ops.append(op(bounds=[bits(v) for v in [0,0,0,2,2,2]],cells=cells,base_y=bits(rng.choice([-.1,0,.1,.4,1])),eye=bits(rng.choice([0,.1,.4,8/9,1,1.5,2])),block_tag=rng.randrange(3),tags=[rng.randrange(8) for _ in range(4)],ignore=bool(rng.randrange(2)),fail=rng.choice([-1,-1,*range(50)]),mutate_at=rng.choice([-1,-1,*range(35)])))
+            ops.extend([op(mode='apply',fast_lava=False),op(mode='apply',fast_lava=True)])
+        yield row(ops,bool(rng.randrange(2)))
     for root in liquids:
         for fail in range(-1,35):
             for sturdy in [air,stone,defaults['minecraft:shulker_box']]:
-                yield row([op(cells={'0 0 0':cell(root),'0 1 0':cell(sturdy),'1 -1 0':cell(root)},fail=fail),op(mode='apply',tag=0),op(mode='apply',tag=1)])
+                yield row([op(cells={'0 0 0':cell(root),'0 1 0':cell(sturdy),'1 -1 0':cell(root)},fail=fail),op(mode='apply',fast_lava=False),op(mode='apply',fast_lava=True)])
 
 
 def main():
@@ -59,7 +59,7 @@ def main():
     run(['javac','--release',lock['minecraft']['java_major'],'-proc:none','-sourcepath',str(lab.ROOT/'mods/sunrise/src/test/java'),'-cp',str(jars['server'])+os.pathsep+dependencies,'-d',classes,*oracles],'compile-java')
     def java(side,mode):run(['java','-Xmx768M','-cp',os.pathsep.join([str(classes),str(jars[side]),dependencies]),'dev.sunriselab.parity.VanillaRegisteredEntityFluidOracle',mode,build],side+'-'+mode)
     java('server','export');info=json.loads((build/'facts.json').read_text());count=0
-    if len(info['states'])!=35723:raise AssertionError('Incomplete pinned registry')
+    if len(info['states'])!=37840:raise AssertionError('Incomplete pinned registry')
     with (build/'inputs.txt').open('w') as output:
         for f in corpus(info):output.write(json.dumps(f,separators=(',',':'))+'\n');count+=1
     fixture_paths=[build/n for n in ['inputs.txt','facts.json','fluid-info.json','block-registry.nbt','cached-support.nbt','tags.json']];fixtures=base.source_hashes(fixture_paths)

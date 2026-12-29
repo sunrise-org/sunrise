@@ -1,0 +1,2 @@
+# Natural spawning reads the biome stored for the block (26.4 full-resolution biomes); needs prepared resources.
+sunrise-gameplay game::server_side::natural_spawning::tests::natural_spawning_reads_the_biome_stored_for_the_block lib daily resources

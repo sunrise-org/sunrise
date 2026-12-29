@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare block-entity rendering with the vanilla 26.3 client renderers.
+"""Compare block-entity rendering with the vanilla 26.4 client renderers.
 
 The Java oracle (VanillaBlockEntityRenderOracle) builds each case's vanilla
 block entity, sets its animation fields, runs the real BlockEntityRenderer's

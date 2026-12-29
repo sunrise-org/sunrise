@@ -23,6 +23,8 @@ import sys
 import zlib
 
 USAGE = __doc__
+# The DataVersion of `MoveNoiseBiomesFix`.
+BLOCK_BIOMES_VERSION = 5116
 
 
 def read_tag(f, tag_id):
@@ -97,6 +99,21 @@ def region_chunks(path):
             payload = zlib.decompress(payload)
         out[(i & 31, i >> 5)] = read_named(payload)
     return out
+
+
+def has_block_biomes(chunk):
+    """Whether a saved chunk has the layout of `MoveNoiseBiomesFix`: a `status`, and a biome per block."""
+    return chunk.get('DataVersion', -1) >= BLOCK_BIOMES_VERSION
+
+
+def chunk_status(chunk):
+    """The generation status a chunk was saved with, None without one."""
+    return chunk.get('status' if has_block_biomes(chunk) else 'Status')
+
+
+def biome_count(chunk):
+    """The entries of a section's `biomes`: one per block, or one per 4x4x4 cell in an older chunk."""
+    return 4096 if has_block_biomes(chunk) else 64
 
 
 def plain(v, full, typed=False):

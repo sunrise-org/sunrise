@@ -64,7 +64,7 @@ IGNORED = {
     # render distance 6 may finish some, as vanilla does when it loads the world at
     # that distance. Their blocks are still compared; only what a full chunk saves
     # differently (no worldgen heightmaps, entities in entities/) is accepted.
-    r'^chunk\.promoted\.(Status|Heightmaps\.(OCEAN_FLOOR_WG|WORLD_SURFACE_WG)|entities)$':
+    r'^chunk\.promoted\.(status|Heightmaps\.(OCEAN_FLOOR_WG|WORLD_SURFACE_WG)|entities)$':
         'a proto chunk vanilla left at its view distance, finished by Sunrise',
     # Single player's server thread sends the chunks its player tracks (view distance 6
     # and its outer ring), as vanilla's integrated server does, so it finishes some that
@@ -512,9 +512,10 @@ def normalize_chunk(root):
     for s in root.get('sections', []):
         y = s['Y'][1] if isinstance(s['Y'], tuple) else s['Y']
         blocks = decode_container(s['block_states'], 4096, 4, 'minecraft:air') if 'block_states' in s else None
-        biomes = decode_container(s['biomes'], 64, 1, 'minecraft:plains') if 'biomes' in s else None
-        sections[y] = {'blocks': blocks, 'biomes': biomes, 'BlockLight': s.get('BlockLight'),
-                       'SkyLight': s.get('SkyLight')}
+        biomes = decode_container(s['biomes'], anvil_dump.biome_count(root), 1, 'minecraft:plains') if 'biomes' in s else None
+        noise = decode_container(s['noise_biomes'], 64, 1, 'minecraft:plains') if 'noise_biomes' in s else None
+        sections[y] = {'blocks': blocks, 'biomes': biomes, 'noise_biomes': noise,
+                       'BlockLight': s.get('BlockLight'), 'SkyLight': s.get('SkyLight')}
     out = {k: v for k, v in root.items() if k != 'sections'}
     out['block_entities'] = {(e['x'], e['y'], e['z']): e for e in root.get('block_entities', [])}
     for key in ('block_ticks', 'fluid_ticks'):
@@ -524,14 +525,14 @@ def normalize_chunk(root):
 
 # ChunkStatus before NOISE: nothing has filled the chunk's blocks yet.
 BLANK_STATUSES = {'minecraft:empty', 'minecraft:structure_starts', 'minecraft:structure_references',
-                  'minecraft:biomes'}
+                  'minecraft:noise_biomes', 'minecraft:biomes'}
 # ChunkStatus LIGHT and later: the chunk's light is saved.
 LIT_STATUSES = {'minecraft:light', 'minecraft:spawn', 'minecraft:full'}
 # Overworld block sections -4 through 19, plus two light-only pads.
 LOWER_PAD, UPPER_PAD = -5, 20
 PACKED_ZERO = ('B', [0] * 2048)
 AIR_BLOCKS = ['minecraft:air'] * 4096
-EMPTY_SECTION = dict.fromkeys(('blocks', 'biomes', 'BlockLight', 'SkyLight'))
+EMPTY_SECTION = dict.fromkeys(('blocks', 'biomes', 'noise_biomes', 'BlockLight', 'SkyLight'))
 DARK_PAD = {'empty', 'packed-zero'}
 
 
@@ -548,11 +549,11 @@ def compare_chunks(vanilla, sunrise, report, *, lower_sky_observations=None):
         ha, hs = normalize_chunk(sunrise[key])
         out = []
         diff(va, ha, 'chunk', out)
-        vanilla_full = va.get('Status') == 'minecraft:full'
-        sunrise_full = ha.get('Status') == 'minecraft:full'
+        vanilla_full = anvil_dump.chunk_status(va) == 'minecraft:full'
+        sunrise_full = anvil_dump.chunk_status(ha) == 'minecraft:full'
         promoted = not vanilla_full and sunrise_full
         if promoted:
-            rule = re.compile(r'^chunk\.(Status|Heightmaps\.\w+_WG|entities)$')
+            rule = re.compile(r'^chunk\.(status|Heightmaps\.\w+_WG|entities)$')
             out = [(path.replace('chunk.', 'chunk.promoted.', 1) if rule.match(path) else path, p, q)
                    for path, p, q in out]
         ys = set(vs) | set(hs)
@@ -580,6 +581,9 @@ def compare_chunks(vanilla, sunrise, report, *, lower_sky_observations=None):
                         out.append((f'chunk.sections.blocks[{y}]', f'{len(blocks)} differ, first #{i} {p}', q))
                 if a['biomes'] is not None and b['biomes'] is not None and a['biomes'] != b['biomes']:
                     out.append((f'chunk.sections.biomes[{y}]', 'differ', ''))
+            # A chunk keeps its noise biomes until its features step: a promoted one has none left.
+            if b['noise_biomes'] != (None if promoted else a['noise_biomes']):
+                out.append((f'chunk.sections.noise_biomes[{y}]', 'differ', ''))
             for light in ('BlockLight', 'SkyLight'):
                 p, q = a[light], b[light]
                 if p == q:
@@ -593,12 +597,12 @@ def compare_chunks(vanilla, sunrise, report, *, lower_sky_observations=None):
                 out.append((f'chunk.sections.{light}[{y}]', None if p is None else 'present',
                             None if q is None else 'present'))
         # Before its terrain a chunk has no blocks, light or heightmaps yet.
-        if promoted and va.get('Status') in BLANK_STATUSES:
+        if promoted and anvil_dump.chunk_status(va) in BLANK_STATUSES:
             blank = re.compile(r'^chunk\.(Heightmaps|sections)\.')
             out = [(path.replace('chunk.', 'chunk.blank.', 1) if blank.match(path) else path, p, q)
                    for path, p, q in out]
         # Before its light step a chunk saves no light; Sunrise lights what it finishes.
-        elif promoted and va.get('Status') not in LIT_STATUSES:
+        elif promoted and anvil_dump.chunk_status(va) not in LIT_STATUSES:
             unlit = re.compile(r'^chunk\.sections\.(SkyLight|BlockLight)\[')
             out = [(path.replace('chunk.', 'chunk.unlit.', 1) if unlit.match(path) else path, p, q)
                    for path, p, q in out]
@@ -671,7 +675,7 @@ def compare_cold_pads(vanilla, sunrise):
         pads = {}
         for key, raw in load_regions(dimension(world) / 'region').items():
             chunk = unwrap(raw)
-            if chunk.get('Status') == 'minecraft:full':
+            if anvil_dump.chunk_status(chunk) == 'minecraft:full':
                 pads[key] = {section['Y'][1]: (section.get('SkyLight'), section.get('BlockLight'))
                              for section in chunk.get('sections', [])
                              if section['Y'][1] in (LOWER_PAD, UPPER_PAD)}

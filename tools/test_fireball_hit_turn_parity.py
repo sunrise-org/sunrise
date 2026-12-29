@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record the vanilla 26.3 fireball hit-turn witness into .local and run the Rust parity test.
 
-Compiles and runs VanillaFireballHitTurnOracle against the pinned 26.3 server jar,
+Compiles and runs VanillaFireballHitTurnOracle against the pinned 26.4 server jar,
 writing fireball_hit_turn.json and meta.json into .local/witness/<version>/fireball_hit_turn/
 (gitignored), then runs projectiles::tests::a_fireball_turns_on_the_tick_it_hits against it
 via SUNRISE_FIREBALL_HIT_TURN_WITNESS.

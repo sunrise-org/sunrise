@@ -76,7 +76,7 @@ PARTICLES = ["flame", "smoke", "large_smoke", "heart", "crit", "enchanted_hit", 
              "glow", "wax_on", "electric_spark", "scrape", "sculk_soul", "sonic_boom", "note", "happy_villager",
              "angry_villager", "totem_of_undying", "witch", "dragon_breath", "squid_ink", "glow_squid_ink", "nautilus",
              "dolphin", "campfire_cosy_smoke", "lava", "snowflake", "trial_spawner_detection", "vault_connection",
-             "gust", "small_gust", "infested", "item_slime", "item_snowball", "white_smoke", "egg_crack"]
+             "gust", "small_gust", "infested", "item_slime", "white_smoke", "egg_crack"]
 MOBS = ["zombie", "skeleton", "creeper", "spider", "enderman", "cow", "pig", "sheep", "chicken", "horse", "donkey",
         "villager", "iron_golem", "wolf", "cat", "fox", "bee", "axolotl", "frog", "allay", "warden", "wither",
         "ghast", "blaze", "piglin", "hoglin", "strider", "shulker", "guardian", "elder_guardian", "squid",
@@ -605,7 +605,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--label", default="sunrise")
     parser.add_argument("--build", default=str(lab.ROOT / "target/fast"))
-    parser.add_argument("--resources", default=str(lab.ROOT / ".local/sunrise-client/26.3"))
+    parser.add_argument("--resources", default=str(lab.RESOURCES))
     parser.add_argument("--distances", default="32")
     parser.add_argument("--scenarios", default=",".join(SCENARIOS))
     parser.add_argument("--timeout", type=float, default=600)

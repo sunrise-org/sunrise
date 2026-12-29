@@ -100,12 +100,10 @@ Bogged.getArrow	port	crates/sunrise-sim/src/mobs/undead.rs::perform_ranged_attac
 Bogged.shear	port	crates/sunrise-gameplay/src/game/mobs/creatures/mod_server.rs::Game::interact_shear_mob	shear sound, sheared flag, shearing loot, game event
 Bogged.spawnShearedMushrooms	port	crates/sunrise-gameplay/src/game/mobs/creatures/mod_server.rs::Game::interact_shear_mob	drops the shearing/bogged loot table at the mob's height
 WitherSkeleton.registerGoals	port	crates/sunrise-sim/src/mobs/undead.rs::register	piglin and piglin brute target at priority 3, then the skeleton goals
-WitherSkeleton.canBeAffected	port	crates/sunrise-sim/src/mobs.rs::Mob::can_be_affected	the wither effect, over #minecraft:undead's poison and regeneration
 WitherSkeleton.canHoldItem	port	crates/sunrise-sim/src/mobs/equip.rs::wants_to_pick_up	the wither_skeleton_disliked_weapons tag is refused
 WitherSkeleton.finalizeSpawn	port	crates/sunrise-sim/src/mobs/finalize.rs::Ctx::skeleton	attack damage 4 for wither skeletons
 WitherSkeleton.getArrow	port	crates/sunrise-sim/src/mobs/undead.rs::perform_ranged_attack	the arrow the bow made is `igniteForSeconds(100)` before the shot, so a wither skeleton's arrow burns for 2000 ticks
 Spider.registerGoals	port	crates/sunrise-sim/src/mobs/hostile.rs::register	spider goals: leap at target and the spider melee that gives up in bright light
-Spider.canBeAffected	port	crates/sunrise-sim/src/mobs.rs::Mob::can_be_affected	poison, and CaveSpider takes the same arm by inheritance
 Spider.isClimbing	skip:other		getter; Sunrise reads the mob's climbing field
 Spider.setClimbing	inline	crates/sunrise-sim/src/mobs/ai.rs::ai_step	climbing set from the horizontal collision each tick
 Spider.getVehicleAttachmentPoint	port	crates/sunrise-sim/src/mobs/riders.rs::vehicle_attachment	0.3125 of the scale when the vehicle's box is no wider than the spider's; a wider one falls to the type's vehicle attachment, which is its feet
