@@ -478,6 +478,7 @@ pub(crate) fn prime_hook(
         Family::Knockback => {
             mob.add_effect(
                 synced,
+                None,
                 sunrise_level::brewing::effect("borrowed-panic:hit")
                     .unwrap()
                     .id,

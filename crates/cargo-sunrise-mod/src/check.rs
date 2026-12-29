@@ -366,7 +366,7 @@ const OIT_INCLUDE: &str = "minecraft:shaders/include/oit.glsl";
 /// `<file>[:<line>:<column>]: <message>`.
 ///
 /// Includes resolve from the mod's own `files`, then either from `resources` (prepared vanilla
-/// 26.3 resources, when provided, without falling back to stubs so missing includes are reported)
+/// 26.4 resources, when provided, without falling back to stubs so missing includes are reported)
 /// or from Sunrise's interface-only stubs for `minecraft:*` when `resources` is `None`
 /// (§6 & §13 Q3: nothing from Mojang's files is shipped in the SDK). When a `.fsh` has no
 /// matching `.vsh` beside it in `files`, `minecraft:shaders/core/position_tex_color.vsh` is used
@@ -563,10 +563,11 @@ fn check_program(program: &Program, assets: &Assets<'_>) -> Result<(), Vec<Strin
     Ok(())
 }
 
-/// One line per data folder that holds files under 26.2's name for a folder 26.3 reads under
+/// One line per data folder that holds files under 26.2's name for a folder the game reads under
 /// another ([`sunrise_port_pack::upgrade::RENAMED_FOLDERS`]): the game reads nothing there, so
 /// the files are silently left out.
 fn renamed_folders(files: &[String]) -> Vec<String> {
+    use sunrise_mod_package::sdk::GAME;
     let mut found: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
     for file in files {
         let Some((namespace, rest)) = file
@@ -588,7 +589,7 @@ fn renamed_folders(files: &[String]) -> Vec<String> {
         .into_iter()
         .map(|((namespace, old, new), count)| {
             format!(
-                "data/{namespace}/{old}/: 26.3 does not read this folder, so its {count} file(s) are left out; 26.3 reads data/{namespace}/{new}/, in 26.3's format"
+                "data/{namespace}/{old}/: {GAME} does not read this folder, so its {count} file(s) are left out; {GAME} reads data/{namespace}/{new}/, in {GAME}'s format"
             )
         })
         .collect()
@@ -599,7 +600,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn files_in_a_folder_26_3_renamed_are_named_once_per_folder() {
+    fn files_in_a_renamed_folder_are_named_once_per_folder() {
         let files = [
             "data/b/worldgen/configured_feature/arch.json",
             "data/b/worldgen/configured_feature/deep/rope.json",
@@ -609,11 +610,16 @@ mod tests {
             "assets/b/worldgen/configured_feature/not_data.json",
         ]
         .map(String::from);
+        use sunrise_mod_package::sdk::GAME;
         assert_eq!(
             renamed_folders(&files),
             [
-                "data/b/worldgen/configured_carver/: 26.3 does not read this folder, so its 1 file(s) are left out; 26.3 reads data/b/worldgen/carver/, in 26.3's format",
-                "data/b/worldgen/configured_feature/: 26.3 does not read this folder, so its 2 file(s) are left out; 26.3 reads data/b/worldgen/feature/, in 26.3's format",
+                format!(
+                    "data/b/worldgen/configured_carver/: {GAME} does not read this folder, so its 1 file(s) are left out; {GAME} reads data/b/worldgen/carver/, in {GAME}'s format"
+                ),
+                format!(
+                    "data/b/worldgen/configured_feature/: {GAME} does not read this folder, so its 2 file(s) are left out; {GAME} reads data/b/worldgen/feature/, in {GAME}'s format"
+                ),
             ]
         );
     }

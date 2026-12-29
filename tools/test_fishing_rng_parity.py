@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare fishing movement and retrieval against a real 26.3 server and player.
+"""Compare fishing movement and retrieval against a real 26.4 server and player.
 
 The Java side calls FishingHook.retrieve with seeded hook and table sequences.
 The Rust side compares seeded cast velocity, bobbing and dry-ground ticks, catch-timer

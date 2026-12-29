@@ -55,7 +55,7 @@ The block's side of a fire starter lighting a campfire, candle or candle cake is
 
 Use `LevelRef::block_transform` to preview a tool's effect on a loaded block in the server's active level. Pass the
 live player, hand, stack, position and hit; the call returns an owned `BlockTransformPreview` holding the new block
-state, durability cost, sound, optional loot-table ID and particle or level-event ID without applying it.
+state, durability cost, optional sound, optional loot-table ID and particle or level-event ID without applying it.
 
 - Supported tool abilities reach the global `block_tool_modification` hook after the block Part unless the Part
   cancels, with `ToolUse::simulated` set to `true` for preview queries and `false` for actual use. Your listener must

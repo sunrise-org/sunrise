@@ -376,16 +376,24 @@ fn vanilla_peer(
         .encode(),
     )
     .unwrap();
+    let mut options = sunrise_protocol::connection::ClientLoginOptions::default();
     loop {
         let (id, body) = c.recv().unwrap();
         match login::Clientbound::decode(id, &body).unwrap() {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-            login::Clientbound::LoginFinished(_) => break,
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
+            login::Clientbound::LoginFinished(p) => {
+                options
+                    .apply(
+                        &mut c,
+                        p.options,
+                        &login::Serverbound::LoginAcknowledged(Empty),
+                    )
+                    .unwrap();
+                break;
+            }
             p => panic!("unexpected login packet {p:?}"),
         }
     }
-    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
-        .unwrap();
 
     loop {
         let (id, body) = c.recv().unwrap();

@@ -9,7 +9,7 @@ use std::{
 };
 use sunrise_protocol::{
     PROTOCOL_VERSION,
-    connection::Connection,
+    connection::{ClientLoginOptions, Connection},
     crypto::offline_uuid,
     packets::{
         Empty,
@@ -67,15 +67,22 @@ pub(crate) fn configure(port: u16, name: &str) -> sunrise_protocol::Result<Conne
         })
         .encode(),
     )?;
+    let mut options = ClientLoginOptions::default();
     loop {
         let (id, payload) = c.recv()?;
         match login::Clientbound::decode(id, &payload)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-            login::Clientbound::LoginFinished(_) => break,
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
+            login::Clientbound::LoginFinished(p) => {
+                options.apply(
+                    &mut c,
+                    p.options,
+                    &login::Serverbound::LoginAcknowledged(Empty),
+                )?;
+                break;
+            }
             other => return Err(sunrise_protocol::Error::new(format!("{other:?}"))),
         }
     }
-    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())?;
     c.send(&cfg::Serverbound::ClientInformation(ClientInformation::new(3)).encode())?;
     loop {
         let (id, payload) = c.recv()?;

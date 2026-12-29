@@ -13,9 +13,9 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import harness_args, test_command_exec_parity as driver
+from tools import harness_args, lab, test_command_exec_parity as driver
 
-MINECRAFT_VERSION = '26.3'
+MINECRAFT_VERSION = lab.VERSION
 TEST = 'cut_layout::game::server_side::fangs::current_tests::fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not'
 ORACLE = driver.lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaCommandExecOracle.java'
 TICKS = (0, 1, 2)

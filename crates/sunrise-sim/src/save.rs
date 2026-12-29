@@ -95,7 +95,7 @@ mod gateway;
 #[cfg(test)]
 mod loot_tests;
 mod record;
-use record::{Encoding, Record};
+use record::{Encoding, Record, RecordTag};
 
 /// Snapshot live block entities and custom names for a save batch without
 /// mutating the world. Each map is visited once, retaining its iteration order
@@ -367,17 +367,37 @@ fn tick_list(ticks: &[SavedTick], name: impl Fn(u32) -> Option<String>) -> Tag {
             .collect(),
     )
 }
+/// A chunk's scheduled ticks of one `kind` ("block" or "fluid"). A tick of an unknown type is
+/// left out and reported, once for each type.
 fn read_ticks(
     tag: Option<&Tag>,
     chunk: (i32, i32),
+    kind: &'static str,
     id: impl Fn(&str) -> Option<u32>,
 ) -> Vec<SavedTick> {
+    let (ticks, unknown) = parse_ticks(tag, chunk, id);
+    for name in unknown {
+        log::warn!(
+            "Sunrise: saved chunk {} {}: {kind} ticks of unknown id {name:?} are dropped",
+            chunk.0,
+            chunk.1
+        );
+    }
+    ticks
+}
+/// The ticks inside `chunk`, and the distinct ids among them that `id` does not know.
+fn parse_ticks(
+    tag: Option<&Tag>,
+    chunk: (i32, i32),
+    id: impl Fn(&str) -> Option<u32>,
+) -> (Vec<SavedTick>, Vec<String>) {
     let Some(Tag::List(list)) = tag else {
-        return Vec::new();
+        return Default::default();
     };
-    list.iter()
+    let mut unknown = Vec::new();
+    let ticks = list
+        .iter()
         .filter_map(|t| {
-            let kind = id(&text(t.get("i"))?)?;
             let pos = BlockPos::new(
                 number(t.get("x"))? as i32,
                 number(t.get("y"))? as i32,
@@ -387,6 +407,14 @@ fn read_ticks(
             if (pos.x >> 4, pos.z >> 4) != chunk {
                 return None;
             }
+            let name = text(t.get("i"));
+            let Some(kind) = name.as_deref().and_then(&id) else {
+                let name = name.unwrap_or_else(|| "(none)".to_owned());
+                if !unknown.contains(&name) {
+                    unknown.push(name);
+                }
+                return None;
+            };
             Some(SavedTick {
                 kind: TickTypeId(kind),
                 pos,
@@ -394,7 +422,8 @@ fn read_ticks(
                 priority: TickPriority::by_value(number(t.get("p")).unwrap_or(0) as i32),
             })
         })
-        .collect()
+        .collect();
+    (ticks, unknown)
 }
 fn fluid_name(kind: u32) -> Option<String> {
     use sunrise_world::fluid::FluidKind;
@@ -418,8 +447,19 @@ pub use block_entity_decode::*;
 
 mod villager_poi;
 pub use villager_poi::encode_poi;
+mod biome_upgrade;
+pub use biome_upgrade::BiomeUpgrade;
+#[cfg(test)]
+mod biome_upgrade_tests;
+mod biomes;
 mod column;
 pub use column::*;
+mod column_load;
+pub use column_load::*;
+#[cfg(test)]
+mod column_tests;
+#[cfg(test)]
+mod level_range_tests;
 
 pub use crate::chunk::LevelShape;
 
@@ -554,30 +594,43 @@ struct DatafixContext {
     generator: Option<String>,
 }
 impl DatafixContext {
-    /// From a dimension folder made by [`dimension_dir`] and the world's
-    /// `world_gen_settings.dat`; None for a folder outside a world's `dimensions/`.
-    fn of(root: &Path) -> Option<Self> {
-        let mut parts = Vec::new();
-        let mut at = root;
-        while at.file_name()? != "dimensions" {
-            parts.push(at.file_name()?.to_str()?);
-            at = at.parent()?;
-        }
-        let world = at.parent()?;
-        let namespace = parts.pop()?;
-        if parts.is_empty() {
-            return None;
-        }
-        parts.reverse();
-        let dimension = format!("{namespace}:{}", parts.join("/"));
+    /// Of the level `dimension`, whose folder `root` is ([`dimension_dir`]).
+    fn of_level(root: &Path, dimension: &str) -> Option<Self> {
+        // Its path can hold any folder name, `dimensions` included.
+        let world = root
+            .ancestors()
+            .find(|world| dimension_dir(world, dimension) == root)?;
+        Some(Self::new(world, dimension.to_owned()))
+    }
+    /// Of a level folder opened without its level's key. `None` for a folder outside a world's
+    /// `dimensions/`, or for one whose path ends in more than one id (`mod:dimensions/a/b` reads
+    /// as `a:b` too) with no `level.dat` to tell the world by: another level's fixes would do harm.
+    fn of_folder(root: &Path) -> Option<Self> {
+        let levels: Vec<_> = root
+            .ancestors()
+            .filter_map(|world| Some((world, level_of_dir(world, root)?)))
+            .collect();
+        let is_world = |world: &Path| {
+            ["level.dat", "level.dat_old"]
+                .iter()
+                .any(|name| world.join(name).is_file())
+        };
+        let (world, key) = match &levels[..] {
+            [only] => only,
+            levels => levels.iter().find(|(world, _)| is_world(world))?,
+        };
+        Some(Self::new(world, key.id().to_owned()))
+    }
+    /// With the generator type `world_gen_settings.dat` gives the dimension.
+    fn new(world: &Path, dimension: String) -> Self {
         let generator = sunrise_world::datafix::files::generators(world)
             .ok()
             .and_then(|g| g.into_iter().find(|(d, _)| *d == dimension))
             .map(|(_, g)| g);
-        Some(Self {
+        Self {
             dimension,
             generator,
-        })
+        }
     }
 }
 /// `SimpleRegionStorage.upgradeChunkTag`, as `ChunkMap.upgradeChunkTag` (chunks),
@@ -585,11 +638,12 @@ impl DatafixContext {
 /// record they read: a world 26.3 has opened keeps the chunks nobody loaded since
 /// an older version in that version's format, and `upgrade_older_world` only runs
 /// for an older level.dat. A record without a DataVersion counts as -1 (POI: 1945).
-/// `context` is needed only for an older chunk; without one it stays as saved.
+/// `context` is asked only for an older chunk; without one the record is refused, since its old
+/// keys would read as a chunk that was never generated.
 fn upgrade_record<'a>(
     folder: Folder,
     record: &mut NamedTag,
-    context: impl FnOnce() -> Option<&'a DatafixContext>,
+    context: impl FnOnce() -> Result<&'a DatafixContext>,
 ) -> Result<()> {
     use sunrise_world::datafix::{self, schema::Ty};
     horizon_names::adopt_in_record(folder, &mut record.tag);
@@ -597,21 +651,12 @@ fn upgrade_record<'a>(
     if number(record.tag.get("DataVersion")).unwrap_or(default) >= i64::from(DATA_VERSION) {
         return Ok(());
     }
-    let context = match folder {
-        Folder::Region => match context() {
-            Some(c) => Some(c),
-            None => return Ok(()),
-        },
-        _ => None,
-    };
+    let chunk = (folder == Folder::Region).then(context).transpose()?;
     let tag = &mut record.tag;
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match (folder, context) {
-        (Folder::Region, Some(c)) => {
-            datafix::update_chunk(tag, &c.dimension, c.generator.as_deref());
-        }
-        (Folder::Entities, _) => datafix::update_region_tag(Ty::EntityChunk, tag),
-        (Folder::Poi, _) => datafix::update_region_tag(Ty::PoiChunk, tag),
-        (Folder::Region, None) => {}
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match chunk {
+        Some(c) => datafix::update_chunk(tag, &c.dimension, c.generator.as_deref()),
+        None if folder == Folder::Poi => datafix::update_region_tag(Ty::PoiChunk, tag),
+        None => datafix::update_region_tag(Ty::EntityChunk, tag),
     }))
     .map_err(|_| "upgrading an older record failed".into())
 }

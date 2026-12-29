@@ -328,16 +328,8 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
             let rain_pos = [4, 64, 4];
             let plains = world_biomes!(game).id("minecraft:plains");
             let column = Arc::make_mut(&mut chunk);
-            let bottom = column.min_y() >> 2;
-            // This column is open air with full skylight. Seed every quart cell that
-            // BiomeManager.getBiome can select at rain_pos, independent of the zoom seed.
-            for x in 0..=1 {
-                for y in 15..=16 {
-                    for z in 0..=1 {
-                        column.set_biome_cell(x, y - bottom, z, plains);
-                    }
-                }
-            }
+            // This column is open air with full skylight.
+            column.set_biome(rain_pos[0], rain_pos[1], rain_pos[2], plains);
             lp.common.lv.world.chunks.insert((0, 0), chunk);
             let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             lp.common.lv.world.weather.rain_level = (1.0, 1.0);

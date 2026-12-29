@@ -153,7 +153,8 @@ fn a_shader_pack_lights_the_faces_itself() {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/sunrise-client/26.3")
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         });
     let assets = Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();
@@ -184,7 +185,6 @@ fn a_shader_pack_lights_the_faces_itself() {
             tables: &tables,
             biomes: &biomes,
             visibility: visibility.clone(),
-            zoom: BiomeZoom::new(0),
             blend_radius: 0,
             smooth_lighting: false,
             cutout_leaves: true,
@@ -219,7 +219,8 @@ fn a_shader_pack_lights_every_nether_face_like_an_up_face() {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/sunrise-client/26.3")
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         });
     let assets = Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();
@@ -251,7 +252,6 @@ fn a_shader_pack_lights_every_nether_face_like_an_up_face() {
             tables: &tables,
             biomes: &biomes,
             visibility: visibility.clone(),
-            zoom: BiomeZoom::new(0),
             blend_radius: 0,
             smooth_lighting: false,
             cutout_leaves: true,
@@ -282,7 +282,8 @@ fn separate_ao_passes_ao_in_alpha_without_darkening_rgb() {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/sunrise-client/26.3")
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         });
     let assets = Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();
@@ -314,7 +315,6 @@ fn separate_ao_passes_ao_in_alpha_without_darkening_rgb() {
         tables: &tables,
         biomes: &biomes,
         visibility,
-        zoom: BiomeZoom::new(0),
         blend_radius: 0,
         smooth_lighting: true,
         cutout_leaves: true,
@@ -342,7 +342,8 @@ fn reused_mesh_matches_fresh_geometry_across_sections_and_resource_reload() {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/sunrise-client/26.3")
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         });
     let assets = Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();
@@ -400,7 +401,6 @@ fn reused_mesh_matches_fresh_geometry_across_sections_and_resource_reload() {
             tables: &tables,
             biomes: &biomes,
             visibility,
-            zoom: BiomeZoom::new(42),
             blend_radius: 2,
             smooth_lighting: reload == 0,
             cutout_leaves: reload == 0,
@@ -523,7 +523,8 @@ fn a_shader_pack_s_still_water_top_starts_at_its_south_west_corner() {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/sunrise-client/26.3")
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         });
     let assets = Assets::load(&root).unwrap();
     let facts = BlockFacts::load(&root, assets.registry).unwrap();
@@ -560,7 +561,6 @@ fn a_shader_pack_s_still_water_top_starts_at_its_south_west_corner() {
             tables: &tables,
             biomes: &biomes,
             visibility: visibility.clone(),
-            zoom: BiomeZoom::new(0),
             blend_radius: 0,
             smooth_lighting: true,
             cutout_leaves: true,

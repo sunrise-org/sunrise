@@ -141,6 +141,29 @@ pub trait CommandRegistriesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         registries.enchantment_tags = Some(tags);
     }
 
+    /// The world's block transformers and dispense behaviors, which item components name.
+    /// A client without the world's tables keeps the export's.
+    fn sync_item_holder_registries(&mut self) {
+        let Some(tables) = self.side_world_tables() else {
+            return;
+        };
+        let synced = ["minecraft:block_transformer", "minecraft:dispense_behavior"].map(|kind| {
+            let mut ids: Vec<String> = tables
+                .packed_registries
+                .entries()
+                .filter(|(registry, _, admitted)| *registry == kind && *admitted)
+                .map(|(_, id, _)| id)
+                .collect();
+            ids.sort();
+            ids.dedup();
+            (kind, ids)
+        });
+        let registries = &mut self.common_mut().ui.registries;
+        for (kind, ids) in synced {
+            registries.by_registry.entry(kind.into()).or_default().ids = ids;
+        }
+    }
+
     /// `ResourceOrIdArgument`'s loot tables from the active item tables.
     fn sync_loot_table_ids(&mut self) {
         let mut ids: Vec<String> = self.items().loot_table_ids().map(str::to_owned).collect();

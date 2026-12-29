@@ -66,7 +66,7 @@ fn column(
     let mut sections: Vec<_> = (0..lp.common.lv.world.layout().sections())
         .map(|_| Section {
             states: Paletted::from_values(&[air; 4096], Strategy::Blocks, 16),
-            biomes: Paletted::from_values(&[0; 64], Strategy::Biomes, 2),
+            biomes: Paletted::from_values(&[0; 4096], Strategy::Biomes, 2),
             non_empty: 0,
             fluids: 0,
         })
@@ -125,10 +125,8 @@ fn standalone_light_survives_missing_columns_and_rebuilds_on_equal_resends() {
                         &SpawnInfo {
                             dimension_type: 0,
                             dimension: "minecraft:overworld".into(),
-                            seed: 0,
                             game_type: 1,
                             previous_game_type: None,
-                            debug: false,
                             flat: false,
                             last_death: None,
                             portal_cooldown: 0,

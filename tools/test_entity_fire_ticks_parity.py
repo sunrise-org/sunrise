@@ -186,7 +186,7 @@ def java_version_string():
     return (result.stderr or result.stdout).strip().splitlines()[0]
 
 
-def format_witness(rows, version='26.3'):
+def format_witness(rows, version=lab.VERSION):
     lines = [
         f'# vanilla {version} witness recorded via tools/test_entity_fire_ticks_parity.py',
         '# oracle: VanillaCommandExecOracle (tools/test_command_exec_parity.py --reference-only)',
@@ -203,7 +203,7 @@ def main():
     parser.add_argument('--prepare', action='store_true')
     parser.add_argument('--reference-only', action='store_true')
     parser.add_argument('--record', '--record-only', dest='record', action='store_true',
-                        help='run vanilla 26.3 oracle only and write the witness TSV into .local')
+                        help='run vanilla 26.4 oracle only and write the witness TSV into .local')
     parser.add_argument('--resources', type=Path,
                         default=Path(os.environ.get('SUNRISE_TEST_RESOURCES', lab.RESOURCES)))
     parser.add_argument('--work-dir', type=Path)

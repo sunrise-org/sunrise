@@ -1,6 +1,7 @@
 //! Directional discard-fallback limits for configuration and play custom payloads.
 //! Existing registered engine channels retain their own codec constraints.
 mod registry;
+pub mod vanilla_mod_list;
 pub use registry::{PayloadCodecs, PayloadFlow, PayloadProtocol};
 
 // Generated retained-allocation traversals; regenerate with protocol-retained-gen.
@@ -56,6 +57,19 @@ pub const CLIENTBOUND_LIMIT: usize = 1_048_576;
 pub const CAULDRON_ENTRIES_CHANNEL: &str = "sunrise:cauldron_entries";
 pub const CAULDRON_USE_CHANNEL: &str = "sunrise:cauldron_use";
 
+/// `BrandPayload` (`minecraft:brand`).
+pub const BRAND_CHANNEL: &str = "minecraft:brand";
+/// Vanilla 26.4 `ModListPayload` (`minecraft:mod_list`).
+pub const VANILLA_MOD_LIST_CHANNEL: &str = "minecraft:mod_list";
+/// Vanilla 26.4 `ModListPayload.createClient()` wire bytes: empty map (VarInt 0).
+pub const VANILLA_MOD_LIST_EMPTY: &[u8] = &[0];
+/// `ModListPayload.MAX_MOD_ENTRY_COUNT`.
+pub const VANILLA_MOD_LIST_MAX_ENTRIES: usize = 8192;
+/// `PropertyMap.MAX_PROPERTY_COUNT`.
+pub const VANILLA_MOD_LIST_MAX_PROPERTIES: usize = 32;
+/// `PropertyMap.STREAM_CODEC` value string limit (`ByteBufCodecs.stringUtf8(128)`).
+pub const VANILLA_MOD_LIST_MAX_VALUE_LEN: usize = 128;
+
 /// Configuration and play payloads for synced registry data maps.
 pub const DATA_MAP_KNOWN_CHANNEL: &str = "sunrise:data_map_known";
 pub const DATA_MAP_KNOWN_REPLY_CHANNEL: &str = "sunrise:data_map_known_reply";
@@ -75,6 +89,8 @@ pub type ClientboundPlayPayload = PayloadCodec<true, true>;
 fn uses_registered_payload_codec(channel: &str, play: bool, clientbound: bool) -> bool {
     match channel {
         "minecraft:brand" => true,
+        // Vanilla registers it serverbound only: towards the client it is a discarded payload.
+        VANILLA_MOD_LIST_CHANNEL => !clientbound,
         crate::mod_list::CHANNEL => !play && !clientbound,
         "sunrise:block_registry" => !play,
         crate::quiet::CHANNEL => {
@@ -153,6 +169,9 @@ impl<const CLIENTBOUND: bool, const PLAY: bool> PayloadCodec<CLIENTBOUND, PLAY> 
         }
         if PLAY && !CLIENTBOUND && channel == crate::viewed_levels::CHANNEL {
             return Err(Error::new(format!("{channel} is clientbound only in play")));
+        }
+        if !CLIENTBOUND && channel == VANILLA_MOD_LIST_CHANNEL {
+            vanilla_mod_list::decode(body)?;
         }
         validate_brand(channel, body)
     }
@@ -245,6 +264,7 @@ mod tests {
         // Expected receiving codecs: configuration server/client, then play server/client.
         for (channel, expected) in [
             ("minecraft:brand", [true, true, true, true]),
+            ("minecraft:mod_list", [true, false, true, false]),
             ("sunrise:quiet_commands", [false, true, true, false]),
             ("sunrise:mod_list", [true, false, false, false]),
             ("sunrise:attachment_sync", [false, false, false, true]),
@@ -298,6 +318,116 @@ mod tests {
         assert!(is_reserved_channel("sunrise:datapack_offer"));
         assert!(is_reserved_channel("sunrise:perf"));
         assert!(!is_reserved_channel("sunrise:not_registered"));
+    }
+
+    /// Every path a mod list takes: decoded where its own codec replaces the discard cap
+    /// (serverbound), and held to the cap where vanilla has no codec for it (clientbound).
+    #[test]
+    fn a_mod_list_is_never_unbounded_in_either_state_or_direction() {
+        type Decode = fn(&[u8]) -> Result<()>;
+        let serverbound: [Decode; 2] = [
+            |b| {
+                configuration::Serverbound::decode(
+                    ids::configuration::serverbound::CUSTOM_PAYLOAD,
+                    b,
+                )
+                .map(|_| ())
+            },
+            |b| play::Serverbound::decode(ids::play::serverbound::CUSTOM_PAYLOAD, b).map(|_| ()),
+        ];
+        let clientbound: [Decode; 2] = [
+            |b| {
+                configuration::Clientbound::decode(
+                    ids::configuration::clientbound::CUSTOM_PAYLOAD,
+                    b,
+                )
+                .map(|_| ())
+            },
+            |b| play::Clientbound::decode(ids::play::clientbound::CUSTOM_PAYLOAD, b).map(|_| ()),
+        ];
+        let body = |write: &dyn Fn(&mut Writer)| {
+            let mut w = Writer::new();
+            w.string(VANILLA_MOD_LIST_CHANNEL);
+            write(&mut w);
+            w.data
+        };
+        let one_mod = |w: &mut Writer, properties: i32| {
+            w.varint(1);
+            w.string("example:mod");
+            w.varint(properties);
+        };
+        let full = body(&|w| {
+            w.varint(VANILLA_MOD_LIST_MAX_ENTRIES as i32);
+            for id in 0..VANILLA_MOD_LIST_MAX_ENTRIES {
+                w.string(&format!("example:mod{id}"));
+                w.varint(1);
+                w.string("version");
+                w.string(&"é".repeat(VANILLA_MOD_LIST_MAX_VALUE_LEN));
+            }
+        });
+        assert!(full.len() > CLIENTBOUND_LIMIT);
+        let refused = [
+            ("empty body", body(&|_| {})),
+            ("negative count", body(&|w| w.varint(-1))),
+            ("hostile count", body(&|w| w.varint(i32::MAX))),
+            ("count over the bytes", body(&|w| w.varint(8192))),
+            ("too many mods", body(&|w| w.varint(8193))),
+            ("negative properties", body(&|w| one_mod(w, -1))),
+            ("too many properties", body(&|w| one_mod(w, 33))),
+            ("properties over the bytes", body(&|w| one_mod(w, 32))),
+            (
+                "bad identifier",
+                body(&|w| {
+                    w.varint(1);
+                    w.string("Not An Id");
+                    w.varint(0);
+                }),
+            ),
+            (
+                "long value",
+                body(&|w| {
+                    one_mod(w, 1);
+                    w.string("version");
+                    w.string(&"a".repeat(129));
+                }),
+            ),
+            (
+                "opaque bytes past the list",
+                body(&|w| {
+                    w.varint(0);
+                    w.bytes(&[0; 32_768]);
+                }),
+            ),
+            ("truncated", full[..full.len() - 1].to_vec()),
+        ];
+        for decode in serverbound {
+            assert!(decode(&body(&|w| w.varint(0))).is_ok());
+            assert!(decode(&full).is_ok());
+            for (what, bytes) in &refused {
+                assert!(decode(bytes).is_err(), "{what}");
+            }
+        }
+        for decode in clientbound {
+            let error = decode(&full).unwrap_err();
+            assert_eq!(error.payload_limit().unwrap().limit, CLIENTBOUND_LIMIT);
+        }
+    }
+
+    #[test]
+    fn a_repeated_mod_or_property_keeps_its_last_value() {
+        let mut w = Writer::new();
+        w.varint(2);
+        for value in ["1", "2"] {
+            w.string("example:mod");
+            w.varint(2);
+            for suffix in ["a", "b"] {
+                w.string("version");
+                w.string(&format!("{value}{suffix}"));
+            }
+        }
+        let entries = vanilla_mod_list::decode(&w.data).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries["example:mod"]["minecraft:version"], "2b");
     }
 
     #[test]

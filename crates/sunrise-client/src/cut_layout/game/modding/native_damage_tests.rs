@@ -1808,7 +1808,7 @@ fn borrowed_base_tick_damage_settles_before_the_next_mob_tick() {
                     first_synced.set_health(0.5);
                     match hazard {
                         "burn" => first_base.fire_ticks = 20,
-                        "effect" => first.add_effect(&mut first_synced, "wither", 40, 0),
+                        "effect" => first.add_effect(&mut first_synced, None, "wither", 40, 0),
                         "contact" => first_synced.set_no_ai(true),
                         "dolphin dry-out" => {
                             let stone = game

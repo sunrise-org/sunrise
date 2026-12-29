@@ -132,7 +132,7 @@ public final class VanillaClientGameModeSplitOracle {
         WorldBorder border;
 
         StoneFloorLevel() {
-            super(null, null, null, null, 0, 0, null, false, 0L, 0);
+            super(null, null, null, null, 0, 0, null, 0);
         }
 
         @Override public boolean isClientSide() { return true; }
@@ -239,7 +239,7 @@ public final class VanillaClientGameModeSplitOracle {
         @Override public ClientAvatarState avatarState() { return avState; }
         @Override public ItemStack getItemBySlot(EquipmentSlot slot) { return ItemStack.EMPTY; }
         @Override public ItemStack getMainHandItem() { return ItemStack.EMPTY; }
-        @Override protected void checkFallDamage(double ya, boolean onGround, BlockState onState, BlockPos pos) {}
+        @Override protected void checkFallDamage(boolean onGround, BlockState onState, BlockPos pos) {}
         @Override public void checkDespawn() {}
         @Override protected void playStepSound(BlockPos pos, BlockState state) {}
         @Override public Optional<BlockPos> getSleepingPos() { return Optional.empty(); }
@@ -369,7 +369,7 @@ public final class VanillaClientGameModeSplitOracle {
             field(Entity.class, "finalMovementsThisTick").set(p, new ObjectArrayList<>());
             field(Entity.class, "visitedBlocks").set(p, new LongOpenHashSet());
             field(Entity.class, "insideEffectCollector").set(p, new InsideBlockEffectApplier.StepBasedCollector());
-            field(Entity.class, "fluidInteraction").set(p, new EntityFluidInteraction(Set.of()));
+            field(Entity.class, "fluidInteraction").set(p, new EntityFluidInteraction());
             field(AbstractClientPlayer.class, "clientAvatarState").set(p, p.avState);
             field(Player.class, "abilities").set(p, new Abilities());
             field(Player.class, "inventory").set(p, new Inventory(p, new EntityEquipment()));

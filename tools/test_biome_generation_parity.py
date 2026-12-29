@@ -14,6 +14,23 @@ sys.path.insert(0, str(ROOT))
 from tools import lab, test_rust_parity as base, test_worldgen_parity as worldgen
 
 
+def generated_in_below_zero_retrogen():
+    """The biome tag's members in the prepared 26.4 data, nested tags expanded."""
+    root=lab.RESOURCES/'data'
+    def expand(tag,visiting):
+        if tag in visiting:raise ValueError(f'cyclic biome tag reference: {tag}')
+        namespace,name=tag.split(':',1)
+        values=json.loads((root/namespace/'tags/worldgen/biome'/f'{name}.json').read_text(encoding='utf-8'))['values']
+        members=set()
+        for value in values:
+            identifier=value['id'] if isinstance(value,dict) else value
+            nested=identifier.startswith('#');identifier=identifier.removeprefix('#')
+            if ':' not in identifier:identifier='minecraft:'+identifier
+            members|=expand(identifier,visiting|{tag}) if nested else {identifier}
+        return members
+    return sorted(expand('minecraft:generated_in_below_zero_retrogen',frozenset()))
+
+
 def corpus(bundle):
     for setting,raw in sorted(bundle['settings'].items()):
         value=json.loads(raw);minimum=value['noise']['min_y'];height=value['noise']['height']
@@ -21,7 +38,7 @@ def corpus(bundle):
             for legacy in [False,True]:
                 for seed,cx,cz in [(0,0,0),(-1,-2,3),(0x123456789abcdef,1875000,-1875000)]:
                     queries=[[cx*16+x,y,cz*16+z] for x in [-1,0,2,7,15,16] for z in [-1,0,2,7,15,16] for y in [minimum-20,minimum,minimum+17,minimum+height-1,minimum+height+20]]
-                    yield {'setting':setting,'preset':preset,'seed':seed,'legacy':legacy,'cx':cx,'cz':cz,'min':minimum,'height':height,'write_min':minimum+(17 if seed==-1 else 0),'write_max':minimum+height-1-(17 if seed==-1 else 0),'queries':queries,'repeats':2 if seed==0 else 1}
+                    yield {'setting':setting,'preset':preset,'seed':seed,'legacy':legacy,'cx':cx,'cz':cz,'min':minimum,'height':height,'write_min':minimum,'write_max':minimum+height-1-(17 if seed==-1 else 0),'queries':queries,'repeats':2 if seed==0 else 1}
 
 
         for source in ['fixed','checkerboard','end']:
@@ -35,11 +52,11 @@ def corpus(bundle):
         if minimum != -64: continue
         for legacy in [False,True]:
             for mode in ['multi_overworld','multi_nether','fixed','cave_fixed','checkerboard','end']:
-                for sample,(seed,cx,cz) in enumerate([(0,0,0),(-1,-2,3),(0x123456789abcdef,1875000,-1875000)]):
+                for sample,(seed,cx,cz) in enumerate([(0,0,0),(-1,-2,3),(0x123456789abcdef,1875000,-1875000),(17,-1,0)]):
                     queries=[[cx*16+x,y,cz*16+z] for x in [-1,0,7,15,16] for z in [-1,0,7,15,16] for y in [-65,-64,-17,-1,0,1,minimum+height-1,minimum+height]]
                     fixture={'setting':setting,'preset':'minecraft:nether' if mode=='multi_nether' else 'minecraft:overworld','seed':seed,'legacy':legacy,'cx':cx,'cz':cz,'min':minimum,'height':height,'write_min':-64,'write_max':-1,'retrogen':True,'queries':queries,'repeats':2,'scale':2}
                     if not mode.startswith('multi_'):fixture['source']='fixed' if mode=='cave_fixed' else mode
-                    if mode=='cave_fixed':fixture['fixed_biome']=['minecraft:lush_caves','minecraft:dripstone_caves','minecraft:deep_dark'][sample]
+                    if mode=='cave_fixed':fixture['fixed_biome']=['minecraft:lush_caves','minecraft:dripstone_caves','minecraft:deep_dark','minecraft:ice_caves'][sample]
                     yield fixture
 
 
@@ -65,6 +82,7 @@ def main():
         if not resources or resources!=worldgen.registry_resources(jars['client'],kind):raise ValueError('reference '+kind+' resources differ')
         prefix='data/minecraft/worldgen/'+kind+'/'
         bundle[field]={'minecraft:'+name[len(prefix):-5]:raw for name,raw in resources.items()}
+    bundle['generated_in_below_zero_retrogen']=generated_in_below_zero_retrogen()
     exports=[]
     for side,jar in jars.items():
         path=build/f'presets-{side}.json';exports.append(path)
@@ -91,7 +109,7 @@ def main():
             "java":subprocess.check_output(["java","--version"],text=True).splitlines()[0],"rustc":subprocess.check_output(["rustc","--version"],text=True).strip(),
             "fixtures":len(fixtures),"retrogen_fixtures":sum(f.get("retrogen",False) for f in fixtures),"fills":sum(f["repeats"] for f in fixtures),"biome_values":sum(f["repeats"]*f["height"]*4 for f in fixtures),"block_queries":sum(f["repeats"]*len(f["queries"]) for f in fixtures),"preset_entries":{name:len(json.loads(raw)) for name,raw in bundle["presets"].items()},"source_fixtures":{name:sum(f.get("source","multi")==name for f in fixtures) for name in ["multi","fixed","checkerboard","end"]},
             "sources_sha256":tested_sources,"fixtures_sha256":tested_fixtures,"rust_output_sha256":lab.digest(build/"rust.txt","sha256"),"references":references,
-            "scope":"Actual ChunkGenerator.doCreateBiomes through NoiseBasedChunkGenerator with empty Blender, in ordinary and below-zero upgrade modes. Both bundled Overworld/Nether multi-noise preset tables are independently exported from authenticated JARs; Rust imports quantized tables and compiles climate routers itself. All seven bundled routers, both random modes, multiple seeds and distant positive/negative chunks are tested. Complete section biome values and subsequent BiomeManager block lookups are compared, including repeated generation with fresh density contexts and persistent previous-leaf search state, and generation bounds excluding top/bottom sections. Holders are identity placeholders; no biome properties are evaluated. Fixed, checkerboard and End source fixtures also run actual chunk generation through every bundled router, including real seeded End erosion, the central-island shortcut, distant coordinates and wrapped checkerboard shifts. Retrogen cases initialize patterned old biome columns, install actual below-zero metadata with a full target on an empty persisted-stage ProtoChunk, and use its native generation height. Four below-zero noise settings, all source kinds, fixed candidates for each of the three retained cave biomes, both random modes, signed/distant seeds and repeated fills are compared. Above-zero stored biomes remain checked alongside regenerated sections and block-level biome zoom. Rust composes seeded candidate resolvers with the independently tested retention fill. Preset builders, complete biome-source codecs, nonempty blending, complete terrain-stage scheduling and complete generated worlds remain pending."}
+            "scope":"Actual ChunkGenerator.doCreateNoiseBiomes through NoiseBasedChunkGenerator with empty Blender, in ordinary and below-zero upgrade modes. Both bundled Overworld/Nether multi-noise preset tables are independently exported from authenticated JARs; Rust imports quantized tables and compiles climate routers itself. All seven bundled routers, both random modes, multiple seeds and distant positive/negative chunks are tested. Complete noise-biome sections and subsequent uncached BiomeManager block lookups are compared, including repeated generation with fresh density contexts and persistent previous-leaf search state, and generation bounds excluding the top section. Holders are identity placeholders; no biome properties are evaluated. Fixed, checkerboard and End source fixtures also run actual chunk generation through every bundled router, including real seeded End erosion, the central-island shortcut, distant coordinates and wrapped checkerboard shifts. Retrogen cases initialize patterned old biome columns, install actual below-zero metadata with a full target on an empty persisted-stage ProtoChunk, and use its native generation height. Four below-zero noise settings, all source kinds, fixed candidates for four members of the generated_in_below_zero_retrogen tag, both random modes, signed/distant seeds and repeated fills are compared. Above-zero stored biomes remain checked alongside regenerated sections and uncached block-level biome zoom. Rust composes seeded candidate resolvers with the independently tested retention fill. Preset builders, complete biome-source codecs, nonempty blending, complete terrain-stage scheduling and complete generated worlds remain pending."}
 
     lab.write_json(report_path,report);print(f"Scoped biome-generation parity passed: {report_path}")
 

@@ -243,7 +243,7 @@ public final class VanillaNetworkParityOracle {
         Map<Integer, Entity> entities;
 
         StubWorld() {
-            super(null, null, null, null, 0, 0, null, false, 0L, 0);
+            super(null, null, null, null, 0, 0, null, 0);
         }
 
         @Override
@@ -1004,7 +1004,7 @@ public final class VanillaNetworkParityOracle {
                 var cookie = new CommonListenerCookie(
                     new LevelLoadTracker(), new GameProfile(new UUID(0, 1), "Oracle"), alloc(StubTelemetry.class),
                     (RegistryAccess.Frozen) ParityData.access, FeatureFlags.DEFAULT_FLAGS,
-                    null, null, null, Map.of(), null, Map.of(), ServerLinks.EMPTY, Map.of(), false
+                    null, null, null, Map.of(), null, Map.of(), ServerLinks.EMPTY, Map.of(), false, net.minecraft.commands.SuggestionBox.EMPTY
                 );
                 var listener = new ClientConfigurationPacketListenerImpl(mc, conn, cookie);
                 deliverFromNetThread(new ClientboundPingPacket(19), listener);
@@ -1046,10 +1046,10 @@ public final class VanillaNetworkParityOracle {
                 ParityData.access.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.NETHER);
 
             var overworldSpawn = new CommonPlayerSpawnInfo(
-                overworldType, Level.OVERWORLD, 1L, GameType.SURVIVAL, Optional.empty(), false, true, Optional.empty(), 0, 63
+                overworldType, Level.OVERWORLD, GameType.SURVIVAL, Optional.empty(), true, Optional.empty(), 0, 63
             );
             var netherSpawn = new CommonPlayerSpawnInfo(
-                netherType, Level.NETHER, 2L, GameType.SURVIVAL, Optional.empty(), false, false, Optional.empty(), 0, 31
+                netherType, Level.NETHER, GameType.SURVIVAL, Optional.empty(), false, Optional.empty(), 0, 31
             );
             var loginPacket = new ClientboundLoginPacket(
                 7, false, Set.of(Level.OVERWORLD, Level.NETHER), 20, 8, 8, false, true, false, overworldSpawn, false, false
@@ -1212,10 +1212,10 @@ public final class VanillaNetworkParityOracle {
         Holder<net.minecraft.world.level.dimension.DimensionType> netherType =
             ParityData.access.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.NETHER);
         var overworldSpawn = new CommonPlayerSpawnInfo(
-            overworldType, Level.OVERWORLD, 1L, GameType.SURVIVAL, Optional.empty(), false, false, Optional.empty(), 0, 63
+            overworldType, Level.OVERWORLD, GameType.SURVIVAL, Optional.empty(), false, Optional.empty(), 0, 63
         );
         var netherSpawn = new CommonPlayerSpawnInfo(
-            netherType, Level.NETHER, 1L, GameType.SURVIVAL, Optional.empty(), false, false, Optional.empty(), 0, 32
+            netherType, Level.NETHER, GameType.SURVIVAL, Optional.empty(), false, Optional.empty(), 0, 32
         );
         var loginPacket = new ClientboundLoginPacket(
             7, false, Set.of(Level.OVERWORLD, Level.NETHER), 20, 8, 8, false, true, false, overworldSpawn, false, false
@@ -1694,7 +1694,7 @@ public final class VanillaNetworkParityOracle {
             Holder<net.minecraft.world.level.dimension.DimensionType> overworldType =
                 ParityData.access.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD);
             var overworldSpawn = new CommonPlayerSpawnInfo(
-                overworldType, Level.OVERWORLD, 1L, GameType.SURVIVAL, Optional.empty(), false, true, Optional.empty(), 0, 63
+                overworldType, Level.OVERWORLD, GameType.SURVIVAL, Optional.empty(), true, Optional.empty(), 0, 63
             );
             var loginPacket = new ClientboundLoginPacket(
                 7, false, Set.of(Level.OVERWORLD), 20, 8, 8, false, true, false, overworldSpawn, false, false

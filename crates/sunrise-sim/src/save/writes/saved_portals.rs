@@ -65,7 +65,7 @@ impl SaveDir {
         };
         // A read that failed finds none now, but isn't kept: the next search reads it again.
         let (found, confirmed): (Arc<[BlockPos]>, bool) =
-            match self.try_load(x, z, registry, biomes) {
+            match self.stored_full(x, z, registry, biomes) {
                 Ok(Some(chunk)) => {
                     let blocks = chunk.blocks_where(&is_portal);
                     (

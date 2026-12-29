@@ -56,6 +56,8 @@ public final class VanillaSprintInputOracle {
         @Override public double getAttributeValue(Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute){return controlled==null?super.getAttributeValue(attribute):controlled.getAttributeValue(attribute);}
         @Override public boolean isSwimming(){return flag(12);}
         @Override public boolean isInWater(){return flag(13);}
+        // Water is the only swimmable fluid of these cases.
+        @Override public boolean isInSwimmableLiquid(){return flag(13);}
         @Override public boolean onGround(){return flag(14);}
         @Override public boolean isSleeping(){return false;}
         @Override public boolean canPlayerFitWithinBlocksAndEntitiesWhen(Pose pose){

@@ -14,7 +14,7 @@ override TEST_OVERLAY: u32 = 0u;
     var o: TerrainOut;
     o.clip = vec4(p * 2.0 - 1.0, 0.0, 1.0);
     o.uv = vec2(0.5);
-    o.local = vec3(p.x, 0.0, p.y);
+    o.height = 0.0;
     o.color = vec4(0.8, 0.9, 0.7, select(1.0, 0.5, globals.misc.z > 0.5));
     o.scene = vec2(15.0);
     o.spherical = globals.misc.x;
@@ -122,7 +122,6 @@ impl<'a> Draw<'a> {
             super::super::entity_shader()
                 + include_str!("../oit.wgsl")
                 + include_str!("../oit_features.wgsl")
-                + include_str!("../oit_clouds.wgsl")
                 + ENTITY_VERTEX
         }
         .replace(
@@ -1264,7 +1263,7 @@ fn check_oit_writer(terrain: bool, kind: &str, overlay: u32, tier: u32, alphas: 
         }
         assert_eq!(got[3], 1.0);
         assert!(got[0] > 1.0, "OIT clipped light: {got:?}");
-        // A light source's conversion lifts it; a surface's or a cloud's leaves it as drawn.
+        // A light source's conversion lifts it; a surface's leaves it as drawn.
         assert_eq!(
             (got[0] - unconverted[0]).abs() > 0.01,
             tier > 0,
@@ -1284,12 +1283,6 @@ fn actual_oit_terrain_writes_its_own_light_including_clear_glass() {
 fn actual_oit_particle_writes_its_own_light() {
     let _gpu = crate::gfx::test_gpu::lock();
     check_oit_writer(false, "entity", 0, 3, &[180]);
-}
-#[test]
-#[ignore = "daily"]
-fn actual_oit_cloud_writes_its_own_light() {
-    let _gpu = crate::gfx::test_gpu::lock();
-    check_oit_writer(false, "cloud", 4, 0, &[180]);
 }
 #[test]
 #[ignore = "daily"]

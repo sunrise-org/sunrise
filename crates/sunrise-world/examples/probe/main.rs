@@ -11,9 +11,11 @@ use dispatch::args;
 
 /// Code shared by several probes.
 mod support {
+    pub mod chunk_upgrade;
     pub mod common;
     pub mod decoration_storage;
     pub mod placement_queries;
+    pub mod ranges;
     pub mod shapes;
 }
 

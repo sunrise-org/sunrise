@@ -34,20 +34,21 @@ fn utf16(input: &str, byte: usize) -> usize {
 
 fn parser_id(ty: &ArgType) -> String {
     match ty {
-        ArgType::Bool => "brigadier:bool".into(),
-        ArgType::Integer { .. } => "brigadier:integer".into(),
-        ArgType::Long { .. } => "brigadier:long".into(),
-        ArgType::Float { .. } => "brigadier:float".into(),
-        ArgType::Double { .. } => "brigadier:double".into(),
-        ArgType::Word | ArgType::Str | ArgType::Greedy => "brigadier:string".into(),
-        // A mod's registered type never appears in vanilla's tree; it goes over the wire as the
-        // Brigadier type its kind names.
+        ArgType::Bool => "minecraft:bool".into(),
+        ArgType::Integer { .. } => "minecraft:integer".into(),
+        ArgType::Long { .. } => "minecraft:long".into(),
+        ArgType::Float { .. } => "minecraft:float".into(),
+        ArgType::Double { .. } => "minecraft:double".into(),
+        ArgType::Word => "minecraft:word".into(),
+        ArgType::Str | ArgType::Name(_) => "minecraft:quoted_string".into(),
+        ArgType::Greedy => "minecraft:greedy_string".into(),
+        // A mod's registered type goes over the wire as the vanilla type its kind names.
         ArgType::Custom(custom) => match custom.kind() {
-            CustomArgumentKind::Word
-            | CustomArgumentKind::Quotable
-            | CustomArgumentKind::Greedy => "brigadier:string".into(),
-            CustomArgumentKind::Integer { .. } => "brigadier:integer".into(),
-            CustomArgumentKind::Long { .. } => "brigadier:long".into(),
+            CustomArgumentKind::Word => "minecraft:word".into(),
+            CustomArgumentKind::Quotable => "minecraft:quoted_string".into(),
+            CustomArgumentKind::Greedy => "minecraft:greedy_string".into(),
+            CustomArgumentKind::Integer { .. } => "minecraft:integer".into(),
+            CustomArgumentKind::Long { .. } => "minecraft:long".into(),
             CustomArgumentKind::Id => "minecraft:resource_location".into(),
         },
         ArgType::Entity { .. } => "minecraft:entity".into(),
@@ -63,9 +64,9 @@ fn parser_id(ty: &ArgType) -> String {
         ArgType::Id(_) => "minecraft:resource_location".into(),
         ArgType::Identifier => "minecraft:resource_location".into(),
         ArgType::Res(_) => "minecraft:resource".into(),
-        ArgType::ResKey(_) => "minecraft:resource_key".into(),
+        ArgType::ResKey(_) => "minecraft:resource".into(),
         ArgType::ResOrTag(_) => "minecraft:resource_or_tag".into(),
-        ArgType::ResOrTagKey(_) => "minecraft:resource_or_tag_key".into(),
+        ArgType::ResOrTagKey(_) => "minecraft:resource_or_tag".into(),
         ArgType::StrEnum(values, _) => match values.first().copied() {
             Some("world_surface") => "minecraft:heightmap".into(),
             Some("none") if values.len() == 3 && values[1] == "left_right" => {
@@ -74,12 +75,12 @@ fn parser_id(ty: &ArgType) -> String {
             Some("none") if values.len() == 3 => "minecraft:swing_animation".into(),
             _ => "minecraft:template_rotation".into(),
         },
+        ArgType::Pattern { .. } => "minecraft:pattern".into(),
         ArgType::HexColor => "minecraft:hex_color".into(),
         ArgType::ResourceSelector(_) => "minecraft:resource_selector".into(),
         ArgType::Uuid => "minecraft:uuid".into(),
         ArgType::GameProfile => "minecraft:game_profile".into(),
         ArgType::Style => "minecraft:style".into(),
-        ArgType::Name(_) => "brigadier:string".into(),
         ArgType::Time { .. } => "minecraft:time".into(),
         ArgType::GameMode => "minecraft:gamemode".into(),
         ArgType::Message => "minecraft:message".into(),
@@ -104,7 +105,7 @@ fn parser_id(ty: &ArgType) -> String {
         ArgType::Particle => "minecraft:particle".into(),
         ArgType::Enum(words) => format!("enum:{}", words.join("|")),
         ArgType::Function => "minecraft:function".into(),
-        ArgType::Slots => "minecraft:slots".into(),
+        ArgType::Slots => "minecraft:item_slots".into(),
         ArgType::Slot => "minecraft:item_slot".into(),
         ArgType::SlotSource => "minecraft:slot_source".into(),
         ArgType::ResourceOrId(r) => match r.as_str() {
@@ -129,7 +130,7 @@ fn tree(d: &Dispatcher, node: usize) -> Value {
             NodeKind::Literal(_) => v["type"] = json!("literal"),
             NodeKind::Argument { ty, .. } => {
                 v["type"] = json!("argument");
-                v["parser"] = json!(parser_id(ty));
+                v["argument"] = json!({"type": parser_id(ty)});
             }
             NodeKind::Root => {}
         }

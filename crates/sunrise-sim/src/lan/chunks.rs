@@ -294,8 +294,21 @@ impl SectionCoder {
                 data: Vec::new(),
             };
         }
-        let values: Vec<i32> = (0..BIOMES).map(|j| net(section.biomes.get(j))).collect();
-        Paletted::from_values(&values, Strategy::Biomes, self.biome_bits)
+        if section.biomes.is_global() {
+            // Stored at the resident table's width, sent at the registry's.
+            let mut values = [0u32; BIOMES];
+            section.biomes.unpack(&mut values);
+            let values = values.map(net);
+            return Paletted::from_values(&values, Strategy::Biomes, self.biome_bits);
+        }
+        // Two entries may name one network biome (`biome_fallback`): a client reads the palette
+        // as a plain list, so the stored indices go out as they are.
+        let (bits, palette, words) = section.biomes.to_wire();
+        Paletted {
+            bits,
+            palette: palette.into_iter().map(net).collect(),
+            data: words.iter().map(|&w| w as i64).collect(),
+        }
     }
 }
 
@@ -2227,14 +2240,23 @@ mod tests {
                 data: Vec::new()
             }
         );
-        section.biomes.set(13, 1);
+        // One block of another biome: x 13, y 2, z 7.
+        let block = 2 << 8 | 7 << 4 | 13;
+        section.biomes.set(block, 1);
         let mut expected = [1; BIOMES];
-        expected[13] = 0;
+        expected[block] = 0;
         assert_eq!(
             encoder.coder.biomes(&section),
             Paletted::from_values(&expected, Strategy::Biomes, 1)
         );
-        section.biomes.set(13, 0);
+        // An index past the table shares plains' network id: both palette entries are sent, and
+        // every block still reads its own biome.
+        let mut unknown = section.clone();
+        unknown.biomes.set(0, 99);
+        let sent = encoder.coder.biomes(&unknown);
+        assert_eq!((sent.bits, &*sent.palette), (2, &[1, 0, 1][..]));
+        assert!((0..BIOMES).all(|i| sent.get(i) == expected[i]));
+        section.biomes.set(block, 0);
         assert_eq!(
             encoder.coder.biomes(&section),
             Paletted {
@@ -2255,6 +2277,28 @@ mod tests {
                 data: Vec::new()
             }
         );
+    }
+
+    /// A section past the listed palettes: stored 16 bits wide, sent at the registry's 9.
+    #[test]
+    fn a_global_biome_palette_is_sent_at_the_registrys_width() {
+        let names: Vec<String> = (0..300).map(|i| format!("test:b{i}")).collect();
+        let registry: Vec<String> = names.iter().rev().cloned().collect();
+        let encoder = ChunkEncoder::new(
+            [(Arc::<str>::from("minecraft:air"), false)],
+            &Builtin::default(),
+            &names,
+            &registry,
+            Default::default(),
+        );
+        let mut section = Section::default();
+        for i in 0..BIOMES {
+            section.biomes.set(i, (i % 300) as u32);
+        }
+        let sent = encoder.coder.biomes(&section);
+        assert_eq!((sent.bits, sent.palette.len()), (9, 0));
+        assert_eq!(sent.data.len(), BIOMES.div_ceil(7));
+        assert!((0..BIOMES).all(|i| sent.get(i) == 299 - (i % 300) as i32));
     }
 
     #[test]

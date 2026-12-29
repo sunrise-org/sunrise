@@ -10,7 +10,7 @@ use sunrise_client::mesher::part_tables::PartTables;
 use sunrise_core::geometry::Direction;
 use sunrise_world::fluid::FluidKind;
 
-/// Glass hides the top of still water under it, and shows no overlay beside lava's flowing form.
+/// Glass hides the top of water under it, and shows no overlay beside lava.
 struct Sealed;
 #[mod_api::sunrise_part]
 impl BlockPart for Sealed {
@@ -27,7 +27,7 @@ impl BlockPart for Sealed {
         _: &dyn ClientHost,
         event: &mut ShouldDisplayFluidOverlayEvent,
     ) {
-        if mod_api::__private::fluid_id(event.fluid.fluid) == Some("minecraft:flowing_lava") {
+        if mod_api::__private::fluid_id(event.fluid.fluid) == Some("minecraft:lava") {
             event.overlay = false;
         }
     }
@@ -70,8 +70,8 @@ fn a_fluid_face_part_answers_per_state_fluid_and_direction() {
                         assert!(!tables.hides_fluid_face(glass, FluidKind::Water, direction));
                     }
                 }
-                // Flowing water is a fluid of its own, and lava is not water.
-                assert!(!tables.hides_fluid_face(glass, FluidKind::FlowingWater, Direction::Up));
+                // Flowing water is the same fluid, and lava is not water.
+                assert!(tables.hides_fluid_face(glass, FluidKind::FlowingWater, Direction::Up));
                 assert!(!tables.hides_fluid_face(glass, FluidKind::Lava, Direction::Up));
                 // The overlay starts with vanilla's test: glass is half transparent, stone is not.
                 assert!(tables.fluid_overlay(glass, FluidKind::Water, false));

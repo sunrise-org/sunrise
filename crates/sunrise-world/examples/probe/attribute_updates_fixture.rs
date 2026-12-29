@@ -1,3 +1,4 @@
+use crate::support::ranges::rejects;
 use serde_json::Value;
 use std::{
     cmp::Ordering,
@@ -14,9 +15,7 @@ use {
     sunrise_world::{
         active_effects::{ActiveEffects, EffectHooks},
         effect_notifications as notify,
-        effect_notifications::{
-            EffectPacket, EligibilityWorld, ImmunityTag, NotificationWorld, RestrictedEffect,
-        },
+        effect_notifications::{EffectImmunity, EffectPacket, EligibilityWorld, NotificationWorld},
         object_open_set::{CursorError, ObjectKey, ObjectOpenSet},
         status_effect::{BlendState, Details, EffectInstance},
     },
@@ -83,7 +82,20 @@ struct World<'a> {
     calls: i32,
     changed: bool,
 }
+/// The registered effects a row's first `known` keys stand for, as the oracle lists them.
+const KNOWN: [EffectImmunity; 7] = [
+    EffectImmunity::Infested,
+    EffectImmunity::Oozing,
+    EffectImmunity::Regeneration,
+    EffectImmunity::Poison,
+    EffectImmunity::Freezing,
+    EffectImmunity::Wither,
+    EffectImmunity::Weakness,
+];
 impl World<'_> {
+    fn known(&self) -> usize {
+        n(&self.f, "known") as usize
+    }
     fn config(&self) -> &Value {
         &self.f[if self.changed { "after" } else { "initial" }]
     }
@@ -257,14 +269,14 @@ impl EffectHooks<Key> for World<'_> {
         notify::on_updated(s, &e, reapply, self)
     }
     fn effect_added(&mut self, s: &mut Storage, e: Key, amp: i32) -> Result<(), Self::Error> {
-        if e.id < 4 {
+        if e.id < self.known() {
             Ok(())
         } else {
             self.event(s, format!("effect-added {} {amp}", e.id))
         }
     }
     fn effect_started(&mut self, s: &mut Storage, e: Key, amp: i32) -> Result<(), Self::Error> {
-        if e.id < 4 {
+        if e.id < self.known() {
             Ok(())
         } else {
             self.event(s, format!("effect-started {} {amp}", e.id))
@@ -291,13 +303,17 @@ impl EffectHooks<Key> for World<'_> {
 }
 impl EligibilityWorld<Key> for World<'_> {
     type Error = &'static str;
-    fn has_immunity_tag(&mut self, s: &mut Storage, tag: ImmunityTag) -> Result<bool, Self::Error> {
-        let id = tag as usize;
+    fn has_immunity_tag(
+        &mut self,
+        s: &mut Storage,
+        immunity: EffectImmunity,
+    ) -> Result<bool, Self::Error> {
+        let id = immunity as usize;
         self.event(s, format!("tag {id}"))?;
         Ok(self.config()["tags"][id].as_bool().unwrap())
     }
-    fn is_restricted_effect(&self, effect: &Key, kind: RestrictedEffect) -> bool {
-        effect.id == kind as usize
+    fn is_restricted_effect(&self, effect: &Key, immunity: EffectImmunity) -> bool {
+        effect.id < self.known() && KNOWN[effect.id] == immunity
     }
 }
 impl NotificationWorld<Key> for World<'_> {
@@ -318,13 +334,13 @@ impl NotificationWorld<Key> for World<'_> {
         a: usize,
         amp: i32,
     ) -> Result<(), Self::Error> {
-        if e.id < 4 {
+        if e.id < self.known() {
             return Ok(());
         }
         self.event(s, format!("add-modifiers {} {a} {amp}", e.id))
     }
     fn remove_modifiers(&mut self, s: &mut Storage, e: Key, a: usize) -> Result<(), Self::Error> {
-        if e.id < 4 {
+        if e.id < self.known() {
             return Ok(());
         }
         self.event(s, format!("remove-modifiers {} {a}", e.id))
@@ -353,7 +369,14 @@ impl NotificationWorld<Key> for World<'_> {
         Ok(self.config()["holders"][i.id].as_i64().unwrap() as i32)
     }
     fn attribute_updated(&mut self, s: &mut Storage, a: i32) -> Result<(), Self::Error> {
-        attribute_updates::updated(&mut Update { w: self, s }, a)
+        attribute_updates::updated(
+            &mut Update {
+                w: self,
+                s,
+                clamps: false,
+            },
+            a,
+        )
     }
     fn passengers(&self) -> Vec<usize> {
         self.config()["passengers"]
@@ -403,6 +426,17 @@ impl NotificationWorld<Key> for World<'_> {
 struct Update<'w, 'a> {
     w: &'w mut World<'a>,
     s: &'w mut Storage,
+    /// Whether the next maximum read bounds a clamp.
+    clamps: bool,
+}
+impl Update<'_, '_> {
+    fn maximum(&self, index: usize) -> Result<f64, &'static str> {
+        let maximum = f64::from_bits(self.w.config()["maximums"][index].as_u64().unwrap());
+        if self.clamps && rejects(0.0, f64::from(maximum as f32)) {
+            return Err("range");
+        }
+        Ok(maximum)
+    }
 }
 impl HealthWorld for Update<'_, '_> {
     type Error = &'static str;
@@ -416,15 +450,11 @@ impl HealthWorld for Update<'_, '_> {
     }
     fn max_health_attribute(&mut self) -> Result<f64, Self::Error> {
         self.w.event(self.s, "max-health".into())?;
-        Ok(f64::from_bits(
-            self.w.config()["maximums"][0].as_u64().unwrap(),
-        ))
+        self.maximum(0)
     }
     fn max_absorption_attribute(&mut self) -> Result<f64, Self::Error> {
         self.w.event(self.s, "max-absorption".into())?;
-        Ok(f64::from_bits(
-            self.w.config()["maximums"][1].as_u64().unwrap(),
-        ))
+        self.maximum(1)
     }
     fn store_health(&mut self, data: usize, value: f32) -> Result<(), Self::Error> {
         let mut h = self.w.health[data];
@@ -447,6 +477,7 @@ impl HealthWorld for Update<'_, '_> {
     fn dispatch_set_health(&mut self, value: f32) -> Result<(), Self::Error> {
         self.w
             .event(self.s, format!("set-health {}", bits(value)))?;
+        self.clamps = true;
         living_health::set_health(self, value)
     }
 }
@@ -464,6 +495,8 @@ impl UpdateWorld<i32> for Update<'_, '_> {
         }
     }
     fn absorption(&mut self) -> Result<f32, Self::Error> {
+        // `onAttributeUpdated` reads the maximum again to clamp after this.
+        self.clamps = true;
         self.w.event(self.s, "absorption".into())?;
         Ok(self.w.absorption)
     }
@@ -557,6 +590,7 @@ fn run(f: Value, out: &mut dyn Write) {
                 &mut Update {
                     w: &mut w,
                     s: &mut s,
+                    clamps: false,
                 },
                 a as i32,
             )

@@ -2,6 +2,7 @@ use super::{HashMap, HashSet, PackOverlay, Path, Result};
 use std::sync::Arc;
 use sunrise_core::identifier::Identifier;
 use sunrise_game_data::tags::{EntityTypeTag, RegistrySource};
+use sunrise_world::effect_notifications::EffectImmunity;
 
 /// One generation of bound entity type tags. The ordered view is sent to
 /// clients; the membership and type bits answer gameplay queries.
@@ -15,7 +16,7 @@ pub struct EntityTypeTags {
 
 /// The fixed vanilla tags gameplay asks about, each resolved to one bit per
 /// entity type whenever the membership is bound or reloaded.
-const FLAGS: [(EntityTypeTag, u32); 22] = [
+const FLAGS: [(EntityTypeTag, u32); 25] = [
     (
         EntityTypeTag::BurnInDaylight,
         EntityTypeTags::BURN_IN_DAYLIGHT,
@@ -69,8 +70,8 @@ const FLAGS: [(EntityTypeTag, u32); 22] = [
         EntityTypeTags::AXOLOTL_HUNT_TARGETS,
     ),
     (
-        EntityTypeTag::FreezeImmuneEntityTypes,
-        EntityTypeTags::FREEZE_IMMUNE,
+        EntityTypeTag::ImmuneToFreezing,
+        EntityTypeTags::IMMUNE_TO_FREEZING,
     ),
     (
         EntityTypeTag::FallDamageImmune,
@@ -85,8 +86,20 @@ const FLAGS: [(EntityTypeTag, u32); 22] = [
         EntityTypeTags::IMMUNE_TO_OOZING,
     ),
     (
-        EntityTypeTag::IgnoresPoisonAndRegen,
-        EntityTypeTags::IGNORES_POISON_AND_REGEN,
+        EntityTypeTag::ImmuneToPoison,
+        EntityTypeTags::IMMUNE_TO_POISON,
+    ),
+    (
+        EntityTypeTag::ImmuneToRegeneration,
+        EntityTypeTags::IMMUNE_TO_REGENERATION,
+    ),
+    (
+        EntityTypeTag::ImmuneToWither,
+        EntityTypeTags::IMMUNE_TO_WITHER,
+    ),
+    (
+        EntityTypeTag::ImmuneToWeakness,
+        EntityTypeTags::IMMUNE_TO_WEAKNESS,
     ),
     (
         EntityTypeTag::CannotBeDismountedByItemUsage,
@@ -118,15 +131,18 @@ impl EntityTypeTags {
     pub const CAN_FLOAT_WHILE_RIDDEN: u32 = 1 << 10;
     pub const AXOLOTL_ALWAYS_HOSTILES: u32 = 1 << 11;
     pub const AXOLOTL_HUNT_TARGETS: u32 = 1 << 12;
-    pub const FREEZE_IMMUNE: u32 = 1 << 13;
+    pub const IMMUNE_TO_FREEZING: u32 = 1 << 13;
     pub const FALL_DAMAGE_IMMUNE: u32 = 1 << 14;
     pub const IMMUNE_TO_INFESTED: u32 = 1 << 15;
     pub const IMMUNE_TO_OOZING: u32 = 1 << 16;
-    pub const IGNORES_POISON_AND_REGEN: u32 = 1 << 17;
+    pub const IMMUNE_TO_POISON: u32 = 1 << 17;
     pub const CANNOT_BE_DISMOUNTED_BY_ITEM_USAGE: u32 = 1 << 18;
     pub const RAIDERS: u32 = 1 << 19;
     pub const NOT_AFFECTED_BY_GEYSERS: u32 = 1 << 20;
     pub const REDIRECTABLE_PROJECTILE: u32 = 1 << 21;
+    pub const IMMUNE_TO_REGENERATION: u32 = 1 << 22;
+    pub const IMMUNE_TO_WITHER: u32 = 1 << 23;
+    pub const IMMUNE_TO_WEAKNESS: u32 = 1 << 24;
 
     /// The component registry's entity type index, including content-mod types.
     pub fn registry_ids(
@@ -207,6 +223,25 @@ impl EntityTypeTags {
             .is_some_and(|bits| bits & flag != 0)
     }
 
+    /// Whether the type in `slot` may be given `effect`: only the tag governing that effect
+    /// is read, so the seven immunities are independent.
+    pub fn can_be_affected(&self, slot: Option<usize>, effect: &str) -> bool {
+        !EffectImmunity::of_effect(effect)
+            .is_some_and(|immunity| self.has_bit(slot, Self::immunity_flag(immunity)))
+    }
+
+    const fn immunity_flag(immunity: EffectImmunity) -> u32 {
+        match immunity {
+            EffectImmunity::Infested => Self::IMMUNE_TO_INFESTED,
+            EffectImmunity::Freezing => Self::IMMUNE_TO_FREEZING,
+            EffectImmunity::Oozing => Self::IMMUNE_TO_OOZING,
+            EffectImmunity::Regeneration => Self::IMMUNE_TO_REGENERATION,
+            EffectImmunity::Poison => Self::IMMUNE_TO_POISON,
+            EffectImmunity::Wither => Self::IMMUNE_TO_WITHER,
+            EffectImmunity::Weakness => Self::IMMUNE_TO_WEAKNESS,
+        }
+    }
+
     /// A type's slot for [`Self::has_bit`]: its place in the sorted registry
     /// IDs, found by a binary search. A mob's type keeps its slot from load
     /// (`MobType.flags.entity_tag_slot`); this is for a type known only by its ID.
@@ -256,7 +291,54 @@ mod tests {
         assert!(!first.has_flag("test:unknown", EntityTypeTags::RAIDERS));
         assert_eq!(
             FLAGS.iter().fold(0, |all, (_, bit)| all | bit).count_ones(),
-            22
+            25
         );
+    }
+
+    const EFFECT_TAGS: [(&str, &str); 7] = [
+        ("minecraft:immune_to_infested", "infested"),
+        ("minecraft:immune_to_freezing", "freezing"),
+        ("minecraft:immune_to_oozing", "oozing"),
+        ("minecraft:immune_to_regeneration", "regeneration"),
+        ("minecraft:immune_to_poison", "poison"),
+        ("minecraft:immune_to_wither", "wither"),
+        ("minecraft:immune_to_weakness", "weakness"),
+    ];
+
+    fn mob_in(tags: &[&str]) -> EntityTypeTags {
+        EntityTypeTags::from_ordered(
+            tags.iter()
+                .map(|tag| ((*tag).to_owned(), vec!["test:mob".to_owned()]))
+                .collect(),
+            ["test:mob".to_owned()].into(),
+        )
+    }
+
+    #[test]
+    fn each_immunity_tag_blocks_only_its_effect() {
+        for (tag, blocked) in EFFECT_TAGS {
+            let tags = mob_in(&[tag]);
+            for (_, effect) in EFFECT_TAGS {
+                for id in [effect.to_owned(), format!("minecraft:{effect}")] {
+                    assert_eq!(
+                        tags.can_be_affected(Some(0), &id),
+                        effect != blocked,
+                        "{tag} {id}"
+                    );
+                }
+            }
+            assert!(tags.can_be_affected(Some(0), "minecraft:speed"));
+            assert!(tags.can_be_affected(Some(0), &format!("test:{blocked}")));
+            assert!(tags.can_be_affected(None, blocked));
+        }
+    }
+
+    #[test]
+    fn overlapping_immunity_tags_are_all_honoured() {
+        let tags = mob_in(&EFFECT_TAGS.map(|(tag, _)| tag));
+        for (_, effect) in EFFECT_TAGS {
+            assert!(!tags.can_be_affected(Some(0), effect), "{effect}");
+        }
+        assert!(tags.can_be_affected(Some(0), "strength"));
     }
 }

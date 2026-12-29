@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The packets a Sunrise client sends, tick by tick and field by field, against a real vanilla 26.3 client's
+"""The packets a Sunrise client sends, tick by tick and field by field, against a real vanilla 26.4 client's
 for the same scripted play: an anticheat (Grim, Vulcan, Polar, Watchdog, Intave...) judges the serverbound
 stream, also after ViaVersion translated it for an older server, so Sunrise's must be vanilla's.
 
@@ -207,7 +207,7 @@ def screen_env(env):
 
 
 class VanillaClient:
-    """The vanilla 26.3 client, VanillaTickScript as its main class, joined to `address`."""
+    """The vanilla 26.4 client, VanillaTickScript as its main class, joined to `address`."""
 
     def __init__(self, address, work, log):
         from tools import vanilla_client

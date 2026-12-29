@@ -14,7 +14,9 @@ pub(crate) const SELF_NAME: &str = "BX0W";
 pub(crate) fn oracle_witness() -> JsonValue {
     let path = std::env::var("SUNRISE_GAMEMODE_SPLIT_WITNESS").unwrap_or_else(|_| {
         let fallback = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/witness/26.3/gamemode_split/witness.json");
+            .join("../../.local/witness")
+            .join(sunrise_core::VANILLA_VERSION)
+            .join("gamemode_split/witness.json");
         assert!(
             fallback.is_file(),
             "set SUNRISE_GAMEMODE_SPLIT_WITNESS or run tools/test_gamemode_split_parity.py"
@@ -45,10 +47,8 @@ pub(crate) fn spawn_info(game_type: i32, previous_game_type: Option<i32>) -> pla
     play::SpawnInfo {
         dimension_type: 0,
         dimension: "minecraft:overworld".into(),
-        seed: 0,
         game_type,
         previous_game_type,
-        debug: false,
         flat: true,
         last_death: None,
         portal_cooldown: 0,
@@ -348,7 +348,10 @@ pub(crate) fn run_genpvp_packet_sequence_matches_26_3_oracle_step_by_step() {
         "cut_layout::game::remote::abilities::gamemode_split_tests::genpvp_packet_sequence_matches_26_3_oracle_step_by_step",
         || {
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let rows = witness["scenarios"]["genpvp_packet_sequence"]
                 .as_array()
                 .unwrap();
@@ -403,7 +406,10 @@ pub(crate) fn run_change_game_mode_updates_only_local_mode_and_abilities_26_3() 
         "cut_layout::game::remote::abilities::gamemode_split_tests::change_game_mode_updates_only_local_mode_and_abilities_26_3",
         || {
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let rows = witness["scenarios"]["change_game_mode_abilities"]
                 .as_array()
                 .unwrap();
@@ -508,7 +514,10 @@ pub(crate) fn run_live_player_info_updates_toggle_no_physics_while_local_spectat
         "cut_layout::game::remote::abilities::gamemode_split_tests::live_player_info_updates_toggle_no_physics_while_local_spectator_26_3",
         || {
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let rows = witness["scenarios"]["live_player_info_transitions"]
                 .as_array()
                 .unwrap();
@@ -572,7 +581,10 @@ pub(crate) fn run_login_and_respawn_set_previous_mode_and_fresh_abilities_26_3()
         "cut_layout::game::remote::abilities::gamemode_split_tests::login_and_respawn_set_previous_mode_and_fresh_abilities_26_3",
         || {
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let rows = witness["scenarios"]["login_and_respawn_previous_mode"]
                 .as_array()
                 .unwrap();
@@ -641,7 +653,10 @@ pub(crate) fn run_respawn_keep_data_spectator_info_clears_pending_y_26_3() {
         "cut_layout::game::remote::abilities::gamemode_split_tests::respawn_keep_data_spectator_info_clears_pending_y_26_3",
         || {
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let rows = witness["scenarios"]["respawn_keep_data_spectator_clears_y"]
                 .as_array()
                 .unwrap();
@@ -698,7 +713,10 @@ pub(crate) fn run_retained_player_login_preserves_custom_ability_speeds_26_3() {
         "cut_layout::game::remote::abilities::gamemode_split_tests::retained_player_login_preserves_custom_ability_speeds_26_3",
         || {
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let rows = witness["scenarios"]["retained_player_login_keeps_speeds"]
                 .as_array()
                 .unwrap();
@@ -837,7 +855,10 @@ pub(crate) fn run_split_mode_hud_rendering_reach_miss_inventory_and_input_rules(
             }
 
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let water_rows = witness["scenarios"]["water_vision_tick"]
                 .as_array()
                 .unwrap();

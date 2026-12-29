@@ -2755,15 +2755,9 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        for ((qx, qy, qz), biome) in journal.biomes.drain() {
-            let bottom_quart = level.world.bottom_y() >> 2;
-            if let Some(chunk) = level.world.chunks.get_mut(&(qx >> 2, qz >> 2)) {
-                std::sync::Arc::make_mut(chunk).set_biome_cell(
-                    qx & 3,
-                    qy - bottom_quart,
-                    qz & 3,
-                    biome,
-                );
+        for ((x, y, z), biome) in journal.biomes.drain() {
+            if let Some(chunk) = level.world.chunks.get_mut(&(x >> 4, z >> 4)) {
+                biome.restore(std::sync::Arc::make_mut(chunk), [x, y, z]);
             }
         }
         for (pos, block) in journal.blocks.drain(..) {

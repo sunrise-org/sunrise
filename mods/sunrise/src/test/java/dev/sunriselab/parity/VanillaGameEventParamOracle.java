@@ -54,7 +54,7 @@ public final class VanillaGameEventParamOracle {
     static final class Level extends ClientLevel {
         int curses;
         int apparitions;
-        Level() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        Level() { super(null, null, null, null, 0, 0, null, 0); }
         @Override public void addParticle(ParticleOptions particle, double x, double y, double z, double xd, double yd, double zd) {
             apparitions++;
         }

@@ -2,7 +2,7 @@
 
 The repository is a flake (`flake.nix`, and the game's packages in `nix/`). It builds Sunrise from source with nixpkgs'
 `rustPlatform` and holds none of Mojang's files: the game files still come from `sunrise-prepare` and your own
-copy of Minecraft 26.3, as everywhere else ([hosting.md](hosting.md), step 2).
+copy of Minecraft 26.4, as everywhere else ([hosting.md](hosting.md), step 2).
 
 | Package | What | Systems |
 |---|---|---|
@@ -29,7 +29,7 @@ Nix wrapper copies one to `$SUNRISE_PREPARE_ROOT`, by default `~/.local/share/su
 pass `--root`. Write the files where you want them with `--output`:
 
 ```sh
-sunrise-prepare --prepare --server-jar ~/Downloads/server.jar --output ~/sunrise/26.3
+sunrise-prepare --prepare --server-jar ~/Downloads/server.jar --output ~/sunrise/26.4
 ```
 
 ## A server on NixOS: `services.sunrise-server`
@@ -48,7 +48,7 @@ sunrise-prepare --prepare --server-jar ~/Downloads/server.jar --output ~/sunrise
             enable = true;
             eula = true;                      # you agree to https://aka.ms/MinecraftEULA
             openFirewall = true;              # port 25565 by default
-            resources = "/srv/sunrise/26.3";  # the folder sunrise-prepare wrote, copied here
+            resources = "/srv/sunrise/26.4";  # the folder sunrise-prepare wrote, copied here
             init = { world = "survival"; players = [ "Alex" ]; op = "Alex"; };
             settings = { "world.difficulty" = "hard"; "server.max_players" = 10; };
           };
@@ -75,8 +75,8 @@ sunrise-prepare --prepare --server-jar ~/Downloads/server.jar --output ~/sunrise
 ### Preparing on the server
 
 Instead of `resources`, `prepare` runs `sunrise-prepare` before the server starts, from files you put on the
-machine yourself: the 26.3 `server.jar` and a copy of the official launcher's game folder with 26.3 played
-once (`versions/26.3`, `libraries`, `assets`), readable by the `sunrise-server` user.
+machine yourself: the 26.4 `server.jar` and a copy of the official launcher's game folder with 26.4 played
+once (`versions/26.4`, `libraries`, `assets`), readable by the `sunrise-server` user.
 
 ```nix
 services.sunrise-server.prepare = {

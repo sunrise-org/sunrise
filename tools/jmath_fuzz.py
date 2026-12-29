@@ -16,7 +16,7 @@ from tools import lab, test_rust_parity as base  # noqa: E402
 
 FUNCTIONS = ["sin", "cos", "tan", "exp", "log", "log10", "pow", "strict_pow", "cbrt", "atan2", "atan", "asin", "acos",
              "hypot", "mthtable"]
-# Vanilla game functions (VanillaMathFuzz.java vs vanilla_math_fuzz.rs); require prepared 26.3 jars.
+# Vanilla game functions (VanillaMathFuzz.java vs vanilla_math_fuzz.rs); require prepared 26.4 jars.
 GAME = ["view_vector", "vec3_yrot", "projectile_rot", "input_vector", "blocking_angle", "mth_rounding"]
 SHIPPED = ("jmath", "table", "sunrise")  # required variants of rows that carry no `required` flag (the game-function probe)
 WORK = lab.LOCAL / "jmath-fuzz"

@@ -403,7 +403,7 @@ fn a_runtime_checkerboard_resolves_tags_before_admission_and_uses_their_biomes()
             ));
             let chunk = &lp.common.lv.world.chunks[&(cx, 0)];
             assert_eq!(
-                sunrise_gameplay_common::world_biomes!(game.common).name(chunk.biome(0, 0, 0)),
+                sunrise_gameplay_common::world_biomes!(game.common).name(chunk.biome(8, 0, 8)),
                 name
             );
         }

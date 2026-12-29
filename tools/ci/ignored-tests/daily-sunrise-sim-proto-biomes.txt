@@ -1,0 +1,3 @@
+# A proto chunk's noise and block biomes through the save (26.4 full-resolution biomes); needs prepared resources.
+sunrise-sim vanillagen::saved_biome_tests::a_proto_saves_its_noise_biomes_until_it_is_decorated lib daily resources
+sunrise-sim vanillagen::saved_biome_tests::features_read_the_biomes_a_final_chunk_stores lib daily resources

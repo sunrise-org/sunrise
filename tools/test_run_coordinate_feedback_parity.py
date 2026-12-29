@@ -23,7 +23,7 @@ KEYS = ['commands.test.summary', 'commands.test.summary.all_required_passed',
 SCENES = [('nether-player', 'the_nether', 8.5), ('overworld-player', 'overworld', 24.5),
           ('console', 'overworld', 16.5)]
 MULTI_LEVELS = ['overworld', 'the_nether', 'the_end']
-HELPERS = ['tools/net_capture.py', 'tools/test_locator_bar_parity.py',
+HELPERS = ['tools/net_capture.py', 'tools/login_options.py', 'tools/test_locator_bar_parity.py',
            'tools/test_hostile_sound_categories_parity.py', 'tools/test_dedicated_server_parity.py',
            'mods/sunrise/src/test/java/dev/sunriselab/parity/LocatorBarClient.java']
 

@@ -10,7 +10,7 @@ use crate::store::base::{BaseFlags, EntityBase};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 /// `Parrot.MOB_SOUND_MAP` (the happy ghast's is `SoundEvents.EMPTY`: "").
-const IMITATIONS: [(Species, &str); 41] = [
+const IMITATIONS: [(Species, &str); 40] = [
     (Species::Blaze, "entity.parrot.imitate.blaze"),
     (Species::Bogged, "entity.parrot.imitate.bogged"),
     (Species::Breeze, "entity.parrot.imitate.breeze"),
@@ -26,7 +26,6 @@ const IMITATIONS: [(Species, &str); 41] = [
     (Species::Endermite, "entity.parrot.imitate.endermite"),
     (Species::Evoker, "entity.parrot.imitate.evoker"),
     (Species::Ghast, "entity.parrot.imitate.ghast"),
-    (Species::HappyGhast, ""),
     (Species::Guardian, "entity.parrot.imitate.guardian"),
     (Species::Hoglin, "entity.parrot.imitate.hoglin"),
     (Species::Husk, "entity.parrot.imitate.husk"),
@@ -130,10 +129,7 @@ fn imitate_nearby_mobs(
     if mob.silent {
         return;
     }
-    if let Some(sound) = maps
-        .parrot_imitation(&mob.kind.id)
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(sound) = maps.parrot_imitation(&mob.kind.id) {
         let p = base.position();
         let at = [p.x, p.y, p.z];
         events.push(MobEvent::Sound(sound, at, 0.7, pitch(random)));
@@ -145,8 +141,7 @@ fn imitate_nearby_mobs(
 /// random imitable mob in `nearby` (`Parrot.imitateNearbyMobs`, half the time,
 /// those with a `silent` flag excluded after being picked), else its own
 /// ambient sound or a rare imitation (`Parrot.getAmbient`). `random` is drawn
-/// from in vanilla's order. Returns the sound, its volume and its pitch; the
-/// happy ghast's imitation is silent (`""`).
+/// from in vanilla's order. Returns the sound, its volume and its pitch.
 pub fn shoulder_sound(
     maps: &crate::neoforge_mob_maps::NeoForgeMobMaps,
     random: &mut impl RandomSource,
@@ -164,7 +159,7 @@ pub fn shoulder_sound(
             let (species, silent) =
                 *candidates[random.next_int_bound(candidates.len() as i32).unwrap_or(0) as usize];
             if !silent {
-                let sound = maps.parrot_imitation(species).filter(|s| !s.is_empty())?;
+                let sound = maps.parrot_imitation(species)?;
                 return Some((sound, 0.7, pitch(random)));
             }
         }
@@ -174,7 +169,7 @@ pub fn shoulder_sound(
     } else {
         "entity.parrot.ambient"
     };
-    Some((sound, 1.0, pitch(random))).filter(|s| !s.0.is_empty())
+    Some((sound, 1.0, pitch(random)))
 }
 
 /// `Parrot.getAmbient`: now and then (outside peaceful) the voice of a random
@@ -501,13 +496,14 @@ mod tests {
         let (sound, volume, _) =
             shoulder_sound(maps, &mut random, true, true, true, &nearby).unwrap();
         assert_eq!((sound, volume), ("entity.parrot.ambient", 1.0));
-        // The happy ghast's imitation is silent.
+        // A happy ghast is not imitated: the parrot chirps.
         let ghast = [("minecraft:happy_ghast", false)];
-        let silent = (0..64_i64).filter(|&n| {
+        for n in 0..64_i64 {
             let seed = n.wrapping_mul(0x9E37_79B9_7F4A_7C15_u64 as i64);
             let mut r = LegacyRandom::new(seed);
-            shoulder_sound(maps, &mut r, true, false, true, &ghast).is_none()
-        });
-        assert!(silent.count() > 0);
+            let (sound, volume, _) =
+                shoulder_sound(maps, &mut r, true, false, true, &ghast).unwrap();
+            assert_eq!((sound, volume), ("entity.parrot.ambient", 1.0));
+        }
     }
 }

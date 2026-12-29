@@ -38,6 +38,8 @@ def main():
                lab.ROOT / 'crates/sunrise-gameplay/src/game/administration/commands/mod.rs',
                lab.ROOT / 'crates/sunrise-sim/src/save.rs',
                lab.ROOT / 'crates/sunrise-sim/src/save/column.rs',
+               lab.ROOT / 'crates/sunrise-sim/src/save/column_load.rs',
+               lab.ROOT / 'crates/sunrise-sim/src/save/biomes.rs',
                lab.ROOT / 'crates/sunrise-sim/src/save/block_entity_decode.rs',
                lab.ROOT / 'crates/sunrise-sim/src/save/loot_tests.rs',
                lab.ROOT / 'crates/sunrise-level/src/chunk.rs',

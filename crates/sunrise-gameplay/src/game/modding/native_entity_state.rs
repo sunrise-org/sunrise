@@ -878,7 +878,8 @@ pub mod tests {
                 assert!(entity.set_invisible(&mut game.at(lp), true));
                 assert!(mob_read_row(lp, id).unwrap().synced.invisible());
                 game.with_mob_turn(lp, key, |t| {
-                    t.mob.add_effect(t.synced, "minecraft:invisibility", 100, 0);
+                    t.mob
+                        .add_effect(t.synced, None, "minecraft:invisibility", 100, 0);
                 })
                 .unwrap();
                 assert!(entity.set_invisible(&mut game.at(lp), false));

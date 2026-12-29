@@ -133,10 +133,8 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_living_can_freeze(&self, living: LivingRef) -> Option<bool> {
-        Some(sunrise_sim::mobs::ai::can_freeze(
-            self.live_living_mob(living)?,
-            self.w,
-        ))
+        let MobRead { mob, base, .. } = self.live_living_read(living)?;
+        Some(sunrise_sim::mobs::ai::can_freeze(mob, base, self.w.items))
     }
 
     pub(super) fn r_living_can_breathe_underwater(&self, living: LivingRef) -> Option<bool> {

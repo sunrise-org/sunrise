@@ -97,6 +97,9 @@ fn generated_chunks_survive_restart_substitution_added_regions_and_adoption() {
             let proto = terrain.proto(&mut worker, x, 0).unwrap();
             let mut saved = terrain.saved_proto(&proto).unwrap();
             saved.decorated = x == 2;
+            if saved.decorated {
+                saved.noise_biomes = None;
+            }
             saved
         })
         .collect();
@@ -153,6 +156,16 @@ fn generated_chunks_survive_restart_substitution_added_regions_and_adoption() {
     for (x, decorated) in [(1, false), (2, true)] {
         let saved = reopened.load_proto(x, 0, assets.registry, &biomes).unwrap();
         assert_eq!(saved.decorated, decorated);
+        // The noise cells are saved until the features step drops them.
+        assert_eq!(saved.noise_biomes.is_none(), decorated);
+        for section in saved.noise_biomes.iter().flat_map(|noise| &noise.sections) {
+            for cell in 0..64 {
+                assert_eq!(
+                    biomes.name(section.get(cell) as u16),
+                    "minecraft:ice_spikes"
+                );
+            }
+        }
         assert!(
             fingerprint(&saved.column)
                 .iter()

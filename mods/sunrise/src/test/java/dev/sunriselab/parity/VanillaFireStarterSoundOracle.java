@@ -38,9 +38,11 @@ public final class VanillaFireStarterSoundOracle {
     static final BlockPos POS = new BlockPos(3, 64, -7);
 
     static final class World extends ServerLevel {
+        @Override public int getMinY() { return -64; }
+        @Override public int getHeight() { return 384; }
         BlockState state = Blocks.AIR.defaultBlockState();
         World() {
-            super(null, null, null, null, null, null, false, 0L, List.of(), false);
+            super(null, null, null, null, null, null, List.of(), false);
         }
         @Override public BlockState getBlockState(BlockPos p) {
             return p.equals(POS) ? state : Blocks.AIR.defaultBlockState();

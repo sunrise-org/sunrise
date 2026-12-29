@@ -631,7 +631,15 @@ fn add(engine: &mut ParticleEngine, ty: T, p: [f64; 3], v: [f64; 3]) {
 }
 /// `Level.addAlwaysVisibleParticle`: still shown under the Minimal option now and then.
 fn add_visible(engine: &mut ParticleEngine, ty: T, p: [f64; 3], v: [f64; 3]) {
-    engine.add_with(None, &ParticleOptions::simple(ty), p, v, false, true);
+    add_visible_options(engine, &ParticleOptions::simple(ty), p, v);
+}
+fn add_visible_options(
+    engine: &mut ParticleEngine,
+    options: &ParticleOptions,
+    p: [f64; 3],
+    v: [f64; 3],
+) {
+    engine.add_with(None, options, p, v, false, true);
 }
 fn sound(engine: &mut ParticleEngine, name: &'static str, p: [f64; 3], volume: f32, pitch: f32) {
     engine.sounds.push((name, p, volume, pitch, false, None));
@@ -1976,7 +1984,9 @@ fn block_animate_tick(
         }
         Animate::BubbleColumn { drag } => {
             if drag {
-                add_visible(engine, T::CurrentDown, [fx + 0.5, fy + 0.8, fz], [0.0; 3]);
+                // WaterCurrentDownParticleOptions.DEFAULT.
+                let down = ParticleOptions::current_down(0.5);
+                add_visible_options(engine, &down, [fx + 0.5, fy + 0.8, fz], [0.0; 3]);
                 let r = engine.random();
                 if next_int(r, 200) == 0 {
                     let (volume, pitch) = (0.2 + r.next_float() * 0.2, 0.9 + r.next_float() * 0.15);
@@ -1989,19 +1999,16 @@ fn block_animate_tick(
                     );
                 }
             } else {
-                add_visible(
-                    engine,
-                    T::BubbleColumnUp,
-                    [fx + 0.5, fy, fz + 0.5],
-                    [0.0, 0.04, 0.0],
-                );
+                // BubbleColumnUpParticleOptions.HALF_POP.
+                let up = ParticleOptions::bubble_column_up(0.5);
+                add_visible_options(engine, &up, [fx + 0.5, fy, fz + 0.5], [0.0, 0.04, 0.0]);
                 let r = engine.random();
                 let p = [
                     fx + f64::from(r.next_float()),
                     fy + f64::from(r.next_float()),
                     fz + f64::from(r.next_float()),
                 ];
-                add_visible(engine, T::BubbleColumnUp, p, [0.0, 0.04, 0.0]);
+                add_visible_options(engine, &up, p, [0.0, 0.04, 0.0]);
                 let r = engine.random();
                 if next_int(r, 200) == 0 {
                     let (volume, pitch) = (0.2 + r.next_float() * 0.2, 0.9 + r.next_float() * 0.15);

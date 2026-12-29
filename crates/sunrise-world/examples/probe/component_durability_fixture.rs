@@ -1,3 +1,4 @@
+use crate::support::ranges::{Ranged, catch_range, damage_text, result_name};
 use serde_json::Value;
 use std::{
     fs,
@@ -9,7 +10,7 @@ use sunrise_world::{
         Change, ComponentDurability, DurabilityPatch, DurabilityPrototype, Key,
     },
     component_patch::MissingPrototype,
-    item_durability::{self, DurabilityWorld},
+    item_durability::{self, DurabilityStorage, DurabilityWorld},
 };
 fn changes(v: &Value) -> [Change; 3] {
     [
@@ -73,12 +74,16 @@ fn snapshot(s: &ComponentDurability) -> String {
         optional(s.raw_component(Key::Damage)),
         s.raw_component(Key::Unbreakable).is_some(),
         s.max_damage(),
-        s.damage(),
+        damage_text(s.max_damage(), true, s.damage()),
         s.is_empty(),
         s.is_damageable(),
-        s.is_damaged(),
-        s.is_broken(),
-        s.next_damage_will_break(),
+        damage_text(s.max_damage(), s.is_damageable(), s.is_damaged()),
+        damage_text(s.max_damage(), s.is_damageable(), s.is_broken()),
+        damage_text(
+            s.max_damage(),
+            s.is_damageable(),
+            s.next_damage_will_break()
+        ),
         patch_text(s)
     )
 }
@@ -105,11 +110,11 @@ impl World<'_> {
 }
 impl DurabilityWorld for World<'_> {
     type Error = io::Error;
-    type Stack = ComponentDurability;
+    type Stack = Ranged<ComponentDurability>;
     fn storage_error(error: MissingPrototype) -> Self::Error {
         io::Error::other(error)
     }
-    fn infinite_materials(&mut self, s: &mut ComponentDurability) -> io::Result<bool> {
+    fn infinite_materials(&mut self, s: &mut Self::Stack) -> io::Result<bool> {
         self.event(s, "infinite")?;
         Ok(self.f[if self.changed {
             "after_infinite"
@@ -119,17 +124,13 @@ impl DurabilityWorld for World<'_> {
         .as_bool()
         .unwrap())
     }
-    fn process_enchantments(
-        &mut self,
-        _: &mut ComponentDurability,
-        amount: i32,
-    ) -> io::Result<i32> {
+    fn process_enchantments(&mut self, _: &mut Self::Stack, amount: i32) -> io::Result<i32> {
         Ok(item_durability::unenchanted_change(amount))
     }
-    fn durability_changed(&mut self, s: &mut ComponentDurability, _: i32) -> io::Result<()> {
+    fn durability_changed(&mut self, s: &mut Self::Stack, _: i32) -> io::Result<()> {
         self.event(s, "criterion")
     }
-    fn broken(&mut self, s: &mut ComponentDurability, copy: ComponentDurability) -> io::Result<()> {
+    fn broken(&mut self, s: &mut Self::Stack, copy: Self::Stack) -> io::Result<()> {
         writeln!(self.out, "copy {}", snapshot(&copy))?;
         self.event(s, "break")?;
         writeln!(self.out, "copy-after {}", snapshot(&copy))
@@ -142,7 +143,11 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in fs::read_to_string(dir.join("inputs.txt"))?.lines() {
         let f: Value = serde_json::from_str(line)?;
         let prototype = DurabilityPrototype::new(changes(&f["prototype"]));
-        let mut s = ComponentDurability::new(&prototype, 1, f["air"].as_bool().unwrap());
+        let mut s = Ranged(ComponentDurability::new(
+            &prototype,
+            1,
+            f["air"].as_bool().unwrap(),
+        ));
         reset(&mut s, &f["initial"])?;
         if let Some(v) = f.get("restore") {
             s.restore_patch(&patch(v));
@@ -154,7 +159,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             changed: false,
         };
         let amount = f["amount"].as_i64().unwrap() as i32;
-        let result = match f["mode"].as_str().unwrap() {
+        let result = catch_range(|| match f["mode"].as_str().unwrap() {
             "hurt" => item_durability::hurt_and_break(
                 &mut s,
                 &mut w,
@@ -164,7 +169,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             "without" => w
                 .event(&mut s, "level")
                 .and_then(|()| item_durability::hurt_without_breaking(&mut s, &mut w, amount)),
-            "set" => s.set_damage(amount).map_err(io::Error::other),
+            "set" => DurabilityStorage::set_damage(&mut s, amount).map_err(io::Error::other),
             "grow" => {
                 s.grow(amount);
                 Ok(())
@@ -175,12 +180,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "query" => Ok(()),
             _ => panic!("mode"),
-        };
-        writeln!(
-            w.out,
-            "result {}",
-            if result.is_ok() { "ok" } else { "error" }
-        )?;
+        });
+        writeln!(w.out, "result {}", result_name(&result))?;
         writeln!(w.out, "state {} {} {}", snapshot(&s), w.calls, w.changed)?;
     }
     Ok(())

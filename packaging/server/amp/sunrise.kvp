@@ -1,5 +1,5 @@
 Meta.DisplayName=Sunrise
-Meta.Description=Sunrise, Minecraft Java Edition 26.3 in Rust: sunrise-server, one native program, no Java. Needs the game files prepared from your own copy of Minecraft (docs/hosting.md).
+Meta.Description=Sunrise, Minecraft Java Edition 26.4 in Rust: sunrise-server, one native program, no Java. Needs the game files prepared from your own copy of Minecraft (docs/hosting.md).
 Meta.OS=Linux
 Meta.AarchSupport=Unsupported
 Meta.Arch=x86_64

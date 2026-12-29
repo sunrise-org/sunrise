@@ -10,8 +10,8 @@ fn a_promoted_weaker_absorption_clamps_the_amount() {
     let mut m = Mob::new(Arc::new(kind), 0.0);
     let mut base = crate::mobs::living::test_base(&m, 203, Vec3::ZERO);
     let mut synced = MobSyncedWork::for_mob(&m, None);
-    m.add_effect(&mut synced, "absorption", 600, 0);
-    m.add_effect(&mut synced, "absorption", 2, 1);
+    m.add_effect(&mut synced, None, "absorption", 600, 0);
+    m.add_effect(&mut synced, None, "absorption", 2, 1);
     assert_eq!(m.extra.effect_chains.len(), 1, "Absorption I waits");
     assert_eq!(
         (m.absorption, super::super::armor::max_absorption(&m)),

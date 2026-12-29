@@ -1,6 +1,9 @@
 //! Native libraries built against one build of a dependency mod are refused beside another build
 //! of it, before any of their code runs: real libraries, built by `cargo sunrise-mod run` against
 //! this run's SDK, installed in mixed sets and started as the game starts them.
+#[path = "support/stub_resources.rs"]
+mod stub_resources;
+
 use serde_json::Value;
 use std::{
     fs,
@@ -26,17 +29,7 @@ impl Scratch {
         let dir = tempfile::tempdir_in(target).unwrap();
         let root = dir.path().canonicalize().unwrap();
         let resources = root.join("resources");
-        fs::create_dir(&resources).unwrap();
-        for (name, json) in [
-            (
-                "sunrise-resources.json",
-                r#"{"schema":7,"minecraft":"26.3"}"#,
-            ),
-            ("sunrise-prepare.json", r#"{"output_version":9}"#),
-            ("registries.json", "{}"),
-        ] {
-            fs::write(resources.join(name), json).unwrap();
-        }
+        stub_resources::write(&resources);
         Self { _dir: dir, root }
     }
 

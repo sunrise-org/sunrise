@@ -1,7 +1,8 @@
 # World generation
 
-`crates/sunrise-world/src/worldgen/` ports vanilla 26.3's generator stage by stage, in vanilla's order: structure
-starts and references (`structure/`), biomes (`biome_source/`, `climate/`), noise and density (`router.rs`,
+`crates/sunrise-world/src/worldgen/` ports vanilla 26.4's generator stage by stage, in vanilla's order: structure
+starts and references (`structure/`), noise biomes on 4x4x4 cells (`biome_source/`, `climate/`), the biome of every block
+upscaled from them (`biome_chunk.rs`, `sunrise_core::biome`), noise and density (`router.rs`,
 `terrain.rs`, `aquifer/`, on `sunrise_core::density` and `sunrise_core::noise`), surface rules (`material_*`), carvers
 (`carver/`), then decoration (`feature_graph.rs`, `decoration*.rs`, `placement/`) and structure pieces. The entry point
 is `generator*.rs`; `generator/data.rs` owns seed-independent `GeneratorData` and its load boundary.
@@ -14,8 +15,8 @@ Class.method` finds the Rust port of a vanilla method.
 ## Whole-chunk differential harness
 
 `tools/test_chunk_generation_parity.py` generates chunks in actual vanilla classes (`VanillaChunkGenerationOracle`: structure starts and
-references, biomes, noise, surface, carvers, then biome decoration and structure pieces through real `WorldGenRegion`s) and with
-`crates/sunrise-world/examples/probe/chunk_dump.rs`, and compares every block state, quart biome and block entity (canonical NBT) of each target
+references, noise biomes, biomes, noise, surface, carvers, then biome decoration and structure pieces through real `WorldGenRegion`s) and with
+`crates/sunrise-world/examples/probe/chunk_dump.rs`, and compares every block state, block biome and block entity (canonical NBT) of each target
 chunk, and the scheduled block and fluid ticks each proto chunk carries into the live world. Cases are terrain sites for several seeds
 across the overworld, Nether and End, plus rectangles around every structure kind found by scanning the seed. `--phase structures`
 isolates terrain plus structure pieces, `--phase terrain` stops before features. `SUNRISE_ORDER` (a file of `x z` lines) makes both sides
@@ -39,7 +40,7 @@ biome tag. Every site must match vanilla with the pack and differ from Sunrise w
 
 Packs must be written for 26.3: its worldgen formats differ from 26.2's (density functions take `left`/`right`, `gradient` replaces
 `y_clamped_gradient`, noises take `base_octave`/`octave_count`, block states are strings, surface rules became the `material_rule` and
-`material_condition` registries, configured features lost `config`). Vanilla 26.3 refuses a 26.2 worldgen pack as Sunrise does.
+`material_condition` registries, configured features lost `config`). Vanilla 26.4 refuses a 26.2 worldgen pack as Sunrise does.
 
 ### Decoration order
 

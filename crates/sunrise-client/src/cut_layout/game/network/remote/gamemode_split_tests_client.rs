@@ -23,7 +23,10 @@ pub(crate) fn run_resolved_player_info_retains_identity_across_remove_and_readd_
         "cut_layout::game::remote::abilities::gamemode_split_tests::resolved_player_info_retains_identity_across_remove_and_readd_26_3",
         || {
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let rows = witness["scenarios"]["resolved_player_info_retention"]
                 .as_array()
                 .unwrap();
@@ -148,7 +151,10 @@ pub(crate) fn run_split_local_and_player_info_physics_matrix_26_3() {
         "cut_layout::game::remote::abilities::gamemode_split_tests::split_local_and_player_info_physics_matrix_26_3",
         || {
             let witness = oracle_witness();
-            assert_eq!(witness["version"].as_str(), Some("26.3"));
+            assert_eq!(
+                witness["version"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
             let rows = witness["scenarios"]["split_mode_physics_matrix"]
                 .as_array()
                 .unwrap();
@@ -370,7 +376,7 @@ fn digging_the_same_block_after_a_reconfiguration_starts_the_break_again() {
     let starts = |packets: &[S]| {
         packets
             .iter()
-            .any(|p| matches!(p, S::PlayerAction(a) if a.action == 0))
+            .any(|p| matches!(p, S::PlayerAction(a) if a.action == sunrise_protocol::packets::play::PlayerActionKind::StartDestroyBlock))
     };
     with_client_game(|game| {
         game.with_here(|game, lp| {

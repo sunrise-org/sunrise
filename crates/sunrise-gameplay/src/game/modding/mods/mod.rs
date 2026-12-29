@@ -491,7 +491,8 @@ pub mod tests {
             std::fs::write(
                 pkg.join("sunrise-mod.toml"),
                 format!(
-                    "id='{id}'\nname='{id}'\nversion='1.0.0'\napi='0.2'\nside='{side}'\ncapabilities=['registries']\n[native]\ngame='26.3'\nsunrise='{}'\nserves_content={serves}\n",
+                    "id='{id}'\nname='{id}'\nversion='1.0.0'\napi='0.2'\nside='{side}'\ncapabilities=['registries']\n[native]\ngame='{}'\nsunrise='{}'\nserves_content={serves}\n",
+                    sunrise_core::VANILLA_VERSION,
                     "a".repeat(40),
                 ),
             )
@@ -930,8 +931,9 @@ pub mod tests {
         std::fs::write(
             pkg.join("sunrise-mod.toml"),
             format!(
-                "id='horizon_java'\nname='Horizon'\nversion='1.0.0'\napi='0.2'\nside='both'\ncapabilities=['registries']\n[native]\ngame='26.3'\nsunrise='{}'\nserves_content=true\n",
-                "a".repeat(40),
+                "id='horizon_java'\nname='Horizon'\nversion='1.0.0'\napi='0.2'\nside='both'\ncapabilities=['registries']\n[native]\ngame='{}'\nsunrise='{}'\nserves_content=true\n",
+                sunrise_core::VANILLA_VERSION,
+                    "a".repeat(40),
             ),
         )
         .unwrap();
@@ -1118,8 +1120,9 @@ pub mod tests {
         std::fs::write(
             pkg.join("sunrise-mod.toml"),
             format!(
-                "id='horizon_java'\nname='Horizon'\nversion='1.0.0'\napi='0.2'\nside='both'\ncapabilities=['registries']\n[native]\ngame='26.3'\nsunrise='{}'\nserves_content=true\n",
-                "a".repeat(40),
+                "id='horizon_java'\nname='Horizon'\nversion='1.0.0'\napi='0.2'\nside='both'\ncapabilities=['registries']\n[native]\ngame='{}'\nsunrise='{}'\nserves_content=true\n",
+                sunrise_core::VANILLA_VERSION,
+                    "a".repeat(40),
             ),
         )
         .unwrap();
@@ -1401,7 +1404,8 @@ pub mod tests {
             std::fs::write(
                 pkg.join("sunrise-mod.toml"),
                 format!(
-                    "id='horizon_java'\nname='Horizon'\nversion='1.0.0'\napi='0.2'\nside='{side}'\ncapabilities=['registries']\n[native]\ngame='26.3'\nsunrise='{}'\nserves_content=true\n",
+                    "id='horizon_java'\nname='Horizon'\nversion='1.0.0'\napi='0.2'\nside='{side}'\ncapabilities=['registries']\n[native]\ngame='{}'\nsunrise='{}'\nserves_content=true\n",
+                    sunrise_core::VANILLA_VERSION,
                     "a".repeat(40),
                 ),
             )
@@ -1546,8 +1550,9 @@ pub mod tests {
                 pkg.join("sunrise-mod.toml"),
                 format!(
                     "id='{id}'\nname='{id}'\nversion='1.0.0'\napi='0.2'\nside='both'\n\
-                     capabilities=['registries']\n[native]\ngame='26.3'\nsunrise='{}'\n\
+                     capabilities=['registries']\n[native]\ngame='{}'\nsunrise='{}'\n\
                      serves_content={serves}\n",
+                    sunrise_core::VANILLA_VERSION,
                     "a".repeat(40),
                 ),
             )
@@ -1563,8 +1568,11 @@ pub mod tests {
         std::fs::write(
             mods_dir.join("runes.smod"),
             sunrise_mod_package::Package::write_files(
-                "id='runes'\nname='Runes'\nversion='1.0.0'\napi='0.2'\nside='both'\n\
+                &format!(
+                    "game='{}'\nid='runes'\nname='Runes'\nversion='1.0.0'\napi='0.2'\nside='both'\n\
                  capabilities=['registries']\nserved_by='horizon_java'\n",
+                    sunrise_core::VANILLA_VERSION
+                ),
                 &[],
             )
             .unwrap(),
@@ -1573,8 +1581,11 @@ pub mod tests {
         std::fs::write(
             mods_dir.join("plain.smod"),
             sunrise_mod_package::Package::write_files(
-                "id='plain'\nname='Plain'\nversion='1.0.0'\napi='0.2'\nside='both'\n\
+                &format!(
+                    "game='{}'\nid='plain'\nname='Plain'\nversion='1.0.0'\napi='0.2'\nside='both'\n\
                  capabilities=['registries']\n",
+                    sunrise_core::VANILLA_VERSION
+                ),
                 &[],
             )
             .unwrap(),
@@ -2629,7 +2640,8 @@ pub mod tests {
 
     pub fn smod(dir: &std::path::Path, id: &str) {
         let manifest = format!(
-            "id = '{id}'\nname = '{id}'\nversion = '0.3.0'\napi = '0.2'\nside = 'both'\ncapabilities = ['registries']\n[native]\ngame = '26.3'\nsunrise = '{}'\nmixins = '{}'\n",
+            "id = '{id}'\nname = '{id}'\nversion = '0.3.0'\napi = '0.2'\nside = 'both'\ncapabilities = ['registries']\n[native]\ngame = '{}'\nsunrise = '{}'\nmixins = '{}'\n",
+            sunrise_core::VANILLA_VERSION,
             "a".repeat(40),
             "b".repeat(40)
         );
@@ -2660,7 +2672,8 @@ pub mod tests {
             let dir = f.0.join(id);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("sunrise-mod.toml"), format!(
-                "id='{id}'\nname='{id}'\nversion='{version}'\napi='0.2'\nside='both'\ncapabilities=['registries']\n{dependencies}"
+                "game='{}'\nid='{id}'\nname='{id}'\nversion='{version}'\napi='0.2'\nside='both'\ncapabilities=['registries']\n{dependencies}",
+                sunrise_core::VANILLA_VERSION
             )).unwrap();
             dir
         };
@@ -2739,7 +2752,10 @@ pub mod tests {
         };
         write(
             "sunrise-mod.toml",
-            "id='srv'\nname='srv'\nversion='1'\napi='0.2'\nside='server'\ncapabilities=['registries']\n",
+            &format!(
+                "game='{}'\nid='srv'\nname='srv'\nversion='1'\napi='0.2'\nside='server'\ncapabilities=['registries']\n",
+                sunrise_core::VANILLA_VERSION
+            ),
         );
         write("data/srv/sunrise/item/gem.json", "{ not json");
         // Merging a mod's assets reads the prepared root's block reports, so this is the real one.
@@ -2809,8 +2825,11 @@ pub mod tests {
         let misplaced = here.join(mod_list::NATIVE_DIR);
         std::fs::create_dir_all(&misplaced).unwrap();
         smod(&misplaced, "machine_sample");
-        let manifest = "id='plain'\nname='Plain'\nversion='1.0.0'\napi='0.2'\nside='both'\ncapabilities=['registries']\n";
-        let plain = sunrise_mod_package::Package::write_files(manifest, &[]).unwrap();
+        let manifest = format!(
+            "game='{}'\nid='plain'\nname='Plain'\nversion='1.0.0'\napi='0.2'\nside='both'\ncapabilities=['registries']\n",
+            sunrise_core::VANILLA_VERSION
+        );
+        let plain = sunrise_mod_package::Package::write_files(&manifest, &[]).unwrap();
         std::fs::write(misplaced.join("plain.smod"), plain).unwrap();
         let base = f.0.join("resources");
         std::fs::create_dir_all(&base).unwrap();
@@ -2865,7 +2884,8 @@ pub mod tests {
         }
         let f = Fixture::new("native-missing-remainder");
         let text = format!(
-            "id='machine_sample'\nname='machine_sample'\nversion='0.3.0'\napi='0.2'\nside='both'\ncapabilities=['registries']\n[native]\ngame='26.3'\nsunrise='{}'\nmixins='{}'\n",
+            "id='machine_sample'\nname='machine_sample'\nversion='0.3.0'\napi='0.2'\nside='both'\ncapabilities=['registries']\n[native]\ngame='{}'\nsunrise='{}'\nmixins='{}'\n",
+            sunrise_core::VANILLA_VERSION,
             "a".repeat(40),
             "b".repeat(40)
         );
@@ -2935,7 +2955,8 @@ pub mod tests {
             );
             if native {
                 text.push_str(&format!(
-                    "[native]\ngame='26.3'\nsunrise='{}'\nmixins='{}'\n",
+                    "[native]\ngame='{}'\nsunrise='{}'\nmixins='{}'\n",
+                    sunrise_core::VANILLA_VERSION,
                     "a".repeat(40),
                     "b".repeat(40)
                 ));

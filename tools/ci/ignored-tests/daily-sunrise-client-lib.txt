@@ -105,7 +105,7 @@ sunrise-sim mobs::ai::hurt_teleport_contact_tests::a_cactus_hurt_and_a_crammed_s
 sunrise-sim mobs::ai::hurt_teleport_contact_tests::a_campfire_and_a_berry_bush_hurt_teleport_inside_the_hurt lib daily resources
 sunrise-sim mobs::ai::hurt_teleport_contact_tests::a_dead_endermans_refused_hurt_still_draws_its_chance lib daily resources
 sunrise-sim mobs::ai::hurt_teleport_contact_tests::a_magma_teleport_leaves_the_block_scan_on_the_old_path lib daily resources
-sunrise-sim mobs::ai::hurt_teleport_contact_tests::a_move_through_powder_snow_freezes_a_zombie_that_ends_outside_it lib daily resources
+sunrise-sim mobs::ai::hurt_teleport_contact_tests::a_move_through_powder_snow_freezes_a_pig_that_ends_outside_it lib daily resources
 sunrise-sim mobs::ai::hurt_teleport_contact_tests::freezing_and_cramming_each_teleport_inside_the_hurt lib daily resources
 sunrise-sim mobs::ai::hurt_teleport_contact_tests::powder_snow_from_last_tick_does_not_carry_over lib daily resources
 sunrise-sim mobs::ai::hurt_teleport_contact_tests::the_walks_powder_snow_outlasts_a_teleport_out_of_it lib daily resources

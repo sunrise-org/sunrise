@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the situational music choice with the vanilla 26.3 client.
+"""Compare the situational music choice with the vanilla 26.4 client.
 
 The oracle calls the real `Minecraft.getSituationalMusic` and
 `getMusicVolume` with the open screen (none or the credits), the boss

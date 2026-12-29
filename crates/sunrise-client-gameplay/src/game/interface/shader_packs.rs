@@ -1194,13 +1194,7 @@ impl crate::game::ClientGame<'_> {
         let lerp = |(old, new): (f32, f32)| old + (new - old) * partial;
         let at = camera.floor().as_ivec3();
         let light = lp.common.lv.world.light(at.x, at.y, at.z);
-        let biome = lp
-            .common
-            .lv
-            .world
-            .chunks
-            .get(&(at.x >> 4, at.z >> 4))
-            .map(|c| c.biome(at.x, at.y, at.z));
+        let biome = lp.common.lv.world.biome_at(at.x, at.y, at.z);
         let (held_items, held_light) = self.held_for_pack(lp);
         let status = self.pack_player_status(lp);
         let (end_flash, end_flash_direction) = self.end_flash_for_pack(lp, partial);

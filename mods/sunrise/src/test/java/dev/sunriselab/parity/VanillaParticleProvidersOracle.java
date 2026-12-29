@@ -70,7 +70,7 @@ public final class VanillaParticleProvidersOracle {
     static final class Level0 extends ClientLevel {
         boolean floor, water;
         List<String> events;
-        Level0() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        Level0() { super(null, null, null, null, 0, 0, null, 0); }
         // Water: still water sources from y 64 to 67 (above the floor, below the open air).
         boolean wet(BlockPos p) { return water && p.getY() >= 64 && p.getY() <= 67; }
         @Override public BlockState getBlockState(BlockPos p) {
@@ -78,7 +78,7 @@ public final class VanillaParticleProvidersOracle {
             return floor && p.getY() == 63 ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState();
         }
         @Override public FluidState getFluidState(BlockPos p) {
-            return wet(p) ? Fluids.WATER.getSource(false) : Fluids.EMPTY.defaultFluidState();
+            return wet(p) ? Fluids.WATER.getSource() : Fluids.EMPTY.defaultFluidState();
         }
         @Override public @Nullable BlockGetter getChunkForCollisions(int x, int z) { return this; }
         @Override public boolean hasChunkAt(BlockPos p) { return false; }
@@ -140,6 +140,8 @@ public final class VanillaParticleProvidersOracle {
             return SpellParticleOption.create(castSpell(type), color, scale);
         if (type == ParticleTypes.DRAGON_BREATH) return PowerParticleOption.create(ParticleTypes.DRAGON_BREATH, scale);
         if (type == ParticleTypes.SCULK_CHARGE) return new SculkChargeParticleOptions(scale);
+        if (type == ParticleTypes.CURRENT_DOWN) return new WaterCurrentDownParticleOptions(scale);
+        if (type == ParticleTypes.BUBBLE_COLUMN_UP) return new BubbleColumnUpParticleOptions(scale);
         if (type == ParticleTypes.GEYSER || type == ParticleTypes.GEYSER_PLUME)
             return new GeyserParticleOptions(geyser(type), o.get("water_blocks").getAsInt());
         if (type == ParticleTypes.GEYSER_BASE || type == ParticleTypes.GEYSER_POOF)
@@ -241,10 +243,11 @@ public final class VanillaParticleProvidersOracle {
         var putObject = u.getMethod("putObject", Object.class, long.class, Object.class);
 
         // The real providers, their sprite sets bound to one stand-in sprite per listed texture.
+        net.minecraft.client.core.registries.BuiltInClientRegistries.bootStrap();
         var resources = new ParticleResources();
-        @SuppressWarnings("unchecked") var sets = (Map<Identifier, Object>) field(ParticleResources.class, "spriteSets").get(resources);
+        @SuppressWarnings("unchecked") var sets = (Map<net.minecraft.resources.ResourceKey<ParticleProvider<?>>, Object>) field(ParticleResources.class, "SPRITE_SETS").get(null);
         for (var e : sets.entrySet()) {
-            var stream = Minecraft.class.getResourceAsStream("/assets/minecraft/particles/" + e.getKey().getPath() + ".json");
+            var stream = Minecraft.class.getResourceAsStream("/assets/minecraft/particles/" + e.getKey().identifier().getPath() + ".json");
             var sprites = new ArrayList<TextureAtlasSprite>();
             if (stream != null) {
                 try (var reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
@@ -256,7 +259,7 @@ public final class VanillaParticleProvidersOracle {
             var rebind = e.getValue().getClass().getDeclaredMethod("rebind", List.class); rebind.setAccessible(true);
             rebind.invoke(e.getValue(), sprites);
         }
-        var providers = resources.getProviders();
+        @SuppressWarnings("unchecked") var providers = (Map<net.minecraft.core.particles.ParticleType<?>, ParticleProvider<?>>) field(ParticleResources.class, "providers").get(resources);
         // Warm up the classes the providers touch so the clock window stays small.
         for (int i = 0; i < 3; i++) RandomSource.create();
 
@@ -266,7 +269,7 @@ public final class VanillaParticleProvidersOracle {
                 var c = JsonParser.parseString(line).getAsJsonObject();
                 output.write("== " + n++); output.newLine();
                 var options = options(c);
-                @SuppressWarnings("unchecked") var provider = (ParticleProvider<ParticleOptions>) providers.get(BuiltInRegistries.PARTICLE_TYPE.getId(options.getType()));
+                @SuppressWarnings("unchecked") var provider = (ParticleProvider<ParticleOptions>) providers.get(options.getType());
                 if (provider == null) { output.write("no provider"); output.newLine(); continue; }
                 long seed = c.get("seed").getAsLong();
                 RandomSource random = null;

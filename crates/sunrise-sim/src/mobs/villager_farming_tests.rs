@@ -9,7 +9,8 @@ fn resources() -> &'static std::path::Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
         let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client/26.3");
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         let scratch = std::env::temp_dir().join(format!("fresh-farming-{}", std::process::id()));
         let dir = scratch.join("mod");
         let mut files = vec![(

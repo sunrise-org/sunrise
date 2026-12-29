@@ -41,7 +41,7 @@ public final class VanillaLoreTooltipOracle {
     /** {@code Component.visit} from {@code Style.EMPTY}: the style a tooltip draws. */
     static String spans(Component component) {
         var out = new StringBuilder();
-        component.visit((style, text) -> {
+        component.visitWithoutResult((style, text) -> {
             if (text.isEmpty()) return Optional.empty();
             if (out.length() > 0) out.append(" | ");
             int color = style.getColor() == null ? -1 : style.getColor().getValue();

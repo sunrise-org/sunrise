@@ -11,7 +11,7 @@ use sunrise_core::vanilla_bytes::Writer;
 use sunrise_protocol::{
     PROTOCOL_VERSION, State,
     buf::Reader,
-    connection::Connection,
+    connection::{ClientLoginOptions, Connection},
     ids,
     packets::{Empty, configuration as cfg, handshake, login, play},
     registry::{Builtin, Dynamic, SyncedNames, ceil_log2},
@@ -54,17 +54,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .encode(),
     )?;
+    let mut options = ClientLoginOptions::default();
     loop {
         let (id, payload) = c.recv()?;
         match login::Clientbound::decode(id, &payload)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
             login::Clientbound::LoginFinished(p) => {
                 println!(
                     "logged in as {} {}",
                     p.profile.name,
                     sunrise_protocol::crypto::uuid_string(p.profile.uuid)
                 );
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())?;
+                options.apply(
+                    &mut c,
+                    p.options,
+                    &login::Serverbound::LoginAcknowledged(Empty),
+                )?;
                 break;
             }
             login::Clientbound::Disconnect(p) => return Err(p.reason_json.into()),

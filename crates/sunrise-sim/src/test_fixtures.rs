@@ -72,6 +72,26 @@ pub(crate) fn vanilla() -> Option<&'static Vanilla> {
     resources
 }
 
+/// Freezes the process's one entity-type registry, which refuses a second set: a new test type goes in this list.
+#[cfg(test)]
+pub(crate) fn freeze_test_entity_types() {
+    const DECLARED: [&str; 5] = [
+        "test:walker",
+        "ruby:archer",
+        "ruby:diver",
+        "ruby:tagged",
+        "ruby:untagged",
+    ];
+    mod_api::__private::resolve_entity_types(
+        mod_api::__private::entity_types::VANILLA_NAMES
+            .iter()
+            .copied()
+            .chain(DECLARED),
+        |_| None,
+    )
+    .unwrap();
+}
+
 /// The prepared vanilla data through `prepared_test_root`, cached for the test process.
 #[cfg(test)]
 pub(crate) fn prepared_vanilla() -> &'static Vanilla {

@@ -86,10 +86,12 @@ impl crate::game::ClientGame<'_> {
                 "wax_off" => self.client_level_event_at(lp, 3004, hit.pos, 0),
                 _ => {}
             }
-            self.play_client_local_sound(
-                lp,
-                LevelSound::new(&sound, at, 1.0, 1.0).in_source(mod_api::SoundSource::Blocks),
-            );
+            if let Some(sound) = sound {
+                self.play_client_local_sound(
+                    lp,
+                    LevelSound::new(&sound, at, 1.0, 1.0).in_source(mod_api::SoundSource::Blocks),
+                );
+            }
             true
         } else if self
             .common

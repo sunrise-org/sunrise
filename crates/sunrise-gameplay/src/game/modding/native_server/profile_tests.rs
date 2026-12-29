@@ -22,7 +22,10 @@ use sunrise_gameplay_common::game::{
 use sunrise_protocol::{
     buf::{Codec, Reader},
     ids,
-    packets::{configuration::ClientInformation, play::Commands},
+    packets::{
+        configuration::ClientInformation,
+        play::{ArgumentProperties, Commands},
+    },
 };
 use sunrise_server_files::{
     user_cache::UserCache,
@@ -430,7 +433,7 @@ fn check_client_completion(rx: mpsc::Receiver<Out>) {
     let argument = &packet.nodes[node.children[0] as usize];
     assert_eq!(
         argument.parser,
-        Some((7, vec![])),
+        Some((18, ArgumentProperties::None)),
         "vanilla's game_profile parser has no properties"
     );
     assert_eq!(argument.suggestions, None);

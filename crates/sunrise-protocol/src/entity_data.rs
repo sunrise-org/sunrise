@@ -7,6 +7,7 @@ use crate::{
     packets::login::PropertyCodec,
 };
 use sunrise_core::{nbt::Tag, profile::AccountProperty, vanilla_bytes::Writer};
+use sunrise_world::particle_type::{ParticlePayload, ParticleType};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -148,7 +149,7 @@ fn write_profile(p: &Profile, w: &mut Writer) {
     }
 }
 /// One `ParticleTypes.STREAM_CODEC` value: the `minecraft:particle_type` id,
-/// then the data its type carries (26.3 registry order).
+/// then the data its type carries ([`ParticleType::payload`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Particle {
     pub id: i32,
@@ -290,7 +291,8 @@ pub enum ParticleData {
     ColorScale2(i32, i32, f32),
     /// Spell (effect, instant_effect): color then power.
     ColorPower(i32, f32),
-    /// A bare float (dragon_breath power, sculk_charge roll).
+    /// A bare float (dragon_breath power, sculk_charge roll, current_down radius,
+    /// bubble_column_up pop chance).
     Scalar(f32),
     /// Delay in ticks (shriek).
     Delay(i32),
@@ -312,8 +314,8 @@ pub enum ParticleData {
 /// `minecraft:particle_type` ids are registry ids and never negative, so this
 /// one cannot collide with a vanilla type.
 pub const MOD_PARTICLE_ID: i32 = -1;
-/// Number of built-in `minecraft:particle_type` entries in 26.3 (`0..=127`).
-pub const PARTICLE_TYPE_COUNT: i32 = 128;
+/// Number of built-in `minecraft:particle_type` entries.
+pub const PARTICLE_TYPE_COUNT: i32 = ParticleType::ALL.len() as i32;
 /// `PositionSource.STREAM_CODEC`: a `minecraft:position_source_type` id
 /// (block 0, entity 1), then that type's data.
 #[derive(Clone, Debug, PartialEq)]
@@ -344,32 +346,35 @@ impl Particle {
                 }),
             });
         }
-        // `minecraft:particle_type` registry order as of 26.3 (`IdMap.byIdOrThrow`).
-        let data = match id {
-            1 | 2 | 36 | 121 | 125 => Some(ParticleData::State(r.varint()?)),
-            28 | 46 | 52 => Some(ParticleData::Color(r.i32()?)),
-            21 => {
+        // `IdMap.byIdOrThrow`.
+        let ty = ParticleType::from_id(id)
+            .ok_or_else(|| crate::Error::new(format!("No value with id {id}")))?;
+        let data = match ty.payload() {
+            ParticlePayload::None => None,
+            ParticlePayload::BlockState => Some(ParticleData::State(r.varint()?)),
+            ParticlePayload::Color => Some(ParticleData::Color(r.i32()?)),
+            ParticlePayload::Dust => {
                 let color = r.i32()?;
                 Some(ParticleData::ColorScale(color, r.f32()?))
             }
-            22 => {
+            ParticlePayload::DustTransition => {
                 let from = r.i32()?;
                 let to = r.i32()?;
                 Some(ParticleData::ColorScale2(from, to, r.f32()?))
             }
-            23 | 56 => {
+            ParticlePayload::Spell => {
                 let color = r.i32()?;
                 Some(ParticleData::ColorPower(color, r.f32()?))
             }
-            15 | 48 => Some(ParticleData::Scalar(r.f32()?)),
-            115 => Some(ParticleData::Delay(r.varint()?)),
-            59 => {
+            ParticlePayload::Scalar => Some(ParticleData::Scalar(r.f32()?)),
+            ParticlePayload::Delay => Some(ParticleData::Delay(r.varint()?)),
+            ParticlePayload::Trail => {
                 let at = [r.f64()?, r.f64()?, r.f64()?];
                 let color = r.i32()?;
                 Some(ParticleData::Trail(at, color, r.varint()?))
             }
-            57 => Some(ParticleData::Item(Template::read(r)?)),
-            58 => {
+            ParticlePayload::Item => Some(ParticleData::Item(Template::read(r)?)),
+            ParticlePayload::Vibration => {
                 let source = match r.varint()? {
                     0 => PositionSource::Block(crate::buf::Pos::read(r)?),
                     1 => {
@@ -386,13 +391,11 @@ impl Particle {
                     ticks: r.varint()?,
                 })
             }
-            7 | 10 => Some(ParticleData::Geyser(r.i32()?)),
-            8 | 9 => {
+            ParticlePayload::Geyser => Some(ParticleData::Geyser(r.i32()?)),
+            ParticlePayload::GeyserBase => {
                 let water = r.i32()?;
                 Some(ParticleData::GeyserBase(water, r.f32()?))
             }
-            0..PARTICLE_TYPE_COUNT => None,
-            other => return Err(crate::Error::new(format!("No value with id {other}"))),
         };
         Ok(Particle { id, data })
     }
@@ -1155,7 +1158,7 @@ mod tests {
         assert_eq!(EntityData::read(&mut Reader::new(&bytes)).unwrap(), entries);
     }
 
-    /// Every particle data shape (26.3 codecs) round-trips, and a PARTICLES
+    /// Every particle data shape round-trips, and a PARTICLES
     /// list is a VarInt count then each particle, so the entry after it
     /// still decodes.
     #[test]
@@ -1170,7 +1173,7 @@ mod tests {
             (23, Some(ParticleData::ColorPower(-1, 2.0))),
             (28, Some(ParticleData::Color(0x7f00ff00))),
             (
-                57,
+                58,
                 Some(ParticleData::Item(Stack {
                     item: 42,
                     count: 3,
@@ -1188,14 +1191,14 @@ mod tests {
                 }),
             ),
             (
-                58,
+                59,
                 Some(ParticleData::Vibration {
                     source: PositionSource::Block([-12, 64, 300]),
                     ticks: 20,
                 }),
             ),
             (
-                58,
+                59,
                 Some(ParticleData::Vibration {
                     source: PositionSource::Entity {
                         id: 99,
@@ -1204,7 +1207,7 @@ mod tests {
                     ticks: 8,
                 }),
             ),
-            (59, Some(ParticleData::Trail([1.5, -2.0, 3.25], 9, 40))),
+            (60, Some(ParticleData::Trail([1.5, -2.0, 3.25], 9, 40))),
             (115, Some(ParticleData::Delay(6))),
             (0, None),
         ]
@@ -1238,7 +1241,7 @@ mod tests {
                 (12, serializer::BYTE, Value::Byte(4)),
             ]
         );
-        // Unregistered 26.3 particle ids fail decode before payload dispatch.
+        // Unregistered particle ids fail decode before payload dispatch.
         for invalid_id in [PARTICLE_TYPE_COUNT, 999, -2] {
             let mut bad = Writer::new();
             bad.u8(10);
@@ -1267,6 +1270,116 @@ mod tests {
                 assert_eq!(crate::retained::OwnedHeap::owned_heap_bytes(list), 65_537);
             }
             other => panic!("expected Particles, got {other:?}"),
+        }
+    }
+
+    /// Each 26.4 particle type with stream data at its network id, against the bytes its
+    /// vanilla stream codec writes; every other id is the VarInt alone.
+    #[test]
+    fn particle_payloads_match_the_26_4_stream_codecs_byte_for_byte() {
+        const F1_5: &[u8] = &[0x3F, 0xC0, 0, 0];
+        const RGB: &[u8] = &[0xFF, 0x12, 0x34, 0x56];
+        const ARGB: i32 = 0xFF12_3456_u32 as i32;
+        let water: &[u8] = &[0, 0, 0, 5];
+        let state = || (ParticleData::State(300), vec![0xAC, 0x02]);
+        let color = || (ParticleData::Color(ARGB), RGB.to_vec());
+        let scalar = || (ParticleData::Scalar(1.5), F1_5.to_vec());
+        let spell = || (ParticleData::ColorPower(ARGB, 1.5), [RGB, F1_5].concat());
+        let geyser = || (ParticleData::Geyser(5), water.to_vec());
+        let geyser_base = || (ParticleData::GeyserBase(5, 1.5), [water, F1_5].concat());
+        let stack = Stack {
+            item: 42,
+            count: 3,
+            added: Vec::new(),
+            removed: vec![7],
+            wire: Default::default(),
+        };
+        let block_source = ParticleData::Vibration {
+            source: PositionSource::Block([-12, 64, 300]),
+            ticks: 20,
+        };
+        let entity_source = ParticleData::Vibration {
+            source: PositionSource::Entity {
+                id: 99,
+                y_offset: 1.5,
+            },
+            ticks: 8,
+        };
+        let trail = ParticleData::Trail([1.0, -2.0, 0.5], ARGB, 300);
+        let trail_bytes = [
+            &[0x3F, 0xF0, 0, 0, 0, 0, 0, 0][..],
+            &[0xC0, 0, 0, 0, 0, 0, 0, 0],
+            &[0x3F, 0xE0, 0, 0, 0, 0, 0, 0],
+            RGB,
+            &[0xAC, 0x02],
+        ]
+        .concat();
+        let payloads: Vec<(u8, (ParticleData, Vec<u8>))> = vec![
+            (1, state()),
+            (2, state()),
+            (7, geyser()),
+            (8, geyser_base()),
+            (9, geyser_base()),
+            (10, geyser()),
+            (15, scalar()),
+            (
+                21,
+                (ParticleData::ColorScale(ARGB, 1.5), [RGB, F1_5].concat()),
+            ),
+            (
+                22,
+                (
+                    ParticleData::ColorScale2(ARGB, 5, 1.5),
+                    [RGB, water, F1_5].concat(),
+                ),
+            ),
+            (23, spell()),
+            (28, color()),
+            (37, state()),
+            (47, color()),
+            (49, scalar()),
+            (53, color()),
+            (57, spell()),
+            (58, (ParticleData::Item(stack), vec![42, 3, 0, 1, 7])),
+            (
+                59,
+                (
+                    block_source,
+                    vec![0, 0xFF, 0xFF, 0xFD, 0, 0, 0x12, 0xC0, 0x40, 20],
+                ),
+            ),
+            (59, (entity_source, vec![1, 99, 0x3F, 0xC0, 0, 0, 8])),
+            (60, (trail, trail_bytes)),
+            (83, scalar()),
+            (84, scalar()),
+            (115, (ParticleData::Delay(300), vec![0xAC, 0x02])),
+            (121, state()),
+            (125, state()),
+        ];
+        let check = |particle: Particle, bytes: Vec<u8>| {
+            let mut w = Writer::new();
+            particle.write(&mut w);
+            assert_eq!(w.data, bytes, "{particle:?}");
+            let mut r = Reader::new(&bytes);
+            assert_eq!(Particle::read(&mut r).unwrap(), particle);
+            assert_eq!(r.remaining(), 0, "{particle:?}");
+        };
+        for id in (0..128).filter(|id| payloads.iter().all(|(typed, _)| typed != id)) {
+            let simple = Particle {
+                id: i32::from(id),
+                data: None,
+            };
+            let mut w = Writer::new();
+            w.varint(simple.id);
+            check(simple, w.data);
+        }
+        for (id, (data, mut bytes)) in payloads {
+            bytes.insert(0, id);
+            let particle = Particle {
+                id: i32::from(id),
+                data: Some(data),
+            };
+            check(particle, bytes);
         }
     }
 

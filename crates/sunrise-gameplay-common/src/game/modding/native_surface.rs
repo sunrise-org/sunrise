@@ -30,8 +30,6 @@ pub struct GameSide<'a> {
     pub facts: &'a sunrise_items::blocks::BlockFacts,
     pub tables: super::native_block_tables::BlockTables<'a>,
     pub biomes: &'a sunrise_level::biome::Biomes,
-    /// `BiomeManager`'s zoom of this level, for `LevelReader::getBiome`.
-    pub biome_zoom: sunrise_core::biome::BiomeZoom,
     pub behaviours: &'a sunrise_world::level::Behaviours,
     pub features: &'a std::sync::Arc<[String]>,
     pub items: &'a Items,
@@ -95,7 +93,6 @@ impl sunrise_sim::motion::SideLevel for GameSide<'_> {
                 world,
                 self.facts,
                 self.biomes,
-                self.biome_zoom,
                 self.behaviours,
                 self.dim,
                 self.game_time,
@@ -425,9 +422,6 @@ pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(dim) = Dim::try_from_id(level.dimension_id()) else {
             return Err(LevelReadError::Unavailable);
         };
-        let biome_zoom = self
-            .native_level_biome_zoom(lp, level)
-            .ok_or(LevelReadError::Unavailable)?;
         let level = FrictionLevel {
             world,
             registry: self.pack.assets.registry,
@@ -435,7 +429,6 @@ pub trait NativeSurfaceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             side: &GameSide {
                 dim,
                 level: Some(level),
-                biome_zoom,
                 ..game_side!(lp;
                     self,
                     crate::game::side_ops::world::WorldSideGameExt::side_game_side_meta(self, &lp.common, &lp.pl)
@@ -458,8 +451,6 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> NativeSurfaceGameExt1<'__sg> for G 
 use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 
 use crate::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-
-use crate::game::native_level_refs_common::NativeLevelRefsCommonGameExt1 as _;
 
 pub trait BoatFrictionGameExt<'g>: crate::game::SideGame<'g> {
     /// The friction of `state` at `pos` under the boat `b` (`AbstractBoat.getGroundFriction`,

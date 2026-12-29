@@ -967,7 +967,7 @@ def block(args, base, merge_base, changed, counts, steps, label, elapsed, revisi
     content = next((step for step in steps if step.name == "content root tests"), None)
     resource_override = os.environ.get("SUNRISE_TEST_RESOURCES")
     resource_roots = [Path(resource_override)] if resource_override is not None else [
-        ROOT / ".local/sunrise-client/26.3", ROOT.parent.parent / ".local/sunrise-client/26.3"]
+        checkout / ".local/sunrise-client" / lab.VERSION for checkout in (ROOT, ROOT.parent.parent)]
     if args.host == "local" and not any((root / "gameplay-facts.json").is_file() for root in resource_roots):
         data_tests = "data-backed tests not run: no prepared data here"
     elif content and content.status in {"pass", "fail"}:

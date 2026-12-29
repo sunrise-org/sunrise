@@ -864,7 +864,7 @@ def main():
         jfr = build / 'writers.jfr'
         jfr.unlink(missing_ok=True)
         record = [f'-XX:StartFlightRecording:method-trace={writer_filter()},filename={jfr}'] if args.writers else []
-        oracle_harness.run_logged(['java', '-Xmx8g', '-Djava.awt.headless=true', *record, '-cp', str(classes) + os.pathsep + dependencies,
+        oracle_harness.run_logged(['java', '-Xmx12g', '-Djava.awt.headless=true', *record, '-cp', str(classes) + os.pathsep + dependencies,
                                    'dev.sunriselab.parity.VanillaMobAiOracle', inputs, build / 'vanilla.txt', world],
                                   build, 'vanilla', timeout=3600)
     if not args.java_only:

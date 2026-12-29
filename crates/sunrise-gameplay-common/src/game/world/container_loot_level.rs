@@ -3,7 +3,6 @@ use crate::game::location_world::LevelLocation;
 use crate::game::native_hooks::EntityRef;
 use crate::game::native_hooks::fire::EnchantedBlockLootCall;
 use std::sync::{Mutex, OnceLock};
-use sunrise_core::biome::BiomeZoom;
 use sunrise_core::equipment_slot::EquipmentSlot;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::identifier::Identifier;
@@ -196,7 +195,6 @@ pub struct WorldLootSources<'a> {
     pub world: &'a World,
     pub registry: &'static BlockRegistry,
     pub biomes: &'a Biomes,
-    pub biome_zoom: BiomeZoom,
     pub storage: &'a StorageData,
     pub scores: Option<&'a dyn LootScoreSource>,
     pub tag_generation: &'a TagGeneration,
@@ -208,7 +206,6 @@ impl<'a> WorldLootSources<'a> {
         world: &'a World,
         registry: &'static BlockRegistry,
         biomes: &'a Biomes,
-        biome_zoom: BiomeZoom,
         storage: &'a StorageData,
         scores: Option<&'a dyn LootScoreSource>,
         tag_generation: &'a TagGeneration,
@@ -217,7 +214,6 @@ impl<'a> WorldLootSources<'a> {
             world,
             registry,
             biomes,
-            biome_zoom,
             storage,
             scores,
             tag_generation,
@@ -323,7 +319,6 @@ macro_rules! level_location {
             registry: $level.registry,
             facts: $level.facts,
             biomes: $level.biomes,
-            biome_zoom: $level.biome_zoom,
             items: $level.items,
             collision: $level.collision,
             hoppers: &*$level.positions.hoppers,
@@ -788,7 +783,6 @@ impl super::GameLevel<'_> {
                 &*self.world,
                 registry,
                 self.biomes,
-                self.biome_zoom,
                 &self.loot_storage,
                 None,
                 tags,
@@ -921,7 +915,6 @@ impl super::GameLevel<'_> {
                 &*self.world,
                 registry,
                 self.biomes,
-                self.biome_zoom,
                 &self.loot_storage,
                 None,
                 tags,

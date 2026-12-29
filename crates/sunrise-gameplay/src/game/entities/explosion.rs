@@ -16,12 +16,14 @@ use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_items::{blocks::Fluid, items::ItemStack};
 use sunrise_level::collisions::SceneCollisions;
+use sunrise_protocol::packets::play::AddEntityMotion;
 use sunrise_sim::health::DamageLevel;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::store::{
     base::{EntityBase, RemovalReason},
     family::Family,
     key::EntityKey,
+    occupant::ServerOccupant,
 };
 use {
     sunrise_core::java_hash_map::{JavaHashMap, JavaKey},
@@ -157,6 +159,14 @@ pub(in crate::game::server_side) fn blast_spares_decorations(
 ) -> bool {
     // `BlockAttachedEntity.ignoreExplosion`: a source in water first.
     source_in_water || mob_refused || (!mob_griefing && !interaction.affects_blocklike())
+}
+
+/// `Entity.isPushedByExplosions`: a passenger is not pushed, only the vehicle it rides.
+pub(in crate::game::server_side) fn takes_blast_push(
+    lp: &crate::game::server_side::ServerTurn,
+    occupant: ServerOccupant,
+) -> bool {
+    (lp.common.lv.store.riding().vehicle_of(occupant)).is_none()
 }
 
 /// How far the blast's `center` is from `p`.
@@ -808,7 +818,7 @@ impl crate::game::ServerGame<'_> {
         }
         set.entries().map(|(k, _)| k.0).collect()
     }
-    /// `ServerExplosion.hurtEntities` for the player: damage scaled by distance and exposure, through a raised shield (`hurtServer` blocks explosions like any attack from where the blast is), then the push (less with explosion knockback resistance; none for spectators or a creative player flying).  Returns the push their client adds from the explosion packet (`hitPlayers`), unless a hurt marked their velocity: that goes to them whole, this push in it, once their server copy has travelled (Entity.markHurt, then ServerEntity.sendChanges), and replaces what the packet would add.  `cause` is the blast's source as predicates see it, read before the guests' turns swap their own combat state in.
+    /// `ServerExplosion.hurtEntities` for the player: damage scaled by distance and exposure, through a raised shield (`hurtServer` blocks explosions like any attack from where the blast is), then the push (less with explosion knockback resistance; none for spectators or a creative player flying).  Returns the push their client is sent as an added motion; a hurt that marked their velocity also sends it whole, this push in it, once their server copy has travelled (Entity.markHurt, then ServerEntity.sendChanges).  `cause` is the blast's source as predicates see it, read before the guests' turns swap their own combat state in.
     fn explosion_hurt_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -976,7 +986,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        if !spectator {
+        if self.acting_player_takes_blast_push(lp) {
             let mut push = [dir[0] * power, dir[1] * power, dir[2] * power];
             self.native_explosion_knockback(
                 lp,
@@ -992,10 +1002,7 @@ impl crate::game::ServerGame<'_> {
                     p.velocity.y + push[1],
                     p.velocity.z + push[2],
                 );
-                if !(creative && flying) {
-                    // ServerExplosion.hitPlayers: the packet carries the push even when the hurt also marks the velocity (its motion packet follows).
-                    pushed = Some(push);
-                }
+                pushed = Some(push);
             }
         }
         lp.pl.combat.0.forget_noted(outcome.canceled);
@@ -1013,6 +1020,46 @@ impl crate::game::ServerGame<'_> {
         pushed
     }
 
+    /// `Player.isPushedByExplosions`: not a spectator, a flying creative player or a passenger, whose vehicle takes the push.
+    pub(in crate::game::server_side) fn acting_player_takes_blast_push(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) -> bool {
+        let flying = lp.common.pl.player.as_ref().is_some_and(|p| p.flying);
+        !self.common.spectator(&lp.common)
+            && !(lp.common.pl.creative && flying)
+            && self
+                .acting_player_occupant(lp)
+                .is_none_or(|player| takes_blast_push(lp, player))
+    }
+
+    /// Whom a blast's push on `key` goes to: the client of the player who controls it is sent the motion under the entity's own id (`Entity.getControllingPassengerOrSelf`), noted in `pushed`. Returns whether the server moves the entity itself (`canSimulateMovement`).
+    pub(in crate::game::server_side) fn route_blast_push(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        impulse: [f64; 3],
+        pushed: &mut Vec<(u32, AddEntityMotion)>,
+    ) -> bool {
+        let at = ServerOccupant::Entity(key);
+        let Some((player, simulates)) = self.with_ride_facts(lp, |facts, graph| {
+            let player = facts.controlling_occupant(graph, at)?.player()?;
+            let simulates = facts.can_simulate_server(graph, at);
+            Some((player, simulates))
+        }) else {
+            return true;
+        };
+        let (Some(rider), Some(base)) = (
+            self.server.players.identity(player.key),
+            lp.common.lv.store.base(key),
+        ) else {
+            return true;
+        };
+        let id = base.id.get() as i32;
+        pushed.push((rider.conn, AddEntityMotion { id, impulse }));
+        simulates
+    }
+
     /// The acting player, then every other player in the level (LAN guests), each swapped in as the player and hit when the blast's list visits them. The blast's source is the same for all of them (`onExplosionHit(this.source)`).
     fn explosion_hurt_players(
         &mut self,
@@ -1024,7 +1071,7 @@ impl crate::game::ServerGame<'_> {
         exploding: Option<u32>,
         attacker: Option<&(u32, Text)>,
         blast_source: Option<&sunrise_sim::advancements::EntityView>,
-    ) -> Vec<(u32, [f64; 3])> {
+    ) -> Vec<(u32, AddEntityMotion)> {
         let own = if lp
             .common
             .pl
@@ -1050,21 +1097,26 @@ impl crate::game::ServerGame<'_> {
             .server
             .players
             .actor_conn()
+            .zip(self.server.players.actor_entity())
             .zip(own)
+            .map(|((conn, id), impulse)| {
+                let id = id as i32;
+                (conn, AddEntityMotion { id, impulse })
+            })
             .into_iter()
             .collect();
         if let Some(host) = self.server.lan.as_ref() {
             let combat = &lp.pl.combat.0;
             let level = lp.lv.hub_level();
-            let guests: Vec<u32> = host
+            let guests: Vec<(u32, i32)> = host
                 .hub
                 .guests
                 .iter()
                 .filter(|g| host.hub.here(level, g))
                 .filter(|g| u32::try_from(g.entity_id).map_or(true, |id| combat.visits(id)))
-                .map(|g| g.conn)
+                .map(|g| (g.conn, g.entity_id))
                 .collect();
-            for conn in guests {
+            for (conn, id) in guests {
                 let push = self.as_player(lp, conn, |g, lp| {
                     g.explosion_hurt_player(
                         lp,
@@ -1077,8 +1129,8 @@ impl crate::game::ServerGame<'_> {
                         blast_source,
                     )
                 });
-                if let Some(Some(push)) = push {
-                    pushed.push((conn, push));
+                if let Some(Some(impulse)) = push {
+                    pushed.push((conn, AddEntityMotion { id, impulse }));
                 }
             }
         }
@@ -1115,7 +1167,7 @@ impl crate::game::ServerGame<'_> {
             push: Vec3::new(dir[0] * power, dir[1] * power, dir[2] * power),
         })
     }
-    /// `ServerExplosion.hurtEntities` (player, mobs, items, primed TNT, minecarts); the player takes `damage_type`. Returns the players whose clients add a push from the explosion packet, and how much (`explosion_hurt_player`).
+    /// `ServerExplosion.hurtEntities` (player, mobs, items, primed TNT, minecarts); the player takes `damage_type`. Returns the connections whose clients move a pushed entity themselves, and the motion each is sent.
     fn explosion_hurt_entities(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1125,7 +1177,7 @@ impl crate::game::ServerGame<'_> {
         interaction: BlockInteraction,
         blocks: &[[i32; 3]],
         blast_source_spec: ExplosionSource,
-    ) -> Vec<(u32, [f64; 3])> {
+    ) -> Vec<(u32, AddEntityMotion)> {
         if radius < 1.0e-5 {
             return Vec::new();
         }
@@ -1615,14 +1667,17 @@ impl crate::game::ServerGame<'_> {
                 }
                 let k = f64::from(knockback);
                 let mut velocity = [push.x * k, push.y * k, push.z * k];
-                self.native_explosion_knockback(
-                    lp,
-                    lp.common.lv.dim().id(),
-                    center,
-                    blocks,
-                    Some(entity),
-                    &mut velocity,
-                );
+                let takes_push = takes_blast_push(lp, ServerOccupant::Entity(key));
+                if takes_push {
+                    self.native_explosion_knockback(
+                        lp,
+                        lp.common.lv.dim().id(),
+                        center,
+                        blocks,
+                        Some(entity),
+                        &mut velocity,
+                    );
+                }
                 let push = Vec3::new(velocity[0], velocity[1], velocity[2]);
                 if !blast_live(lp, key) {
                     continue;
@@ -1662,7 +1717,9 @@ impl crate::game::ServerGame<'_> {
                         };
                         let mut sync_delta = sunrise_sim::store::entity_store::SyncBits::EMPTY;
                         if let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key) {
-                            p.push_from_explosion(&mut push_base.velocity, push);
+                            if takes_push {
+                                p.push_from_explosion(&mut push_base.velocity, push);
+                            }
                             sync_delta = p.take_sync_delta();
                             if redirectable {
                                 (p.owner, p.owner_ref, p.guest) = owner;
@@ -1675,8 +1732,10 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                     _ => {
-                        let pushed = with_body_mut!(lp.common.lv, family, key, e => e.push_from_explosion(&mut push_base.velocity, push));
-                        if pushed.is_some() {
+                        let moved = takes_push
+                            && self.route_blast_push(lp, key, velocity, &mut pushed)
+                            && with_body_mut!(lp.common.lv, family, key, e => e.push_from_explosion(&mut push_base.velocity, push)).is_some();
+                        if moved {
                             self.commit_base(lp, key, &push_base);
                             if family == Family::Mob {
                                 self.edit_server(lp).request_sync(
@@ -3397,3 +3456,7 @@ use sunrise_gameplay_common::game::native_hooks::explosion_resistance::Explosion
 #[cfg(test)]
 #[path = "tests/explosion_projectile_owner_tests.rs"]
 mod explosion_projectile_owner_tests;
+
+#[cfg(test)]
+#[path = "tests/explosion_motion_tests.rs"]
+mod explosion_motion_tests;

@@ -45,15 +45,16 @@ const DEFAULT_VILLAGER_DATA: SlotVillagerData = SlotVillagerData {
     level: 1,
 };
 
-const DEFAULT_ITEM_SNOWBALL: i32 = 1132;
-const DEFAULT_ITEM_EGG: i32 = 1148;
-const DEFAULT_ITEM_ENDER_PEARL: i32 = 1265;
-const DEFAULT_ITEM_ENDER_EYE: i32 = 1278;
-const DEFAULT_ITEM_EXPERIENCE_BOTTLE: i32 = 1368;
-const DEFAULT_ITEM_FIRE_CHARGE: i32 = 1369;
-const DEFAULT_ITEM_FIREWORK_ROCKET: i32 = 1393;
-const DEFAULT_ITEM_SPLASH_POTION: i32 = 1442;
-const DEFAULT_ITEM_LINGERING_POTION: i32 = 1445;
+const DEFAULT_ITEM_SNOWBALL: i32 = 1155;
+const DEFAULT_ITEM_ICE_BALL: i32 = 1156;
+const DEFAULT_ITEM_EGG: i32 = 1172;
+const DEFAULT_ITEM_ENDER_PEARL: i32 = 1289;
+const DEFAULT_ITEM_ENDER_EYE: i32 = 1302;
+const DEFAULT_ITEM_EXPERIENCE_BOTTLE: i32 = 1393;
+const DEFAULT_ITEM_FIRE_CHARGE: i32 = 1394;
+const DEFAULT_ITEM_FIREWORK_ROCKET: i32 = 1418;
+const DEFAULT_ITEM_SPLASH_POTION: i32 = 1467;
+const DEFAULT_ITEM_LINGERING_POTION: i32 = 1470;
 
 macro_rules! plain_slots_rw {
     ($read:ident, $write:ident, $ty:ty, $( $idx:literal => $field:ident ),+ $(,)?) => {
@@ -460,14 +461,15 @@ plain_slots_rw!(
     16 => data_baby_id,
     17 => data_special_type_id,
     18 => data_drowned_conversion_id,
+    19 => data_frostbite_conversion_id,
 );
 plain_slots_rw!(
     read_zombie_villager_plain,
     write_zombie_villager_plain,
     ZombieVillagerSlots,
-    19 => data_converting_id,
-    20 => data_villager_data,
-    21 => data_villager_data_finalized,
+    20 => data_converting_id,
+    21 => data_villager_data,
+    22 => data_villager_data_finalized,
 );
 plain_slots_rw!(
     read_allay_plain,
@@ -845,6 +847,7 @@ fn default_zombie() -> ZombieSlots {
         data_baby_id: false,
         data_special_type_id: 0,
         data_drowned_conversion_id: false,
+        data_frostbite_conversion_id: false,
     }
 }
 
@@ -1223,6 +1226,7 @@ impl MobSpeciesSlots {
             entity_types::ZOMBIE
             | entity_types::DROWNED
             | entity_types::HUSK
+            | entity_types::FROSTBITE
             | entity_types::ZOMBIFIED_PIGLIN => Self::Zombie(default_zombie()),
             entity_types::ZOMBIE_VILLAGER => Self::ZombieVillager(
                 default_zombie(),
@@ -1544,8 +1548,8 @@ impl MobSpeciesSlots {
             },
             Self::Zombie(z) => read_zombie_plain(z, index),
             Self::ZombieVillager(z, s) => match index {
-                16..=18 => read_zombie_plain(z, index),
-                19..=21 => read_zombie_villager_plain(s, index),
+                16..=19 => read_zombie_plain(z, index),
+                20..=22 => read_zombie_villager_plain(s, index),
                 _ => None,
             },
             Self::Allay(s) => read_allay_plain(s, index),
@@ -1812,8 +1816,8 @@ impl MobSpeciesSlots {
             },
             Self::Zombie(z) => write_zombie_plain(z, index, value),
             Self::ZombieVillager(z, s) => match index {
-                16..=18 => write_zombie_plain(z, index, value),
-                19..=21 => write_zombie_villager_plain(s, index, value),
+                16..=19 => write_zombie_plain(z, index, value),
+                20..=22 => write_zombie_villager_plain(s, index, value),
                 _ => None,
             },
             Self::Allay(s) => write_allay_plain(s, index, value),
@@ -3610,6 +3614,14 @@ impl ProjectileBody {
                 ProjectileSlots::ThrowableItem(ThrowableItemProjectileSlots {
                     data_item_stack: Identified::fresh(SlotItemStack::new(
                         DEFAULT_ITEM_SNOWBALL,
+                        1,
+                    )),
+                })
+            }
+            entity_types::ICE_BALL => {
+                ProjectileSlots::ThrowableItem(ThrowableItemProjectileSlots {
+                    data_item_stack: Identified::fresh(SlotItemStack::new(
+                        DEFAULT_ITEM_ICE_BALL,
                         1,
                     )),
                 })

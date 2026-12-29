@@ -1,6 +1,6 @@
 # Modding Sunrise
 
-<p class="lede">Sunrise is Minecraft: Java Edition 26.3 written in Rust. This book shows you how to make mods
+<p class="lede">Sunrise is Minecraft: Java Edition 26.4 written in Rust. This book shows you how to make mods
 for it: new blocks and items from data files, and Rust code that hooks into the game.</p>
 
 ![A Sunrise mod is one .smod package. A content mod holds a manifest, assets and data. A native mod

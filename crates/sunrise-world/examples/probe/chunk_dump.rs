@@ -12,9 +12,9 @@
 //! row-major order over the target rectangle grown by one chunk (or in the
 //! order SUNRISE_ORDER lists), each with its eight neighbours so feature spill
 //! persists, exactly as the oracle does.
-//! For every target chunk this prints `chunk X Z`, one `q QY NAME...` line per
-//! quart layer (16 columns, z-major), one `y Y ID...` line per block row and
-//! one `be X Y Z CANONICAL_NBT` line per block entity and one `t block|fluid
+//! For every target chunk this prints `chunk X Z`, one `b SY NAMES RUNS` line per
+//! section with the biome of every block (`biome_line`), one `y Y ID...` line per
+//! block row, one `be X Y Z CANONICAL_NBT` line per block entity and one `t block|fluid
 //! NAME X Y Z PRIORITY` line per scheduled tick.
 use crate::support::common::tag;
 use sunrise_core::position::ChunkPos;
@@ -158,6 +158,33 @@ fn datapacks(dir: &Path) -> Result<WorldgenOverrides, Error> {
     pack_reader::overrides(&packs.iter().map(|p| p.as_path()).collect::<Vec<_>>())
 }
 
+/// `b SY NAMES RUNS`: the section's biomes in first-seen order (y, z, x), then
+/// `index*blocks` runs over its 4096 blocks in that order, both comma separated.
+fn biome_line(chunk: &ProtoChunk, section_y: i32) -> String {
+    let mut ids: Vec<BiomeId> = Vec::new();
+    let mut names: Vec<&str> = Vec::new();
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for block in 0..4096 {
+        let [x, y, z] = [block & 15, section_y * 16 + (block >> 8), block >> 4 & 15];
+        let id = chunk.biome_id_at(x, y, z);
+        let index = ids.iter().position(|&known| known == id);
+        let index = index.unwrap_or_else(|| {
+            ids.push(id);
+            names.push(chunk.biome_at(x, y, z));
+            ids.len() - 1
+        });
+        match runs.last_mut() {
+            Some((last, blocks)) if *last == index => *blocks += 1,
+            _ => runs.push((index, 1)),
+        }
+    }
+    let runs: Vec<_> = runs
+        .iter()
+        .map(|(index, blocks)| format!("{index}*{blocks}"))
+        .collect();
+    format!("b {section_y} {} {}", names.join(","), runs.join(","))
+}
+
 /// SUNRISE_OLD_CHUNKS=SEED:x0,z0,x1,z1: chunks another seed generated that
 /// count as saved by an older version (see the oracle).
 struct OldChunks {
@@ -200,9 +227,9 @@ impl OldChunk for OldView<'_> {
                 | "minecraft:lava"
         )
     }
-    fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> BiomeId {
-        self.0
-            .biome_id_at(self.1.x * 16 + qx * 4, qy * 4, self.1.z * 16 + qz * 4)
+    fn biome_column_at(&self, x: i32, quart_y: i32, z: i32) -> Option<BiomeId> {
+        // These chunks stop before FEATURES, so they still hold their noise biomes.
+        Some(*self.0.biomes().noise_biome([x >> 2, quart_y, z >> 2]))
     }
 }
 impl OldWorld for OldChunks {
@@ -216,9 +243,7 @@ impl OldWorld for OldChunks {
         x: i32,
         z: i32,
     ) -> Option<Arc<sunrise_world::worldgen::biome_chunk::BiomeChunk<BiomeId>>> {
-        self.chunks
-            .get(&(x, z))
-            .map(|c| Arc::new(c.biomes().clone()))
+        self.chunks.get(&(x, z)).map(ProtoChunk::biomes_arc)
     }
     fn blending(&self, x: i32, z: i32) -> Option<std::sync::Arc<BlendingData>> {
         let chunk = self.chunks.get(&(x, z))?;
@@ -447,15 +472,8 @@ pub fn main() -> Result<(), Error> {
                 let chunk = &chunks[&(x, z)];
                 writeln!(w, "chunk {x} {z}")?;
                 let (min, height) = (chunk.terrain.min_y(), chunk.terrain.height());
-                for qy in min >> 2..=(min + height - 1) >> 2 {
-                    let mut line = format!("q {qy}");
-                    for qz in 0..4 {
-                        for qx in 0..4 {
-                            line.push(' ');
-                            line.push_str(chunk.biome_at(x * 16 + qx * 4, qy * 4, z * 16 + qz * 4));
-                        }
-                    }
-                    writeln!(w, "{line}")?;
+                for section_y in min >> 4..(min + height) >> 4 {
+                    writeln!(w, "{}", biome_line(chunk, section_y))?;
                 }
                 for y in min..min + height {
                     let mut line = format!("y {y}");
@@ -486,16 +504,9 @@ pub fn main() -> Result<(), Error> {
                     )?;
                 }
                 for t in chunk.terrain.fluid_ticks().pack(0) {
-                    let name = [
-                        "minecraft:empty",
-                        "minecraft:flowing_water",
-                        "minecraft:water",
-                        "minecraft:flowing_lava",
-                        "minecraft:lava",
-                    ]
-                    .get(t.kind.0 as usize)
-                    .copied()
-                    .unwrap_or("?");
+                    let name = sunrise_world::fluid::FluidKind::from_tick_id(t.kind.0)
+                        .expect("a scheduled fluid tick has a registered fluid")
+                        .name();
                     let p = t.pos;
                     writeln!(
                         w,

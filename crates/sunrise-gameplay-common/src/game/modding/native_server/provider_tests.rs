@@ -129,7 +129,10 @@ fn an_argument_is_asked_for_its_own_prefix_with_the_sender_and_the_arguments_bef
     // A client that does not know the type asks the server for it.
     let node = &tree["children"]["warp"]["children"]["go"]["children"]["world"]["children"]["name"];
     assert_eq!(node["custom_argument"], "test:warp");
-    assert_eq!(node["suggestions"], "minecraft:ask_server");
+    assert_eq!(
+        node["custom_suggestion"],
+        serde_json::json!({"type": "minecraft:ask_server"})
+    );
 
     let typed = "warp go survival pr";
     let registries = guest();

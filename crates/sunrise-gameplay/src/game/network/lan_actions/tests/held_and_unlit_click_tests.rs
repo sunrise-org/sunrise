@@ -288,7 +288,7 @@ fn start(
         lp,
         1,
         S::PlayerAction(play::PlayerAction {
-            action: 0,
+            action: play::PlayerActionKind::StartDestroyBlock,
             pos,
             direction: 1,
             sequence,

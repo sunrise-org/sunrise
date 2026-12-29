@@ -139,7 +139,7 @@ const fn a(id: &'static str, kind: Kind, default: Default, range: Range) -> Attr
 }
 
 /// `EnvironmentAttributes`, in registration order.
-pub static ATTRIBUTES: [Attribute; 51] = {
+pub static ATTRIBUTES: [Attribute; 52] = {
     use Default as D;
     use Kind::*;
     [
@@ -200,6 +200,12 @@ pub static ATTRIBUTES: [Attribute; 51] = {
         a("visual/star_angle", AngleDegrees, D::Float(0.0), Range::Any),
         a("visual/moon_phase", Other, D::Unported, Range::Any),
         a("visual/star_brightness", Float, D::Float(0.0), UNIT),
+        a(
+            "visual/has_sky_occluder",
+            Boolean,
+            D::Bool(false),
+            Range::Any,
+        ),
         a(
             "visual/block_light_tint",
             RgbColor,
@@ -1069,12 +1075,6 @@ impl Attribute {
             )
     }
 
-    /// `EnvironmentAttribute.isFullResolutionBiomes`: read from the block's biome, not the
-    /// noise biome.
-    pub fn full_resolution_biomes(&self) -> bool {
-        self.id == "gameplay/natural_mob_spawns"
-    }
-
     /// `AttributeType`'s lerps. Floats and angles use `Mth.lerp`, colors `ARGB.srgbLerp`
     /// (`(to - from) * alpha + from` per channel); the types `ofNotInterpolated` step to `to`
     /// once alpha reaches 1 (keyframes), 0 (state changes) or 0.5 (biomes).
@@ -1213,8 +1213,38 @@ mod ambient_particle_tests {
             json!({"particle": {"type":"minecraft:does_not_exist"}, "probability":0.5}),
             json!({"particle": {"type":"minecraft:dust", "color":16711680}, "probability":0.5}),
             json!({"particle": {"type":"minecraft:block"}, "probability":0.5}),
+            json!({"particle": {"type":"minecraft:current_down"}, "probability":0.5}),
+            json!({"particle": {"type":"minecraft:current_down", "radius":-0.5}, "probability":0.5}),
+            json!({"particle": {"type":"minecraft:bubble_column_up", "pop_chance":1.5}, "probability":0.5}),
         ] {
             assert!(attribute.value(&json!([invalid])).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn bubble_column_particle_options_keep_their_radius_and_pop_chance() {
+        let float = |v: f32| Tag::Float(v.to_bits());
+        let ty = |name: &str| ("type", Tag::String(name.into()));
+        for (json, options, nbt) in [
+            (
+                json!({"type":"minecraft:current_down", "radius":0.75}),
+                ParticleOptions::CurrentDown(0.75),
+                Tag::compound([ty("minecraft:current_down"), ("radius", float(0.75))]),
+            ),
+            (
+                json!({"type":"minecraft:bubble_column_up", "pop_chance":0.5}),
+                ParticleOptions::BubbleColumnUp(0.5),
+                Tag::compound([ty("minecraft:bubble_column_up"), ("pop_chance", float(0.5))]),
+            ),
+            (
+                json!({"type":"minecraft:bubble_column_up"}),
+                ParticleOptions::BubbleColumnUp(0.0),
+                Tag::compound([ty("minecraft:bubble_column_up")]),
+            ),
+        ] {
+            let parsed = ParticleOptions::parse(&json).unwrap();
+            assert_eq!(parsed, options);
+            assert_eq!(parsed.to_nbt(), nbt);
         }
     }
 
@@ -1232,6 +1262,14 @@ mod ambient_particle_tests {
         ] {
             assert!(attribute.value(&entry(air.clone())).is_err(), "{air}");
         }
+    }
+
+    #[test]
+    fn sky_occluder_attribute_matches_vanilla_registration() {
+        let attribute = attribute("minecraft:visual/has_sky_occluder").unwrap();
+        assert_eq!(attribute.default_value(), Some(Value::Bool(false)));
+        assert!(attribute.is_syncable());
+        assert_eq!(attribute.value(&json!(true)).unwrap(), Value::Bool(true));
     }
 
     #[test]
@@ -1253,10 +1291,7 @@ mod ambient_particle_tests {
             rain: 0.0,
             thunder: 0.0,
             blend: None,
-            biome: &|full_resolution| {
-                assert!(!full_resolution);
-                Some(&biome)
-            },
+            biome: Some(&biome),
             clock: &|_| 5,
             post_blend: None,
             post_biome: None,

@@ -513,7 +513,6 @@ fn loaded_chunk_uses_saved_monument_from_its_referenced_start_chunk() {
     random_horizontal(&mut random);
     let top = MonumentBuilding::new(&mut random, 100, -300, Direction::East);
     let expected = Tag::compound([
-        ("id", string("minecraft:monument")),
         ("ChunkX", Tag::Int(-2)),
         ("ChunkZ", Tag::Int(3)),
         ("references", Tag::Int(5)),
@@ -915,9 +914,8 @@ fn a_block_entity_saved_under_another_chunks_coordinates_moves_here() {
     .expect("biomes");
     // The destination must contain a chest: the fork validates saved block
     // entity membership before loading, independently of position repair.
-    // The current saved block-state codec uses `id`, not the old `Name` key.
     let tag = sunrise_core::nbt::parse_snbt(
-        r#"{xPos:0,zPos:0,yPos:-4,Status:"minecraft:full",sections:[{Y:4b,block_states:{palette:[{id:"minecraft:chest"}]}}],block_entities:[{id:"minecraft:chest",x:37,y:70,z:-3,Items:[]}]}"#,
+        r#"{xPos:0,zPos:0,yPos:-4,status:"minecraft:full",sections:[{Y:4b,block_states:{palette:[{id:"minecraft:chest"}]}}],block_entities:[{id:"minecraft:chest",x:37,y:70,z:-3,Items:[]}]}"#,
     )
     .unwrap()
     .0;
@@ -1167,6 +1165,7 @@ fn records_compressed_on_helpers_match_one_thread_in_order() {
     for ((_, record), got) in records.iter().zip(compressed) {
         let want = record
             .tag()
+            .unwrap()
             .map(|t| ChunkRecord::from_nbt(&t, Compression::selected(), 1234, Limits::default()))
             .transpose()
             .unwrap();
@@ -2695,11 +2694,11 @@ fn a_mods_fluid_ticks_are_saved_by_name() {
         [
             "savetest:flowing_oil",
             "savetest:oil",
-            "minecraft:flowing_water",
+            "minecraft:water",
             "minecraft:lava"
         ]
     );
-    let back = read_ticks(Some(&tag), (0, 0), fluid_id);
+    let back = read_ticks(Some(&tag), (0, 0), "fluid", fluid_id);
     assert_eq!(
         back.iter().map(|t| t.kind).collect::<Vec<_>>(),
         ticks.iter().map(|t| t.kind).collect::<Vec<_>>()
@@ -5071,7 +5070,7 @@ fn old_chunks_are_found_in_the_saved_records_and_old_poi_upgrade() {
     );
     // A 1.20.1 Nether chunk: upgraded it has no `blending_data` (only Overworld
     // chunks blend) and the current DataVersion, so only the saved record says
-    // it is older than blending (4997), as `IOWorker.isOldChunk` reads it.
+    // it is older than `BLENDING_VERSION`, as `IOWorker.isOldChunk` reads it.
     write_old_record(
         &nether,
         "region",
@@ -5087,29 +5086,30 @@ fn old_chunks_are_found_in_the_saved_records_and_old_poi_upgrade() {
     let upgraded = nether.raw_chunk(0, 0).expect("the chunk reads");
     assert!(upgraded.tag.get("blending_data").is_none());
     assert_ne!(nether.old_chunk_bits(0, 0)[0] & 1, 0);
-    // One chunk's record tells the same, without the region's other chunks; a chunk this
-    // version saved, and one not saved, are not old.
-    let current = Record::Tag(Arc::new(NamedTag {
-        name: "".into(),
-        tag: Tag::compound([
-            ("DataVersion", Tag::Int(DATA_VERSION)),
-            ("xPos", Tag::Int(1)),
-            ("zPos", Tag::Int(0)),
-            ("yPos", Tag::Int(0)),
-            ("Status", string("minecraft:full")),
-            ("sections", Tag::List(Vec::new())),
-        ]),
-    }));
+    // One chunk's record tells the same; one from the blending version on, or not saved, isn't old.
+    let blending = sunrise_world::datafix::BLENDING_VERSION;
+    let record = |x, version| {
+        Record::Tag(Arc::new(NamedTag {
+            name: "".into(),
+            tag: Tag::compound([
+                ("DataVersion", Tag::Int(version)),
+                ("xPos", Tag::Int(x)),
+                ("status", string("minecraft:full")),
+            ]),
+        }))
+    };
     let result = super::write_region_records(
         nether.region_storage(Folder::Region),
-        &[((1, 0), &current)],
+        &[
+            ((1, 0), &record(1, blending)),
+            ((3, 0), &record(3, blending - 1)),
+        ],
         &fs::File::sync_data,
     );
     assert!(result.failed_records.is_empty() && result.sync_error.is_none());
-    assert!(nether.is_old_chunk(0, 0));
-    assert!(!nether.is_old_chunk(1, 0));
-    assert!(!nether.is_old_chunk(2, 0));
-    assert_eq!(nether.old_chunk_bits(0, 0)[0] & 0b110, 0);
+    let old = [0, 1, 2, 3].map(|x| nether.is_old_chunk(x, 0));
+    assert_eq!(old, [true, false, false, true]);
+    assert_eq!(nether.old_chunk_bits(0, 0)[0], 0b1001);
     // A POI record of before 1.14.4 (no DataVersion, read as 1945): its
     // sections at the root, which 1946 moved under `Sections`.
     let overworld = SaveDir::new(

@@ -594,13 +594,13 @@ impl Hub {
                 // bow's arrow, a trident, a spear) and a stab use the player's
                 // position and known movement now (#8423): shot after the move, an
                 // arrow left the position of the tick after the release, a tick
-                // ahead of the camera's instead of a tick behind it. A STAB (8) does
+                // ahead of the camera's instead of a tick behind it. A STAB does
                 // not hold the move: held a tick, the jump the move carries
                 // (handlePlayerPositionChange's jumpFromGround) ran a tick after the
                 // Lunge's impulse, and the server took two moves in the next tick
                 // (lunge_motion, every jump phase).
                 S::PlayerAction(p) => {
-                    let stab = p.action == 8;
+                    let stab = p.action == play::PlayerActionKind::Stab;
                     events.push(HostEvent::Packet(conn, Box::new(S::PlayerAction(p))));
                     *held = !stab && self.move_queued(i);
                 }

@@ -130,8 +130,8 @@ fn fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not() {
 pub(crate) fn run_fangs_in_a_current_are_pushed_and_fangs_in_still_water_are_not() {
     let witness = read_witness();
     assert!(
-        witness.starts_with("# minecraft 26.3 "),
-        "witness must be tagged with vanilla 26.3"
+        witness.starts_with(&format!("# minecraft {} ", sunrise_core::VANILLA_VERSION)),
+        "witness must be tagged with vanilla 26.4"
     );
     let expected = load_witness(&witness);
     let mut checked = 0usize;

@@ -1,28 +1,29 @@
 //! `LivingEntity.canFreeze`.
 use super::{Mob, MobWorld};
+use crate::{items::Items, store::base::EntityBase};
 
-/// `LivingEntity.canFreeze`: not a `#freeze_immune_entity_types` mob and no
-/// worn piece in `#freeze_immune_wearables`.
-pub fn can_freeze(m: &Mob, w: &MobWorld) -> bool {
-    // Skeleton.canFreeze: a skeleton never freezes, so powder snow builds no
-    // frozen ticks on it and deals it no freeze damage. Only `Skeleton`
-    // overrides it: the bogged, parched and wither skeleton extend
-    // `AbstractSkeleton` and freeze; the stray is immune through the
-    // `#freeze_immune_entity_types` tag below.
+/// `LivingEntity.canFreeze`: no worn piece in `#freeze_immune_wearables`, not an
+/// `#immune_to_freezing` mob and not on fire.
+pub fn can_freeze(m: &Mob, base: &EntityBase, items: Option<&Items>) -> bool {
+    // Skeleton.canFreeze still answers false itself, whatever a data pack leaves in the tag.
     if m.species() == super::Species::Skeleton {
         return false;
     }
-    // SulfurCube.canFreeze: a cube carrying a block in its body does not freeze
-    // either; without one it takes the tags below like any other mob.
+    // SulfurCube.canFreeze: a cube carrying a block in its body does not freeze.
     if m.species() == super::Species::SulfurCube && crate::mobs::sulfur_cube::has_body(m) {
         return false;
     }
-    if w.entity_tag_bit(&m.kind, crate::items::EntityTypeTags::FREEZE_IMMUNE) {
+    if m.is_on_fire(base)
+        || items.is_some_and(|items| {
+            items.entity_type_tags.has_bit(
+                m.kind.flags.entity_tag_slot,
+                crate::items::EntityTypeTags::IMMUNE_TO_FREEZING,
+            )
+        })
+    {
         return false;
     }
-    let immune = w
-        .items
-        .and_then(|i| i.item_tags.get("minecraft:freeze_immune_wearables"));
+    let immune = items.and_then(|i| i.item_tags.get("minecraft:freeze_immune_wearables"));
     // A wolf's armor (its body slot) is `#freeze_immune_wearables`.
     ![
         m.extra.body_id(),

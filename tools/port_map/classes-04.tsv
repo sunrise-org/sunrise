@@ -209,9 +209,10 @@ UpgradeData	missing		the block upgrades an old chunk takes when it loads (the Si
 ChunkDependencies.getRadiusOf	inline	crates/sunrise-level/src/chunk_streamer.rs::Ranges::margins	fixed margins instead of a per-status radius
 ChunkPyramid.Builder	skip:java		builder for the status pyramid; Sunrise uses fixed margins
 ChunkStatusTasks.buildTerrain	inline	crates/sunrise-world/src/worldgen/generator.rs::Pipeline::generate_with_context	terrain pass
-ChunkStatusTasks.collectPossibleBiomes	inline	crates/sunrise-world/src/worldgen/generator.rs::Pipeline::biome_chunk	biome set folded into the biome pass
 ChunkStatusTasks.full	skip:other		turns the proto into the finished chunk; the generator returns the finished chunk
-ChunkStatusTasks.generateBiomes	port	crates/sunrise-world/src/worldgen/generator.rs::Pipeline::biome_chunk
+ChunkStatusTasks.generateNoiseBiomes	port	crates/sunrise-world/src/worldgen/generator.rs::Pipeline::biome_chunk	the cached per-chunk noise cells
+ChunkStatusTasks.upscaleBiomes	port	crates/sunrise-world/src/worldgen/generator/proto_biomes.rs::Pipeline::proto_biomes	block biomes from the cells of the chunk and its eight neighbours
+ChunkStatusTasks.makeNoiseBiomeResolver	inline	crates/sunrise-world/src/worldgen/biome_chunk.rs::BlockBiomes::upscale	picks the neighbour a quart lies in
 ChunkStatusTasks.generateFeatures	port	crates/sunrise-world/src/worldgen/generator_decoration.rs::Decoration::decorate
 ChunkStatusTasks.generateSpawn	port	crates/sunrise-world/src/worldgen/spawn_finder.rs::find_spawn_position
 ChunkStatusTasks.generateStructureReferences	port	crates/sunrise-world/src/worldgen/generator_structures.rs::StructureState::references

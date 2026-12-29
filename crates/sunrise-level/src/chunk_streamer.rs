@@ -18,7 +18,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use sunrise_core::{biome::BiomeZoom, position::ChunkPos};
+use sunrise_core::position::ChunkPos;
 use sunrise_threads::jobs::{Class, PerWorker, Rank, Registration, Source};
 use sunrise_world::worldgen::decoration_order::DecorationOrder;
 
@@ -47,6 +47,18 @@ pub struct ProtoSave {
     pub proto: Proto,
 }
 
+/// A proto chunk as its worker made it ([`ChunkGenerator::worker_proto`]).
+pub struct WorkerProto {
+    pub proto: Proto,
+    /// Its decoded disk record, when only the owner may restore it.
+    pub saved: Option<Box<crate::chunk::SavedProto>>,
+    /// Its disk record was upgraded by the load, so the proto is saved again.
+    pub unsaved: bool,
+}
+
+/// The noise biomes a saved chunk holds, by the ids of the world's biome table.
+pub type SavedNoiseBiomes = dyn Fn(i32, i32) -> Option<crate::chunk::NoiseBiomes> + Send + Sync;
+
 /// Chunk generation in vanilla's stages: a neighbour-independent proto chunk
 /// (biomes, noise, surface, carvers), decoration of a 3x3 neighbourhood
 /// (FEATURES, which may write into neighbours), then conversion of a chunk
@@ -66,6 +78,9 @@ pub trait ChunkGenerator: Send + Sync + 'static {
         _source: Arc<sunrise_world::worldgen::generator::SavedStructureStarts>,
     ) {
     }
+    /// The persistent wrapper supplies the noise biomes saved chunks still hold: generation goes
+    /// on from them instead of asking the biome source again. Set before the first chunk.
+    fn set_saved_noise_biomes(&self, _source: Arc<SavedNoiseBiomes>) {}
     /// A previously saved final chunk, bypassing generation.
     fn load(&self, _x: i32, _z: i32) -> Option<Chunk> {
         None
@@ -86,14 +101,23 @@ pub trait ChunkGenerator: Send + Sync + 'static {
     /// cannot finish (a mod's code failed): the column is not published and is not asked for
     /// again.
     fn proto(&self, worker: &mut Self::Worker, x: i32, z: i32) -> Result<Proto, String>;
+    /// The chunk's cells once it is at the `noise_biomes` status, by the ids of the world's biome
+    /// table; None where the generator keeps none.
+    fn noise_biome_chunk(&self, _x: i32, _z: i32) -> Option<crate::chunk::NoiseBiomes> {
+        None
+    }
     /// Build the proto and, when needed, return its decoded disk record to the owner.
     fn worker_proto(
         &self,
         worker: &mut Self::Worker,
         x: i32,
         z: i32,
-    ) -> Result<(Proto, Option<Box<crate::chunk::SavedProto>>), String> {
-        Ok((self.proto(worker, x, z)?, None))
+    ) -> Result<WorkerProto, String> {
+        Ok(WorkerProto {
+            proto: self.proto(worker, x, z)?,
+            saved: None,
+            unsaved: false,
+        })
     }
     fn accept_loaded_proto(&self, proto: &mut Proto, saved: crate::chunk::SavedProto) -> bool {
         self.restore_proto(proto, saved);
@@ -290,8 +314,8 @@ pub struct FinalWrites {
 }
 pub enum Done {
     Generated(Chunk),
-    /// A proto chunk, its decoration flag, and any record deferred to the owner.
-    Proto(i32, i32, Proto, bool, Option<Box<crate::chunk::SavedProto>>),
+    /// A proto chunk and its decoration flag.
+    Proto(i32, i32, WorkerProto, bool),
     /// A column whose generation failed, and why.
     Failed(i32, i32, String),
     /// A decorated region, the region indices of its final chunks and what
@@ -639,7 +663,7 @@ pub struct ChunkState {
     lighting: FxHashMap<(i32, i32), LightJob>, // LOOKUP
     /// Chunks whose light is current.
     lit: FxHashSet<(i32, i32)>, // LOOKUP
-    /// Proto chunks decoration wrote to since they were generated or saved.
+    /// Proto chunks decoration wrote to, or their load upgraded, since they were generated or saved.
     written: FxHashSet<(i32, i32)>, // LOOKUP
     saves: Arc<dyn Saves>,
     /// Per-update collection scratch, retained to avoid allocator churn while
@@ -665,8 +689,6 @@ pub struct ChunkState {
     pub paused: bool,
     /// Dimension flag: sky light.
     pub sky_light: bool,
-    /// `BiomeManager`'s zoom seed (the hashed world seed).
-    pub biome_zoom: BiomeZoom,
     /// Incremental relighting of block edits on lit chunks (see `light::relight`).
     light_tables: Arc<LightTables>,
     /// Applied edits by sequence, replayed onto light jobs snapshotted before them.
@@ -1125,6 +1147,34 @@ impl<G: ChunkGenerator, A: AuxiliaryJobs> Source for Jobs<G, A> {
         self.generator.all_idle();
     }
 }
+/// The saved chunk at `(x, z)`, or its proto chunk.
+///
+/// A panic or explicit error in the generator loses this column only: it is reported, not left
+/// generating forever. This covers every generator, the vanilla one included, and the loads,
+/// which ask it for the biomes around a chunk they upgrade. A failed column is not asked for
+/// again, so what is saved of it stays as it is.
+fn load_or_generate<G: ChunkGenerator>(
+    generator: &G,
+    worker: &mut G::Worker,
+    x: i32,
+    z: i32,
+) -> Done {
+    let made =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Done, String> {
+            if let Some(chunk) = generator.load(x, z) {
+                generator.prepare_loaded(worker, &chunk);
+                return Ok(Done::Generated(chunk));
+            }
+            let made = generator.worker_proto(worker, x, z)?;
+            let decorated = made.saved.is_none() && generator.is_decorated(&made.proto);
+            Ok(Done::Proto(x, z, made, decorated))
+        }));
+    match made {
+        Ok(Ok(done)) => done,
+        Ok(Err(reason)) => Done::Failed(x, z, reason),
+        Err(_) => Done::Failed(x, z, "panicked".to_owned()),
+    }
+}
 impl<G: ChunkGenerator, A: AuxiliaryJobs> Jobs<G, A> {
     fn run_job(
         &self,
@@ -1134,28 +1184,7 @@ impl<G: ChunkGenerator, A: AuxiliaryJobs> Jobs<G, A> {
         let (generator, light) = (&self.generator, &self.light);
         let WorkerLocal { worker, aux } = local;
         let done = match job {
-            Job::Generate(x, z) => match generator.load(x, z) {
-                Some(chunk) => {
-                    generator.prepare_loaded(&mut *worker, &chunk);
-                    Done::Generated(chunk)
-                }
-                None => {
-                    // A panic or explicit error in the generator loses this column only: it is
-                    // reported, not left generating forever. This covers every generator, the
-                    // vanilla one included, not only a mod's `build_terrain`.
-                    let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        generator.worker_proto(&mut *worker, x, z)
-                    }));
-                    match made {
-                        Ok(Ok((proto, saved))) => {
-                            let decorated = saved.is_none() && generator.is_decorated(&proto);
-                            Done::Proto(x, z, proto, decorated, saved)
-                        }
-                        Ok(Err(reason)) => Done::Failed(x, z, reason),
-                        Err(_) => Done::Failed(x, z, "panicked".to_owned()),
-                    }
-                }
-            },
+            Job::Generate(x, z) => load_or_generate(&**generator, worker, x, z),
             Job::Decorate(x, z, mut region, finals, outer) => {
                 // The final chunks' proto chunks, made here: a
                 // generated proto chunk holding their blocks.
@@ -1420,8 +1449,8 @@ impl ChunkState {
             self.saves.accept_loaded_chunk(&mut chunk);
         }
         // Generated columns are saved like edited ones, as vanilla saves
-        // every chunk it generates.
-        if chunk.fresh {
+        // every chunk it generates or upgrades.
+        if std::mem::take(&mut chunk.unsaved) || chunk.fresh {
             world.modified.insert(key);
         }
         world.install_chunk_block_entities(&mut chunk);
@@ -1743,6 +1772,7 @@ impl ChunkState {
             ChunkStatus::Empty => Status::Empty,
             ChunkStatus::StructureStarts => Status::StructureStarts,
             ChunkStatus::StructureReferences => Status::StructureReferences,
+            ChunkStatus::NoiseBiomes => Status::NoiseBiomes,
             ChunkStatus::Biomes => Status::Biomes,
             ChunkStatus::Terrain => Status::Terrain,
             ChunkStatus::Features => Status::Features,
@@ -2573,7 +2603,6 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
             mod_tickets: ModTickets::default(),
             paused: false,
             sky_light: true,
-            biome_zoom: BiomeZoom::new(0),
             light_tables,
             light_log: Vec::new(),
             light_edit_sequence: 0,
@@ -2842,7 +2871,12 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
                         self.state.decoration_changed = true;
                     }
                     match done {
-                        Done::Proto(x, z, mut proto, decorated, saved) => {
+                        Done::Proto(x, z, made, decorated) => {
+                            let WorkerProto {
+                                mut proto,
+                                saved,
+                                unsaved,
+                            } = made;
                             self.state.generation_scan.exhausted = false;
                             self.state.generating.remove(&(x, z));
                             if self.state.in_range(x, z, 4) || self.state.near_finished(x, z, 2) {
@@ -2851,6 +2885,9 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
                                 });
                                 self.state.light_views.remove(&(x, z));
                                 self.state.protos.insert((x, z), Some(proto));
+                                if unsaved {
+                                    self.state.written.insert((x, z));
+                                }
                                 self.state.touch_protos();
                                 if decorated || !self.state.decorates {
                                     self.state.decorated.insert((x, z));
@@ -4175,7 +4212,7 @@ fn keep_unchanged_sections(
             continue;
         }
         let biomes = new.sections[s].biomes.clone();
-        let changed = !same_values(&old.sections[s].biomes, &biomes);
+        let changed = old.sections[s].biomes != biomes;
         let light = (!same_light(&old.sections[s].light, &new.sections[s].light))
             .then(|| new.sections[s].light.clone());
         new.sections[s] = old.sections[s].clone();
@@ -4239,8 +4276,7 @@ pub fn take_resent_column(world: &mut World, old: &Chunk, mut chunk: Chunk, reli
     world.install_light_column(chunk);
     world.revision = world.revision.wrapping_add(1);
     // A section with new biomes and the same blocks remeshes now (its tint), with its neighbours, whose tint
-    // blends across the border: above and below too, as a block's tint can sample the biome quart of the
-    // section next to it (`BiomeManager.getBiome`'s zoom reaches a quart beyond the block).
+    // blends across the border.
     world.light_updated(key.0, key.1, &kept.biomes);
     // A section with the same blocks and new light takes the packet's light (vanilla's
     // `handleLevelChunkWithLight` always applies it) and remeshes as a light update would.
@@ -4263,19 +4299,6 @@ pub fn take_resent_column(world: &mut World, old: &Chunk, mut chunk: Chunk, reli
 /// Whether two sections' packed light (4,096 cells) holds the same values.
 fn same_light(a: &crate::chunk::Light, b: &crate::chunk::Light) -> bool {
     a.same_as(b)
-}
-/// Whether two biome containers (64 cells) hold the same values.
-fn same_values(
-    a: &sunrise_core::paletted::PalettedContainer,
-    b: &sunrise_core::paletted::PalettedContainer,
-) -> bool {
-    if a.same_storage(b) {
-        return true;
-    }
-    let (mut x, mut y) = ([0u32; 64], [0u32; 64]);
-    a.unpack(&mut x);
-    b.unpack(&mut y);
-    x == y
 }
 
 /// The most changed blocks one frame relights itself (`ChunkState::relight_edits`): a 16^3
@@ -4389,9 +4412,12 @@ mod tests {
         streaming.shared.done.send(Mail::Chunk(Done::Proto(
             neighbour.0,
             neighbour.1,
-            Box::new(SectionMask::single(6)),
+            WorkerProto {
+                proto: Box::new(SectionMask::single(6)),
+                saved: None,
+                unsaved: false,
+            },
             true,
-            None,
         )));
         streaming.plan_update(&mut world);
 
@@ -4757,6 +4783,34 @@ mod tests {
         assert!(times.next().is_none());
     }
 
+    /// A load asks the generator for the biomes around a chunk it upgrades.
+    #[test]
+    fn a_panicking_load_fails_its_column() {
+        struct Generator;
+        impl ChunkGenerator for Generator {
+            type Worker = ();
+            fn worker(&self) {}
+            fn load(&self, x: i32, z: i32) -> Option<Chunk> {
+                assert!(x != 0, "a mod's biomes panic");
+                (x == 1).then(|| Chunk::empty(x, z))
+            }
+            fn prepare_loaded(&self, _: &mut (), chunk: &Chunk) {
+                assert!(chunk.z != 5, "so do its structures");
+            }
+            fn proto(&self, _: &mut (), _: i32, _: i32) -> Result<Proto, String> {
+                Err("no terrain".to_owned())
+            }
+            fn finish(&self, _: Proto) -> Chunk {
+                unreachable!("no proto is made")
+            }
+        }
+        let run = |x, z| load_or_generate(&Generator, &mut (), x, z);
+        assert!(matches!(run(0, 3), Done::Failed(0, 3, _)));
+        assert!(matches!(run(1, 5), Done::Failed(1, 5, _)));
+        assert!(matches!(run(1, 0), Done::Generated(_)));
+        assert!(matches!(run(2, 0), Done::Failed(2, 0, reason) if reason == "no terrain"));
+    }
+
     #[test]
     #[ignore = "daily"]
     fn late_generated_saves_yield_before_writing_in_all_receive_loops() {
@@ -4865,6 +4919,50 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "daily"]
+    fn a_chunk_its_load_upgraded_is_saved_again_and_an_ordinary_one_is_not() {
+        let (mut world, mut streaming) = decoration_fixture();
+        let send = |streaming: &ChunkStreamer, x, unsaved| {
+            let mut chunk = Chunk::empty(x, 0);
+            chunk.unsaved = unsaved;
+            streaming
+                .shared
+                .done
+                .send(Mail::Chunk(Done::Generated(chunk)));
+        };
+        send(&streaming, 0, true);
+        send(&streaming, 1, false);
+        // Out of range when it arrives: its record is upgraded again by the next load.
+        send(&streaming, 1000, true);
+        for (x, unsaved) in [(2, true), (3, false)] {
+            streaming.shared.done.send(Mail::Chunk(Done::Proto(
+                x,
+                0,
+                WorkerProto {
+                    proto: Box::new(()),
+                    saved: None,
+                    unsaved,
+                },
+                false,
+            )));
+        }
+        assert!(matches!(
+            streaming.begin_plan_update(&mut world),
+            ChunkPlanStep::Ready(_)
+        ));
+        assert_eq!(world.modified.iter().collect::<Vec<_>>(), [&(0, 0)]);
+        assert!(!world.chunks[&(0, 0)].unsaved);
+        assert!(world.chunks.contains_key(&(1, 0)));
+        assert!(!world.chunks.contains_key(&(1000, 0)));
+        let SaveStep::Protos(protos) =
+            streaming.prepare_save(&mut world, false, std::time::Instant::now())
+        else {
+            panic!("expected proto saves");
+        };
+        assert_eq!(protos.iter().map(|p| p.pos).collect::<Vec<_>>(), [(2, 0)]);
+    }
+
+    #[test]
     fn checked_out_proto_is_the_read_only_state_given_to_the_save_job() {
         let mut protos = FxHashMap::default();
         protos.insert((2, -1), Some(Box::new(73_u32) as Proto));
@@ -4936,6 +5034,12 @@ mod tests {
             }
         );
         assert_eq!(new.biome(0, -64, 0), 3);
+        // one block's biome is enough
+        let mut one = old.clone();
+        one.set_biome(5, 0, 9, 2);
+        let kept = keep_unchanged_sections(&old, &mut one, &mut cells);
+        assert_eq!((kept.blocks, kept.biomes), (false, vec![4]));
+        assert_eq!((one.biome(5, 0, 9), one.biome(5, 1, 9)), (2, 0));
         assert_eq!(new.block(1, -54, 1).0, 0);
         assert_eq!(new.block(1, 40, 1).0, 2);
         // the sections alike are shared with the old column

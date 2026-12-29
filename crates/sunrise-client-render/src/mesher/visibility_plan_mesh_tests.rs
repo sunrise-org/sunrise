@@ -1,6 +1,6 @@
 //! The mesh visibility design's acceptance cases that need the real mesher and prepared
 //! resources (`SUNRISE_MESH_TEST_RESOURCES`), like the other mesher geometry tests.
-use super::super::{BiomeZoom, LeafCullingMode, MeshScratch, MeshTables, Mesher};
+use super::super::{LeafCullingMode, MeshScratch, MeshTables, Mesher};
 use super::*;
 use crate::{
     assets::{Assets, RenderAssets},
@@ -65,7 +65,6 @@ fn mesh_region(
         tables: &f.tables,
         biomes: &f.biomes,
         visibility: f.visibility.clone(),
-        zoom: BiomeZoom::new(0),
         blend_radius: 0,
         smooth_lighting: true,
         cutout_leaves: true,
@@ -367,7 +366,6 @@ fn without_a_plan_meshes_are_byte_identical() {
         tables: &f.tables,
         biomes: &f.biomes,
         visibility: f.visibility.clone(),
-        zoom: BiomeZoom::new(0),
         blend_radius: 0,
         smooth_lighting: true,
         cutout_leaves: true,

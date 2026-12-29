@@ -7826,7 +7826,7 @@ def check_boat_shared(host, guest, out):
     - both ride it, and each client draws each rider exactly where the server keeps it (Entity.positionRider:
       the first passenger in front, the second behind), read from a marker summoned at the rider; the boat faces
       45, which a rotation byte holds exactly, so no client turns its copy another way than the server's
-      (test_boat_shared_parity.py holds the server's seats to the 26.3 jar's);
+      (test_boat_shared_parity.py holds the server's seats to the 26.4 jar's);
     - only the first one drives it (getControllingPassenger): under the second's forward key the boat stays
       exactly where it is, on the server and on both screens; under the first's it moves on all three;
     - the first gets out: the one left stays aboard on both screens, drawn where the server keeps it (the one who

@@ -241,12 +241,30 @@ pub(crate) fn is_empty_map(tag: &Tag) -> bool {
 pub(crate) fn or_empty_map(tag: Option<&Tag>) -> Tag {
     tag.cloned().unwrap_or_else(empty_map)
 }
-/// `NamespacedSchema.ensureNamespaced`.
+/// `NamespacedSchema.ensureNamespaced`: characters an identifier refuses stay, and so does `DUMMY`.
 pub fn namespaced(id: &str) -> String {
-    match crate::datafix::identifier(id) {
-        Some((ns, path)) => format!("{ns}:{path}"),
-        None => id.to_owned(),
+    match id.find(':') {
+        _ if id == "DUMMY" => id.to_owned(),
+        Some(0) => format!("minecraft{id}"),
+        Some(_) => id.to_owned(),
+        None => format!("minecraft:{id}"),
     }
+}
+/// `NamespacedSchema.namespacedStringBySeparator` with a dot.
+pub(crate) fn namespaced_from_dot(value: &str) -> String {
+    replace_namespace_separator(value, '.', ':')
+}
+/// `NamespacedSchema.packNamespacedWithDot`.
+pub(crate) fn pack_namespaced_with_dot(location: &str) -> String {
+    replace_namespace_separator(location, ':', '.')
+}
+fn replace_namespace_separator(value: &str, old: char, new: char) -> String {
+    let (namespace, path) = match value.split_once(old) {
+        Some(("", path)) => ("minecraft", path),
+        Some(parts) => parts,
+        None => ("minecraft", value),
+    };
+    format!("{namespace}{new}{path}")
 }
 
 /// `Dynamic.asLongStreamOpt` over `NbtOps`: a long array, or a list or array

@@ -56,7 +56,10 @@ pub(crate) mod tests {
         let fluids = dir.join("data/reload_boundary/sunrise/fluid");
         std::fs::create_dir_all(&fluids).unwrap();
         std::fs::write(dir.join("sunrise-mod.toml"),
-                "id = \"reload_boundary\"\nname = \"Reload boundary\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n").unwrap();
+                format!(
+                    "game='{}'\nid = \"reload_boundary\"\nname = \"Reload boundary\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+                    sunrise_core::VANILLA_VERSION
+                )).unwrap();
         std::fs::write(fluids.join("oil.json"), br#"{"world":{}}"#).unwrap();
         let vanilla = PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").unwrap());
         let mut sources = sunrise_gameplay_common::game::mods::ModsState {
@@ -136,8 +139,9 @@ pub(crate) mod tests {
     #[ignore = "daily"]
     fn resource_pack_overrides_mod_and_vanilla() {
         use std::fs;
-        let vanilla =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3");
+        let vanilla = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         assert!(
             vanilla.join("facts.json").is_file(),
             "prepared vanilla data required"
@@ -153,7 +157,10 @@ pub(crate) mod tests {
         }
         fs::write(
             mod_dir.join("sunrise-mod.toml"),
-            "id = \"order_test\"\nname = \"Order test\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+            format!(
+                "game='{}'\nid = \"order_test\"\nname = \"Order test\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+                sunrise_core::VANILLA_VERSION
+            ),
         )
         .unwrap();
         fs::write(mod_dir.join(asset), b"mod").unwrap();

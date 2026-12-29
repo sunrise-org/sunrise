@@ -1,6 +1,6 @@
 package dev.sunriselab.parity;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -29,7 +29,7 @@ public final class VanillaTooltipDisplayOracle {
         }
 
         @Override
-        public void blitSprite(RenderPipeline pipeline, Identifier location, int x, int y, int width, int height, int color) {
+        public void blitSprite(GuiPipeline pipeline, Identifier location, int x, int y, int width, int height, int color) {
             draws.add(location + "," + x + "," + y + "," + width + "," + height + "," + Integer.toUnsignedString(color));
         }
     }
@@ -53,7 +53,7 @@ public final class VanillaTooltipDisplayOracle {
             if (line.startsWith("name\t")) {
                 var stack = ParityData.stack("{id:\"minecraft:stick\",count:1,components:{\"minecraft:custom_name\":" + line.substring(5) + "}}");
                 var result = new StringBuilder("name\t");
-                stack.getStyledHoverName().visit((style, text) -> {
+                stack.getStyledHoverName().visitWithoutResult((style, text) -> {
                     text.codePoints().forEach(c -> result.append(c).append(',')
                         .append(style.getColor() == null ? 0xffffff : style.getColor().getValue()).append(',')
                         .append(style.isBold()).append(',').append(style.isItalic()).append(',')
@@ -83,7 +83,7 @@ public final class VanillaTooltipDisplayOracle {
             var hidden = new LinkedHashSet<DataComponentType<?>>();
             if (hideAttributes) hidden.add(DataComponents.ATTRIBUTE_MODIFIERS);
             var stack = new ItemStack(Items.DIAMOND_SWORD, 1);
-            stack.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(hideTooltip, hidden));
+            stack.set(DataComponents.TOOLTIP_DISPLAY, new TooltipDisplay(true, hideTooltip, hidden));
             TooltipFlag flag = creative ? TooltipFlag.Default.NORMAL.asCreative() : TooltipFlag.Default.NORMAL;
             var tooltip = stack.getTooltipLines(context, null, flag);
             output.add((!tooltip.isEmpty()) + "\t" + (tooltip.size() > 1));

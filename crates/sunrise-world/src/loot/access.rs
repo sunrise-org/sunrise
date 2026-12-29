@@ -19,7 +19,7 @@ use sunrise_core::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ParamSet(pub u32);
 
-/// One of the vanilla 26.3 loot context parameters, in `LootContextParams` order; its bit in a `ParamSet` is its index.
+/// One of the vanilla 26.4 loot context parameters, in `LootContextParams` order; its bit in a `ParamSet` is its index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum LootParam {
     ThisEntity,

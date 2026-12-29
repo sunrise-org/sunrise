@@ -9,10 +9,10 @@
 # after its linked pull requests merge: `sync` never ships it, so link its new pull requests as they open.
 
 [overview]
-today_plain = """Sunrise is Minecraft: Java Edition 26.3 rewritten from scratch in Rust, so it runs faster on the \
+today_plain = """Sunrise is Minecraft: Java Edition 26.4 rewritten from scratch in Rust, so it runs faster on the \
 same computer. Single player, LAN, servers, resource packs and Sunrise's own mods work today, on your own copy of \
 the game."""
-today_dev = """A native Rust and wgpu reimplementation of Java 26.3: the same saves, rules and terrain, checked \
+today_dev = """A native Rust and wgpu reimplementation of Java 26.4: the same saves, rules and terrain, checked \
 against the real game by more than 300 differential harnesses (a Java oracle and a Rust probe on the same inputs). \
 Single player runs on its own server thread, like vanilla's integrated server."""
 help_plain = """Play it and tell us what differs from vanilla (Discord or GitHub), run the benchmark on your \
@@ -85,7 +85,7 @@ dev = """Frame pacing at render distance 32 (#678): long frames come from work c
 In review: no main-thread tick stutter at high render distances (#3827), each proto chunk's light view built once \
 (#3815), video memory handed back by the vertex arena (#3466), chunk batches assembled on helper threads (#3036), \
 free structure starts in the generation workers (#1760). Still open: CPU-bound fields of block entities (#717). Every \
-change shows before and after numbers from `tools/perf_bench.py` against vanilla 26.3 (docs/benchmark.md)."""
+change shows before and after numbers from `tools/perf_bench.py` against vanilla 26.4 (docs/benchmark.md)."""
 links = ["#3827", "#3815", "#3466", "#3036", "#1760", "#678", "#717", "docs/benchmark.md"]
 
 [[item]]
@@ -271,7 +271,7 @@ title = "A pointing hand over buttons"
 status = "shipped"
 shipped_in = "v0.2.67"
 area = "gameplay"
-plain = """The mouse pointer should turn into a pointing hand over menu buttons, as in vanilla 26.3."""
+plain = """The mouse pointer should turn into a pointing hand over menu buttons, as in vanilla 26.4."""
 dev = """26.3's `AbstractWidget` asks for a cursor from `CursorTypes` when it is hovered; winit's \
 `CursorIcon::Pointer` gives the same shape. Issue #1347."""
 links = ["#1347", "#1897"]

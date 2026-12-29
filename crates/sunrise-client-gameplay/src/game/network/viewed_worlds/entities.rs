@@ -128,12 +128,12 @@ impl ViewedEntities {
                     e.rotation.2 = unpack_degrees(p.head_yaw);
                 }
             }
-            // `handleEntityPositionSync`: the position codec's base is set.
+            // `handleEntityPositionSync`: the position codec's base is set. No interpolation runs here, so a path is at its end whether or not it starts immediately.
             C::EntityPositionSync(p) => {
                 if let Some(e) = self.entities.get_mut(&p.id) {
                     e.base = p.path.end();
                     e.position = e.base;
-                    (e.rotation.0, e.rotation.1) = (p.yaw, p.pitch);
+                    e.rotation = (p.yaw, p.pitch, p.head_yaw);
                     e.on_ground = p.on_ground;
                 }
             }
@@ -180,6 +180,15 @@ impl ViewedEntities {
             C::SetEntityMotion(p) => {
                 if let Some(e) = self.entities.get_mut(&p.id) {
                     e.velocity = p.velocity;
+                }
+            }
+            // `handleAddEntityMotion`: `setDeltaMovement` keeps the old motion when the sum is not finite.
+            C::AddEntityMotion(p) => {
+                if let Some(e) = self.entities.get_mut(&p.id) {
+                    let sum = [0, 1, 2].map(|i| e.velocity[i] + p.impulse[i]);
+                    if sum.iter().all(|v| v.is_finite()) {
+                        e.velocity = sum;
+                    }
                 }
             }
             // `handleSetEntityPassengersPacket`: the vehicle's riders get off, then each one the
@@ -338,6 +347,44 @@ mod tests {
             Err(RouteError::EntityTableFull)
         );
         assert_eq!(entities.get(1).unwrap().effects.len(), 256);
+    }
+
+    /// A position sync sets the head yaw it carries whole and ends its path at once whether or
+    /// not that starts immediately; an added motion joins the one the entity has.
+    #[test]
+    fn a_position_sync_and_an_added_motion_reach_a_viewed_entity() {
+        for start_immediately in [false, true] {
+            let mut entities = ViewedEntities::default();
+            entities.apply(add(1, 0.0)).unwrap();
+            let steps = vec![([1.0, 64.0, 0.0], 1), ([2.0, 64.0, 0.0], 2)];
+            let sync = C::EntityPositionSync(play::EntityPositionSync {
+                id: 1,
+                path: play::PositionPath::Stepped(steps, start_immediately),
+                yaw: 10.0,
+                pitch: 20.0,
+                head_yaw: 33.3,
+                on_ground: true,
+            });
+            entities.apply(sync).unwrap();
+            let steps = vec![([4096, 0, 0], 1), ([2048, 0, 0], 2)];
+            let moved = C::MoveEntityPos(play::MoveEntityPos(play::MoveEntity {
+                id: 1,
+                delta: Some(play::VecDelta::Stepped(steps, start_immediately)),
+                rotation: None,
+                on_ground: true,
+            }));
+            entities.apply(moved).unwrap();
+            let e = entities.get(1).unwrap();
+            assert_eq!(e.position, [3.5, 64.0, 0.0]);
+            assert_eq!(e.rotation, (10.0, 20.0, 33.3));
+        }
+        let mut entities = ViewedEntities::default();
+        entities.apply(add(1, 0.0)).unwrap();
+        for impulse in [[1.0, 0.5, 0.0], [1.0, 0.0, -2.0], [f64::NAN, 1.0, 1.0]] {
+            let motion = C::AddEntityMotion(play::AddEntityMotion { id: 1, impulse });
+            entities.apply(motion).unwrap();
+        }
+        assert_eq!(entities.get(1).unwrap().velocity, [2.0, 0.5, -2.0]);
     }
 
     /// Passengers ride what the last `SetPassengers` named, leave their old vehicle, and get off

@@ -153,7 +153,7 @@ fn a_dolphin_refills_to_its_own_maximum() {
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(2.5, 3.0, 2.5));
             let mut synced = MobSyncedWork::for_mob(&m, None);
             if breathing {
-                m.add_effect(&mut synced, "minecraft:water_breathing", 100, 0);
+                m.add_effect(&mut synced, None, "minecraft:water_breathing", 100, 0);
             }
             synced.set_air(start);
             let mut events = Vec::new();

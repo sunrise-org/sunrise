@@ -14,7 +14,7 @@ pub trait Hooks {
 A colour resolver (vanilla's `ColorResolver`, NeoForge's `RegisterColorHandlersEvent.ColorResolvers`) is a colour
 calculated from a biome and a block column, which the game blends over the biomes around a block as it blends
 grass, foliage and water: each block averages the resolver's colour over the `(2r+1)^2` columns of the biome blend
-radius, each column in the biome the game zooms it to. `Hooks::register_color_resolvers` registers the mod's own
+radius, each column in the biome stored for its block. `Hooks::register_color_resolvers` registers the mod's own
 `BiomeColorResolver` once at start and gets back the `ColorResolver` to pass to `host.biome_tint(pos, resolver)`
 from a client hook or `level.block_tint(pos, resolver)` from a `BlockTintSource`:
 

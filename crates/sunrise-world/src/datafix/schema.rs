@@ -35,6 +35,7 @@ pub enum Ty {
     BlockState,
     FlatBlockState,
     BlockName,
+    FluidName,
     ItemName,
     EntityName,
     Biome,
@@ -101,7 +102,18 @@ pub struct Walker<'f> {
     pub target: Ty,
     f: &'f mut dyn FnMut(&mut Tag) -> super::tables::Result,
     error: Option<super::tables::Error>,
-    pub(super) marking: bool,
+    pub(super) pass: Pass,
+}
+
+/// What a [`Walker`] goes over the data for.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Pass {
+    /// A fix: a value is visited after what it holds.
+    Fix,
+    /// A schema's read hook: a value is visited first, as the hook decides how it is read.
+    ReadHook,
+    /// Marking what the schema leaves untyped.
+    Mark,
 }
 
 impl Walker<'_> {
@@ -109,8 +121,11 @@ impl Walker<'_> {
         if self.error.is_some() {
             return;
         }
+        if ty == self.target && self.pass == Pass::ReadHook {
+            self.visit(v);
+        }
         self.children(ty, v);
-        if ty == self.target {
+        if ty == self.target && self.pass != Pass::ReadHook {
             self.visit(v);
         }
     }
@@ -181,6 +196,16 @@ impl Walker<'_> {
             }
         }
     }
+    /// [`Self::list_of_field`] over `DSL.fields`: typed only if every element holds the name.
+    fn list_of_names(&mut self, ty: Ty, v: &mut Tag, list: &str, field: &str) {
+        if let Some(Tag::List(items)) = v.get(list)
+            && items
+                .iter()
+                .all(|item| matches!(item.get(field), Some(Tag::String(_))))
+        {
+            self.list_of_field(ty, v, list, field);
+        }
+    }
     /// `DSL.compoundList(keyType, valueType)` with typed string keys: keys are
     /// renamed in place by the callback (as a string tag).
     fn keys(&mut self, ty: Ty, v: &mut Tag, name: &str) {
@@ -249,10 +274,22 @@ impl Walker<'_> {
                         }
                     }
                 }
-                self.list_of_field(Ty::BlockName, v, "block_ticks", "i");
+                self.list_of_names(Ty::BlockName, v, "block_ticks", "i");
+                if k >= key(5123, 0) {
+                    self.list_of_names(Ty::FluidName, v, "fluid_ticks", "i");
+                    if let Some(upgrade) = v.get_mut("UpgradeData") {
+                        self.list_of_names(Ty::BlockName, upgrade, "neighbor_block_ticks", "i");
+                        self.list_of_names(Ty::FluidName, upgrade, "neighbor_fluid_ticks", "i");
+                    }
+                }
                 if let Some(Tag::List(sections)) = v.get_mut("sections") {
                     for s in sections {
                         if let Some(b) = s.get_mut("biomes") {
+                            self.list(Ty::Biome, b, "palette");
+                        }
+                        if k >= key(5116, 0)
+                            && let Some(b) = s.get_mut("noise_biomes")
+                        {
                             self.list(Ty::Biome, b, "palette");
                         }
                         if let Some(b) = s.get_mut("block_states") {
@@ -541,6 +578,7 @@ impl Walker<'_> {
             "minecraft:item_display" => self.field(Ty::ItemStack, v, "item"),
             "minecraft:block_display" => self.field(Ty::BlockState, v, "block_state"),
             "minecraft:text_display" => self.field(Ty::TextComponent, v, "text"),
+            "minecraft:ice_ball" if k >= key(5121, 0) => self.field(Ty::ItemStack, v, "Item"),
             "minecraft:ominous_item_spawner" if k >= key(3825, 0) => {
                 self.field(Ty::ItemStack, v, "item")
             }
@@ -928,7 +966,9 @@ impl Walker<'_> {
 
 /// Block entity ids the schema at `k` knows (others are read as remainder).
 pub(super) fn block_entity_known(be: &Tag, k: Key) -> super::tables::Result<bool> {
-    let id = namespaced(&as_str(be.get("id")).unwrap_or_default());
+    let id = as_str(be.get("id")).unwrap_or_default();
+    // The ids of V99 to V703 are plain strings.
+    let id = if k < key(704, 0) { id } else { namespaced(&id) };
     if k < flat::END {
         return flat::legacy_block_entity_known(&id, k);
     }
@@ -1017,7 +1057,18 @@ pub(super) fn walk<R: WalkStep>(
     target: Ty,
     mut f: impl FnMut(&mut Tag) -> R,
 ) -> super::tables::Result {
-    walk_schema(root, v, k, target, false, &mut |v| f(v).result())
+    walk_schema(root, v, k, target, Pass::Fix, &mut |v| f(v).result())
+}
+
+/// [`walk`] for a read hook of the schema: `f` sees a value before anything in it is looked for.
+pub(super) fn walk_read_hook(
+    root: Ty,
+    v: &mut Tag,
+    k: Key,
+    target: Ty,
+    mut f: impl FnMut(&mut Tag) -> super::tables::Result,
+) -> super::tables::Result {
+    walk_schema(root, v, k, target, Pass::ReadHook, &mut f)
 }
 
 fn walk_schema(
@@ -1025,7 +1076,7 @@ fn walk_schema(
     v: &mut Tag,
     k: Key,
     target: Ty,
-    marking: bool,
+    pass: Pass,
     f: &mut dyn FnMut(&mut Tag) -> super::tables::Result,
 ) -> super::tables::Result {
     let mut walker = Walker {
@@ -1033,7 +1084,7 @@ fn walk_schema(
         target,
         f,
         error: None,
-        marking,
+        pass,
     };
     walker.walk(root, v);
     walker.error.map_or(Ok(()), Err)

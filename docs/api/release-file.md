@@ -26,9 +26,9 @@ SDK releases (`sdk-<sha>`) have no `sunrise-release.json`: their signed `sdk.jso
   "channel": "nightly",
   "build": "nightly-2026-11-16-0c02067",
   "commit": "0c02067…",
-  "version_id": "26.3",
-  "vanilla": "26.3",
-  "protocol": 777,
+  "version_id": "26.4",
+  "vanilla": "26.4",
+  "protocol": 778,
   "java_major": 25,
   "rust": "1.99.1"
 }

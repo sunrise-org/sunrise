@@ -140,7 +140,7 @@ fn a_queued_record_keeps_its_snapshot_after_the_owner_is_dropped() {
         save.calculated_blending(12, 0).is_none(),
         "the owner is gone"
     );
-    let tag = record.tag().expect("a chunk record encodes");
+    let tag = record.tag().unwrap().expect("a chunk record encodes");
     let heights = match tag.tag.get("blending_data").and_then(|b| b.get("heights")) {
         Some(Tag::List(list)) => list
             .iter()

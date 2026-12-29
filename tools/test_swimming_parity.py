@@ -19,12 +19,12 @@ from tools import lab, test_rust_parity as base
 def corpus():
     def row(mask=0,**kw):
         f={k:bool(mask&(1<<i)) for i,k in enumerate(['swimming','water','sprint','passenger','eye','flying'])}
-        f.update(mode='update',player=False,fluid=2,water_mask=6,eye_height=struct.pack('>f',1.62).hex(),fail=-1,mutate_at=-1);f.update(kw);return f
+        f.update(mode='update',player=False,fluid=1,water_mask=2,eye_height=struct.pack('>f',1.62).hex(),fail=-1,mutate_at=-1);f.update(kw);return f
     for player in [False,True]:
         for mask in range(64):
             for mode in ['update','under','shallow']:
-                for fluid in range(5):
-                    for tag in [0,6,31]:yield row(mask,player=player,mode=mode,fluid=fluid,water_mask=tag)
+                for fluid in range(3):
+                    for tag in [0,2,7]:yield row(mask,player=player,mode=mode,fluid=fluid,water_mask=tag)
             for mode in ['update','under','shallow']:
                 for fail in range(-1,8):
                     for mutate_at in range(-1,8):yield row(mask,player=player,mode=mode,fail=fail,mutate_at=mutate_at)

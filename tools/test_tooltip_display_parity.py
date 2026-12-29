@@ -125,7 +125,7 @@ def write_style_witness(lock, jars, oracle_path, input_path, client_out, output_
 
 
 def record_style_witness(output_path=None):
-    """Run VanillaTooltipDisplayOracle on pinned 26.3 and record tooltip_style sprite draws."""
+    """Run VanillaTooltipDisplayOracle on pinned 26.4 and record tooltip_style sprite draws."""
     lock, jars, _ = base.verify_artifacts()
     libraries = baking.client_libraries()
     build = lab.LOCAL / 'tooltip-display-parity'

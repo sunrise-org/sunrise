@@ -17,7 +17,7 @@ Cases:
 - screenshot: key.screenshot bound to the pad takes a screenshot as F2 does.
 
 Needs built fast binaries (`cargo build --profile fast -p sunrise-game -p sunrise-client-lib --bins`)
-and prepared resources in .local/sunrise-client/26.3. Exit status 0 when every case matches.
+and prepared resources in .local/sunrise-client/<version>. Exit status 0 when every case matches.
 """
 import argparse
 import json
@@ -200,7 +200,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--game', type=Path, default=lab.cargo_target() / f'fast/sunrise-official{EXE}')
     parser.add_argument('--ctl', type=Path, default=lab.cargo_target() / f'fast/sunrise-ctl{EXE}')
-    parser.add_argument('--resources', type=Path, default=ROOT / '.local/sunrise-client/26.3')
+    parser.add_argument('--resources', type=Path, default=lab.RESOURCES)
     parser.add_argument('--only', nargs='*', choices=sorted(CASES), help='run only these cases')
     args = parser.parse_args()
     args.game, args.ctl, args.resources = args.game.resolve(), args.ctl.resolve(), args.resources.resolve()

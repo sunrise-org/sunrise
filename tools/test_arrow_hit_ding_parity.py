@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two-player arrow-hit ClientboundGameEventPacket parity against vanilla 26.3.
 
-Vanilla 26.3 and Sunrise dedicated servers each serve a copy of one flat world
+Vanilla 26.4 and Sunrise dedicated servers each serve a copy of one flat world
 vanilla generated first, with Alice and Bob joined through LocatorBarClient
 (vanilla's official 26.3 packet codecs). With ticks frozen, arrows owned by
 Alice or Bob fall into Bob under five conditions: another player's non-silent
@@ -348,7 +348,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         '--record', '--record-only', action='store_true', dest='record',
-        help='run vanilla 26.3 only and write the witness JSON and meta.json into .local',
+        help='run vanilla 26.4 only and write the witness JSON and meta.json into .local',
     )
     parser.add_argument('--binary', type=Path, help='prebuilt Sunrise server binary')
     parser.add_argument(

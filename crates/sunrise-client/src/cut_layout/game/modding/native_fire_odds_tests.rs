@@ -252,15 +252,9 @@ fn a_block_part_answers_fire_odds_for_one_face() {
             lp.common.lv.world.weather.settle_levels(&game.level_data.weather);
             let rain = [12, 65, 10];
             let plains = game.res.biomes().id("minecraft:plains");
-            let [qx, qy, qz] = game
-                .client
-                .streaming
-                .biome_zoom
-                .quart_at_block(BlockPos::new(rain[0], rain[1], rain[2]));
-            let column = (qx >> 2, qz >> 2);
-            let local_qy = qy - (lp.common.lv.world.bottom_y() >> 2);
+            let column = (rain[0] >> 4, rain[2] >> 4);
             Arc::make_mut(lp.common.lv.world.chunks.get_mut(&column).unwrap())
-                .set_biome_cell(qx, local_qy, qz, plains);
+                .set_biome(rain[0], rain[1], rain[2], plains);
             assert!(
                 game.with_level(lp, |_, live, _| mod_api::LevelHost::is_raining_at(live, rain)),
                 "the live sky is open to rain"

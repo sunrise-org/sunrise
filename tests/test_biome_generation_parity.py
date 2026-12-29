@@ -15,7 +15,7 @@ class BiomeGenerationCorpusTests(unittest.TestCase):
         self.assertEqual(sum(f['repeats'] for f in fixtures), 16)
         self.assertEqual({f['preset'] for f in fixtures}, set(bundle['presets']))
         self.assertEqual({f['legacy'] for f in fixtures}, {False, True})
-        self.assertTrue(any(f['write_min'] > f['min'] for f in fixtures))
+        self.assertTrue(any(f['write_max'] < f['min'] + f['height'] - 1 for f in fixtures))
         self.assertTrue(any(abs(f['cx']) > 1_000_000 for f in fixtures))
         for f in fixtures:
             self.assertEqual(len(f['queries']), 180)
@@ -28,11 +28,11 @@ class BiomeGenerationCorpusTests(unittest.TestCase):
             'minecraft:end': json.dumps({'noise': {'min_y': 0, 'height': 128}})},
             'presets': {'minecraft:overworld': '[]', 'minecraft:nether': '[]'}}
         fixtures = [f for f in generation.corpus(bundle) if f.get('retrogen')]
-        self.assertEqual(len(fixtures), 36)
+        self.assertEqual(len(fixtures), 48)
         self.assertEqual({f['setting'] for f in fixtures}, {'minecraft:overworld'})
         self.assertEqual({f.get('source', 'multi') for f in fixtures}, {'multi', 'fixed', 'checkerboard', 'end'})
         self.assertEqual({f['fixed_biome'] for f in fixtures if 'fixed_biome' in f},
-                         {'minecraft:lush_caves', 'minecraft:dripstone_caves', 'minecraft:deep_dark'})
+                         {'minecraft:lush_caves', 'minecraft:dripstone_caves', 'minecraft:deep_dark', 'minecraft:ice_caves'})
         self.assertTrue(all((f['write_min'], f['write_max'], f['repeats']) == (-64, -1, 2) for f in fixtures))
         self.assertTrue(all(any(q[1] == 0 for q in f['queries']) for f in fixtures))
 

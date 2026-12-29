@@ -335,13 +335,13 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
             } else if let Some(edit) = effect_edit {
                 let creaking_key = key_of(lp, mob).unwrap();
                 game.with_mob_turn(lp, creaking_key, |t| {
-                    t.mob.add_effect(t.synced, "minecraft:speed", 40, 0);
+                    t.mob.add_effect(t.synced, None, "minecraft:speed", 40, 0);
                     if matches!(edit, EffectEdit::ReplaceRegistered) {
-                        t.mob.add_effect(t.synced, FINAL_HURT, 1, 3);
+                        t.mob.add_effect(t.synced, None, FINAL_HURT, 1, 3);
                     } else {
-                        t.mob.add_effect(t.synced, "minecraft:instant_damage", 1, 0);
+                        t.mob.add_effect(t.synced, None, "minecraft:instant_damage", 1, 0);
                     }
-                    t.mob.add_effect(t.synced, "minecraft:fire_resistance", 40, 0);
+                    t.mob.add_effect(t.synced, None, "minecraft:fire_resistance", 40, 0);
                 })
                 .unwrap();
                 None

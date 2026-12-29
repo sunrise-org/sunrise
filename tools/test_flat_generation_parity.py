@@ -10,7 +10,7 @@ on (but those of the two structure steps, and its own lakes step when `lakes` is
 Vanilla side: VanillaChunkGenerationOracle with SUNRISE_FLAT=<preset>, which builds a real
 FlatLevelSource from the `flat_level_generator_preset` registry and runs every generation stage
 through WorldGenRegion instances. Sunrise side: chunk_dump with the same variable, generating with
-OverworldGenerator::flat. Every block state, quart biome and block entity of each target chunk is
+OverworldGenerator::flat. Every block state, block biome and block entity of each target chunk is
 compared. Presets that decorate must hold blocks beyond their layers in vanilla, so the comparison is
 known to cover the decoration.
 
@@ -129,7 +129,7 @@ def main():
             if decorates and not extra:
                 undecorated.append(tag)
             print(f'{tag}: {len(vanilla)} chunks, {extra} decorated blocks in vanilla, differing chunks {counts[0]} '
-                  f'(blocks {counts[1]}, biome cells {counts[2]}, block entities {counts[3]})', flush=True)
+                  f'(blocks {counts[1]}, block biomes {counts[2]}, block entities {counts[3]})', flush=True)
     del os.environ['SUNRISE_FLAT']
     if undecorated:
         sys.exit('vanilla placed nothing beyond the layers, so the decoration went unchecked: ' + ', '.join(undecorated))

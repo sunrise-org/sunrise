@@ -1534,5 +1534,7 @@ fn stamp(
 pub mod test_fixtures;
 
 #[cfg(test)]
+mod sapling_tests;
+#[cfg(test)]
 #[path = "mod_content_tests.rs"]
 mod tests;

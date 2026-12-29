@@ -48,7 +48,7 @@ public final class VanillaClientRedstonePreviewOracle {
         PalettedContainerFactory palettes;
         Chunks chunks;
         int comparatorNotifications;
-        World() { super(null, null, null, null, 0, 0, null, false, 0, 0); }
+        World() { super(null, null, null, null, 0, 0, null, 0); }
         @Override public boolean isClientSide() { return true; }
         @Override public boolean hasNeighborSignal(BlockPos pos) { return true; }
         @Override public DimensionType dimensionType() { return dimension; }

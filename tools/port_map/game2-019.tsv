@@ -42,12 +42,13 @@ ChunkAccess.isYSpaceEmpty	skip:java	-	only a shortcut for PathNavigationRegion's
 ChunkAccess.setBlockEntityNbt	port	crates/sunrise-world/src/worldgen/generator_decoration.rs::World::set_block_entity	gap: minor: replaces any entry at the position; vanilla keeps a live block entity and stores NBT only as pending
 ChunkAccess.findBlockLightSources	port	crates/sunrise-level/src/light.rs::light_chunk	light emitters are seeded from the palette in one pass over the region
 ChunkAccess.findBlocks	inline	crates/sunrise-level/src/light.rs::light_chunk	gap: minor: only the light-emitter predicate; no generic predicate and consumer
-ChunkAccess.collectBiomesInPalette	port	crates/sunrise-world/src/worldgen/biome_chunk.rs::BiomeRegion::present_in_chunk	one chunk at a time, sorted; the caller gathers the region
+ChunkAccess.collectBiomesInPalette	port	crates/sunrise-world/src/worldgen/biome_chunk.rs::BlockBiomes::possible_biomes	every palette entry, used or not; the caller gathers the region
 ChunkAccess.carverBiome	port	crates/sunrise-world/src/worldgen/generator.rs::Pipeline::carver_biome	-
-ChunkAccess.fillBiomesFromNoise	port	crates/sunrise-world/src/worldgen/biome_chunk.rs::BiomeChunk::fill	-
+ChunkAccess.fillBiomes	port	crates/sunrise-world/src/worldgen/biome_chunk.rs::BlockBiomes::upscale	every section upscaled from the noise biomes
 ChunkAccess.getOrCreateOffsetList	inline	crates/sunrise-world/src/worldgen/terrain.rs::TerrainChunk::mark_postprocessing	lists exist for every section up front
-ChunkGenerator.createBiomes	skip:java	-	async wrapper around doCreateBiomes (CompletableFuture)
-ChunkGenerator.doCreateBiomes	port	crates/sunrise-world/src/worldgen/generator.rs::Pipeline::biome_chunk	biomes come from the cached per-chunk biome build
+ChunkGenerator.createBiomes	inline	crates/sunrise-world/src/worldgen/generator/proto_biomes.rs::ProtoBiomes::upscaled	no async wrapper
+ChunkGenerator.createNoiseBiomes	skip:java	-	async wrapper around doCreateNoiseBiomes (CompletableFuture)
+ChunkGenerator.doCreateNoiseBiomes	port	crates/sunrise-world/src/worldgen/generator.rs::Pipeline::biome_chunk	noise biomes come from the cached per-chunk build
 ChunkGenerator.getStructureGeneratingAt	port	crates/sunrise-sim/src/vanillagen.rs::VanillaTerrain::locate	nearest start search for /locate, via the generator worker
 ChunkGenerator.applyBiomeDecoration	port	crates/sunrise-world/src/worldgen/generator_decoration.rs::Decoration::decorate	biome feature placement; structure starts are placed in structure/start.rs
 ChunkGenerator.tryGenerateStructure	port	crates/sunrise-world/src/worldgen/structure/start.rs::try_generate	-
@@ -89,7 +90,7 @@ LevelChunk.BoundTickingBlockEntity.tick	port	crates/sunrise-gameplay/src/game/bl
 LevelChunkSection.recalcBlockCounts	missing	-	minor: unsure: no recount of block counts found; non-air counts are kept while writing
 LevelChunkSection.read	port	crates/sunrise-protocol/src/chunk.rs::Section::read	reads block states and biomes together
 LevelChunkSection.readBiomes	inline	crates/sunrise-protocol/src/chunk.rs::Section::read	-
-LevelChunkSection.fillBiomesFromNoise	port	crates/sunrise-world/src/worldgen/biome_chunk.rs::BiomeChunk::fill	-
+LevelChunkSection.fillBiome	port	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::section	one section of block biomes
 PalettedContainer.codecRO	skip:java	-	codec
 PalettedContainer.codec	skip:java	-	codec
 PalettedContainer.createOrReuseData	inline	crates/sunrise-core/src/paletted.rs::PalettedContainer::resize	storage and palette are built inside resize
@@ -98,7 +99,7 @@ PalettedContainer.set	port	crates/sunrise-core/src/paletted.rs::PalettedContaine
 PalettedContainer.get	port	crates/sunrise-core/src/paletted.rs::PalettedContainer::get	-
 PalettedContainer.getAll	missing	-	minor: no Sunrise caller needs the distinct values; has() answers predicate queries
 PalettedContainer.reencodeContents	inline	crates/sunrise-core/src/paletted.rs::PalettedContainer::resize	palette ids are remapped inside resize
-PalettedContainer.forEachInPalette	inline	crates/sunrise-world/src/worldgen/biome_chunk.rs::BiomeRegion::present_in_chunk	gap: minor: no palette walk; collects distinct stored values across the sections
+PalettedContainer.forEachInPalette	inline	crates/sunrise-world/src/worldgen/biome_chunk.rs::BlockBiomes::palette_ids	palette entries in order, or each block under a global palette
 PalettedContainer.recreate	port	crates/sunrise-core/src/paletted.rs::PalettedContainer::new	new container with the same strategy holding one value
 PalettedContainer.count	missing	-	minor: unsure: per-value counts for recalcBlockCounts not found
 PalettedContainer.Data.copyFrom	inline	crates/sunrise-core/src/paletted.rs::PalettedContainer::resize	copies the old values into the new storage
@@ -108,9 +109,11 @@ ProtoChunk.getTicksForSerialization	port	crates/sunrise-world/src/worldgen/terra
 ProtoChunk.setBlockEntity	port	crates/sunrise-world/src/worldgen/generator_decoration.rs::World::set_block_entity	-
 ProtoChunk.addEntity	port	crates/sunrise-world/src/worldgen/generator_decoration.rs::World::add_entity	-
 ProtoChunk.setStartForStructure	missing	-	minor: unsure: no below-zero retrogen bounds check on structure starts found
-ProtoChunk.setPersistedStatus	missing	-	minor: unsure: no setter for a proto chunk's persisted status found
+ProtoChunk.setPersistedStatus	port	crates/sunrise-world/src/worldgen/terrain.rs::TerrainChunk::set_generation_stage	the pre-light statuses; save-dirty tracking is separate
+ProtoChunk.updateRetroGenStatus	port	crates/sunrise-world/src/worldgen/terrain.rs::TerrainChunk::update_retrogen_status	-
+ProtoChunk.fillNoiseBiomesFromNoise	port	crates/sunrise-world/src/worldgen/biome_chunk.rs::BiomeChunk::fill	-
 ProtoChunk.packOffsetCoordinates	inline	crates/sunrise-world/src/worldgen/terrain.rs::TerrainChunk::mark_postprocessing	the packed x|y|z offset is built inline
-ProtoChunk.unpackOffsetCoordinates	inline	crates/sunrise-sim/src/save/column.rs::decode_proto	the stored PostProcessing shorts are unpacked to block positions: chunk x/z, the section's Y, and the packed 4-bit offsets
+ProtoChunk.unpackOffsetCoordinates	inline	crates/sunrise-sim/src/save/column_load.rs::decode_proto	the stored PostProcessing shorts are unpacked to block positions: chunk x/z, the section's Y, and the packed 4-bit offsets
 ProtoChunk.markPosForPostProcessing	port	crates/sunrise-world/src/worldgen/terrain.rs::TerrainChunk::mark_postprocessing	-
 ProtoChunk.getBlockEntityNbtForSaving	port	crates/sunrise-sim/src/save/block_entity_encode.rs::encode	the tag a chunk writes per block entity: id, x, y, z, keepPacked and the components
 ProtoChunk.removeBlockEntity	inline	crates/sunrise-world/src/worldgen/generator_decoration.rs::World::set_block	entry is dropped when the block at the position changes

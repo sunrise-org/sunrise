@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare how far block entities are drawn with the vanilla 26.3 client renderers.
+"""Compare how far block entities are drawn with the vanilla 26.4 client renderers.
 
 The Java oracle (VanillaBlockEntityReachOracle) lists every block whose block entity has a
 renderer, then asks that renderer BlockEntityRenderDispatcher's questions for each case:

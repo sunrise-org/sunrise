@@ -15,7 +15,7 @@ use super::{
         GlobalFluidPicker, NoiseBasedAquifer, PipelineAquifer, RegistryAquiferBlockStates,
     },
     biome::BiomeId,
-    biome_chunk::{BiomeChunk, BiomeRegion},
+    biome_chunk::{BiomeChunk, BlockBiomes},
     biome_chunks::BiomeChunks,
     biome_source::{
         BiomeSourceCatalog, BiomeSourceDefinition, ResolvedBiomeSource, regions::RegionLayout,
@@ -32,8 +32,11 @@ use super::{
         MaterialRule, MaterialRuleError, MaterialRuleLibrary, MaterialSurfaceQueries,
     },
     material_extensions::{ExtensionBlocks, ExtensionNoises, MaterialExtensions},
-    material_stage::{SurfaceInputs, TopMaterialInputs, build_surface_shared},
+    material_stage::{
+        FrozenOceans, SurfaceInputs, TopMaterialInputs, build_surface_shared, extend_frozen_oceans,
+    },
     material_surface::{ClayBandBlocks, MaterialSurface},
+    noise_cells::NoiseCells,
     overrides::{self, WorldgenOverrides},
     router::{NoiseRouter, RouterField, RouterSamplers},
     settings::NoiseSettings,
@@ -195,6 +198,8 @@ pub use data::{BiomeSourceData, GeneratorData};
 use data::{RING_CACHE_LIMIT, build_tags};
 mod noise_settings;
 use noise_settings::DecodedNoiseSettings;
+mod proto_biomes;
+use proto_biomes::ProtoBiomes;
 /// Convert a data-generator `biome_parameters` report into the quantized
 /// preset table format, using vanilla's float `quantizeCoord`.
 pub(crate) fn quantize_parameter_report(json: &str) -> Result<String, GeneratorError> {
@@ -255,15 +260,14 @@ fn joined<T>(thread: std::thread::JoinHandle<T>) -> T {
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// A generated chunk with its quart biomes. Blocks and heightmaps live in
+/// A generated chunk with its noise and block biomes. Blocks and heightmaps live in
 /// `terrain`; after `generate_proto` it is at the TERRAIN status with the
 /// WORLD_SURFACE(_WG), OCEAN_FLOOR(_WG) and MOTION_BLOCKING(_NO_LEAVES)
 /// heightmaps primed. Fluid positions scheduled for postprocessing are kept in
 /// `terrain.postprocessing()`.
 pub struct ProtoChunk {
     pub terrain: TerrainChunk<'static, GenBlockStates>,
-    /// Shared with the biome cache and the regions that read it; never written.
-    biomes: Arc<BiomeChunk<BiomeId>>,
+    biomes: ProtoBiomes,
     data: Arc<GeneratorData>,
     decorated: bool,
     /// Block-entity data placed by structures and template features, in
@@ -282,6 +286,25 @@ pub struct ProtoChunk {
     full: bool,
 }
 impl ProtoChunk {
+    /// `terrain` with its biomes and nothing placed in it yet.
+    fn new(
+        terrain: TerrainChunk<'static, GenBlockStates>,
+        biomes: ProtoBiomes,
+        data: Arc<GeneratorData>,
+    ) -> Self {
+        Self {
+            terrain,
+            biomes,
+            data,
+            decorated: false,
+            block_entities: Vec::new(),
+            structure_starts: Vec::new(),
+            own_starts: Starts::default(),
+            entities: Vec::new(),
+            saved_root: Default::default(),
+            full: false,
+        }
+    }
     /// Its own heap bytes by part (`sunrise-ctl memory`): packed blocks,
     /// section palettes and lists, heightmaps, other terrain data, biomes,
     /// and the box with its structure lists (the starts it shares not counted).
@@ -292,7 +315,6 @@ impl ProtoChunk {
             lists,
             heightmaps,
             other,
-            // Shared biomes count in full for every proto and cache holding them.
             self.biomes.heap_bytes(),
             std::mem::size_of::<Self>()
                 + self.block_entities.capacity()
@@ -314,21 +336,6 @@ impl ProtoChunk {
             .state(self.block(x, y, z))
             .expect("registered state")
             .name
-    }
-    /// Stored quart biome (4×4×4 cell) containing this block, without the
-    /// client's biome zoom. X/Z wrap to this chunk; Y clamps to its range.
-    pub fn biome_id_at(&self, x: i32, y: i32, z: i32) -> BiomeId {
-        *self.biomes.noise_biome([x >> 2, y >> 2, z >> 2])
-    }
-    pub fn biome_at(&self, x: i32, y: i32, z: i32) -> &str {
-        self.data.biome_name(self.biome_id_at(x, y, z))
-    }
-    pub fn biomes(&self) -> &BiomeChunk<BiomeId> {
-        &self.biomes
-    }
-    /// The biomes, shared rather than copied.
-    pub fn biomes_arc(&self) -> Arc<BiomeChunk<BiomeId>> {
-        self.biomes.clone()
     }
     pub fn data(&self) -> &Arc<GeneratorData> {
         &self.data
@@ -387,14 +394,21 @@ struct Settings {
     level_min_y: i32,
     level_height: i32,
     sea_level: i32,
-    default_block: BlockStateId,
     default_fluid: BlockStateId,
-    legacy: bool,
     /// `NoiseGeneratorSettings.disableMobGeneration`: whether the generator
     /// spawns the creature packs it would otherwise add to every chunk it
     /// builds (`spawnOriginalMobs`). The End's preset is the only shipped one
     /// that turns it on.
     disable_mob_generation: bool,
+}
+
+/// A density column distinguishes terrain material from blocks emitted by aquifers.
+/// Positive density is a solid marker in vanilla 26.4; the material rule decides
+/// later whether that position receives a block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NoiseColumnCell {
+    Solid,
+    Block(BlockStateId),
 }
 
 /// The seed-bound pipeline for one random-source kind.
@@ -488,8 +502,8 @@ type LatticeCache = Mutex<FxHashMap<(i32, i32), Arc<Vec<LatticeSamples>>>>; // L
 /// ~33 KB a chunk in To The Max; misses only resample.
 const LATTICE_CACHE_LIMIT: usize = 1024;
 
-/// `NoiseGeneratorSettings`' `default_block` and `default_fluid`: a block state
-/// in 26.3's form, the id alone or `{"id", "properties"}`.
+/// `NoiseGeneratorSettings.default_fluid`: a block state in 26.3's form, the
+/// id alone or `{"id", "properties"}`.
 fn state(
     codec: &crate::registry::BlockStateJsonCodec<'_>,
     raw: &Value,
@@ -588,7 +602,6 @@ where
         let extensions = MaterialExtensions::new(
             root.clone(),
             ExtensionBlocks {
-                default: settings.default_block,
                 water: default("minecraft:water")?,
                 packed_ice: default("minecraft:packed_ice")?,
                 snow: default("minecraft:snow_block")?,
@@ -901,47 +914,6 @@ where
         result
     }
     /// With the native End source there are no badlands/iceberg extensions.
-    /// Disabled aquifers with air as their default fluid can only add lava or
-    /// air to the default solid, so this constant rule would rewrite each solid
-    /// with the state it already has. Check their imported material flags too.
-    /// Noise filling already built the WG maps; these writes add no fluid marks.
-    fn identity_end_surface(&self, pos: ChunkPos) -> bool {
-        // A mod's terrain is not the noise's default block.
-        if self.mod_terrain.is_some()
-            || !matches!(self.source.as_ref(), ResolvedBiomeSource::End(_))
-            // At wrapped block coordinates the ordinary biome-region lookup
-            // can fail; retain that lookup and its error outside this range.
-            || ![pos.x, pos.z].into_iter().all(|c| {
-                c.checked_mul(16).is_some_and(|b| {
-                    b.checked_sub(16).is_some() && b.checked_add(31).is_some()
-                })
-            })
-            || self.aquifer.is_some()
-            || Some(self.settings.default_block)
-                != self.data.registry.default_state("minecraft:end_stone")
-            || Some(self.settings.default_fluid)
-                != self.data.registry.default_state("minecraft:air")
-            || !self.data.states.get(self.settings.default_fluid).air
-            || !self
-                .data
-                .registry
-                .default_state("minecraft:lava")
-                .is_some_and(|lava| self.data.states.get(lava).fluid)
-        {
-            return false;
-        }
-        let mut rule = &self.rule;
-        // Restrict the shortcut to shallow block references; other rules still
-        // run their normal compilation, queries and error handling.
-        for _ in 0..32 {
-            match rule {
-                MaterialRule::Reference(next) => rule = next,
-                MaterialRule::Block(state) => return *state == self.settings.default_block,
-                _ => return false,
-            }
-        }
-        false
-    }
     fn generate_with_context(
         &self,
         worker: &mut WorkerState,
@@ -956,93 +928,7 @@ where
             self.settings.sea_level,
         );
         let mut clock = std::time::Instant::now();
-        if stop_at == ProtoStage::Biomes {
-            let center = self.biome_chunk(worker, pos)?;
-            worker.timings.biomes += lap(&mut clock);
-            let mut chunk = TerrainChunk::new(
-                pos,
-                self.settings.level_min_y,
-                self.settings.level_height,
-                data.registry,
-                data.states.clone(),
-            )
-            .map_err(stage("biomes"))?;
-            chunk.set_generation_stage(PreLightChunkStage::Biomes);
-            return Ok(ProtoChunk {
-                terrain: chunk,
-                biomes: center,
-                data: data.clone(),
-                decorated: false,
-                block_entities: Vec::new(),
-                structure_starts: Vec::new(),
-                own_starts: Starts::default(),
-                entities: Vec::new(),
-                saved_root: Default::default(),
-                full: false,
-            });
-        }
-        let mut neighbors = Vec::with_capacity(9);
-        // The biome ids present, as a bitset: ascending like a sorted set. The
-        // registry's ordinary ids fit in the stack array; retain a spill only
-        // for unusually large modded registries.
-        let mut seen = [0u64; 128];
-        let mut seen_spill = Vec::new();
-        // Build the neighbours no other thread is building first, then wait
-        // for the rest (each is built once, by whichever thread gets it).
-        let around =
-            |i: i32| ChunkPos::new(pos.x.wrapping_add(i % 3 - 1), pos.z.wrapping_add(i / 3 - 1));
-        let mut ready: [Option<Arc<BiomeChunk<BiomeId>>>; 9] = Default::default();
-        for (i, slot) in ready.iter_mut().enumerate() {
-            *slot = self.biome_chunk_or_busy(worker, around(i as i32), false)?;
-        }
-        for (i, slot) in ready.iter_mut().enumerate() {
-            let chunk = match slot.take() {
-                Some(chunk) => chunk,
-                None => self.biome_chunk(worker, around(i as i32))?,
-            };
-            {
-                let mut section = 0;
-                let mut last = None;
-                while let Some(biomes) = chunk.section(section) {
-                    for &id in biomes {
-                        if last == Some(id) {
-                            continue;
-                        }
-                        last = Some(id);
-                        let word = id.0 as usize / 64;
-                        if let Some(bits) = seen.get_mut(word) {
-                            *bits |= 1 << (id.0 % 64);
-                        } else {
-                            let spill_word = word - seen.len();
-                            if seen_spill.len() <= spill_word {
-                                seen_spill.resize(spill_word + 1, 0);
-                            }
-                            seen_spill[spill_word] |= 1 << (id.0 % 64);
-                        }
-                    }
-                    section += 1;
-                }
-                neighbors.push(chunk);
-            }
-        }
-        let possible =
-            seen.iter()
-                .chain(seen_spill.iter())
-                .enumerate()
-                .flat_map(|(word, &bits)| {
-                    let mut bits = bits;
-                    std::iter::from_fn(move || {
-                        (bits != 0).then(|| {
-                            let bit = bits.trailing_zeros();
-                            bits &= bits - 1;
-                            BiomeId(word as u32 * 64 + bit)
-                        })
-                    })
-                });
-        let center = neighbors[4].clone();
-        let biomes = BiomeRegion::from_shared(neighbors, obfuscate_seed(self.seed))
-            .map_err(stage("biomes"))?;
-        let possible = possible.map(|id| data.biome_name(id).to_owned()).collect();
+        let biomes = self.proto_biomes(worker, pos)?;
         worker.timings.biomes += lap(&mut clock);
         let mut chunk = TerrainChunk::new(
             pos,
@@ -1051,8 +937,11 @@ where
             data.registry,
             data.states.clone(),
         )
-        .map_err(stage("noise"))?;
+        .map_err(stage("biomes"))?;
         chunk.set_generation_stage(PreLightChunkStage::Biomes);
+        if stop_at == ProtoStage::Biomes {
+            return Ok(ProtoChunk::new(chunk, biomes, data.clone()));
+        }
         let (references, own_starts) = match &self.structures {
             Some(structures) => {
                 let mut queries = StructureQueries {
@@ -1102,16 +991,9 @@ where
                 .map_err(stage("heightmaps"))?;
             chunk.set_generation_stage(PreLightChunkStage::Terrain);
             return Ok(ProtoChunk {
-                terrain: chunk,
-                biomes: center,
-                data: data.clone(),
-                decorated: false,
-                block_entities: Vec::new(),
                 structure_starts: references,
                 own_starts,
-                entities: Vec::new(),
-                saved_root: Default::default(),
-                full: false,
+                ..ProtoChunk::new(chunk, biomes, data.clone())
             });
         }
         let volume = DensityVolume::new(
@@ -1195,6 +1077,7 @@ where
                 Some(terrain) => terrain.fill(
                     &mut chunk,
                     &mut block_entities,
+                    &mut worker.noise_cells,
                     data.registry,
                     self.seed,
                     [
@@ -1210,8 +1093,9 @@ where
                     self.router.get(RouterField::FinalDensity).as_ref(),
                     context,
                     &mut aquifer,
-                    self.settings.default_block,
+                    None,
                     &mut worker.fill_densities,
+                    Some(&mut worker.noise_cells),
                 ),
             };
             context.clear_lattice();
@@ -1228,16 +1112,10 @@ where
                     ])
                     .map_err(stage("heightmaps"))?;
                 return Ok(ProtoChunk {
-                    terrain: chunk,
-                    biomes: center,
-                    data: data.clone(),
-                    decorated: false,
-                    block_entities: std::mem::take(&mut block_entities),
+                    block_entities,
                     structure_starts: references,
                     own_starts,
-                    entities: Vec::new(),
-                    saved_root: Default::default(),
-                    full: false,
+                    ..ProtoChunk::new(chunk, biomes, data.clone())
                 });
             }
             // The surface rule, compiled by this worker's first chunk.
@@ -1247,7 +1125,33 @@ where
                 .and_then(|cache| cache.downcast::<CompiledSurfaceRule<R>>().ok())
                 .map(|cache| *cache);
             let stages = self.mod_terrain.as_ref().map(|terrain| terrain.stages);
-            if stages.is_none_or(|stages| stages.surface) && !self.identity_end_surface(pos) {
+            let mut mask = None;
+            if stop_at != ProtoStage::Surface && stages.is_none_or(|stages| stages.carvers) {
+                let carvers = &data.biome_carvers;
+                mask = worker.carving_mask.take();
+                generate_carving_mask_into(
+                    &mut mask,
+                    self.seed,
+                    pos,
+                    generation,
+                    false,
+                    |origin| {
+                        self.carver_biome(worker, origin)
+                            .map(|id| carvers[id.0 as usize].as_slice())
+                    },
+                )
+                .map_err(stage("carvers"))?;
+                if let Some(mask) = mask.as_mut().filter(|_| !blender.is_empty()) {
+                    mask.retain(|[x, y, z]| blender.carving_filter(x, y, z).unwrap_or(true));
+                }
+                worker.timings.carvers += lap(&mut clock);
+            }
+            // `ProtoStage::Surface` is never carved, so its icebergs are drawn at once.
+            let mut oceans = mask.is_some().then(FrozenOceans::default);
+            if stages.is_none_or(|stages| stages.surface) {
+                // A chunk's surface reads its own blocks alone, so nothing past its palettes can match.
+                let possible = biomes.blocks.possible_biomes().into_iter();
+                let possible = possible.map(|id| data.biome_name(id).to_owned());
                 build_surface_shared(
                     &mut chunk,
                     &self.rule,
@@ -1259,19 +1163,16 @@ where
                         surface: SurfaceQueries {
                             pipeline: self,
                             temperatures: &mut worker.temperatures,
-                            biome: Biomes::Region(&biomes),
-                            uniform_biomes: Some(worker.uniform_surface_biomes.reset(
-                                pos,
-                                self.settings.level_min_y,
-                                self.settings.level_height,
-                            )),
-                            possible: Some(possible),
+                            biome: Biomes::Blocks(&biomes.blocks),
+                            possible: Some(possible.collect()),
                         },
                         preliminary_surface: self.preliminary.clone(),
                         density_context: context,
                         write_min_y: min,
                         write_max_y: min + height - 1,
                     },
+                    &mut worker.noise_cells,
+                    oceans.as_mut(),
                     &self.extensions,
                 )
                 .map_err(stage("surface"))?;
@@ -1288,37 +1189,13 @@ where
                     ])
                     .map_err(stage("heightmaps"))?;
                 return Ok(ProtoChunk {
-                    terrain: chunk,
-                    biomes: center,
-                    data: data.clone(),
-                    decorated: false,
-                    block_entities: std::mem::take(&mut block_entities),
+                    block_entities,
                     structure_starts: references,
                     own_starts,
-                    entities: Vec::new(),
-                    saved_root: Default::default(),
-                    full: false,
+                    ..ProtoChunk::new(chunk, biomes, data.clone())
                 });
             }
-            let carvers = &data.biome_carvers;
-            let carves = stages.is_none_or(|stages| stages.carvers);
-            let mut mask = worker.carving_mask.take();
-            generate_carving_mask_into(&mut mask, self.seed, pos, generation, false, |origin| {
-                if !carves {
-                    return Ok(&[][..]);
-                }
-                self.carver_biome(worker, origin)
-                    .map(|id| carvers[id.0 as usize].as_slice())
-            })
-            .map_err(stage("carvers"))?;
-            let mask = mask.expect("generated into");
-            worker.timings.carvers += lap(&mut clock);
-            if !mask.is_empty() {
-                let mut resolver = self.source.resolver(
-                    &self.climate,
-                    self.router.get(RouterField::Erosion).as_ref(),
-                );
-                let mut biome_context = SamplerContext::default();
+            if let Some(mask) = mask {
                 apply_carving_mask_shared(
                     &mut chunk,
                     &mask,
@@ -1330,20 +1207,37 @@ where
                         surface: SurfaceQueries {
                             pipeline: self,
                             temperatures: &mut worker.temperatures,
-                            biome: Biomes::Resolver(&mut resolver, &mut biome_context),
-                            uniform_biomes: None,
+                            biome: Biomes::Blocks(&biomes.blocks),
                             possible: None,
                         },
                         preliminary_surface: self.preliminary.clone(),
                         density_context: context,
                     },
+                    &worker.noise_cells,
                     &mut aquifer,
                     &data.carving_blocks,
-                    |[x, y, z]| blender.carving_filter(x, y, z).unwrap_or(true),
                 )
                 .map_err(stage("carvers"))?;
+                if let Some(oceans) = &oceans {
+                    extend_frozen_oceans(
+                        &mut chunk,
+                        oceans,
+                        &mask,
+                        &mut worker.noise_cells,
+                        SurfaceQueries {
+                            pipeline: self,
+                            temperatures: &mut worker.temperatures,
+                            biome: Biomes::Blocks(&biomes.blocks),
+                            possible: None,
+                        },
+                        [min, min + height - 1],
+                        &self.extensions,
+                    )
+                    .map_err(stage("surface"))?;
+                }
+                worker.carving_mask = Some(mask);
             }
-            worker.carving_mask = Some(mask);
+            chunk.sort_postprocessing_by_column();
             worker.surface_rule = shared.map(|rule| Box::new(rule) as Box<dyn Any + Send>);
             worker.timings.carvers += lap(&mut clock);
             chunk
@@ -1357,16 +1251,10 @@ where
             chunk.set_generation_stage(PreLightChunkStage::Terrain);
             let _ = sea;
             Ok(ProtoChunk {
-                terrain: chunk,
-                biomes: center,
-                data: data.clone(),
-                decorated: false,
-                block_entities: std::mem::take(&mut block_entities),
+                block_entities,
                 structure_starts: references,
                 own_starts,
-                entities: Vec::new(),
-                saved_root: Default::default(),
-                full: false,
+                ..ProtoChunk::new(chunk, biomes, data.clone())
             })
         })();
         // The noise aquifer's buffers serve this worker's next chunk, also after a failure.
@@ -1379,7 +1267,8 @@ where
 
 /// Single-chunk pre-decoration generation stages (`ChunkStatus.BIOMES` and the `Noise`, `Surface`,
 /// and `Carvers` sub-phases of vanilla 26.3's unified `ChunkStatus.TERRAIN`), run in order by
-/// [`GeneratorWorker::generate_proto_stage`].
+/// [`GeneratorWorker::generate_proto_stage`]. `Surface` is a whole terrain step without a carving
+/// mask, icebergs included; no saved chunk is ever at it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProtoStage {
     Biomes,
@@ -1417,8 +1306,12 @@ where
     fn base_height(&self, x: i32, z: i32, kind: HeightmapType) -> i32 {
         let (min, _) = self.column_range();
         let mut found = min;
-        self.noise_column(x, z, &mut |y, state| {
-            if kind.is_opaque(self.data.states.get(state)) {
+        self.noise_column(x, z, &mut |y, cell| {
+            let opaque = match cell {
+                NoiseColumnCell::Solid => true,
+                NoiseColumnCell::Block(state) => kind.is_opaque(self.data.states.get(state)),
+            };
+            if opaque {
                 found = y + 1;
                 return true;
             }
@@ -1443,10 +1336,14 @@ where
     ) -> Vec<Vec<bool>> {
         let (min, height) = self.column_range();
         let mut columns = vec![vec![false; height as usize]; count];
-        self.noise_column(x, z, &mut |y, state| {
-            let state = self.data.states.get(state);
+        self.noise_column(x, z, &mut |y, cell| {
             for (index, column) in columns.iter_mut().enumerate() {
-                column[(y - min) as usize] = kind(index).is_opaque(state);
+                column[(y - min) as usize] = match cell {
+                    NoiseColumnCell::Solid => true,
+                    NoiseColumnCell::Block(state) => {
+                        kind(index).is_opaque(self.data.states.get(state))
+                    }
+                };
             }
             false
         });
@@ -1465,16 +1362,21 @@ where
         let (min, height) = self.column_range();
         column.resize(min, height as usize);
         let registry = self.data.registry;
-        self.noise_column(x, z, &mut |y, state| {
-            let props = self.data.states.get(state);
-            let block = if props.is_air() {
-                NoiseBlock::Air
-            } else {
-                match registry.state(state).map(|s| s.name.as_str()) {
-                    Some("minecraft:water") => NoiseBlock::Water,
-                    Some("minecraft:lava") => NoiseBlock::Lava,
-                    _ if props.blocks_motion_in_heightmap() => NoiseBlock::Solid,
-                    _ => NoiseBlock::Other,
+        self.noise_column(x, z, &mut |y, cell| {
+            let block = match cell {
+                NoiseColumnCell::Solid => NoiseBlock::Solid,
+                NoiseColumnCell::Block(state) => {
+                    let props = self.data.states.get(state);
+                    if props.is_air() {
+                        NoiseBlock::Air
+                    } else {
+                        match registry.state(state).map(|s| s.name.as_str()) {
+                            Some("minecraft:water") => NoiseBlock::Water,
+                            Some("minecraft:lava") => NoiseBlock::Lava,
+                            _ if props.blocks_motion_in_heightmap() => NoiseBlock::Solid,
+                            _ => NoiseBlock::Other,
+                        }
+                    }
                 }
             };
             column.set((y - min) as usize, block);
@@ -1482,7 +1384,7 @@ where
         });
     }
     /// iterateNoiseColumn from the top down until `visit` returns true.
-    fn noise_column(&self, x: i32, z: i32, visit: &mut dyn FnMut(i32, BlockStateId) -> bool) {
+    fn noise_column(&self, x: i32, z: i32, visit: &mut dyn FnMut(i32, NoiseColumnCell) -> bool) {
         // `FlatLevelSource.getBaseHeight` and `getBaseColumn`: the layers, and air above them.
         if let Some(flat) = &self.flat {
             let air = self.data.registry.default_state("minecraft:air");
@@ -1496,7 +1398,7 @@ where
                         None => return,
                     },
                 };
-                if visit(y, state) {
+                if visit(y, NoiseColumnCell::Block(state)) {
                     return;
                 }
             }
@@ -1539,16 +1441,16 @@ where
             return;
         }
         for y in (0..height).rev() {
-            let state = aquifer
-                .compute_substance(
-                    &mut context,
-                    [x, min + y, z],
-                    f64::from(density[y as usize]),
-                )
-                .ok()
-                .flatten()
-                .unwrap_or(self.settings.default_block);
-            if visit(min + y, state) {
+            let substance = match aquifer.compute_substance(
+                &mut context,
+                [x, min + y, z],
+                f64::from(density[y as usize]),
+            ) {
+                Ok(substance) => substance,
+                Err(_) => return,
+            };
+            let cell = substance.map_or(NoiseColumnCell::Solid, NoiseColumnCell::Block);
+            if visit(min + y, cell) {
                 return;
             }
         }
@@ -1719,123 +1621,15 @@ where
 }
 
 enum Biomes<'a, 'b> {
-    Region(&'a BiomeRegion<BiomeId>),
+    /// The stored biomes of the chunk every lookup is in.
+    Blocks(&'a BlockBiomes),
+    /// The biome source itself, for a column no chunk was made for.
     Resolver(
         &'a mut super::biome_source::BiomeSourceResolver<'b>,
         &'a mut SamplerContext,
     ),
     /// Pre-resolved single-block biome for detached surface queries.
     Single(BiomeId),
-}
-// Per quart cell of a block-biome lookup: a lazy equality proof for its
-// eight corners, or (when they differ) their jitter and biomes, so the blocks
-// of the cell only redo the distance comparison.
-#[derive(Clone, Copy, PartialEq)]
-enum SurfaceCell {
-    Unknown,
-    /// A corner lookup failed: only the original lookup may report errors.
-    Lookup,
-    Uniform(BiomeId),
-    Mixed(u32),
-}
-struct MixedCell {
-    jitter: [[f64; 3]; 8],
-    biomes: [BiomeId; 8],
-}
-struct UniformSurfaceBiomes {
-    origin: [i32; 3],
-    height: i32,
-    cells: Vec<SurfaceCell>,
-    mixed: Vec<MixedCell>,
-    /// The cell of the previous lookup (columns are walked down in y).
-    last: ([i32; 3], SurfaceCell),
-}
-impl Default for UniformSurfaceBiomes {
-    fn default() -> Self {
-        Self {
-            origin: [0; 3],
-            height: 0,
-            cells: Vec::new(),
-            mixed: Vec::new(),
-            last: ([0; 3], SurfaceCell::Unknown),
-        }
-    }
-}
-impl UniformSurfaceBiomes {
-    /// Forget every cell and cover the chunk at `pos`, keeping the storage.
-    fn reset(&mut self, pos: ChunkPos, min_y: i32, height: i32) -> &mut Self {
-        let height = (height >> 2) + 1;
-        self.origin = [
-            pos.x.wrapping_shl(4).wrapping_sub(2) >> 2,
-            min_y.wrapping_sub(2) >> 2,
-            pos.z.wrapping_shl(4).wrapping_sub(2) >> 2,
-        ];
-        self.height = height;
-        self.cells.clear();
-        self.cells
-            .resize(25 * height as usize, SurfaceCell::Unknown);
-        self.mixed.clear();
-        self.last = ([0; 3], SurfaceCell::Unknown);
-        self
-    }
-    /// Free the storage.
-    fn release(&mut self) {
-        *self = Self::default();
-    }
-    #[inline]
-    fn get(&mut self, region: &BiomeRegion<BiomeId>, p: BlockPos) -> Option<BiomeId> {
-        let base = [p.x, p.y, p.z].map(|v| v.wrapping_sub(2) >> 2);
-        let cell = if self.last.0 == base && self.last.1 != SurfaceCell::Unknown {
-            self.last.1
-        } else {
-            let cell = self.cell(region, base);
-            self.last = (base, cell);
-            cell
-        };
-        match cell {
-            SurfaceCell::Uniform(id) => Some(id),
-            SurfaceCell::Mixed(index) => {
-                let mixed = &self.mixed[index as usize];
-                Some(mixed.biomes[BiomeZoom::select_corner(p, &mixed.jitter)])
-            }
-            SurfaceCell::Unknown | SurfaceCell::Lookup => None,
-        }
-    }
-    fn cell(&mut self, region: &BiomeRegion<BiomeId>, base: [i32; 3]) -> SurfaceCell {
-        let d: [i32; 3] = std::array::from_fn(|i| base[i].wrapping_sub(self.origin[i]));
-        if !(0..5).contains(&d[0]) || !(0..self.height).contains(&d[1]) || !(0..5).contains(&d[2]) {
-            return SurfaceCell::Lookup;
-        }
-        let slot = &mut self.cells[((d[0] * 5 + d[2]) * self.height + d[1]) as usize];
-        if *slot != SurfaceCell::Unknown {
-            return *slot;
-        }
-        // These are immutable stored lookups, in quart_at_block's corner order.
-        let mut biomes = [BiomeId(0); 8];
-        for (corner, biome) in biomes.iter_mut().enumerate() {
-            let offsets = [(corner >> 2) & 1, (corner >> 1) & 1, corner & 1];
-            match region.noise_biome(std::array::from_fn(|i| {
-                base[i].wrapping_add(offsets[i] as i32)
-            })) {
-                Ok(id) => *biome = *id,
-                Err(_) => {
-                    *slot = SurfaceCell::Lookup;
-                    return SurfaceCell::Lookup;
-                }
-            }
-        }
-        let value = if biomes.iter().all(|id| *id == biomes[0]) {
-            SurfaceCell::Uniform(biomes[0])
-        } else {
-            self.mixed.push(MixedCell {
-                jitter: region.zoom().corner_jitter(base),
-                biomes,
-            });
-            SurfaceCell::Mixed(self.mixed.len() as u32 - 1)
-        };
-        *slot = value;
-        value
-    }
 }
 /// Material-rule world queries for one chunk: shared seed-bound noises, the
 /// worker's temperature caches and either stored or raw-resolver biomes.
@@ -1844,7 +1638,6 @@ struct SurfaceQueries<'a, 'b, R: RandomSource> {
     temperatures: &'a mut [BiomeTemperature],
     biome: Biomes<'a, 'b>,
     possible: Option<BTreeSet<String>>, // LOOKUP
-    uniform_biomes: Option<&'a mut UniformSurfaceBiomes>,
 }
 impl<R: RandomSource> SurfaceQueries<'_, '_, R> {
     fn set_single_biome(&mut self, id: BiomeId) {
@@ -1893,16 +1686,7 @@ impl<R: RandomSource> MaterialSurfaceQueries for SurfaceQueries<'_, '_, R> {
     fn biome_id(&mut self, p: BlockPos) -> Result<Option<u32>, MaterialRuleError> {
         let data = &self.pipeline.data;
         let id = match &mut self.biome {
-            Biomes::Region(region) => match self
-                .uniform_biomes
-                .as_mut()
-                .and_then(|cache| cache.get(region, p))
-            {
-                Some(id) => id,
-                None => *region
-                    .biome(p)
-                    .map_err(|_| MaterialRuleError::MissingBiome)?,
-            },
+            Biomes::Blocks(blocks) => blocks.biome(p.x, p.y, p.z),
             Biomes::Resolver(resolver, context) => {
                 let name = resolver
                     .sample(context, self.pipeline.zoom.quart_at_block(p))
@@ -1984,8 +1768,8 @@ pub(super) struct WorkerState {
     surface_rule: Option<Box<dyn Any + Send>>,
     /// A chunk's final densities, sampled into the last chunk's storage.
     fill_densities: Vec<f32>,
-    /// The surface stage's biome cells, kept between chunks.
-    uniform_surface_biomes: UniformSurfaceBiomes,
+    /// What the last chunk's noise fill found in each cell.
+    noise_cells: NoiseCells,
     /// The last chunk's carving mask, reset in place for the next.
     carving_mask: Option<CarvingMask>,
     /// The noise aquifer's buffers between chunks.
@@ -2043,13 +1827,7 @@ trait SeededPipeline: Send + Sync {
     fn disable_mob_generation(&self) -> bool;
     /// The level's build range (minimum Y, height).
     fn level(&self) -> (i32, i32);
-    fn surface_sample(
-        &self,
-        worker: &mut WorkerState,
-        x: i32,
-        z: i32,
-        spans: Option<&mut Vec<(i32, i32, BlockStateId)>>,
-    ) -> Option<SurfaceSample>;
+    fn surface_sample(&self, worker: &mut WorkerState, x: i32, z: i32) -> Option<SurfaceSample>;
     fn surface_samples(
         &self,
         worker: &mut WorkerState,
@@ -2107,6 +1885,12 @@ trait SeededPipeline: Send + Sync {
         worker: &mut WorkerState,
         search: &BiomeSearch<'_>,
     ) -> Option<(String, [i32; 3])>;
+    /// The chunk's noise biomes: the cached ones, or those an old chunk keeps.
+    fn noise_biome_chunk(
+        &self,
+        worker: &mut WorkerState,
+        pos: ChunkPos,
+    ) -> Result<Arc<BiomeChunk<BiomeId>>, GeneratorError>;
     /// `BiomeSource.getNoiseBiome` at each quart position (unloaded chunks).
     fn noise_biomes(&self, worker: &mut WorkerState, quarts: &[[i32; 3]]) -> Vec<Option<String>>;
     fn jigsaw_pieces(
@@ -2149,14 +1933,19 @@ where
             }
             // A mod's level that asks for neither structures nor features has nothing to place.
             None if self.mod_terrain.is_some() => {
-                region[4]
-                    .terrain
-                    .set_generation_stage(PreLightChunkStage::Features);
+                super::generator_decoration::complete_features(&mut region[4].terrain);
                 region[4].set_decorated();
                 Ok(DecorateStats::default())
             }
             None => Err(resource("decoration resources were not loaded")),
         }
+    }
+    fn noise_biome_chunk(
+        &self,
+        worker: &mut WorkerState,
+        pos: ChunkPos,
+    ) -> Result<Arc<BiomeChunk<BiomeId>>, GeneratorError> {
+        self.biome_chunk(worker, pos)
     }
     fn data(&self) -> &Arc<GeneratorData> {
         &self.data
@@ -2385,59 +2174,42 @@ where
         }
         None
     }
-    fn surface_sample(
-        &self,
-        worker: &mut WorkerState,
-        x: i32,
-        z: i32,
-        mut spans: Option<&mut Vec<(i32, i32, BlockStateId)>>,
-    ) -> Option<SurfaceSample> {
-        let mut top = None;
+    fn surface_sample(&self, worker: &mut WorkerState, x: i32, z: i32) -> Option<SurfaceSample> {
+        let mut top: Option<(i32, Option<BlockStateId>)> = None;
         let mut water = None;
         let mut below = 0;
-        let mut surface_complete = false;
-        let mut visit = |y, state| {
-            let properties = self.data.states.get(state);
-            if let Some(spans) = spans.as_mut()
-                && !properties.is_air()
-            {
-                if let Some((min, _, previous)) = spans.last_mut()
-                    && *min == y + 1
-                    && *previous == state
-                {
-                    *min = y;
-                } else {
-                    spans.push((y, y + 1, state));
+        let mut visit = |y, cell| {
+            let block = match cell {
+                NoiseColumnCell::Solid => None,
+                NoiseColumnCell::Block(state) => {
+                    let properties = self.data.states.get(state);
+                    if properties.is_air() || properties.has_fluid() {
+                        if top.is_some() {
+                            return true;
+                        }
+                        if properties.has_fluid() {
+                            water.get_or_insert((y + 1, state));
+                        } else {
+                            // Match the material traversal's water reset across air gaps.
+                            water = None;
+                        }
+                        return false;
+                    }
+                    Some(state)
                 }
-            }
-            if surface_complete {
-                return false;
-            }
-            if properties.is_air() || properties.has_fluid() {
-                if top.is_some() {
-                    surface_complete = true;
-                    return spans.is_none();
-                }
-                if properties.has_fluid() {
-                    water.get_or_insert((y + 1, state));
-                } else {
-                    // Match the material traversal's water reset across air gaps.
-                    water = None;
-                }
-            } else {
-                top.get_or_insert((y + 1, state));
-                below += 1;
-            }
+            };
+            top.get_or_insert((y + 1, block));
+            below += 1;
             false
         };
         self.noise_column(x, z, &mut visit);
-        let (height, state) = top?;
+        let (height, top_state) = top?;
         // A superflat surface is its top layer, with its one biome.
         if let Some(flat) = &self.flat {
             let biome = flat.biome?;
             return Some(SurfaceSample {
                 height,
-                state,
+                state: top_state?,
                 water,
                 biome,
             });
@@ -2459,7 +2231,6 @@ where
             pipeline: self,
             temperatures: &mut worker.temperatures,
             biome: Biomes::Resolver(&mut resolver, &mut biome_context),
-            uniform_biomes: None,
             possible: None,
         };
         let sources = MaterialDensitySources::new(
@@ -2475,19 +2246,7 @@ where
         // shortcut: distant surfaces omit slope rules and column extensions; nearby chunks provide full terrain.
         material.update_xz(x, z, 0, 0);
         material.update_y(1, below, water.map_or(i32::MIN, |(height, _)| height), y);
-        let state = material.try_apply(rule, position).ok()?.unwrap_or(state);
-        if let Some(spans) = spans
-            && let Some(index) = spans.iter().position(|&(min, max, _)| min <= y && y < max)
-            && spans[index].2 != state
-        {
-            let (min, max, _) = spans[index];
-            if min == y {
-                spans[index].2 = state;
-            } else {
-                spans[index].1 = y;
-                spans.insert(index, (y, max, state));
-            }
-        }
+        let state = material.try_apply(rule, position).ok()??;
         Some(SurfaceSample {
             height,
             state,
@@ -2505,7 +2264,7 @@ where
         }
         // A superflat surface is uniform across every (x, z).
         if self.flat.is_some() {
-            let sample = self.surface_sample(worker, columns[0].0, columns[0].1, None);
+            let sample = self.surface_sample(worker, columns[0].0, columns[0].1);
             return vec![sample; columns.len()];
         }
         let (min, height) = (self.settings.noise_min_y, self.settings.noise_height);
@@ -2550,7 +2309,7 @@ where
         let mut grouped: Vec<(i32, i32, i32, i32, usize)> = Vec::with_capacity(unique.len());
         for (unique_idx, &(x, z)) in unique.iter().enumerate() {
             if !(SAFE_MIN..=SAFE_MAX).contains(&x) || !(SAFE_MIN..=SAFE_MAX).contains(&z) {
-                unique_results[unique_idx] = self.surface_sample(worker, x, z, None);
+                unique_results[unique_idx] = self.surface_sample(worker, x, z);
             } else {
                 grouped.push((z >> 4, x >> 4, z, x, unique_idx));
             }
@@ -2561,9 +2320,6 @@ where
         grouped.sort_unstable();
 
         // Batch-local state (never retained across calls except the worker's compiled surface rule).
-        let default_block = self.settings.default_block;
-        let default_props = self.data.states.get(default_block);
-        let default_solid = !default_props.is_air() && !default_props.has_fluid();
         let air_props = self.data.states.get(air);
         let air_is_air = air_props.is_air() && !air_props.has_fluid();
         let aquifer_random = self.aquifer.as_ref().map(|_| self.aquifer_random.clone());
@@ -2609,7 +2365,6 @@ where
                 pipeline: self,
                 temperatures: &mut worker.temperatures,
                 biome: Biomes::Single(BiomeId(0)),
-                uniform_biomes: None,
                 possible: None,
             };
             let sources = MaterialDensitySources::new_lazy(
@@ -2635,7 +2390,7 @@ where
                 col_skip: i32,
                 air_above: Option<i32>,
                 stop_below: Option<i32>,
-                top: Option<(i32, BlockStateId)>,
+                top: Option<(i32, Option<BlockStateId>)>,
                 water: Option<(i32, BlockStateId)>,
                 below: i32,
                 done: bool,
@@ -2782,8 +2537,8 @@ where
                         y -= 1;
                         let world_y = band_lo + y as i32;
                         let d = f64::from(col_density[y]);
-                        if d > 0.0 && default_solid {
-                            col.top.get_or_insert((world_y + 1, default_block));
+                        if d > 0.0 {
+                            col.top.get_or_insert((world_y + 1, None));
                             col.below += 1;
                             if col.stop_below.is_some_and(|limit| col.below >= limit) {
                                 col.done = true;
@@ -2802,24 +2557,29 @@ where
                             col.water = None;
                             continue;
                         }
-                        let state = if d > 0.0 {
-                            default_block
-                        } else {
-                            match aquifer.as_mut() {
-                                Some(aq) => aq
-                                    .compute_substance_with_skip(
-                                        context,
-                                        [col.x, world_y, col.z],
-                                        d,
-                                        col.col_skip,
-                                    )
-                                    .ok()
-                                    .flatten()
-                                    .unwrap_or(default_block),
-                                None => disabled_aquifer
-                                    .compute_substance([col.x, world_y, col.z], d)
-                                    .unwrap_or(default_block),
+                        let substance = match aquifer.as_mut() {
+                            Some(aq) => aq.compute_substance_with_skip(
+                                context,
+                                [col.x, world_y, col.z],
+                                d,
+                                col.col_skip,
+                            ),
+                            None => {
+                                Ok(disabled_aquifer.compute_substance([col.x, world_y, col.z], d))
                             }
+                        };
+                        let Ok(substance) = substance else {
+                            col.done = true;
+                            break;
+                        };
+                        let Some(state) = substance else {
+                            col.top.get_or_insert((world_y + 1, None));
+                            col.below += 1;
+                            if col.stop_below.is_some_and(|limit| col.below >= limit) {
+                                col.done = true;
+                                break;
+                            }
+                            continue;
                         };
                         let props = self.data.states.get(state);
                         if props.is_air() || props.has_fluid() {
@@ -2833,7 +2593,7 @@ where
                                 col.water = None;
                             }
                         } else {
-                            col.top.get_or_insert((world_y + 1, state));
+                            col.top.get_or_insert((world_y + 1, Some(state)));
                             col.below += 1;
                             if col.stop_below.is_some_and(|limit| col.below >= limit) {
                                 col.done = true;
@@ -3008,7 +2768,7 @@ where
                     continue;
                 };
                 for col in &sweeps {
-                    let Some((top_height, top_state)) = col.top else {
+                    let Some((top_height, _)) = col.top else {
                         continue;
                     };
                     let y = top_height - 1;
@@ -3055,7 +2815,9 @@ where
                     let Ok(applied) = material.try_apply(rule, position) else {
                         continue;
                     };
-                    let state = applied.unwrap_or(top_state);
+                    let Some(state) = applied else {
+                        continue;
+                    };
                     unique_results[col.unique_idx] = Some(SurfaceSample {
                         height: top_height,
                         state,
@@ -3457,7 +3219,7 @@ impl OverworldGenerator {
                 heights: FxHashMap::default(),
                 surface_rule: None,
                 fill_densities: Vec::new(),
-                uniform_surface_biomes: UniformSurfaceBiomes::default(),
+                noise_cells: NoiseCells::default(),
                 carving_mask: None,
                 aquifer_scratch: AquiferScratch::default(),
                 ore_scratch: Default::default(),
@@ -3499,24 +3261,11 @@ impl GeneratorWorker {
     }
     /// Noise/aquifer surface and its material rule, without chunks, structures or features.
     pub fn surface_sample(&mut self, x: i32, z: i32) -> Option<SurfaceSample> {
-        self.pipeline.surface_sample(&mut self.state, x, z, None)
+        self.pipeline.surface_sample(&mut self.state, x, z)
     }
     /// Batched [`Self::surface_sample`] sharing batch-local density, aquifer, biome, and material setup across `columns`.
     pub fn surface_samples(&mut self, columns: &[(i32, i32)]) -> Vec<Option<SurfaceSample>> {
         self.pipeline.surface_samples(&mut self.state, columns)
-    }
-    /// Noise/aquifer material runs, excluding air; bounds are half-open.
-    /// Features and carvers still require generated chunks.
-    pub fn surface_column(
-        &mut self,
-        x: i32,
-        z: i32,
-    ) -> (Option<SurfaceSample>, Vec<(i32, i32, BlockStateId)>) {
-        let mut spans = Vec::new();
-        let surface = self
-            .pipeline
-            .surface_sample(&mut self.state, x, z, Some(&mut spans));
-        (surface, spans)
     }
     /// `/locate structure`: the nearest start of one of `names`.
     pub fn locate(
@@ -3539,6 +3288,14 @@ impl GeneratorWorker {
     ) -> Option<(String, [i32; 3])> {
         self.pipeline
             .locate(&mut self.state, names, from, radius, skip)
+    }
+    /// The chunk's cells at the `noise_biomes` status: the generator's cached ones, or those an
+    /// old chunk keeps.
+    pub fn noise_biome_chunk(
+        &mut self,
+        pos: ChunkPos,
+    ) -> Result<Arc<BiomeChunk<BiomeId>>, GeneratorError> {
+        self.pipeline.noise_biome_chunk(&mut self.state, pos)
     }
     pub fn noise_biomes(&mut self, quarts: &[[i32; 3]]) -> Vec<Option<String>> {
         self.pipeline.noise_biomes(&mut self.state, quarts)
@@ -3649,7 +3406,7 @@ impl GeneratorWorker {
         state.structure_biomes = FxHashMap::default();
         state.heights = FxHashMap::default();
         state.fill_densities = Vec::new();
-        state.uniform_surface_biomes.release();
+        state.noise_cells.release();
         state.carving_mask = None;
         state.aquifer_scratch.release();
         state.ore_scratch.release();
@@ -3657,6 +3414,8 @@ impl GeneratorWorker {
     }
 }
 
+#[cfg(test)]
+mod carving_order_tests;
 #[cfg(test)]
 mod pack_kinds;
 #[cfg(test)]
@@ -3913,7 +3672,7 @@ mod tests {
     #[test]
     fn a_mod_world_fluid_listed_in_minecraft_water_joins_vanillas_entries() {
         let (tags, warnings) = fluid_tags_with(
-            r#"{"minecraft:water":"{\"values\":[\"minecraft:water\",\"minecraft:flowing_water\"]}"}"#,
+            r#"{"minecraft:water":"{\"values\":[\"minecraft:water\"]}"}"#,
             &[(
                 "minecraft:water",
                 r#"{"values":["mymod:creosote","mymod:flowing_creosote"]}"#,
@@ -3924,7 +3683,6 @@ mod tests {
             tags["minecraft:water"],
             [
                 "minecraft:water",
-                "minecraft:flowing_water",
                 "mymod:creosote",
                 "mymod:flowing_creosote"
             ]
@@ -4109,9 +3867,8 @@ mod tests {
     }
     #[test]
     #[ignore = "daily"]
-    fn end_identity_surface_matches_normal_surface_and_rejects_custom_rules() {
+    fn end_surface_rule_sequences_preserve_generated_chunks() {
         let data = prepared_data();
-        let registry = data.registry();
         let preset: Value = serde_json::from_str(&data.world_presets["minecraft:normal"]).unwrap();
         let settings: Value = serde_json::from_str(&data.settings["minecraft:end"]).unwrap();
         let mut pipeline = Pipeline::new(
@@ -4134,7 +3891,6 @@ mod tests {
         )
         .unwrap()
         .worker();
-        assert!(pipeline.identity_end_surface(ChunkPos::new(0, 0)));
         for pos in [
             ChunkPos::new(0, 0),
             ChunkPos::new(128, 128),
@@ -4147,7 +3903,6 @@ mod tests {
             let rule = pipeline.rule.clone();
             // A singleton sequence evaluates the same block rule through the full surface path.
             pipeline.rule = MaterialRule::Sequence(vec![rule.clone()]);
-            assert!(!pipeline.identity_end_surface(ChunkPos::new(0, 0)));
             let expected = pipeline
                 .generate_stage(&mut worker.state, pos, ProtoStage::Carvers)
                 .unwrap();
@@ -4184,116 +3939,6 @@ mod tests {
             assert_eq!(actual.entities, expected.entities);
             assert_eq!(actual.structures(), expected.structures());
         }
-        assert!(!pipeline.identity_end_surface(ChunkPos::new(i32::MAX, 0)));
-        let old_rule = pipeline.rule.clone();
-        pipeline.rule = MaterialRule::Block(registry.default_state("minecraft:stone").unwrap());
-        assert!(!pipeline.identity_end_surface(ChunkPos::new(0, 0)));
-        pipeline.rule = old_rule;
-        let old_fluid = pipeline.settings.default_fluid;
-        pipeline.settings.default_fluid = registry.default_state("minecraft:stone").unwrap();
-        assert!(!pipeline.identity_end_surface(ChunkPos::new(0, 0)));
-        pipeline.settings.default_fluid = old_fluid;
-        let old_source = std::mem::replace(
-            &mut pipeline.source,
-            Arc::new(ResolvedBiomeSource::Fixed(
-                super::super::biome_source::FixedBiomeSource {
-                    biome: "minecraft:the_end".into(),
-                },
-            )),
-        );
-        assert!(!pipeline.identity_end_surface(ChunkPos::new(0, 0)));
-        pipeline.source = old_source;
-        pipeline.aquifer = Some(std::array::from_fn(|_| {
-            pipeline.router.get(RouterField::Erosion).clone()
-        }));
-        assert!(!pipeline.identity_end_surface(ChunkPos::new(0, 0)));
-    }
-
-    #[test]
-    #[ignore = "daily"]
-    fn uniform_surface_biomes_preserve_zoom_and_missing_corner_errors() {
-        use super::super::biome_chunk::BiomeChunk;
-        use std::convert::Infallible;
-
-        // One cache reset for every chunk, as a worker keeps it.
-        let mut reused = UniformSurfaceBiomes::default();
-        for pos in [
-            ChunkPos::new(0, 0),
-            ChunkPos::new(-17, 23),
-            ChunkPos::new(i32::MIN >> 4, i32::MAX >> 4),
-        ] {
-            for seed in [0, -1, i64::MIN] {
-                for mixed in [false, true] {
-                    let mut chunks = Vec::new();
-                    for dz in -1..=1 {
-                        for dx in -1..=1 {
-                            let mut chunk = BiomeChunk::new(
-                                ChunkPos::new(pos.x + dx, pos.z + dz),
-                                -64,
-                                128,
-                                BiomeId(7),
-                            )
-                            .unwrap();
-                            chunk
-                                .fill(-64, 63, |[x, y, z]| {
-                                    Ok::<_, Infallible>(if mixed {
-                                        BiomeId(
-                                            (x.div_euclid(3) + y.div_euclid(4) + z.div_euclid(2))
-                                                .rem_euclid(5)
-                                                as u32,
-                                        )
-                                    } else {
-                                        BiomeId(7)
-                                    })
-                                })
-                                .unwrap();
-                            chunks.push(chunk);
-                        }
-                    }
-                    let region = BiomeRegion::new(chunks, seed).unwrap();
-                    let cache = reused.reset(pos, -64, 128);
-                    let mut hits = 0;
-                    for x in 0..16 {
-                        for z in 0..16 {
-                            // Include clamped Y, out-of-cache Y, and revisit each
-                            // cached proof in the ordinary descending traversal.
-                            for y in (-70..70).rev() {
-                                let p = BlockPos::new(pos.x * 16 + x, y, pos.z * 16 + z);
-                                let shortcut = cache.get(&region, p);
-                                hits += usize::from(shortcut.is_some());
-                                let actual = shortcut.map_or_else(|| region.biome(p).copied(), Ok);
-                                assert_eq!(actual, region.biome(p).copied());
-                            }
-                        }
-                    }
-                    if !mixed && pos.x != i32::MIN >> 4 {
-                        assert!(hits > 0);
-                    }
-                }
-            }
-        }
-
-        // Some unselected corners are missing. Probing them must neither invent
-        // an error nor hide the original selected-corner error.
-        let pos = ChunkPos::new(0, 0);
-        let region =
-            BiomeRegion::new(vec![BiomeChunk::new(pos, 0, 16, BiomeId(7)).unwrap()], -1).unwrap();
-        let mut fresh = UniformSurfaceBiomes::default();
-        let cache = fresh.reset(pos, 0, 16);
-        let mut successes = 0;
-        let mut failures = 0;
-        for x in -2..18 {
-            for z in -2..18 {
-                let p = BlockPos::new(x, 7, z);
-                let actual = cache
-                    .get(&region, p)
-                    .map_or_else(|| region.biome(p).copied(), Ok);
-                assert_eq!(actual, region.biome(p).copied());
-                successes += usize::from(actual.is_ok());
-                failures += usize::from(actual.is_err());
-            }
-        }
-        assert!(successes > 0 && failures > 0);
     }
 
     #[test]
@@ -4304,26 +3949,6 @@ mod tests {
             OverworldGenerator::without_structures(data.clone(), 1234).expect("generator");
         let mut worker = generator.worker();
         let sample = worker.surface_sample(0, 0).expect("land");
-        let (column_surface, spans) = worker.surface_column(0, 0);
-        let column_surface = column_surface.expect("column land");
-        assert_eq!(column_surface.height, sample.height);
-        assert_eq!(column_surface.state, sample.state);
-        assert_eq!(column_surface.water, sample.water);
-        assert_eq!(column_surface.biome, sample.biome);
-        assert!(spans.iter().all(|&(min, max, state)| {
-            min < max && !generator.data().block_states().get(state).is_air()
-        }));
-        assert!(spans.windows(2).all(|pair| {
-            pair[1].1 <= pair[0].0 && (pair[1].1 != pair[0].0 || pair[1].2 != pair[0].2)
-        }));
-        assert!(spans.iter().any(|&(min, max, state)| {
-            min < sample.height && sample.height - 1 < max && state == sample.state
-        }));
-        assert!(sample.water.is_some_and(|(height, state)| {
-            spans
-                .iter()
-                .any(|&(min, max, block)| min < height && height - 1 < max && block == state)
-        }));
         let chunk = worker.generate_proto(ChunkPos::new(0, 0)).expect("terrain");
         assert_eq!(
             sample.water.map_or(sample.height, |(height, _)| height),
@@ -4340,9 +3965,34 @@ mod tests {
         let mut worker = end.worker();
         assert!(worker.surface_sample(0, 0).is_some());
         assert!(worker.surface_sample(256, 0).is_none());
-        let (surface, spans) = worker.surface_column(256, 0);
-        assert!(surface.is_none());
-        assert!(spans.is_empty());
+    }
+
+    /// Every placed feature of the three dimensions' biomes runs, but two of the Ice Caves.
+    #[test]
+    #[ignore = "daily"]
+    fn only_two_ice_caves_features_are_refused() {
+        let data = prepared_data();
+        let refused: [(&str, &[&str]); 3] = [
+            (
+                "minecraft:overworld",
+                &["minecraft:ice_crevasse", "minecraft:icicle_cluster"],
+            ),
+            ("minecraft:the_nether", &[]),
+            ("minecraft:the_end", &[]),
+        ];
+        for (dimension, refused) in refused {
+            let generator = OverworldGenerator::for_dimension(
+                data.clone(),
+                1234,
+                "minecraft:normal",
+                dimension,
+            )
+            .unwrap();
+            let unsupported = generator.unsupported_features();
+            let mut names: Vec<_> = unsupported.iter().map(|(name, _)| name.as_str()).collect();
+            names.sort_unstable();
+            assert_eq!(names, refused, "{dimension}: {unsupported:?}");
+        }
     }
 
     #[test]
@@ -4609,6 +4259,120 @@ mod tests {
     /// The prepared worldgen data.
     fn prepared_data() -> Arc<GeneratorData> {
         prepared_with(&WorldgenOverrides::default())
+    }
+
+    fn unconditional_tail_block_in_resource_rule(
+        data: &GeneratorData,
+        rule: &Value,
+        depth: usize,
+    ) -> Option<String> {
+        if depth >= 256 {
+            return None;
+        }
+        if let Some(id) = rule.as_str() {
+            let id = if id.contains(':') {
+                id.to_owned()
+            } else {
+                format!("minecraft:{id}")
+            };
+            let json = data.rules.get(&id)?;
+            let nested = serde_json::from_str(json).ok()?;
+            return unconditional_tail_block_in_resource_rule(data, &nested, depth + 1);
+        }
+        let kind = rule["type"].as_str()?;
+        let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
+        match kind {
+            "block" => rule["result_state"].as_str().map(str::to_owned),
+            "sequence" => unconditional_tail_block_in_resource_rule(
+                data,
+                rule["sequence"].as_array()?.last()?,
+                depth + 1,
+            ),
+            _ => None,
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn noise_settings_26_4_use_material_rules_and_generate_chunks() {
+        let data = prepared_data();
+        let normal: Value = serde_json::from_str(
+            data.world_presets
+                .get("minecraft:normal")
+                .expect("vanilla normal world preset"),
+        )
+        .unwrap();
+        let mut explicit_base: Value = serde_json::from_str(
+            data.settings
+                .get("minecraft:overworld")
+                .expect("vanilla overworld noise settings"),
+        )
+        .unwrap();
+        explicit_base["default_block"] = Value::String("minecraft:obsidian".into());
+        let explicit = data
+            .decode_noise_settings(&explicit_base, 1234, None)
+            .expect("an unknown legacy field is ignored like vanilla's settings codec");
+
+        let settings = [
+            ("minecraft:overworld", "minecraft:overworld"),
+            ("minecraft:large_biomes", "minecraft:overworld"),
+            ("minecraft:amplified", "minecraft:overworld"),
+            ("minecraft:nether", "minecraft:the_nether"),
+            ("minecraft:end", "minecraft:the_end"),
+            ("minecraft:caves", "minecraft:overworld"),
+            ("minecraft:floating_islands", "minecraft:overworld"),
+        ];
+        for (settings_id, dimension) in settings {
+            let json: Value = serde_json::from_str(
+                data.settings
+                    .get(settings_id)
+                    .unwrap_or_else(|| panic!("prepared noise settings {settings_id}")),
+            )
+            .unwrap();
+            assert!(
+                json.get("default_block").is_none(),
+                "26.4 {settings_id} must use its material rule"
+            );
+            let expected_name =
+                unconditional_tail_block_in_resource_rule(&data, &json["material_rule"], 0)
+                    .unwrap_or_else(|| {
+                        panic!("26.4 {settings_id} material rule has no base block")
+                    });
+            let expected = data
+                .registry
+                .default_state(&expected_name)
+                .unwrap_or_else(|| panic!("26.4 material rule block {expected_name}"));
+            let decoded = data
+                .decode_noise_settings(&json, 1234, None)
+                .unwrap_or_else(|error| panic!("decode {settings_id}: {error}"));
+            if settings_id == "minecraft:overworld" {
+                assert_eq!(
+                    explicit.settings.default_fluid, decoded.settings.default_fluid,
+                    "unknown legacy default_block must not change decoded settings"
+                );
+            }
+
+            let mut stem = normal["dimensions"][dimension].clone();
+            stem["generator"]["settings"] = Value::String(settings_id.to_owned());
+            let generator =
+                OverworldGenerator::from_stem(data.clone(), 1234, &stem, false, None, None)
+                    .unwrap_or_else(|error| panic!("build {settings_id}: {error}"));
+            let chunk = generator
+                .worker()
+                .generate_proto(ChunkPos::new(0, 0))
+                .unwrap_or_else(|error| panic!("generate {settings_id}: {error}"));
+            let has_material = (0..16).any(|x| {
+                (0..16).any(|z| {
+                    (decoded.settings.noise_min_y
+                        ..decoded.settings.noise_min_y + decoded.settings.noise_height)
+                        .any(|y| chunk.block(x, y, z) == expected)
+                })
+            });
+            assert!(
+                has_material,
+                "generated {settings_id} chunk lacks {expected_name}"
+            );
+        }
     }
 
     /// A superflat world decorates with what `adjustGenerationSettings` keeps of its biome
@@ -5470,9 +5234,7 @@ mod tests {
                 level_min_y: 0,
                 level_height: 16,
                 sea_level: 0,
-                default_block: stone,
                 default_fluid: air,
-                legacy: true,
                 disable_mob_generation: true,
             },
             aquifer_random: root,
@@ -5494,7 +5256,6 @@ mod tests {
             extensions: MaterialExtensions::new(
                 root,
                 ExtensionBlocks {
-                    default: stone,
                     water: air,
                     packed_ice: stone,
                     snow: stone,
@@ -5550,7 +5311,7 @@ mod tests {
             heights: FxHashMap::default(),
             surface_rule: None,
             fill_densities: Vec::new(),
-            uniform_surface_biomes: UniformSurfaceBiomes::default(),
+            noise_cells: NoiseCells::default(),
             carving_mask: None,
             aquifer_scratch: AquiferScratch::default(),
             ore_scratch: Default::default(),

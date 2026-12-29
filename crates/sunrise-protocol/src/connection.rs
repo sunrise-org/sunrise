@@ -17,7 +17,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod login_options;
 mod memory;
+pub use login_options::ClientLoginOptions;
 pub use memory::Pipe;
 
 /// What a connection runs over.
@@ -184,6 +186,18 @@ impl Connection {
         let connection = Self::connect_addresses(host, resolved.addresses, timeout)?;
         Ok((connection, resolved.host, resolved.port))
     }
+    /// Connect through Minecraft's SRV redirect while building Vanilla 26.4
+    /// `ServerConnectionDetails` (preserving query properties and recording `_o`
+    /// when SRV resolution changes the target host or port).
+    pub fn connect_server_with_details(
+        address: &crate::connection_properties::ServerAddress,
+        timeout: Duration,
+    ) -> Result<(Self, crate::connection_properties::ServerConnectionDetails)> {
+        let resolved = crate::resolver::resolve(&address.host, address.port)?;
+        let connection = Self::connect_addresses(&address.host, resolved.addresses, timeout)?;
+        let details = address.connection_details(&resolved.host, resolved.port);
+        Ok((connection, details))
+    }
     /// Each address starts once the earlier ones fail or [`ATTEMPT_DELAY`] after the last
     /// start, alongside those still trying, and the first to connect wins: a dead address
     /// in a round-robin set costs 250 ms instead of the whole timeout.
@@ -284,20 +298,39 @@ impl Connection {
     pub fn is_memory(&self) -> bool {
         matches!(self.reader.stream, Stream::Memory(_))
     }
-    /// ClientboundLoginCompressionPacket: negative thresholds disable compression.
+    /// Both directions at once, as a server does on `LoginAcknowledged`: a negative threshold
+    /// disables compression. A client logging in uses [`ClientLoginOptions`].
     pub fn set_compression(&mut self, threshold: i32) {
         let t = usize::try_from(threshold).ok();
         self.reader.threshold = t;
         self.writer.threshold = t;
     }
-    /// Connection.setEncryptionKey: both directions keyed with the shared secret.
+    /// Connection.setEncryptionKey: both directions keyed with the shared secret (symmetric).
     pub fn enable_encryption(&mut self, secret: &[u8; 16]) {
-        let mut decrypt = Cfb8::new(secret, secret);
+        self.enable_directional_encryption(secret, secret, secret, secret);
+    }
+    /// 26.4 `Connection.setEncryptionKey`: separate directional AES-128-CFB8 keys & IVs.
+    pub fn enable_directional_encryption(
+        &mut self,
+        encrypt_key: &[u8; 16],
+        encrypt_iv: &[u8; 16],
+        decrypt_key: &[u8; 16],
+        decrypt_iv: &[u8; 16],
+    ) {
+        self.enable_inbound_encryption(decrypt_key, decrypt_iv);
+        self.enable_outbound_encryption(encrypt_key, encrypt_iv);
+    }
+    /// Enable inbound AES-128-CFB8 decryption (decrypting any already-buffered unread bytes).
+    pub fn enable_inbound_encryption(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
+        let mut decrypt = Cfb8::new(key, iv);
         // Bytes already read past the last packet were sent encrypted.
         let r = &mut self.reader;
         decrypt.decrypt(&mut r.buffer[r.start..r.end]);
         self.reader.decrypt = Some(decrypt);
-        self.writer.encrypt = Some(Cfb8::new(secret, secret));
+    }
+    /// Enable outbound AES-128-CFB8 encryption.
+    pub fn enable_outbound_encryption(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
+        self.writer.encrypt = Some(Cfb8::new(key, iv));
     }
     pub fn send(&mut self, body: &[u8]) -> Result<()> {
         self.writer.send(body)

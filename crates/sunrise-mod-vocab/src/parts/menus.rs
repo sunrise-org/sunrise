@@ -1,7 +1,7 @@
 use super::*;
 use crate::client::menu_screen::OwnedMenuScreen;
 
-/// Built-in menu types from vanilla 26.3 `net.minecraft.world.inventory.MenuType`.
+/// Built-in menu types from vanilla 26.4 `net.minecraft.world.inventory.MenuType`, in protocol id order.
 const VANILLA_MENU_TYPES: &[&str] = &[
     "minecraft:generic_9x1",
     "minecraft:generic_9x2",
@@ -11,6 +11,7 @@ const VANILLA_MENU_TYPES: &[&str] = &[
     "minecraft:generic_9x6",
     "minecraft:generic_3x3",
     "minecraft:crafter_3x3",
+    "minecraft:jukebox",
     "minecraft:anvil",
     "minecraft:beacon",
     "minecraft:blast_furnace",
@@ -30,7 +31,7 @@ const VANILLA_MENU_TYPES: &[&str] = &[
     "minecraft:stonecutter",
 ];
 
-/// Whether `menu` names one of vanilla 26.3's built-in `MenuType` entries.
+/// Whether `menu` names one of vanilla 26.4's built-in `MenuType` entries.
 // hidden: engine/registrar menu classification; authors pass menu ids directly.
 #[doc(hidden)]
 pub fn is_vanilla_menu_type(menu: &str) -> bool {
@@ -192,6 +193,26 @@ pub trait MenusRegistrar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The `minecraft:menu` protocol ids of 26.4's `registries.json` report.
+    #[test]
+    fn vanilla_menu_types_are_in_protocol_id_order() {
+        let report = "generic_9x1 generic_9x2 generic_9x3 generic_9x4 generic_9x5 generic_9x6 \
+            generic_3x3 crafter_3x3 jukebox anvil beacon blast_furnace brewing_stand crafting \
+            enchantment furnace grindstone hopper lectern loom merchant shulker_box smithing \
+            smoker cartography_table stonecutter";
+        let names: Vec<_> = VANILLA_MENU_TYPES
+            .iter()
+            .map(|menu| menu.strip_prefix("minecraft:").unwrap())
+            .collect();
+        assert_eq!(names, report.split_whitespace().collect::<Vec<_>>());
+        assert_eq!(names.len(), 26);
+        assert_eq!(
+            (names[8], names[9], names[25]),
+            ("jukebox", "anvil", "stonecutter")
+        );
+        assert!(is_vanilla_menu_type("minecraft:jukebox"));
+    }
 
     #[test]
     fn vanilla_menu_list_matches_stock_menus_not_custom_minecraft_ids() {

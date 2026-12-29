@@ -515,8 +515,7 @@ example to scale a fluid's own tint alpha before passing it to `FluidBoxOptions:
 to build custom blocks-atlas geometry — call `host.fluid_look(&stack)` on `ClientRenderClientHost`
 (and `ClientReloadHost` during `client_setup` or `client_resources_reloaded`). It returns
 `Option<FluidLook>` (`sprite`, `tint` as `0xAARRGGBB`, and `light` in `0..=15`) from the same
-per-resource-load table (mapping flowing fluid IDs such as `minecraft:flowing_water`,
-`minecraft:flowing_lava` and a mod fluid's flowing form to their source fluid's still appearance,
+per-resource-load table (mapping a mod fluid's flowing form to its source fluid's still appearance,
 and ignoring stack components), or `None` for an empty (`amount == 0` or `minecraft:empty`) or
 unresolved fluid, before the blocks atlas is loaded, or on restricted client hosts without
 fluid-render state (such as client-side `entity_entering_section`). `look.sprite` is the stitched

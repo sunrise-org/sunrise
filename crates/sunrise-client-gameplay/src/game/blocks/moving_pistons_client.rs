@@ -31,7 +31,6 @@ impl ClientGame<'_> {
             [seed.x, seed.y, seed.z],
             &region,
             world_biomes!(self),
-            self.client.streaming.biome_zoom,
             self.client.streaming.biome_blend,
             self.client.streaming.nether_shading,
         );

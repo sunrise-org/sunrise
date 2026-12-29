@@ -30,7 +30,7 @@ pub struct Transform {
     provider: BlockStateProvider,
     provider_tag: Tag,
     pub disallowed_faces: Vec<String>,
-    pub sound: String,
+    pub sound: Option<String>,
     pub particle: String,
     pub loot: Option<String>,
     pub drop_strategy: String,
@@ -547,7 +547,7 @@ fn validate_predicate_offsets(value: &Value) -> std::result::Result<(), String> 
 /// Shared envelope fields of one `BlockTransformData` (everything except `provider`).
 struct TransformEnvelope {
     disallowed_faces: Vec<String>,
-    sound: String,
+    sound: Option<String>,
     particle: String,
     loot: Option<String>,
     drop_strategy: String,
@@ -586,10 +586,9 @@ fn parse_envelope(
             .map_err(|e| format!("{key}: {e}"))?
             .to_string())
     };
-    // `SoundEvent.CODEC`: default `SoundEvents.EMPTY` (`minecraft:intentionally_empty`),
-    // a canonical registered sound holder name, or an inline `{sound_id}` event.
+    // An optional `SoundEvent.CODEC`: a registered sound's id or an inline `{sound_id}` event.
     let sound = match t.get("sound") {
-        None => "minecraft:intentionally_empty".to_owned(),
+        None => None,
         Some(Value::String(name)) => {
             let canon = Identifier::parse(name)
                 .map_err(|e| format!("sound: {e}"))?
@@ -597,12 +596,12 @@ fn parse_envelope(
             if !sound_exists(&canon) {
                 return Err(format!("sound: unknown holder {canon}"));
             }
-            canon
+            Some(canon)
         }
-        Some(Value::Object(inline)) => identifier(
+        Some(Value::Object(inline)) => Some(identifier(
             "sound.sound_id",
             inline.get("sound_id").unwrap_or(&Value::Null),
-        )?,
+        )?),
         Some(_) => return Err("sound: not a sound event".into()),
     };
     let disallowed_faces = match t.get("disallowed_faces") {
@@ -749,7 +748,6 @@ impl Transform {
     pub fn to_tag(&self) -> Tag {
         let mut fields = vec![
             ("block_state_provider", self.provider_tag.clone()),
-            ("sound", Tag::String(self.sound.as_str().into())),
             ("particle", Tag::String(self.particle.as_str().into())),
             (
                 "drop_strategy",
@@ -776,6 +774,9 @@ impl Transform {
                         .collect(),
                 ),
             ));
+        }
+        if let Some(sound) = &self.sound {
+            fields.push(("sound", Tag::String(sound.as_str().into())));
         }
         if let Some(loot) = &self.loot {
             fields.push(("loot", Tag::String(loot.as_str().into())));
@@ -810,7 +811,7 @@ pub fn generated_axe_transform(
         provider,
         provider_tag,
         disallowed_faces: Vec::new(),
-        sound: sound.to_owned(),
+        sound: Some(sound.to_owned()),
         particle: particle.to_owned(),
         loot: None,
         drop_strategy: "from_middle".to_owned(),
@@ -1343,10 +1344,10 @@ mod tests {
     }
 
     #[test]
-    fn canonical_providers_fallback_rule_exhaustion_and_sound_defaults_round_trip() {
+    fn canonical_providers_fallback_rule_exhaustion_and_sounds_round_trip() {
         let registry = registry();
-        // 1. Omitted sound defaults to `minecraft:intentionally_empty` (`SoundEvents.EMPTY`),
-        //    and unqualified sound names canonicalize before `sound_exists`.
+        // 1. An omitted sound is no sound, on the wire too, and unqualified sound names
+        //    canonicalize before `sound_exists`.
         let simple = json!({
             "block_state_provider": {
                 "type": "minecraft:simple",
@@ -1354,7 +1355,10 @@ mod tests {
             }
         });
         let parsed_simple = parse_transform(&simple, &registry, &|_| None, &|_| true).unwrap();
-        assert_eq!(parsed_simple.sound, "minecraft:intentionally_empty");
+        assert_eq!(parsed_simple.sound, None);
+        let sent = parsed_simple.to_tag();
+        assert_eq!(sent.get("sound"), None);
+        assert_eq!(parse_transform_tag(&sent, &registry).unwrap().sound, None);
 
         let unqualified_sound = json!({
             "block_state_provider": {
@@ -1367,7 +1371,10 @@ mod tests {
             id == "minecraft:item.shovel.flatten"
         })
         .unwrap();
-        assert_eq!(parsed_weighted.sound, "minecraft:item.shovel.flatten");
+        assert_eq!(
+            parsed_weighted.sound.as_deref(),
+            Some("minecraft:item.shovel.flatten")
+        );
 
         // 2. Rule-based exhaustion + fallback: first rule matches stone, its nested rule_based
         //    yields None (requires dirt), so evaluation falls through to the provider's fallback
@@ -1407,7 +1414,7 @@ mod tests {
             .apply(&Items::default(), &registry, "test:weighted", "up", &Stone)
             .expect("minecraft:weighted provider must evaluate");
         assert_eq!(state_w.name, "minecraft:dirt");
-        assert_eq!(t_w.sound, "minecraft:item.shovel.flatten");
+        assert_eq!(t_w.sound.as_deref(), Some("minecraft:item.shovel.flatten"));
     }
 
     #[test]

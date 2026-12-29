@@ -23,14 +23,15 @@ pub(super) struct ModTerrain {
 
 impl ModTerrain {
     /// The fill of `buildTerrain`: the mod's blocks in `chunk`, which is air, within the noise's
-    /// `min_y` and `height` as the noise fill writes, and the worldgen heightmaps the noise fill
-    /// keeps (`ChunkStatus.NOISE`'s), which the material rule and the carvers read. The
+    /// `min_y` and `height` as the noise fill writes, with the `cells` and worldgen heightmaps the
+    /// noise fill leaves (`ChunkStatus.NOISE`'s), which the material rule and the carvers read. The
     /// block-entity data it sets goes to `block_entities`, the proto chunk's pending data, for a
     /// block within the level's `[level_min_y, level_max_y)`.
     pub(super) fn fill(
         &self,
         chunk: &mut TerrainChunk<'_, GenBlockStates>,
         block_entities: &mut Vec<([i32; 3], Compound)>,
+        cells: &mut NoiseCells,
         registry: &'static BlockRegistry,
         seed: i64,
         [min_y, height, level_min_y, level_max_y]: [i32; 4],
@@ -45,6 +46,7 @@ impl ModTerrain {
             min_y,
             height,
         });
+        cells.read_blocks(chunk, min_y, height.max(0) as usize);
         chunk.prime_heightmaps(&[HeightmapType::OceanFloorWg, HeightmapType::WorldSurfaceWg])
     }
 
@@ -177,8 +179,8 @@ where
     /// The pipeline of a mod's level: `terrain` in place of the noise, and decoration with the
     /// biomes' placed features only when it asks for them, and none when it asks for neither
     /// structures nor features. A stage the world's data cannot supply (no structure set, no
-    /// placed features, a placed feature the game cannot place) refuses the level, naming the
-    /// generator.
+    /// placed features, a pack's placed feature the game cannot place) refuses the level, naming
+    /// the generator.
     pub(super) fn with_mod_terrain(
         mut self,
         terrain: Option<ModTerrain>,
@@ -216,7 +218,9 @@ where
             )));
         }
         if let Some(decoration) = self.decoration.as_ref().filter(|_| stages.features) {
-            let unsupported = decoration.unsupported();
+            // A vanilla feature Sunrise does not have yet is skipped and logged, as in every level.
+            let mut unsupported = decoration.unsupported();
+            unsupported.retain(|(name, _)| !name.starts_with("minecraft:"));
             if !unsupported.is_empty() {
                 let features: Vec<String> = unsupported
                     .iter()
@@ -677,7 +681,7 @@ mod tests {
 
     /// `WorldGenLevel.getBiome` for a mod feature: over a checkerboard of plains (chunk 0 0) and
     /// desert (chunk 1 0) at seed 12345, the feature placed at the middle of each chunk's
-    /// surface reads the noise biome there as the world's published key, so each biome gets its
+    /// surface reads the biome there as the world's published key, so each biome gets its
     /// own block; before the world publishes its keys no biome has one and nothing is placed.
     #[test]
     #[ignore = "daily"]
@@ -1018,7 +1022,11 @@ mod tests {
             (2, "minecraft:desert", "minecraft:sand"),
         ] {
             let chunk = worker.generate_proto(ChunkPos::new(x, -1)).unwrap();
-            for (dx, y, dz) in [(0, -64, 0), (7, 70, 9), (15, 319, 15)] {
+            for (qx, qy, qz) in [(0, -16, 0), (1, 17, 2), (3, 79, 3)] {
+                let cell = chunk.biomes().noise_biome([x * 4 + qx, qy, qz - 4]);
+                assert_eq!(*cell, id(biome), "{x} {qx} {qy} {qz}");
+            }
+            for (dx, y, dz) in [(5, -64, 0), (7, 70, 9), (10, 319, 15)] {
                 assert_eq!(
                     chunk.biome_id_at(x * 16 + dx, y, dz - 16),
                     id(biome),
@@ -1086,7 +1094,7 @@ mod tests {
     /// bounding box and piece count.
     type Start = (String, [i32; 2], [i32; 3], [i32; 3], usize);
 
-    /// What a proto chunk holds: its blocks, the biome of every quart cell, the structure
+    /// What a proto chunk holds: its blocks, the biome of every fourth block, the structure
     /// starts it owns and those it refers to (sorted, so their order does not matter), its
     /// status and whether it is decorated.
     #[derive(PartialEq)]

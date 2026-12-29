@@ -492,7 +492,7 @@ Build common packet bodies with these portable associated constructors. Each ret
 | `use_item_on` | hand, block position, face (0 down, 1 up, 2 north, 3 south, 4 west, 5 east), relative cursor, inside, world border, sequence |
 | `player_action` | action, block position, direction, sequence |
 | `interact` | entity network ID, hand, hit location, sneaking |
-| `attack` | entity network ID; vanilla 26.3 uses a separate attack packet |
+| `attack` | entity network ID; vanilla 26.4 uses a separate attack packet |
 | `pick_item_from_block` | block position, include data |
 | `pick_item_from_entity` | entity network ID, include data |
 | `sign_update` | block position, front side, four lines |
@@ -501,7 +501,7 @@ Build common packet bodies with these portable associated constructors. Each ret
 | `move_player_rot` | yaw, pitch, on ground, horizontal collision |
 | `move_player_status_only` | on ground, horizontal collision |
 
-Player actions follow vanilla 26.3: 0 start destroy, 1 change destroy direction, 2 abort,
+Player actions follow vanilla 26.4: 0 start destroy, 1 change destroy direction, 2 abort,
 3 stop destroy, 4 drop all, 5 drop one, 6 release use, 7 swap offhand, 8 stab.
 Entity IDs are network IDs, not Sunrise entity handles. Angles are degrees. Sequence
 numbers and the corresponding client state remain the caller's responsibility.

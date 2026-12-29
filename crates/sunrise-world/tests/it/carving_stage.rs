@@ -67,8 +67,7 @@ impl TerrainAquifer for Aquifer {
         assert_eq!(density.to_bits(), 0);
         self.0.push(y);
         match y {
-            8 => Ok(None),
-            7 => Ok(Some(BlockStateId(0))),
+            8 => Ok(Some(BlockStateId(0))),
             _ => Err(AquiferError::OutsideGrid),
         }
     }
@@ -122,11 +121,11 @@ fn filters_and_uncarvable_blocks_precede_aquifers_and_failures_keep_surface_rest
         let blocks = CarvingBlocks::from_registry(&registry, &uncarvable).unwrap();
         let mut chunk =
             TerrainChunk::new(ChunkPos::new(-1, 2), 0, 16, &registry, Properties).unwrap();
-        for (y, state) in [(8, 4), (7, 2), (6, 6)] {
+        for (y, state) in [(8, 4), (7, 6), (6, 6), (5, 2)] {
             chunk.set_block_raw(0, y, 0, BlockStateId(state)).unwrap();
         }
         let mut mask = CarvingMask::new(0, 15).unwrap();
-        for y in 6..=8 {
+        for y in [5, 8] {
             mask.carve(0, y, 0).unwrap();
         }
         let mut context = SamplerContext::cached();
@@ -151,24 +150,61 @@ fn filters_and_uncarvable_blocks_precede_aquifers_and_failures_keep_surface_rest
             },
         );
         assert!(result.is_err());
-        assert_eq!(filtered, [[0, 8, 0], [0, 7, 0], [0, 6, 0]]);
+        assert_eq!(filtered, [[0, 5, 0], [0, 8, 0]]);
+        assert_eq!(aquifer.0, if scenario == 0 { vec![8, 5] } else { vec![5] });
+        // Only a carved surface gives the first dirt below it the rule's block.
+        let expected = if scenario == 0 {
+            [0, 3, 6, 2]
+        } else {
+            [4, 6, 6, 2]
+        };
         assert_eq!(
-            aquifer.0,
-            if scenario == 0 {
-                vec![8, 7, 6]
-            } else {
-                vec![7, 6]
-            }
-        );
-        assert_eq!(chunk.block(0, 8, 0), BlockStateId(4));
-        assert_eq!(chunk.block(0, 7, 0), BlockStateId(0));
-        assert_eq!(
-            chunk.block(0, 6, 0),
-            BlockStateId(if scenario == 0 { 3 } else { 6 })
+            [8, 7, 6, 5].map(|y| chunk.block(0, y, 0)),
+            expected.map(BlockStateId)
         );
         assert_eq!(
             chunk.postprocessing()[0],
-            if scenario == 0 { vec![6 << 4] } else { vec![] }
+            if scenario == 0 { vec![7 << 4] } else { vec![] }
         );
     }
+}
+
+#[test]
+fn a_fluid_is_not_carved_and_ends_a_carved_surface() {
+    let registry = registry();
+    let blocks = CarvingBlocks::from_registry(&registry, &BTreeSet::new()).unwrap();
+    let mut chunk = TerrainChunk::new(ChunkPos::new(0, 0), 0, 16, &registry, Properties).unwrap();
+    for (y, state) in [(8, 2), (7, 3), (6, 6)] {
+        chunk.set_block_raw(0, y, 0, BlockStateId(state)).unwrap();
+    }
+    let carve = |chunk: &mut TerrainChunk<'_, Properties>, carved: &[i32]| {
+        let mut mask = CarvingMask::new(0, 15).unwrap();
+        for &y in carved {
+            mask.carve(0, y, 0).unwrap();
+        }
+        let mut aquifer = Aquifer(Vec::new());
+        apply_carving_mask(
+            chunk,
+            &mask,
+            MaterialRule::Block(BlockStateId(4)),
+            TopMaterialInputs::<XoroshiroRandom, _> {
+                generation: WorldGenerationContext::new(0, 16, 8),
+                root: XoroshiroRandom::new(0).fork_positional(),
+                surface: Surface,
+                preliminary_surface: Arc::new(ConstantSampler(0.)),
+                density_context: &mut SamplerContext::cached(),
+            },
+            &mut aquifer,
+            &blocks,
+            |_| true,
+        )
+        .unwrap();
+        aquifer.0
+    };
+    assert!(carve(&mut chunk, &[7]).is_empty());
+    assert_eq!(carve(&mut chunk, &[8]), [8]);
+    assert_eq!(
+        [8, 7, 6].map(|y| chunk.block(0, y, 0)),
+        [0, 3, 6].map(BlockStateId)
+    );
 }

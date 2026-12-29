@@ -10,7 +10,6 @@ use crate::{
 };
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, RwLock};
-use sunrise_core::biome::BiomeZoom;
 use sunrise_level::chunk_streamer::{
     AuxiliaryJobs, ChunkCommit, ChunkPlanResume, ChunkPlanStep, ChunkUpdate,
     dirty_visibility_columns, nearest_first,
@@ -59,7 +58,6 @@ pub struct MeshSettings {
     pub(super) shader_pack_lighting: bool,
     pub(super) separate_ao: bool,
     pub(super) shader_pack: bool,
-    pub(super) zoom: BiomeZoom,
     pub(super) blend_radius: i32,
     pub(super) smooth_lighting: bool,
     pub(super) cutout_leaves: bool,

@@ -149,7 +149,7 @@ impl Goal for Spell {
             return;
         }
         if self.spell == MIRROR {
-            m.add_effect(cx.synced, INVISIBILITY, 1200, 0);
+            m.add_effect(cx.synced, None, INVISIBILITY, 1200, 0);
         } else {
             // `performSpellCasting` blinds the target whatever it is: a
             // villager or an iron golem as well as the player.
@@ -187,7 +187,7 @@ impl Goal for Spell {
 pub fn set_invisible(m: &mut Mob, synced: &mut MobSyncedWork, on: bool) {
     m.retain_effects(synced, |e| e.id != INVISIBILITY);
     if on {
-        m.add_effect(synced, INVISIBILITY, i32::MAX, 0);
+        m.add_effect(synced, None, INVISIBILITY, i32::MAX, 0);
     }
 }
 

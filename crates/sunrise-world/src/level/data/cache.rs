@@ -23,8 +23,8 @@ use std::{
 
 // Bump a version and its file name for format changes or resolution changes not reflected by the fingerprint.
 const MAGIC: &[u8; 8] = b"HZBEHAV\0";
-const VERSION: u32 = 10;
-const FILE_NAME: &str = "behaviours-v10.bin";
+const VERSION: u32 = 12;
+const FILE_NAME: &str = "behaviours-v12.bin";
 const REGISTRY_MAGIC: &[u8; 8] = b"HZREGIS\0";
 const REGISTRY_VERSION: u32 = 1;
 const REGISTRY_FILE_NAME: &str = "registry-v1.bin";
@@ -106,7 +106,6 @@ struct Shape {
 
 #[derive(Serialize, Deserialize)]
 struct SetTypeSnapshot {
-    name: String,
     can_open_by_hand: bool,
     can_open_by_wind_charge: bool,
     arrows: bool,
@@ -386,7 +385,6 @@ fn push_index(push: PushReaction) -> u8 {
 impl From<&SetType> for SetTypeSnapshot {
     fn from(value: &SetType) -> Self {
         Self {
-            name: value.name.to_string(),
             can_open_by_hand: value.can_open_by_hand,
             can_open_by_wind_charge: value.can_open_by_wind_charge,
             arrows: value.arrows,
@@ -405,7 +403,6 @@ impl From<&SetType> for SetTypeSnapshot {
 impl From<SetTypeSnapshot> for SetType {
     fn from(value: SetTypeSnapshot) -> Self {
         Self {
-            name: value.name.into(),
             can_open_by_hand: value.can_open_by_hand,
             can_open_by_wind_charge: value.can_open_by_wind_charge,
             arrows: value.arrows,
@@ -671,7 +668,7 @@ impl Snapshot {
                     .transpose()?
                     .flatten()
                     .unwrap_or_else(|| {
-                        FluidState::new(fluid_kind, wire.fluid_amount, wire.fluid_falling)
+                        FluidState::of_entry(fluid_kind, wire.fluid_amount, wire.fluid_falling)
                     });
                 let (event, volume, pitch) = wire.placement_sound;
                 let event = placement_events

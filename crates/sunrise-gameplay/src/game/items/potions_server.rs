@@ -286,7 +286,7 @@ impl crate::game::ServerGame<'_> {
             // vanilla tag check.
             _ => {
                 let tags = &self.items().entity_type_tags;
-                mob_can_be_affected(tags, kind, tags.slot(kind), effect)
+                tags.can_be_affected(tags.slot(kind), effect)
             }
         }
     }
@@ -2156,7 +2156,7 @@ impl crate::game::ServerGame<'_> {
             let slot = tags.slot("minecraft:player");
             return effects
                 .iter()
-                .any(|effect| mob_can_be_affected(tags, "minecraft:player", slot, effect.id));
+                .any(|effect| tags.can_be_affected(slot, effect.id));
         }
         let ask = |game: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             effects.iter().any(|effect| {
@@ -2628,41 +2628,6 @@ impl PotionOwner {
 /// A mob's effect ids carry the `minecraft:` namespace; a mod's has its own.
 pub(in crate::game) fn mob_effect_id(id: &str) -> Option<&'static str> {
     brewing::effect(id).map(|e| brewing::namespaced(e.id))
-}
-
-/// `LivingEntity.canBeAffected` with the mob overrides (`WitherBoss` and
-/// `WitherSkeleton` shrug off wither, `Spider` and `AbstractNautilus` poison,
-/// `Parched` weakness): the immune-to-infested and immune-to-oozing tags
-/// decide first, then the tag of mobs that ignore poison and regeneration.
-/// `WitherBoss.addEffect` refusing everything is `Mob::add_effect`'s: a cloud
-/// still takes the wither as a victim (`AreaEffectCloud` asks `canBeAffected`),
-/// so its instant effects land and it shrinks.
-pub(in crate::game) fn mob_can_be_affected(
-    tags: &sunrise_items::items::EntityTypeTags,
-    kind: &str,
-    slot: Option<usize>,
-    effect: &str,
-) -> bool {
-    use sunrise_items::items::EntityTypeTags;
-    let effect = effect.trim_start_matches("minecraft:");
-    let overridden = match kind.trim_start_matches("minecraft:") {
-        "wither" | "wither_skeleton" => effect == "wither",
-        "spider" | "cave_spider" | "nautilus" | "zombie_nautilus" => effect == "poison",
-        "parched" => effect == "weakness",
-        _ => false,
-    };
-    if overridden {
-        return false;
-    }
-    let in_tag = |flag| tags.has_bit(slot, flag);
-    if in_tag(EntityTypeTags::IMMUNE_TO_INFESTED) {
-        effect != "infested"
-    } else if in_tag(EntityTypeTags::IMMUNE_TO_OOZING) {
-        effect != "oozing"
-    } else {
-        !in_tag(EntityTypeTags::IGNORES_POISON_AND_REGEN)
-            || (effect != "regeneration" && effect != "poison")
-    }
 }
 
 /// `ThrownSplashPotion.onHitAsPotion`: the squared distance from the potion's

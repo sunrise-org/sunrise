@@ -23,3 +23,4 @@ sunrise-sim mobs::ai::poison_effect_tests::poison_effect_damages_living_mobs_but
 sunrise-sim mobs::ai::poison_effect_tests::the_wither_effect_hurts_with_wither lib daily resources
 sunrise-sim mobs::warden::warden_target_tests::empty_teams_view_matches_a_fresh_empty_view lib daily resources
 sunrise-sim mobs::wither::upstream_sync_tests::wither_hunts_what_the_bound_wither_friends_tag_leaves_out lib daily resources
+sunrise-sim mobs::frog::tests::a_frog_lays_beside_a_water_source_and_not_flowing_water lib daily resources

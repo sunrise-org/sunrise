@@ -4,7 +4,7 @@
 Containers keep their loot table and seed until the first inventory access.
 Loading the world preserves an unopened chest without generating its items.
 
-The vanilla 26.3 server writes a flat world with a seeded loot chest beside the world spawn, then
+The vanilla 26.4 server writes a flat world with a seeded loot chest beside the world spawn, then
 rolls the chest itself in a copy of that world (`execute if items` unpacks it). Sunrise opens the
 untouched world in a new process, performs the same inventory query, and must then hold the same
 items in the same slots.

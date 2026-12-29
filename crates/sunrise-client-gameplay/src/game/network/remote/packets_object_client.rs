@@ -169,7 +169,9 @@ impl crate::game::ClientGame<'_> {
     ) {
         let path = match p.path {
             play::PositionPath::Linear(at) => Path::Linear(at),
-            play::PositionPath::Stepped(steps) => Path::Stepped(steps),
+            play::PositionPath::Stepped(steps, start_immediately) => {
+                Path::Stepped(steps, start_immediately)
+            }
         };
         let key = self.client.replicas.key_by_wire_i32(p.id);
         // handleEntityPositionSync: the position codec's base is set.
@@ -190,6 +192,7 @@ impl crate::game::ClientGame<'_> {
             )
         });
         if !authoritative {
+            self.lerp_head_to(p.id, p.head_yaw);
             self.remote_position_sync_and_file(lp, p.id, path, p.yaw, p.pitch, p.on_ground);
         }
     }
@@ -279,9 +282,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::RotateHead`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_rotate_head_packet(&mut self, p: play::RotateHead) {
-        // ClientPacketListener.handleRotateMob: lerpHeadTo(yHeadRot, 3).
-        let yaw = sunrise_protocol::buf::unpack_degrees(p.head_yaw);
-        if let Some(key) = self.client.replicas.key_by_wire_i32(p.id)
+        self.lerp_head_to(p.id, sunrise_protocol::buf::unpack_degrees(p.head_yaw));
+    }
+    /// `LivingEntity.lerpHeadTo`: the head reaches `yaw` in three ticks.
+    fn lerp_head_to(&mut self, id: i32, yaw: f32) {
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id)
             && let Some(pose) = self.client.replicas.live_pose_mut(key)
         {
             pose.head_step
@@ -345,6 +350,41 @@ impl crate::game::ClientGame<'_> {
         }
         // The same packet for another entity: Entity.lerpMotion.
         self.remote_motion(lp, p.id, p.velocity);
+        Ok(())
+    }
+    /// `C::AddEntityMotion` (26.4): `ClientPacketListener.handleAddEntityMotion`.
+    pub(in crate::game) fn apply_add_entity_motion_packet(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: play::AddEntityMotion,
+    ) -> Result<()> {
+        let impulse = Vec3::new(p.impulse[0], p.impulse[1], p.impulse[2]);
+        if !impulse.is_finite() {
+            return Ok(());
+        }
+        if self
+            .client
+            .remote
+            .as_ref()
+            .is_some_and(|r| r.entity_id == p.id)
+        {
+            if let Some(pl) = lp.common.pl.player.as_mut() {
+                let velocity = pl.velocity.add_vector(impulse);
+                if velocity.is_finite() {
+                    pl.velocity = velocity;
+                }
+                pl.request_sync(sunrise_sim::store::entity_store::SyncBits::NEEDS);
+            }
+            return Ok(());
+        }
+        if let Some(key) = self.client.replicas.key_by_wire_i32(p.id)
+            && let Some(base) = self.client.replica_store.view().base(key)
+        {
+            let velocity = base.velocity.add_vector(impulse);
+            if velocity.is_finite() {
+                self.remote_motion(lp, p.id, [velocity.x, velocity.y, velocity.z]);
+            }
+        }
         Ok(())
     }
     /// `C::SwingAnimation`: its arms of `apply_packet`, guard and order kept.
@@ -648,3 +688,7 @@ use crate::game::client_side::remote_client::minecarts::CartLerpClientExt as _;
 use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+#[cfg(all(test, feature = "client"))]
+#[path = "packets_object_tests.rs"]
+mod tests;

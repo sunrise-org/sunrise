@@ -49,7 +49,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import shader_scenes_supervise as sv  # noqa: E402
+from tools import lab, shader_scenes_supervise as sv  # noqa: E402
 from tools.shader_scenes_report import (  # noqa: E402
     INVALID, RENDERER_KEYS, RUN_MARK, SETUP_FAILED, SIDES, compare, inside_out, scene_hash, sha256_file, summary)
 
@@ -1523,7 +1523,7 @@ def parser():
         if name == "compare":
             continue
         s.add_argument("--replace", action="store_true", help="run again over this tool's earlier output")
-        s.add_argument("--resources", default=None, help="prepared resources (default: .local/sunrise-client/26.3)")
+        s.add_argument("--resources", default=None, help="prepared resources (default: .local/sunrise-client/<version>)")
         s.add_argument("--display", choices=("headless", "current"), default="headless",
                        help="headless: each game in a gamescope headless display of its own, of the scene's size "
                             "(default); current: the desktop's display")

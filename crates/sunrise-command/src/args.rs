@@ -5,6 +5,7 @@ use std::{borrow::Cow, fmt, ops::Deref, sync::Arc};
 use sunrise_game_data::text::Text;
 
 use sunrise_core::java_float_parse::{parse_java_double, parse_java_float};
+use sunrise_core::java_regex::{Pattern, Report};
 pub use sunrise_core::{game_mode::GameMode, text::parse_java_integer as java_parse_int};
 pub use sunrise_game_data::registries::{
     CustomCompletionAction, Registries, RegistryIds, modify_custom_completions,
@@ -141,6 +142,11 @@ impl RegistryId {
         Self(Cow::Borrowed(id))
     }
 
+    /// Own a registry name the network codec already read as an `Identifier`.
+    pub(crate) fn from_identifier(id: String) -> Self {
+        Self(Cow::Owned(id))
+    }
+
     /// Parse a fully qualified `namespace:path` registry name, with neither part empty.
     /// The character sets and the `..` namespace refusal follow vanilla's `Identifier`.
     pub fn parse(name: &str) -> Option<Self> {
@@ -244,8 +250,10 @@ pub enum ArgType {
     Uuid,
     /// GameProfileArgument.
     GameProfile,
+    /// `TimeArgument`: ticks within bounds.
     Time {
         min: i32,
+        max: i32,
     },
     GameMode,
     Message,
@@ -307,8 +315,20 @@ pub enum ArgType {
     ResourceOrId(RegistryId),
     /// ResourceSelectorArgument: a `*`/`?` pattern over a registry's ids.
     ResourceSelector(RegistryId),
+    /// Vanilla 26.4 `PatternStringArgument` (`minecraft:pattern`): regex match at cursor.
+    Pattern {
+        pattern: Pattern,
+        error_message: Option<Text>,
+    },
     /// A registered argument type: the mod's parser and suggestions.
     Custom(CustomArgument),
+}
+
+impl ArgType {
+    /// `TimeArgument.time(minimum)`.
+    pub const fn time(min: i32) -> Self {
+        Self::Time { min, max: i32::MAX }
+    }
 }
 
 /// FilenameUtils.wildcardMatch (case-sensitive) of `*` and `?` patterns.
@@ -1139,6 +1159,7 @@ fn particle_fields(id: &str) -> &'static [&'static str] {
         "dust_color_transition" => &["from_color", "to_color", "scale"],
         "entity_effect" | "tinted_leaves" | "flash" => &["color"],
         "sculk_charge" => &["roll"],
+        "current_down" => &["radius"],
         "item" => &["item"],
         "vibration" => &["destination", "arrival_in_ticks"],
         "trail" => &["target", "color", "duration"],
@@ -1574,8 +1595,8 @@ impl ArgType {
             ArgType::Id(_) => Arg::Resource(read_id(reader)?),
             // DimensionArgument: checked when the command runs.
             ArgType::Dimension => Arg::Resource(read_id(reader)?),
-            ArgType::Time { min } => {
-                let v = reader.read_float()?;
+            ArgType::Time { min, max } => {
+                let v = reader.read_double()?;
                 let unit = reader.read_unquoted_string();
                 let Some(m) = time_unit(unit) else {
                     return Err(CommandError::tr_at(
@@ -1584,15 +1605,22 @@ impl ArgType {
                         reader,
                     ));
                 };
-                let ticks = sunrise_core::jmath::round_f32(v * m as f32);
-                if ticks < *min {
+                let ticks = sunrise_core::jmath::round(v * f64::from(m));
+                if ticks < i64::from(*min) {
                     return Err(CommandError::tr_at(
                         "argument.time.tick_count_too_low",
                         &[min, &ticks],
                         reader,
                     ));
                 }
-                Arg::Int(ticks)
+                if ticks > i64::from(*max) {
+                    return Err(CommandError::tr_at(
+                        "argument.time.tick_count_too_high",
+                        &[max, &ticks],
+                        reader,
+                    ));
+                }
+                Arg::Int(ticks as i32)
             }
             ArgType::GameMode => {
                 let name = reader.read_unquoted_string();
@@ -1869,6 +1897,37 @@ impl ArgType {
                     }
                 }
             }
+            ArgType::Pattern {
+                pattern,
+                error_message,
+            } => {
+                // PatternStringArgument.parse: Matcher.region(cursor, len).lookingAt().
+                let end = pattern
+                    .looking_at(reader.string, reader.cursor)
+                    .unwrap_or_else(|err| {
+                        match pattern.report() {
+                            Some(Report::Pattern) => {
+                                let text: String = pattern.as_str().chars().take(100).collect();
+                                log::warn!("Command pattern {text:?} matches nothing here: {err}");
+                            }
+                            Some(Report::LeftOut(count)) => log::warn!(
+                                "{count} more command patterns of this tree match nothing here"
+                            ),
+                            None => {}
+                        }
+                        None
+                    });
+                if let Some(end) = end {
+                    let matched = reader.string[reader.cursor..end].to_owned();
+                    reader.cursor = end;
+                    Arg::Str(matched)
+                } else {
+                    let message = error_message
+                        .clone()
+                        .unwrap_or_else(|| Text::tr("argument.pattern.not_matched", &[]));
+                    return Err(CommandError::at(message, reader));
+                }
+            }
             ArgType::Custom(custom) => {
                 let text = match custom.kind {
                     CustomArgumentKind::Word => reader.read_unquoted_string().to_owned(),
@@ -2081,6 +2140,7 @@ impl ArgType {
             ArgType::Anchor => builder.suggest_matching(["eyes", "feet"]),
             ArgType::Component | ArgType::Style | ArgType::NbtTag => super::snbt::suggest(builder),
             ArgType::Swizzle | ArgType::Message | ArgType::Nbt => {}
+            ArgType::Pattern { .. } => {}
             ArgType::Custom(custom) => {
                 let prefix = builder.input[builder.start..].to_owned();
                 let arguments = parsed_arguments(context, builder.input, builder.start);

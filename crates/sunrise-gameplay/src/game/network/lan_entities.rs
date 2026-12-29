@@ -585,7 +585,8 @@ impl<'s> LiveWorld<'s> {
                 if let Some(m) = bodies.mobs.get(key) {
                     f.head_yaw = m.head_yaw;
                     f.fall_flying = self.mob_synced(key).is_some_and(|s| s.fall_flying());
-                    f.stepped = true;
+                    // Every living entity steps its positions but a shulker, whose interpolation is `NO_OP`.
+                    f.stepped = m.species() != Species::Shulker;
                     // HappyGhast.aiStep: precise while on a still timeout; its 0 -> >0 edge goes out at event time (`publish_happy_ghast_still_edge`).
                     f.precise = m.species() == Species::HappyGhast
                         && sunrise_sim::mobs::happy_ghast::on_still_timeout(m);
@@ -623,6 +624,7 @@ impl<'s> LiveWorld<'s> {
                 f.sync_hint = RowSyncHint::known(false, data_dirty, false);
             }
             Family::ArmorStand => {
+                f.stepped = true;
                 if let Some(a) = bodies.armor_stands.get(key) {
                     f.head_yaw = a.head_yaw;
                     f.fall_flying = fall_flying;
@@ -1572,6 +1574,33 @@ mod tests {
                         .expect("a hub at rest");
                     assert_eq!(tracked, Some(on_ground));
                 }
+            });
+        });
+    }
+
+    /// Players, armor stands and mobs send the positions they step through; a shulker sends where it is.
+    #[test]
+    #[ignore = "daily"]
+    fn living_rows_step_their_positions_except_a_shulkers() {
+        use mod_api::__private::entity_types as vt;
+        crate::game::native_guest_turn_tests::with_resident_guests(|game| {
+            game.with_turn(|game, lp| {
+                for kind in ["pig", "armor_stand", "shulker"] {
+                    let kind = format!("minecraft:{kind}");
+                    game.summon_with_nbt(lp, &kind, [3.0, 64.0, 5.0], "{}")
+                        .unwrap();
+                }
+                let stepped = game
+                    .with_lan_live(lp, |live, rows| {
+                        [vt::PIG, vt::ARMOR_STAND, vt::SHULKER].map(|kind| {
+                            rows.iter()
+                                .map(|&row| live.facts(row))
+                                .find(|facts| facts.kind == kind)
+                                .map(|facts| facts.stepped)
+                        })
+                    })
+                    .expect("a hub at rest");
+                assert_eq!(stepped, [Some(true), Some(true), Some(false)]);
             });
         });
     }

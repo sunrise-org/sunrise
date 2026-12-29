@@ -19,13 +19,16 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.attribute.EnvironmentAttribute;
 import net.minecraft.world.attribute.EnvironmentAttributeMap;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
-import net.minecraft.world.attribute.GaussianSampler;
 import net.minecraft.world.attribute.SpatialAttributeInterpolator;
 import net.minecraft.world.attribute.WeatherAttributes;
 import net.minecraft.world.attribute.modifier.AttributeModifier;
 import net.minecraft.world.timeline.AttributeTrack;
 import net.minecraft.util.KeyframeTrackSampler;
 import java.util.Optional;
+import net.minecraft.core.Holder;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeGenerationSettings;
+import net.minecraft.world.level.biome.BiomeSpecialEffects;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3fc;
 import org.joml.Vector4fc;
@@ -33,12 +36,14 @@ import org.joml.Vector4fc;
 /**
  * Builds the pinned game's EnvironmentAttributeSystem per case (a dimension's attributes, the
  * biome layer, the weather layers) and prints every attribute's value at a position whose biome
- * mix comes from GaussianSampler over a test grid of biomes.
+ * mix comes from SpatialAttributeInterpolator.sampleBiomes over a test grid of blocks.
  */
 public final class VanillaEnvironmentSystemOracle {
     private static final Set<String> PORTED = Set.of(
         "minecraft:boolean", "minecraft:float", "minecraft:angle_degrees", "minecraft:rgb_color", "minecraft:argb_color");
     private static final Map<String, EnvironmentAttributeMap> MAPS = new HashMap<>();
+    /** One biome per map: the interpolator keys its weights by the attribute map's identity. */
+    private static final Map<String, Holder<Biome>> BIOMES = new HashMap<>();
     /** The dimension's timelines in tag order, as JSON (their clocks need registries to parse). */
     private static final List<JsonObject> TIMELINES = new ArrayList<>();
 
@@ -61,7 +66,10 @@ public final class VanillaEnvironmentSystemOracle {
                     ported.add(attribute.getKey(), attribute.getValue());
                 }
             }
-            MAPS.put(entry.getKey(), EnvironmentAttributeMap.CODEC.parse(JsonOps.INSTANCE, ported).getOrThrow());
+            var attributes = EnvironmentAttributeMap.CODEC.parse(JsonOps.INSTANCE, ported).getOrThrow();
+            MAPS.put(entry.getKey(), attributes);
+            BIOMES.put(entry.getKey(), Holder.direct(new Biome.BiomeBuilder().hasPrecipitation(false).temperature(0).downfall(0).putAttributes(attributes)
+                .specialEffects(new BiomeSpecialEffects.Builder().waterColor(0).build()).generationSettings(BiomeGenerationSettings.EMPTY).build()));
         }
         var output = new ArrayList<String>();
         for (String line : lines.subList(1, lines.size())) {
@@ -70,7 +78,7 @@ public final class VanillaEnvironmentSystemOracle {
         Files.write(Path.of(args[1]), output);
     }
 
-    /** The test grid: a cell's biome is one of `grid`, picked by a hash of its coordinates. */
+    /** The test grid: a block's biome is one of `grid`, picked by a hash of its coordinates. */
     static String cell(List<String> grid, int x, int y, int z) {
         int hash = ((x * 31 + y) * 31 + z) & Integer.MAX_VALUE;
         return grid.get(hash % grid.size());
@@ -88,8 +96,8 @@ public final class VanillaEnvironmentSystemOracle {
         var builder = EnvironmentAttributeSystem.builder();
         builder.addConstantLayer(MAPS.get(c.get("dimension").getAsString()));
         // The biome layer of EnvironmentAttributeSystem.addBiomeLayerForAttribute, with the
-        // biome at the position given by the grid instead of a BiomeManager.
-        var here = MAPS.get(cell(grid, Mth.floor(position.x / 4), Mth.floor(position.y / 4), Mth.floor(position.z / 4)));
+        // biome of the block at the position given by the grid.
+        var here = BIOMES.get(cell(grid, Mth.floor(position.x), Mth.floor(position.y), Mth.floor(position.z))).value().getAttributes();
         var withBiomes = new LinkedHashSet<EnvironmentAttribute<?>>();
         c.getAsJsonArray("biomes").forEach(id -> withBiomes.addAll(MAPS.get(id.getAsString()).keySet()));
         for (var raw : withBiomes) {
@@ -130,9 +138,7 @@ public final class VanillaEnvironmentSystemOracle {
 
         SpatialAttributeInterpolator blend = null;
         if (c.get("blend").getAsBoolean()) {
-            var interpolator = new SpatialAttributeInterpolator();
-            GaussianSampler.sample(position.scale(0.25), (x, y, z) -> MAPS.get(cell(grid, x, y, z)), interpolator::accumulate);
-            blend = interpolator;
+            blend = new SpatialAttributeInterpolator().sampleBiomes((x, y, z) -> BIOMES.get(cell(grid, x, y, z)), position);
         }
         for (var raw : BuiltInRegistries.ENVIRONMENT_ATTRIBUTE) {
             if (!PORTED.contains(BuiltInRegistries.ATTRIBUTE_TYPE.getKey(raw.type()).toString())) {

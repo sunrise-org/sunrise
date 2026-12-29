@@ -1,4 +1,5 @@
 use crate::support::common::f32_bits;
+use crate::support::ranges::{catch_range, check_range, result_name};
 use serde_json::Value;
 use std::{
     fs,
@@ -41,6 +42,8 @@ struct World<'a> {
     ctx: Context<'a>,
     stores: [SyncedFloat; 2],
     absorption: f32,
+    /// Whether the operation clamps to the maximum health it reads.
+    clamps: bool,
 }
 impl HealthWorld for World<'_> {
     type Error = io::Error;
@@ -54,11 +57,17 @@ impl HealthWorld for World<'_> {
     }
     fn max_health_attribute(&mut self) -> io::Result<f64> {
         self.ctx.query("max-health")?;
-        Ok(number(&self.ctx.world()["max-health"]))
+        let maximum = number(&self.ctx.world()["max-health"]);
+        if self.clamps {
+            check_range(0.0, f64::from(maximum as f32));
+        }
+        Ok(maximum)
     }
     fn max_absorption_attribute(&mut self) -> io::Result<f64> {
         self.ctx.query("max-absorption")?;
-        Ok(number(&self.ctx.world()["max-absorption"]))
+        let maximum = number(&self.ctx.world()["max-absorption"]);
+        check_range(0.0, f64::from(maximum as f32));
+        Ok(maximum)
     }
     fn store_health(&mut self, data: usize, v: f32) -> io::Result<()> {
         self.stores[data].set(v, false, |_| self.ctx.query("updated"))
@@ -95,10 +104,12 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                 SyncedFloat::new(single(&f["health"][1])),
             ],
             absorption: single(&f["absorption"]),
+            clamps: false,
         };
         for op in f["ops"].as_array().unwrap() {
             let v = single(&op["value"]);
-            let result = match op["mode"].as_str().unwrap() {
+            w.clamps = op["mode"] != "hurt";
+            let result = catch_range(|| match op["mode"].as_str().unwrap() {
                 "heal" => living_health::heal(&mut w, v),
                 "set" => w.dispatch_set_health(v),
                 "base" => living_health::set_health(&mut w, v),
@@ -122,12 +133,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                     )
                 }
                 _ => panic!("mode"),
-            };
-            writeln!(
-                w.ctx.out,
-                "result {}",
-                if result.is_ok() { "ok" } else { "error" }
-            )?;
+            });
+            writeln!(w.ctx.out, "result {}", result_name(&result))?;
             for (i, s) in w.stores.iter().enumerate() {
                 writeln!(
                     w.ctx.out,

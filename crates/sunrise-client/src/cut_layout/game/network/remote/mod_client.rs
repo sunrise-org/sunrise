@@ -109,6 +109,11 @@ pub(crate) mod tests {
     }
 
     #[cfg(test)]
+    mod unshown_menu_tests {
+        include!("unshown_menu_tests_client.rs");
+    }
+
+    #[cfg(test)]
     pub(crate) mod client_vanilla_reads_tests {
         include!("client_vanilla_reads_tests_client.rs");
     }

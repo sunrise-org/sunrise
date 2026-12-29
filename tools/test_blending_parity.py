@@ -6,7 +6,7 @@ of a second seed count as saved by an older version (blending data, no
 worldgen heightmap), and the target chunks around them are generated with
 `Blender.of(region)`: biomes, noise terrain, surface and carvers. Sunrise side:
 the chunk_dump probe does the same with `worldgen::blending`. Every block and
-quart biome of the target chunks is compared.
+block biome of the target chunks is compared.
 
 usage: test_blending_parity.py [--filter REGEX] [--limit N]
 """
@@ -65,8 +65,8 @@ def main():
         one = base.compare(vanilla, rust, names, f'{label}', limit=args.limit)
         totals = [a + b for a, b in zip(totals, one)]
         compared += len(vanilla)
-        print(f'{label}: {len(vanilla)} chunks, differing chunks {one[0]} (blocks {one[1]}, biome cells {one[2]})', flush=True)
-    print(f'Compared {compared} chunks in {time.time() - started:.0f}s; differences: {totals[0]} chunks, {totals[1]} blocks, {totals[2]} biome cells')
+        print(f'{label}: {len(vanilla)} chunks, differing chunks {one[0]} (blocks {one[1]}, block biomes {one[2]})', flush=True)
+    print(f'Compared {compared} chunks in {time.time() - started:.0f}s; differences: {totals[0]} chunks, {totals[1]} blocks, {totals[2]} block biomes')
     if totals[0]:
         sys.exit(1)
 

@@ -7,7 +7,7 @@ commands and the rules that decide whether the code compiles. The same material,
 
 ## Facts
 
-- Sunrise is Minecraft: Java Edition 26.3 written in Rust. A mod is one `.smod` package: a `sunrise-mod.toml`
+- Sunrise is Minecraft: Java Edition 26.4 written in Rust. A mod is one `.smod` package: a `sunrise-mod.toml`
   manifest, `assets/`, `data/` and, for a code mod, a Rust crate that uses the `sunrise-mod-api` crate (library name
   `mod_api`).
 - A native mod is compiled against the exact game build it pins. The pin is written by the tool.

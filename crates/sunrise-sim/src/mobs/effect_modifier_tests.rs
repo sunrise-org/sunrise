@@ -655,6 +655,7 @@ fn a_converted_mob_gets_the_modifier_of_each_copied_effect() {
         &mut to.base,
         &mut to.synced,
         false,
+        None,
     );
     assert_eq!(
         stored(&to, Attr::MovementSpeed, SPEED),

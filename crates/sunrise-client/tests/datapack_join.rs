@@ -330,12 +330,18 @@ fn refused_client(brand: &str) -> (String, bool) {
         .encode(),
     )
     .unwrap();
+    let mut options = sunrise_protocol::connection::ClientLoginOptions::default();
     loop {
         let (id, payload) = c.recv().unwrap();
         match login::Clientbound::decode(id, &payload).unwrap() {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-            login::Clientbound::LoginFinished(_) => {
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
+            login::Clientbound::LoginFinished(p) => {
+                options
+                    .apply(
+                        &mut c,
+                        p.options,
+                        &login::Serverbound::LoginAcknowledged(Empty),
+                    )
                     .unwrap();
                 break;
             }
@@ -545,6 +551,7 @@ fn an_incomplete_configuration_snapshot_refuses_finish_after_earlier_replies() {
                     properties: vec![],
                 },
                 session: 1,
+                options: 0,
             })
             .encode(),
         )

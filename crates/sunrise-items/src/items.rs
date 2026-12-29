@@ -143,11 +143,7 @@ pub fn parse_consumable(
     Ok(ItemConsumable {
         seconds: cons["consume_seconds"].as_f64().map_or(1.6, |s| s as f32),
         animation: crate::use_animation::consumable_animation(cons),
-        sound: cons["sound"]
-            .as_str()
-            .or_else(|| cons["sound"]["sound_id"].as_str())
-            .unwrap_or("minecraft:entity.generic.eat")
-            .to_owned(),
+        sound: sound_event_json(&cons["sound"]),
         particles: cons["has_consume_particles"].as_bool().unwrap_or(true),
         effects,
     })
@@ -412,6 +408,8 @@ pub struct ItemInfo {
     /// (false for the elytra).
     pub equip_damage_on_hurt: bool,
     pub equip_sound: Option<String>,
+    /// `equippable.shearing_sound`: sound played when the item is sheared off an entity.
+    pub shearing_sound: Option<String>,
     /// `jukebox_playable`: the jukebox song it plays.
     pub jukebox_song: Option<String>,
     /// `crafting_remainder`: what stays in the grid when the item is used in a recipe.
@@ -859,8 +857,7 @@ pub struct Items {
     /// instead of hashing the tag and the block name.
     pub block_tag_flags: Arc<BlockTagFlags>,
     pub item_tags: HashMap<String, HashSet<String>>,
-    /// Fluid tag name -> member fluid names (`minecraft:water` holds `minecraft:water` and
-    /// `minecraft:flowing_water`).
+    /// Fluid tag name -> member fluid names (`minecraft:water` holds `minecraft:water`).
     pub fluid_tags: HashMap<String, HashSet<String>>,
     /// Item tags in vanilla's order (`TagLoader`: file order, nested tags in
     /// place, first occurrence kept), the order `TagSlotDisplay` resolves.
@@ -1425,6 +1422,44 @@ fn parse_mob_visibility(
         visibility,
     })
 }
+/// Decode a `SoundEvent.CODEC` value from prototype JSON (either a registry id
+/// string or an inline `{ "sound_id": "..." }` compound).
+fn sound_event_json(v: &Value) -> Option<String> {
+    v.as_str()
+        .or_else(|| v.get("sound_id").and_then(Value::as_str))
+        .map(str::to_owned)
+}
+
+/// Resolve an optional `SoundEvent` field (`equip_sound` or `shearing_sound`)
+/// from a stack's `minecraft:equippable` component patch or the item prototype.
+/// In 26.4 (`Equippable.CODEC`), an omitted field on a present component means
+/// `None` (no sound), not a fallback to generic armor or shears sounds.
+fn equippable_component_sound(
+    stack: &ItemStack,
+    field: &str,
+    prototype: impl FnOnce(&ItemInfo) -> Option<&str>,
+    items: &Items,
+) -> Option<String> {
+    let data = stack.data();
+    if data.is_some_and(|d| d.other("!minecraft:equippable").is_some()) {
+        return None;
+    }
+    if let Some(tag) = data.and_then(|d| d.other("minecraft:equippable")) {
+        return match tag.get(field) {
+            Some(Tag::String(sound)) => Some(sound.to_string_lossy()),
+            Some(Tag::Compound(_)) => match tag.get(field).and_then(|t| t.get("sound_id")) {
+                Some(Tag::String(sound)) => Some(sound.to_string_lossy()),
+                _ => None,
+            },
+            _ => None,
+        };
+    }
+    items
+        .get(&stack.item)
+        .and_then(prototype)
+        .map(str::to_owned)
+}
+
 /// The item's `equippable.slot` and `mob_visibility`, when both are set.
 /// `getVisibilityPercent` multiplies only when the stack is in that slot.
 fn worn_mob_visibility(
@@ -1785,9 +1820,8 @@ impl Items {
                     equip_damage_on_hurt: c["minecraft:equippable"]["damage_on_hurt"]
                         .as_bool()
                         .unwrap_or(true),
-                    equip_sound: c["minecraft:equippable"]["equip_sound"]
-                        .as_str()
-                        .map(str::to_owned),
+                    equip_sound: sound_event_json(&c["minecraft:equippable"]["equip_sound"]),
+                    shearing_sound: sound_event_json(&c["minecraft:equippable"]["shearing_sound"]),
                     jukebox_song: c["minecraft:jukebox_playable"].as_str().map(str::to_owned),
                     dye: c["minecraft:dye"].as_str().map(str::to_owned),
                     cushion_color: c["minecraft:cushion/color"].as_str().map(str::to_owned),
@@ -2057,6 +2091,62 @@ impl Items {
 
     pub fn get(&self, id: &str) -> Option<&ItemInfo> {
         self.items.get(id)
+    }
+    /// `Equippable.equipSound`: from the stack's `minecraft:equippable` component
+    /// when present (absent means no sound), `None` when removed, else the item's
+    /// prototype.
+    pub fn equip_sound(&self, stack: &ItemStack) -> Option<String> {
+        equippable_component_sound(
+            stack,
+            "equip_sound",
+            |info| info.equip_sound.as_deref(),
+            self,
+        )
+    }
+    /// `Equippable.shearingSound`: from the stack's `minecraft:equippable`
+    /// component when present (absent means no sound), `None` when removed, else
+    /// the item's prototype.
+    pub fn shearing_sound(&self, stack: &ItemStack) -> Option<String> {
+        equippable_component_sound(
+            stack,
+            "shearing_sound",
+            |info| info.shearing_sound.as_deref(),
+            self,
+        )
+    }
+    /// `TypedEntityData.getType(ItemStack)` for a boat or minecart item (26.4).
+    /// A patched `minecraft:entity_data` replaces the prototype; `!minecraft:entity_data`
+    /// removes it (`None`); otherwise uses the item's default `minecraft:entity_data`.
+    /// An item without one names no entity, which is logged.
+    pub fn vehicle_entity_data_type(&self, stack: &ItemStack) -> Option<String> {
+        const ID: &str = "minecraft:entity_data";
+        let entity_id = |tag: &Tag| -> Option<String> {
+            let Tag::String(id) = tag.get("id")? else {
+                return None;
+            };
+            let s = id.to_string_lossy();
+            Some(if s.contains(':') {
+                s
+            } else {
+                format!("minecraft:{s}")
+            })
+        };
+        let patch = stack.data();
+        if let Some(tag) = patch.and_then(|p| p.other(ID)) {
+            return entity_id(tag);
+        }
+        if patch.is_some_and(|p| p.other("!minecraft:entity_data").is_some()) {
+            return None;
+        }
+        if let Some(tag) = self
+            .component_defaults
+            .get(stack.item.as_ref())
+            .and_then(|defaults| defaults.get(&ID.into()))
+        {
+            return entity_id(tag);
+        }
+        log::warn!("{} has no default {ID}: it places no entity", stack.item);
+        None
     }
     /// `item`'s `villager_food` nutrition (`DataComponents.VILLAGER_FOOD`) in
     /// this registry: 0 for an item without the component, `None` for an item
@@ -4697,5 +4787,239 @@ mod villager_food_tests {
         assert_eq!(remote_gen2.get("minecraft:apple").unwrap().max_stack, 32);
         assert!(remote_gen2.block_in_tag("minecraft:climbable", "minecraft:glass"));
         assert!(!gen2.block_in_tag("minecraft:climbable", "minecraft:glass"));
+    }
+
+    #[test]
+    fn equippable_equip_and_shearing_sounds_are_optional() {
+        let root =
+            std::env::temp_dir().join(format!("sunrise-equippable-sounds-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("data/minecraft/loot_table")).unwrap();
+        fs::write(
+            root.join("items.json"),
+            serde_json::json!({
+                "minecraft:saddle": {
+                    "minecraft:equippable": {
+                        "slot": "saddle",
+                        "equip_sound": "minecraft:entity.horse.saddle",
+                        "shearing_sound": "minecraft:item.saddle.unequip",
+                        "can_be_sheared": true
+                    }
+                },
+                "minecraft:silent_hat": {
+                    "minecraft:equippable": {
+                        "slot": "head"
+                    }
+                },
+                "minecraft:inline_sound_hat": {
+                    "minecraft:equippable": {
+                        "slot": "head",
+                        "equip_sound": { "sound_id": "test:equip_inline" },
+                        "shearing_sound": { "sound_id": "test:shear_inline" }
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let defaults = sunrise_world::item_defaults::read(&root).unwrap();
+        let items = Items::catalog(&root, &PackOverlay::NONE, &defaults).unwrap();
+        let _ = fs::remove_dir_all(&root);
+
+        // Prototype with explicit sounds.
+        let saddle = ItemStack::new("minecraft:saddle", 1);
+        assert_eq!(
+            items.equip_sound(&saddle).as_deref(),
+            Some("minecraft:entity.horse.saddle")
+        );
+        assert_eq!(
+            items.shearing_sound(&saddle).as_deref(),
+            Some("minecraft:item.saddle.unequip")
+        );
+
+        // Prototype with both sounds omitted stays silent (no generic armor/shears fallback).
+        let silent_hat = ItemStack::new("minecraft:silent_hat", 1);
+        assert_eq!(items.equip_sound(&silent_hat), None);
+        assert_eq!(items.shearing_sound(&silent_hat), None);
+
+        // Prototype with inline SoundEvent objects.
+        let inline_hat = ItemStack::new("minecraft:inline_sound_hat", 1);
+        assert_eq!(
+            items.equip_sound(&inline_hat).as_deref(),
+            Some("test:equip_inline")
+        );
+        assert_eq!(
+            items.shearing_sound(&inline_hat).as_deref(),
+            Some("test:shear_inline")
+        );
+
+        // Stack patch omitting equip_sound & shearing_sound overrides prototype to None.
+        let mut silent_saddle = ItemStack::new("minecraft:saddle", 1);
+        silent_saddle.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound([
+                ("slot", Tag::String("saddle".into())),
+                ("can_be_sheared", Tag::Byte(1)),
+            ])),
+        );
+        assert_eq!(items.equip_sound(&silent_saddle), None);
+        assert_eq!(items.shearing_sound(&silent_saddle), None);
+
+        // Stack patch with only equip_sound set leaves shearing_sound None, and vice versa.
+        let mut custom_equip = ItemStack::new("minecraft:saddle", 1);
+        custom_equip.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound([
+                ("slot", Tag::String("saddle".into())),
+                (
+                    "equip_sound",
+                    Tag::String("minecraft:block.bell.use".into()),
+                ),
+            ])),
+        );
+        assert_eq!(
+            items.equip_sound(&custom_equip).as_deref(),
+            Some("minecraft:block.bell.use")
+        );
+        assert_eq!(items.shearing_sound(&custom_equip), None);
+
+        let mut custom_shear = ItemStack::new("minecraft:saddle", 1);
+        custom_shear.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound([
+                ("slot", Tag::String("saddle".into())),
+                (
+                    "shearing_sound",
+                    Tag::compound([("sound_id", Tag::String("test:custom_snip".into()))]),
+                ),
+            ])),
+        );
+        assert_eq!(items.equip_sound(&custom_shear), None);
+        assert_eq!(
+            items.shearing_sound(&custom_shear).as_deref(),
+            Some("test:custom_snip")
+        );
+
+        // Component removal (!minecraft:equippable) yields None for both.
+        let mut removed = ItemStack::new("minecraft:saddle", 1);
+        removed.data_mut().set_other(
+            "!minecraft:equippable",
+            Some(Tag::Compound(Default::default())),
+        );
+        assert_eq!(items.equip_sound(&removed), None);
+        assert_eq!(items.shearing_sound(&removed), None);
+    }
+
+    #[test]
+    fn consumable_sound_is_optional_on_prototype_and_stack() {
+        let silent = parse_consumable(&serde_json::json!({"consume_seconds": 1.6})).unwrap();
+        assert_eq!(silent.sound, None);
+
+        let eat = parse_consumable(&serde_json::json!({
+            "sound": "minecraft:entity.generic.eat"
+        }))
+        .unwrap();
+        assert_eq!(eat.sound.as_deref(), Some("minecraft:entity.generic.eat"));
+
+        let inline = parse_consumable(&serde_json::json!({
+            "sound": {"sound_id": "test:crunch"}
+        }))
+        .unwrap();
+        assert_eq!(inline.sound.as_deref(), Some("test:crunch"));
+
+        let mut stack = ItemStack::new("minecraft:apple", 1);
+        stack.data_mut().set_other(
+            "minecraft:consumable",
+            Some(Tag::compound([(
+                "consume_seconds",
+                Tag::Float(1.0f32.to_bits()),
+            )])),
+        );
+        assert_eq!(stack.consumable(None).unwrap().sound, None);
+
+        stack.data_mut().set_other(
+            "minecraft:consumable",
+            Some(Tag::compound([(
+                "sound",
+                Tag::String("minecraft:entity.generic.drink".into()),
+            )])),
+        );
+        assert_eq!(
+            stack.consumable(None).unwrap().sound.as_deref(),
+            Some("minecraft:entity.generic.drink")
+        );
+    }
+
+    #[test]
+    fn vehicle_entity_data_type_resolves_overrides_and_removals() {
+        let entity_data = |id: &str| {
+            sunrise_core::nbt::Compound::from([(
+                "minecraft:entity_data".into(),
+                Tag::compound([("id", Tag::String(id.into()))]),
+            )])
+        };
+        let items = Items {
+            component_defaults: Arc::new(HashMap::from([
+                (
+                    "minecraft:oak_boat".into(),
+                    entity_data("minecraft:oak_boat"),
+                ),
+                ("test:raft".into(), entity_data("minecraft:bamboo_raft")),
+            ])),
+            ..Items::default()
+        };
+
+        // A default prototype names its entity, which need not be the item's own id.
+        assert_eq!(
+            items
+                .vehicle_entity_data_type(&ItemStack::new("test:raft", 1))
+                .as_deref(),
+            Some("minecraft:bamboo_raft")
+        );
+        assert_eq!(
+            items.vehicle_entity_data_type(&ItemStack::new("minecraft:birch_boat", 1)),
+            None,
+            "an item without the component is not guessed from its id"
+        );
+        let oak = ItemStack::new("minecraft:oak_boat", 1);
+        assert_eq!(
+            items.vehicle_entity_data_type(&oak).as_deref(),
+            Some("minecraft:oak_boat")
+        );
+
+        // Overridden boat/raft/minecart resolves to patched entity_data.id.
+        let mut raft = ItemStack::new("minecraft:oak_boat", 1);
+        raft.data_mut().set_other(
+            "minecraft:entity_data",
+            Some(Tag::compound([(
+                "id",
+                Tag::String("bamboo_chest_raft".into()),
+            )])),
+        );
+        assert_eq!(
+            items.vehicle_entity_data_type(&raft).as_deref(),
+            Some("minecraft:bamboo_chest_raft")
+        );
+
+        let mut tnt_cart = ItemStack::new("minecraft:minecart", 1);
+        tnt_cart.data_mut().set_other(
+            "minecraft:entity_data",
+            Some(Tag::compound([(
+                "id",
+                Tag::String("minecraft:tnt_minecart".into()),
+            )])),
+        );
+        assert_eq!(
+            items.vehicle_entity_data_type(&tnt_cart).as_deref(),
+            Some("minecraft:tnt_minecart")
+        );
+
+        // Removed entity_data returns None (placement must reject without consuming stack).
+        let mut stripped = ItemStack::new("minecraft:oak_boat", 1);
+        stripped.data_mut().set_other(
+            "!minecraft:entity_data",
+            Some(Tag::compound(Vec::<(&str, Tag)>::new())),
+        );
+        assert_eq!(items.vehicle_entity_data_type(&stripped), None);
     }
 }

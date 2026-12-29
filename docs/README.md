@@ -24,7 +24,7 @@ To play, use [the launcher](https://github.com/sunrise-org/sunrise-launcher/blob
 - [HDR and render passes](hdr-passes.md): what a pass on the world's picture (upscaling, anti-aliasing, frame generation, post effects, captures) keeps so HDR works, and how to check it.
 - [Realms availability](realms-availability.md): vanilla's check that this client may use Realms, the five results, how a screen reads it (one `Pending`, kept), its caching, and how to test a consumer.
 - [Server against Pumpkin](performance/server-vs-pumpkin.md): Sunrise's server and Pumpkin (Rust) under the same bots at 0, 20, 60 and 100 players: tick time, CPU, memory, chunks, join; where Sunrise loses, and how to run it again.
-- [Benchmark](benchmark.md): Sunrise against vanilla 26.3 and vanilla with performance mods, on the same machine, world, path and settings: what is measured, how it is kept fair, how to reproduce it.
+- [Benchmark](benchmark.md): Sunrise against vanilla 26.4 and vanilla with performance mods, on the same machine, world, path and settings: what is measured, how it is kept fair, how to reproduce it.
 - [Extras](extras.md): optional conveniences (dynamic lights, inventory controls, auto-reconnect), all off by default.
 - [Forking](forking.md): this fork's permanent extras exclusions, independent build features and always-available mod management.
 - [Narrator](narrator.md): vanilla's text-to-speech (Ctrl+B): the voices per platform, how screens record what they narrate, `sunrise-ctl narration`, and where it still differs from vanilla.
@@ -34,7 +34,7 @@ To play, use [the launcher](https://github.com/sunrise-org/sunrise-launcher/blob
 - [Modpacks](modpacks.md): porting whole packs (ATM10 and smaller): import, inventory, carry-over, an agent per mod with a harness against the Java original, coverage, and how "10x" is measured.
 - [Launcher](https://github.com/sunrise-org/sunrise-launcher/blob/main/README.md): installs, updates and starts builds; its CLI and MCP server; releasing it.
 - [Versioning](versioning.md): how releases are numbered from 0.2 (`v0.2.x`, `launcher@0.2.x`), and how installs from before 0.2 get there.
-- [Resource packs](resource-packs.md): everything a 26.3 resource pack can change, whether Sunrise honours it, and the proof.
+- [Resource packs](resource-packs.md): everything a 26.4 resource pack can change, whether Sunrise honours it, and the proof.
 - [Sunrise sends nothing](telemetry.md): no telemetry; crash, benchmark and bug reports stay local files.
 - [Benchmark report format](benchmark-report.md): the versioned JSON every benchmark writes (game, launcher, `tools/perf_bench.py`) and the local log.
 - [Hot-path performance trends](hot-path-trends.md): the main-only job that counts instructions and allocations of the tick, commands, chunk saving and mod dispatch on fixed workloads, and where its trend page is.
@@ -54,7 +54,7 @@ To play, use [the launcher](https://github.com/sunrise-org/sunrise-launcher/blob
 
 ## Parity
 
-- [Sunrise status](status.md): player-visible gap count and subsystem harness coverage against vanilla 26.3.
+- [Sunrise status](status.md): player-visible gap count and subsystem harness coverage against vanilla 26.4.
 - [Parity workflow](parity-workflow.md): `tools/parity.py`, the gate, other machines, merging.
 - [Paper event parity](paper-parity.md): local trace comparisons, scenarios and tolerances, and informational nightly/manual CI.
 - [CI runners](ci-runners.md): which jobs run on GitHub's runners and which on ours (the desktop, playsunrise, the Mac mini), the `SELF_HOSTED_CI` switch, and where a fork's pull request may run.

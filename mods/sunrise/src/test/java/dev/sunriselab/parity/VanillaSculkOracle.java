@@ -354,7 +354,8 @@ public final class VanillaSculkOracle {
 
         Server(Thread thread, LevelStorageSource.LevelStorageAccess access, PackRepository packs, WorldStem stem, GameRules rules, Services services) {
             super(thread, access, packs, stem, Optional.of(rules), Proxy.NO_PROXY, DataFixers.getDataFixer(), services,
-                LoggingLevelLoadListener.forDedicatedServer(), false, new NotificationManager());
+                LoggingLevelLoadListener.forDedicatedServer(), false, new NotificationManager(), DEFAULT_MIN_REKEY_TIME_MS);
+            current = this;
         }
 
         @Override
@@ -370,6 +371,9 @@ public final class VanillaSculkOracle {
             return true;
         }
 
+        /** The one server, whose registries name the block sound sets. */
+        private static Server current;
+
         static void capture(Packet<?> packet) {
             if (packet instanceof ClientboundSoundPacket p) {
                 LOG.add("sound " + p.getSound().value().location() + " " + (int) Math.floor(p.getX()) + "," + (int) Math.floor(p.getY()) + ","
@@ -382,9 +386,10 @@ public final class VanillaSculkOracle {
                     // LevelEventHandler: the block's break sound (the client plays it).
                     BlockState state = net.minecraft.world.level.block.Block.stateById(p.getData());
                     if (!state.isAir()) {
-                        var sound = state.getSoundType();
-                        LOG.add("sound " + sound.getBreakSound().location() + " " + pos(p.getPos()) + " " + f((sound.getVolume() + 1.0F) / 2.0F)
-                            + " " + f(sound.getPitch() * 0.8F));
+                        var sounds = state.getSounds().map(key -> current.registryAccess().getOrThrow(key).value())
+                            .orElse(net.minecraft.world.level.block.sounds.BlockSoundSet.EMPTY);
+                        sounds.breakSound().ifPresent(sound -> LOG.add("sound " + sound.value().location() + " " + pos(p.getPos()) + " "
+                            + f((sounds.volume() + 1.0F) / 2.0F) + " " + f(sounds.pitch() * 0.8F)));
                     }
                 }
             }

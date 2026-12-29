@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate Sunrise's built-in convention tag data and typed `mod_api::tags::c` constants.
 
-With `--from-neoforge <PATH>`, reads NeoForge 26.3's generated tag files
+With `--from-neoforge <PATH>`, reads NeoForge 26.4's generated tag files
 (`<PATH>/src/generated/resources/data/{c,neoforge}/tags/**/*.json`) and `Tags.java`
 to regenerate `crates/sunrise-world/data/convention_tags.json` verbatim (preserving
 exact tag IDs, `#` references, `{"id": ..., "required": false}` entries, and value
@@ -30,7 +30,7 @@ IDENT_RE = re.compile(r"^[a-z0-9_.-]+:[a-z0-9_./-]+$")
 CONST_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 MOD_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
-# NeoForge 26.3's generated convention tag registries, in canonical output order.
+# NeoForge 26.4's generated convention tag registries, in canonical output order.
 REGISTRIES: tuple[tuple[str, str, str, str], ...] = (
     ("block", "blocks", "BlockKey", "Built-in `c:` and `neoforge:` block convention tags."),
     ("item", "items", "ItemKey", "Built-in `c:` and `neoforge:` item convention tags."),
@@ -267,7 +267,7 @@ def main() -> int:
         "--from-neoforge",
         type=pathlib.Path,
         metavar="PATH",
-        help="Regenerate convention_tags.json from a NeoForge 26.3 checkout before generating Rust constants.",
+        help="Regenerate convention_tags.json from a NeoForge 26.4 checkout before generating Rust constants.",
     )
     args = parser.parse_args()
 

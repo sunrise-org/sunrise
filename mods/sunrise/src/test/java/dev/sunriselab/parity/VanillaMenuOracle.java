@@ -77,7 +77,7 @@ public final class VanillaMenuOracle {
     static final class World extends ServerLevel {
         Server server;
         World() {
-            super(null, null, null, null, null, null, false, 0L, List.of(), false);
+            super(null, null, null, null, null, null, List.of(), false);
         }
         @Override public net.minecraft.server.MinecraftServer getServer() { return server; }
         @Override public RecipeManager recipeAccess() { return recipes; }
@@ -120,6 +120,8 @@ public final class VanillaMenuOracle {
             super(null, null, null, null);
         }
         @Override public Inventory getInventory() { return inv; }
+        // A bundle that refuses an item takes this path.
+        @Override public void playSound(net.minecraft.sounds.SoundEvent sound) { sounds.add(sound.location().toString()); }
         @Override public net.minecraft.server.PlayerAdvancements getAdvancements() { return advancements; }
         @Override public ServerLevel level() { return world; }
         @Override public boolean hasInfiniteMaterials() { return creative; }

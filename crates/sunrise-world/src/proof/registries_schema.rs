@@ -1,4 +1,4 @@
-//! Proof witnesses for vanilla 26.3 loot registries and schema coverage.
+//! Proof witnesses for vanilla 26.4 loot registries and schema coverage.
 use crate::loot::kinds::{
     BonusFormulaKind, FloatProviderKind, IntProviderKind, LevelBasedValueKind, LootConditionKind,
     LootEntryKind, LootFunctionKind, SlotSourceKind, ValueEffectKind,
@@ -65,8 +65,10 @@ fn assert_vanilla_bootstrap_matches(
     let vanilla = extract_registered_ids(&sources_root.join(rel_path));
     let sunrise: HashSet<String> = sunrise_ids.into_iter().map(str::to_owned).collect();
     assert_eq!(
-        sunrise, vanilla,
-        "{family}: Sunrise registry ids diverge from vanilla 26.3 bootstrap {rel_path}"
+        sunrise,
+        vanilla,
+        "{family}: Sunrise registry ids diverge from vanilla {} bootstrap {rel_path}",
+        sunrise_core::VANILLA_VERSION
     );
 }
 
@@ -149,7 +151,10 @@ fn vanilla_26_3_registries_match() {
     else {
         return;
     };
-    let sources_root = workspace_root.join(".local/minecraft/26.3/sources/client/net/minecraft");
+    let sources_root = workspace_root
+        .join(".local/minecraft")
+        .join(sunrise_core::VANILLA_VERSION)
+        .join("sources/client/net/minecraft");
     if !sources_root.is_dir() {
         return;
     }

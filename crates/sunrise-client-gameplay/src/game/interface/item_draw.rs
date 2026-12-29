@@ -2359,7 +2359,9 @@ pub(in crate::game) mod tests {
                     .map(std::path::PathBuf::from)
                     .unwrap_or_else(|| {
                         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("../../.local/witness/26.3/glint/witness.json")
+                            .join("../../.local/witness")
+                            .join(sunrise_core::VANILLA_VERSION)
+                            .join("glint/witness.json")
                     });
                 let witness_text = std::fs::read_to_string(&witness_path).unwrap_or_else(|e| {
                     panic!(
@@ -2373,7 +2375,8 @@ pub(in crate::game) mod tests {
                     .map(std::path::PathBuf::from)
                     .unwrap_or_else(|| {
                         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                            .join("../../.local/sunrise-client/26.3")
+                            .join("../../.local/sunrise-client")
+                            .join(sunrise_core::VANILLA_VERSION)
                     });
                 fn parse_pos(v: &Value) -> [[u32; 3]; 4] {
                     let arr = v.as_array().unwrap();

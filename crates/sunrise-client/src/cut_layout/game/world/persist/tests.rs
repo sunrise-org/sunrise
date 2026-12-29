@@ -1176,6 +1176,7 @@ fn deferred_zombie_finalization_keeps_unknown_profession_through_save_and_cure()
                 &mut cured_base,
                 &mut cured_synced,
                 false,
+                None,
             );
             assert_eq!(cured.extra.profession.id(), "example:engineer");
         });

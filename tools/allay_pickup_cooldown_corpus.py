@@ -32,15 +32,15 @@ ALLAYS = [('supplied', 1, 4.5, False, 30), ('frozen', 2, 7.5, True, 30), ('plain
 DIAMOND = uuid(9)
 TICKS = 80
 DELIVERY_TICKS = 120  # after TICKS: a natural delivery has landed and been picked up, wherever it started
-# The vanilla oracle's answers to the `target-delivery-` rows, by game version: (messages, results).
-DELIVERY_ORACLE = {'26.3': {
+# The vanilla oracle's answers to the `target-delivery-` rows: (messages, results).
+DELIVERY_ORACLE = {
     'target-delivery-player-inventory': (['Player has the following entity data: [{count: 1, Slot: 0b, id: "minecraft:diamond"}]'], [[True, 1]]),
     'target-delivery-advancement': (['Test passed. Count: 1'], [[True, 1]]),
     'target-delivery-picked-stat': (['Player has 1 [picked]'], [[True, 1]]),
     'target-delivery-no-diamond-left': (['Test failed'], [[False, 0]]),
     'target-delivery-allay-pocket': (['Allay has the following entity data: []'], [[True, 0]]),
     'target-delivery-allay-liked': (['Allay has the following entity data: {value: [I; -1608632253, -450807400, -1786055591, -2146546415]}'], [[True, 1]]),
-}}
+}
 
 
 def allay_pickup_cooldown(full=False):

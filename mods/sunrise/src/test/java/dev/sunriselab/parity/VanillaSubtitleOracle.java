@@ -213,12 +213,12 @@ public final class VanillaSubtitleOracle {
                         case "play" -> {
                             Vec3 at = vec(op.get("at"));
                             JsonElement key = op.get("key");
-                            WeighedSoundEvents event = new WeighedSoundEvents(Identifier.withDefaultNamespace("test"), key.isJsonNull() ? null : key.getAsString());
+                            WeighedSoundEvents event = new WeighedSoundEvents(key.isJsonNull() ? null : net.minecraft.network.chat.Component.translatable(key.getAsString()));
                             SoundInstance sound = new SimpleSoundInstance(Identifier.withDefaultNamespace("test"), SoundSource.MASTER, 1.0F, 1.0F,
                                 RandomSource.create(0L), op.get("looping").getAsBoolean(), 0, SoundInstance.Attenuation.LINEAR, at.x, at.y, at.z, false);
                             float range = op.get("range").isJsonNull() ? Float.POSITIVE_INFINITY : op.get("range").getAsFloat();
                             for (SoundEventListener listener : List.copyOf(sounds.listeners)) {
-                                listener.onPlaySound(sound, event, range);
+                                listener.onPlaySound(sound, event, range, true);
                             }
                         }
                         case "frame" -> {

@@ -51,6 +51,18 @@ impl JavaKey for String {
     }
 }
 
+impl JavaKey for &str {
+    fn java_hash(&self) -> i32 {
+        (**self).java_hash()
+    }
+    fn comparable_compare(&self, other: &Self) -> Option<Ordering> {
+        (**self).comparable_compare(*other)
+    }
+    fn tie_break(&self, other: &Self) -> Ordering {
+        (**self).tie_break(*other)
+    }
+}
+
 /// No tree link: an absent child or parent.
 const NIL: u32 = u32::MAX;
 /// Slot 0: the end of a list and an empty bucket; its hash/next record is always readable.

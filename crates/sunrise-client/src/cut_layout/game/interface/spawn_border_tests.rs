@@ -50,10 +50,8 @@ fn login(
             spawn: play::SpawnInfo {
                 dimension_type: 0,
                 dimension: OVERWORLD.into(),
-                seed: 0,
                 game_type: 1,
                 previous_game_type: None,
-                debug: false,
                 flat: false,
                 last_death: None,
                 portal_cooldown: 0,
@@ -137,7 +135,7 @@ fn send_column(
                 non_empty,
                 fluids,
                 states: Paletted::from_values(&states, Strategy::Blocks, 16),
-                biomes: Paletted::from_values(&[0; 64], Strategy::Biomes, 2),
+                biomes: Paletted::from_values(&[0; 4096], Strategy::Biomes, 2),
             }
         })
         .collect();

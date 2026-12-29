@@ -271,7 +271,7 @@ public final class VanillaLightStorageOracle {
             }
             var saved = new SerializableChunkData(factory, center, MIN_SECTION, 0, 0, ChunkStatus.FULL,
                 null, null, UpgradeData.EMPTY, Map.of(), new ChunkAccess.PackedTicks(List.of(), List.of()),
-                new ShortList[SECTIONS], true, sections, List.of(), List.of(), new CompoundTag()).write();
+                new ShortList[SECTIONS], true, sections, null, List.of(), List.of(), new CompoundTag()).write();
             for (var entry : saved.getListOrEmpty("sections")) {
                 var section = (CompoundTag) entry;
                 int y = section.getByte("Y").orElseThrow();

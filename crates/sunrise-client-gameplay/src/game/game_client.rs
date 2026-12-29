@@ -5035,14 +5035,14 @@ impl crate::game::ClientGame<'_> {
             });
         }
         pr.lap("pr_occlusion");
+        // The client's empty chunk, where none is loaded, is plains.
+        let plains = world_biomes!(self).id("minecraft:plains");
         let biome = lp
             .common
             .lv
             .world
-            .chunks
-            .get(&(block[0] >> 4, block[2] >> 4))
-            .map(|c| c.biome(block[0], block[1], block[2]))
-            .unwrap_or(0);
+            .biome_at(block[0], block[1], block[2])
+            .unwrap_or(plains);
         // Asked before the environment's borrow: the renderer's pack shaders answer.
         let pack_expressions = self.reads_pack_expressions(lp);
         // What the packs' expressions read, taken for the frame and put back after the post
@@ -5051,16 +5051,12 @@ impl crate::game::ClientGame<'_> {
         let mut frame = std::mem::take(&mut self.client.expression_frame);
         let environment = self.view_environment(lp);
         // EnvironmentAttributeProbe: the spatially interpolated biome colours,
-        // Gaussian-weighted over the noise biomes around the camera (plains
-        // where no chunk is loaded, as ClientLevel.getUncachedNoiseBiome).
+        // Gaussian-weighted over the biomes stored around the camera.
         let biomes = world_biomes!(self);
         let weights = {
-            let chunks = &lp.common.lv.world.chunks;
-            let plains = biomes.id("minecraft:plains");
-            sunrise_level::biome::gaussian_weights(camera.to_array(), |qx, qy, qz| {
-                chunks
-                    .get(&(qx >> 2, qz >> 2))
-                    .map_or(plains, |c| c.biome(qx * 4, qy * 4, qz * 4))
+            let world = &lp.common.lv.world;
+            sunrise_level::biome::gaussian_weights(camera.to_array(), |x, y, z| {
+                world.biome_at(x, y, z).unwrap_or(plains)
             })
         };
         // visual/water_fog_color: no dimension sets it, its default is #050533.

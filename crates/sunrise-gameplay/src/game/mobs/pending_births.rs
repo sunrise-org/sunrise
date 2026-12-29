@@ -210,6 +210,7 @@ impl ServerGame<'_> {
             &mut child.base,
             &mut child.synced,
             index,
+            Some(&self.items().entity_type_tags),
         );
         Some(self.stash_pending_child(lp, child, action))
     }
@@ -394,3 +395,5 @@ pub mod escaping_fault {
 }
 
 use sunrise_gameplay_common::game::entity_initialization_common::EntityInitializationCommonGameExt1 as _;
+
+use sunrise_gameplay_common::game::tables::GameItems as _;

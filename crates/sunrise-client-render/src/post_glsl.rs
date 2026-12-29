@@ -439,7 +439,8 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(2)?
-            .join(".local/sunrise-client/26.3");
+            .join(".local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         dir.join("assets/minecraft/shaders/post/blit.fsh")
             .exists()
             .then_some(dir)
@@ -887,7 +888,7 @@ mod tests {
     #[test]
     fn vanilla_post_shaders_translate() {
         let Some(root) = root() else { return };
-        let vs = ["minecraft:core/screenquad", "minecraft:post/rotscale"];
+        let vs = ["minecraft:core/screentriangle", "minecraft:post/rotscale"];
         let fs = [
             "bits",
             "blit",

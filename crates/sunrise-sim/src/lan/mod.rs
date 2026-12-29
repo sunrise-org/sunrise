@@ -21,9 +21,9 @@ mod body;
 pub mod border;
 pub mod chunk_watch;
 pub mod chunks;
+mod client_debug;
 pub mod code_of_conduct;
 mod command_order;
-pub mod command_suggestions;
 pub mod commands;
 pub mod conn;
 pub mod containers;
@@ -100,9 +100,11 @@ use sunrise_protocol::packets::play;
 use sunrise_protocol::text::translatable;
 use sunrise_protocol::{
     GAME_VERSION, PROTOCOL_VERSION,
+    connection_properties::ServerConnectionDetails,
     crypto::uuid_string,
     packets::{configuration::ClientInformation, handshake::Intention},
 };
+use sunrise_server_files::properties::accepts_connection_id;
 
 /// Staging margin for the hosted side's ordered event unions and delivery record.
 pub(crate) const PAYLOAD_RECORD_OVERHEAD: usize =
@@ -286,40 +288,25 @@ pub type SessionVerifier = Arc<
         + Sync,
 >;
 
-/// online-mode=true: the key pair the server made at startup
-/// (MinecraftServer.initializeKeyPair) and how players are verified.
+/// online-mode=true: how players are verified. Each login makes its own X25519 key.
 pub struct OnlineMode {
-    pub key: sunrise_protocol::rsa::RsaPrivateKey,
-    /// The public key as X.509 (PublicKey.getEncoded), sent in the hello.
-    pub public_der: Vec<u8>,
     /// prevent-proxy-connections: the session service also checks the address.
     pub prevent_proxy: bool,
     pub verify: SessionVerifier,
 }
 
 impl OnlineMode {
-    /// MinecraftServer.initializeKeyPair.
-    pub fn generate(prevent_proxy: bool, verify: SessionVerifier) -> Result<Self, String> {
-        let key = sunrise_protocol::rsa::RsaPrivateKey::generate(1024)
-            .map_err(|e| format!("Failed to generate key pair: {e}"))?;
-        Ok(Self {
-            public_der: key.public_der(),
-            key,
+    pub fn new(prevent_proxy: bool, verify: SessionVerifier) -> Self {
+        Self {
             prevent_proxy,
             verify,
-        })
+        }
     }
     /// IntegratedServer.initServer (`setUsesAuthentication(true)`): a LAN or
     /// friends world authenticates its guests when the host is signed in;
     /// an offline name hosts in offline mode.
     pub fn lan(signed_in: bool, verify: SessionVerifier) -> Option<Arc<Self>> {
-        if !signed_in {
-            return None;
-        }
-        Self::generate(false, verify)
-            .map_err(|e| log::warn!("LAN stays in offline mode: {e}"))
-            .ok()
-            .map(Arc::new)
+        signed_in.then(|| Arc::new(Self::new(false, verify)))
     }
 }
 
@@ -422,12 +409,18 @@ pub struct NetConfig {
     pub rate_limit: i32,
     /// enable-status: answer status pings.
     pub enable_status: bool,
+    pub enable_legacy_status: bool,
     pub hide_online_players: bool,
+    /// `status-contact-details` (`DedicatedServer.statusContactDetails`):
+    /// included in the status response as `"contact"` when non-empty.
+    pub status_contact_details: Option<String>,
     /// server-icon.png (64x64 PNG bytes).
     pub favicon: Option<Vec<u8>>,
     /// Secure chat (a dedicated server; none on a LAN world).
     pub secure_chat: Option<Arc<SecureChat>>,
     pub accepts_transfers: bool,
+    /// `allowed-connection-ids`: the `_id` connection properties let in, all when empty.
+    pub allowed_connection_ids: String,
     /// LanServerPinger: announce the world on the local network.
     pub announce: bool,
     /// Accept connections from the network. Without it only local ones
@@ -508,10 +501,13 @@ impl NetConfig {
             compression_threshold: 256,
             rate_limit: 0,
             enable_status: true,
+            enable_legacy_status: true,
             hide_online_players: false,
+            status_contact_details: None,
             favicon: None,
             secure_chat: None,
             accepts_transfers: false,
+            allowed_connection_ids: String::new(),
             announce: true,
             listen: true,
             bypasses_limit: None,
@@ -688,6 +684,7 @@ pub struct Shared {
     max_players: AtomicUsize,
     hide_online_players: AtomicBool,
     enable_status: AtomicBool,
+    enable_legacy_status: AtomicBool,
     /// `DedicatedServer.setAcceptsTransfers`: whether a login by transfer from another server
     /// is accepted (`accepts-transfers`), live.
     accepts_transfers: AtomicBool,
@@ -812,6 +809,9 @@ impl Shared {
     pub fn enable_status(&self) -> bool {
         self.enable_status.load(Ordering::Relaxed)
     }
+    pub fn enable_legacy_status(&self) -> bool {
+        self.enable_legacy_status.load(Ordering::Relaxed)
+    }
     pub fn set_enable_status(&self, enable: bool) {
         self.enable_status.store(enable, Ordering::Relaxed);
     }
@@ -822,6 +822,21 @@ impl Shared {
     /// away from now on.
     pub fn set_accepts_transfers(&self, accept: bool) {
         self.accepts_transfers.store(accept, Ordering::Relaxed);
+    }
+    /// `DedicatedServer.acceptsConnection` for the host a handshake or legacy ping named, if it
+    /// named one. Connection properties are only parsed where a server checks them.
+    fn accepts_connection(&self, host: Option<&str>) -> sunrise_protocol::Result<bool> {
+        let allowed = &self.config.allowed_connection_ids;
+        if allowed.is_empty() {
+            return Ok(true);
+        }
+        let Some(host) = host else {
+            return Ok(false);
+        };
+        let details = ServerConnectionDetails::from_intent_packet(host, 0)?;
+        Ok(details
+            .connection_id()
+            .is_some_and(|id| accepts_connection_id(allowed, id)))
     }
     fn next_random(&self, bound: usize) -> usize {
         let mut r = self.random.lock().unwrap();
@@ -890,6 +905,14 @@ impl Shared {
         }
         if self.config.enforces_secure_chat() {
             status.push(("enforcesSecureChat".to_owned(), Json::Bool(true)));
+        }
+        if let Some(contact) = self
+            .config
+            .status_contact_details
+            .as_deref()
+            .filter(|s| !s.is_empty())
+        {
+            status.push(("contact".to_owned(), Json::String(contact.to_owned())));
         }
         Json::Object(status).compact()
     }
@@ -1038,6 +1061,7 @@ impl Lan {
         let (listen, port, announce) = (config.listen, config.port, config.announce);
         let hide_online_players = config.hide_online_players;
         let enable_status = config.enable_status;
+        let enable_legacy_status = config.enable_legacy_status;
         static NEXT_LAN_INCARNATION: AtomicU64 = AtomicU64::new(1);
         let lan_incarnation = NEXT_LAN_INCARNATION
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
@@ -1069,6 +1093,7 @@ impl Lan {
             max_players: AtomicUsize::new(config.max_players),
             hide_online_players: AtomicBool::new(hide_online_players),
             enable_status: AtomicBool::new(enable_status),
+            enable_legacy_status: AtomicBool::new(enable_legacy_status),
             accepts_transfers: AtomicBool::new(config.accepts_transfers),
             admission: Mutex::default(),
             next: AtomicU32::new(1),
@@ -1944,6 +1969,30 @@ mod tests {
         let hidden = lan.shared.status_json();
         assert!(!hidden.contains("\"sample\""));
         assert!(!hidden.contains("Player"));
+    }
+
+    #[test]
+    fn status_json_contact_details_omitted_empty_and_populated() {
+        let make = |contact: Option<String>| {
+            let config = NetConfig {
+                announce: false,
+                listen: false,
+                status_contact_details: contact,
+                ..NetConfig::loopback(0, "Status".into(), 8)
+            };
+            let lan = Lan::start_with(Arc::new(data::SyncData::empty()), config).unwrap();
+            lan.shared.status_json()
+        };
+
+        let omitted = make(None);
+        assert!(!omitted.contains("\"contact\""));
+
+        let empty = make(Some(String::new()));
+        assert!(!empty.contains("\"contact\""));
+
+        let populated = make(Some("ops@example.com".into()));
+        let parsed: serde_json::Value = serde_json::from_str(&populated).unwrap();
+        assert_eq!(parsed["contact"], "ops@example.com");
     }
 
     /// One public address takes at most [`PER_ADDRESS`] places, its own coming back as they end;

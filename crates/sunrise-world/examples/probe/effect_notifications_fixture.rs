@@ -10,9 +10,7 @@ use {
     sunrise_world::{
         active_effects::{ActiveEffects, EffectHooks},
         effect_notifications as notify,
-        effect_notifications::{
-            EffectPacket, EligibilityWorld, ImmunityTag, NotificationWorld, RestrictedEffect,
-        },
+        effect_notifications::{EffectImmunity, EffectPacket, EligibilityWorld, NotificationWorld},
         object_open_set::{CursorError, ObjectKey, ObjectOpenSet},
         status_effect::{BlendState, Details, EffectInstance},
     },
@@ -77,7 +75,20 @@ struct World<'a> {
     calls: i32,
     changed: bool,
 }
+/// The registered effects a row's first `known` keys stand for, as the oracle lists them.
+const KNOWN: [EffectImmunity; 7] = [
+    EffectImmunity::Infested,
+    EffectImmunity::Oozing,
+    EffectImmunity::Regeneration,
+    EffectImmunity::Poison,
+    EffectImmunity::Freezing,
+    EffectImmunity::Wither,
+    EffectImmunity::Weakness,
+];
 impl World<'_> {
+    fn known(&self) -> usize {
+        n(&self.f, "known") as usize
+    }
     fn config(&self) -> &Value {
         &self.f[if self.changed { "after" } else { "initial" }]
     }
@@ -236,14 +247,14 @@ impl EffectHooks<Key> for World<'_> {
         notify::on_updated(s, &e, reapply, self)
     }
     fn effect_added(&mut self, s: &mut Storage, e: Key, amp: i32) -> Result<(), Self::Error> {
-        if e.id < 4 {
+        if e.id < self.known() {
             Ok(())
         } else {
             self.event(s, format!("effect-added {} {amp}", e.id))
         }
     }
     fn effect_started(&mut self, s: &mut Storage, e: Key, amp: i32) -> Result<(), Self::Error> {
-        if e.id < 4 {
+        if e.id < self.known() {
             Ok(())
         } else {
             self.event(s, format!("effect-started {} {amp}", e.id))
@@ -270,13 +281,17 @@ impl EffectHooks<Key> for World<'_> {
 }
 impl EligibilityWorld<Key> for World<'_> {
     type Error = &'static str;
-    fn has_immunity_tag(&mut self, s: &mut Storage, tag: ImmunityTag) -> Result<bool, Self::Error> {
-        let id = tag as usize;
+    fn has_immunity_tag(
+        &mut self,
+        s: &mut Storage,
+        immunity: EffectImmunity,
+    ) -> Result<bool, Self::Error> {
+        let id = immunity as usize;
         self.event(s, format!("tag {id}"))?;
         Ok(self.config()["tags"][id].as_bool().unwrap())
     }
-    fn is_restricted_effect(&self, effect: &Key, kind: RestrictedEffect) -> bool {
-        effect.id == kind as usize
+    fn is_restricted_effect(&self, effect: &Key, immunity: EffectImmunity) -> bool {
+        effect.id < self.known() && KNOWN[effect.id] == immunity
     }
 }
 impl NotificationWorld<Key> for World<'_> {
@@ -297,13 +312,13 @@ impl NotificationWorld<Key> for World<'_> {
         a: usize,
         amp: i32,
     ) -> Result<(), Self::Error> {
-        if e.id < 4 {
+        if e.id < self.known() {
             return Ok(());
         }
         self.event(s, format!("add-modifiers {} {a} {amp}", e.id))
     }
     fn remove_modifiers(&mut self, s: &mut Storage, e: Key, a: usize) -> Result<(), Self::Error> {
-        if e.id < 4 {
+        if e.id < self.known() {
             return Ok(());
         }
         self.event(s, format!("remove-modifiers {} {a}", e.id))

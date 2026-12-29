@@ -26,7 +26,7 @@ CrudeIncrementalIntIdentityHashBiMap.findEmpty	skip:java		identity bimap over re
 CrudeIncrementalIntIdentityHashBiMap.clear	skip:java		identity bimap over registry ids; Sunrise uses its own id tables
 CrudeIncrementalIntIdentityHashBiMap.copy	skip:java		identity bimap over registry ids; Sunrise uses its own id tables
 Crypt.generateKeyPair	port	crates/sunrise-protocol/src/rsa.rs::RsaPrivateKey::generate	RSA key pair with the bit size passed in; vanilla passes 1024
-Crypt.digestData	port	crates/sunrise-protocol/src/crypto.rs::server_hash	returns the signed hex string; vanilla returns bytes and the caller converts them
+Crypt.digestData	port	crates/sunrise-protocol/src/x25519.rs::SessionKeys::auth_digest	removed in 26.4: SessionKeys.computeKeysAuthenticationDigest is the server id sent to the session service
 Crypt.rsaStringToKey	port	crates/sunrise-client-render/src/auth.rs::pem_der	the PEM armour around the services' keys
 Crypt.rsaPublicKeyToString	missing		the writer half of the key-pair codec Crypt's static initialiser builds (its only caller); Sunrise reads a PEM key pair (auth.rs::pem_der, parse_certificates) and writes none
 Crypt.pemRsaPrivateKeyToString	missing		the writer half of the key-pair codec Crypt's static initialiser builds (its only caller); Sunrise reads a PEM key pair (auth.rs::pem_der, parse_certificates) and writes none
@@ -34,7 +34,7 @@ Crypt.byteToPrivateKey	port	crates/sunrise-protocol/src/rsa.rs::RsaPrivateKey::f
 Crypt.byteToPublicKey	port	crates/sunrise-protocol/src/rsa.rs::RsaPublicKey::from_der	X.509 SubjectPublicKeyInfo decode
 Crypt.decryptByteToSecretKey	port	crates/sunrise-protocol/src/rsa.rs::RsaPrivateKey::decrypt	RSA PKCS#1 v1.5 decrypt of the shared secret; the bytes are used as the AES key as given
 Crypt.cipherData	port	crates/sunrise-protocol/src/rsa.rs::RsaPublicKey::encrypt	the encrypt half (opMode 1); the decrypt half is RsaPrivateKey::decrypt
-Crypt.getCipher	port	crates/sunrise-protocol/src/crypto.rs::Cfb8::new	AES CFB8 with the shared secret as both key and IV
+Crypt.getCipher	port	crates/sunrise-protocol/src/crypto.rs::Cfb8::new	AES CFB8; 26.4 has a key and an IV for each direction (StreamCryptoUtils)
 Crypt.SaltSignaturePair.write	skip:other		no caller in the 26.3 source; the salt and signature are packet fields
 CsvOutput.writeRow	skip:debug		CSV dumps for chunk, entity and metrics output
 CsvOutput.writeLine	skip:debug		CSV dumps for chunk, entity and metrics output

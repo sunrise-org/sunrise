@@ -5,7 +5,7 @@
 //! per section with its one-block border from the neighbours' answers. A meshing worker only
 //! reads that plan: no mod code, world or host reaches it. Without a plan the mesher runs its
 //! `NoMasks` body, in which every step below is a constant and compiles away.
-use super::{ALL_VISIBLE, B, Mesher, P, Region, SectionMesh, pi};
+use super::{ALL_VISIBLE, B, Mesher, P, Region, SectionMesh, pi, uniform_section_biome};
 use crate::{biome::Biomes, chunk::Chunk};
 use mod_api::{
     BlockState, SectionCell, SectionVisibility, SectionVisibilityInput, SectionVisibilityRefusal,
@@ -360,20 +360,29 @@ pub(crate) fn capture_input(
 ) -> SectionVisibilityInput {
     let centre = region[1][1].as_ref().expect("centre chunk");
     let base_y = centre.min_y() + sy * 16;
+    let mut sections = region
+        .iter()
+        .flatten()
+        .map(|column| uniform_section_biome(column.as_ref()?, base_y - 1, base_y + 16));
+    let first = sections.next().flatten();
+    let uniform_biome = first.filter(|_| sections.all(|biome| biome == first));
+    let column_at = |x: i32, z: i32| {
+        region[(z.div_euclid(16) + 1) as usize][(x.div_euclid(16) + 1) as usize].as_ref()
+    };
     SectionVisibilityInput::capture(
         [centre.x * 16, base_y, centre.z * 16],
         |[x, y, z]| {
-            let column = &region[(z.div_euclid(16) + 1) as usize][(x.div_euclid(16) + 1) as usize];
             let (lx, wy, lz) = (x.rem_euclid(16), base_y + y, z.rem_euclid(16));
-            match column {
+            match column_at(x, z) {
                 Some(chunk) => (
                     SectionCell::State(state_of(chunk.get(lx, wy, lz))),
                     chunk.light(lx, wy, lz),
-                    Some(chunk.biome(lx, wy, lz)),
                 ),
-                None => (SectionCell::Missing, 0, None),
+                None => (SectionCell::Missing, 0),
             }
         },
+        uniform_biome,
+        |[x, y, z]| Some(column_at(x, z)?.biome(x, base_y + y, z)),
         biomes.registered_keys().clone(),
     )
 }

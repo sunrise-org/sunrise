@@ -40,16 +40,13 @@ use sunrise_gameplay_common::game::dragon_common::{
     BREATH_WAIT, Breath, Crystal, Dragon, FightWho, MAX_HEALTH, Path, PathBox, Phase, SPECIAL,
     breath_expired,
 };
+use sunrise_gameplay_common::game::potions_common::Victim;
 use sunrise_sim::store::{
     base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason},
     cold::ColdBase,
     entity_store::FamilyBody,
     key::EntityKey,
     occupant::ServerOccupant,
-};
-use {
-    crate::game::server_side::potions_server::mob_can_be_affected,
-    sunrise_gameplay_common::game::potions_common::Victim,
 };
 #[allow(unused_imports)]
 use {
@@ -94,8 +91,9 @@ fn crystal_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Ent
         .map(|(key, _)| key)
 }
 
-/// `minecraft:particle_type` id of `ParticleTypes.DRAGON_BREATH` (registration order in 26.3).
-const DRAGON_BREATH_PARTICLE_ID: i32 = 15;
+/// `minecraft:particle_type` id of `ParticleTypes.DRAGON_BREATH`.
+const DRAGON_BREATH_PARTICLE_ID: i32 =
+    sunrise_level::particle_options::ParticleType::DragonBreath.id();
 
 /// `HealOrHarmMobEffect.applyInstantaneousEffect` at an `AreaEffectCloud`'s
 /// 0.5 scale: `(int) (scale * (6 << amplifier) + 0.5)`.
@@ -3725,7 +3723,9 @@ impl crate::game::ServerGame<'_> {
             T::EntityEffect | T::TintedLeaves | T::Flash => Some(ParticleData::Color(
                 (sunrise_core::jmath::round_f32(c[3].clamp(0.0, 1.0) * 255.0) << 24) | rgb,
             )),
-            T::DragonBreath | T::SculkCharge => Some(ParticleData::Scalar(options.scale)),
+            T::DragonBreath | T::SculkCharge | T::CurrentDown | T::BubbleColumnUp => {
+                Some(ParticleData::Scalar(options.scale))
+            }
             T::Shriek => Some(ParticleData::Delay(options.scale as i32)),
             T::Geyser | T::GeyserPlume => Some(ParticleData::Geyser(options.geyser?.0)),
             T::GeyserBase | T::GeyserPoof => {
@@ -3892,12 +3892,7 @@ impl crate::game::ServerGame<'_> {
                 .filter_map(|(mob_key, _)| {
                     let r = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, mob_key)?;
                     (r.synced.alive()
-                        && mob_can_be_affected(
-                            tags,
-                            &r.mob.kind.id,
-                            r.mob.kind.flags.entity_tag_slot,
-                            "instant_damage",
-                        ))
+                        && tags.can_be_affected(r.mob.kind.flags.entity_tag_slot, "instant_damage"))
                     .then(|| (r.base.id.get(), r.mob.bounds(r.base), r.base.position()))
                 })
                 .collect();

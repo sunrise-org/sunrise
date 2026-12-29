@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the client's local-game-mode vs PlayerInfo split and unified client abilities with vanilla 26.3.
 
-Compiles and runs VanillaClientGameModeSplitOracle against the pinned 26.3 client jar on JDK 25,
+Compiles and runs VanillaClientGameModeSplitOracle against the pinned 26.4 client jar on JDK 25,
 writing the witness and meta.json into .local/witness/<version>/gamemode_split/, then runs each
 Rust test in game::remote::abilities::gamemode_split_tests in its own fresh process against it via
 SUNRISE_GAMEMODE_SPLIT_WITNESS."""

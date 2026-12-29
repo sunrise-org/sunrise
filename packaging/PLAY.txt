@@ -1,4 +1,4 @@
-Sunrise: Minecraft Java Edition 26.3, rewritten in Rust
+Sunrise: Minecraft Java Edition 26.4, rewritten in Rust
 =========================================================
 
 Sunrise is an unofficial fan project, not affiliated with, endorsed by or
@@ -15,12 +15,12 @@ Downloaded this archive directly?
   Get the launcher instead (Download at https://playsunrise.net); it signs
   you in, prepares Sunrise from your own Minecraft: Java Edition and updates it.
 
-  To prepare this folder by hand you need Minecraft Java Edition 26.3, played
+  To prepare this folder by hand you need Minecraft Java Edition 26.4, played
   once from the official launcher, and a Java 25 runtime. Then, in this folder:
     ./sunrise-prepare --prepare --server-jar PATH/TO/server.jar
     ./sunrise-prepare sounds               (optional, for sound)
-  (Windows: sunrise-prepare.exe.) The 26.3 server jar is the downloads.server.url
-  in your launcher's versions/26.3/26.3.json. Add --minecraft-dir PATH to both if
+  (Windows: sunrise-prepare.exe.) The 26.4 server jar is the downloads.server.url
+  in your launcher's versions/26.4/26.4.json. Add --minecraft-dir PATH to both if
   your launcher keeps the game elsewhere. Then run
   ./sunrise-client (sunrise-client.exe on Windows; on macOS the first time:
   right-click > Open). sunrise-client --help lists the options.

@@ -1,4 +1,4 @@
-//! Java Edition 26.3 animation metadata and sprite tick selection.
+//! Java Edition 26.4 animation metadata and sprite tick selection.
 use crate::json::*;
 use serde_json::value::RawValue;
 

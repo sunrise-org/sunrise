@@ -268,7 +268,7 @@ pub(crate) mod arrow_hit_sound_tests {
 
     pub(crate) fn run_an_arrow_that_hurts_another_player_dings_its_shooter() {
         let witness = load_witness();
-        assert_eq!(witness.minecraft_version, "26.3");
+        assert_eq!(witness.minecraft_version, sunrise_core::VANILLA_VERSION);
         assert!(!witness.cases.is_empty());
         for case in witness.cases {
             let actual = run_case(&case);

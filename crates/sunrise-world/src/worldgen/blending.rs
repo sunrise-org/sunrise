@@ -92,9 +92,11 @@ pub trait OldChunk {
     /// `BlendingData.isGround`: not air, leaves, logs or a huge mushroom, and
     /// with a collision shape.
     fn is_ground(&self, x: i32, y: i32, z: i32) -> bool;
-    /// `getNoiseBiome` at the quart column `(qx, qz)` of the chunk (0..4)
-    /// and absolute quart height `qy`.
-    fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> BiomeId;
+    /// The biome of the border column at block `(x, z)` of the chunk (0..16), at
+    /// absolute quart height `quart_y`: its noise biome while the chunk keeps them,
+    /// else the block two further on each axis. `None` for one saved without a value, which is
+    /// left out of the blending as a null in `BlendingData.biomes` is.
+    fn biome_column_at(&self, x: i32, quart_y: i32, z: i32) -> Option<BiomeId>;
 }
 
 /// `BlendingData`: an old chunk's border heights, densities and biomes.
@@ -104,7 +106,7 @@ pub struct BlendingData {
     max_section: i32,
     heights: [f32; CELL_COLUMN_COUNT],
     densities: [Option<Vec<f32>>; CELL_COLUMN_COUNT],
-    biomes: [Option<Vec<BiomeId>>; CELL_COLUMN_COUNT],
+    biomes: [Option<Vec<Option<BiomeId>>>; CELL_COLUMN_COUNT],
 }
 
 fn inside_index(x: i32, z: i32) -> usize {
@@ -289,10 +291,10 @@ impl BlendingData {
         densities
     }
 
-    fn biome_column(&self, chunk: &dyn OldChunk, x: i32, z: i32) -> Vec<BiomeId> {
+    fn biome_column(&self, chunk: &dyn OldChunk, x: i32, z: i32) -> Vec<Option<BiomeId>> {
         let min_quart = self.min_y() >> 2;
         (0..self.quart_count_per_column())
-            .map(|i| chunk.noise_biome(x >> 2, i as i32 + min_quart, z >> 2))
+            .map(|i| chunk.biome_column_at(x, i as i32 + min_quart, z))
             .collect()
     }
 
@@ -349,12 +351,8 @@ impl BlendingData {
         }
         let quart_index = (quart_y - min_quart) as usize;
         for (i, column) in self.biomes.iter().enumerate() {
-            if let Some(column) = column {
-                consumer(
-                    min_cell_x + index_x(i),
-                    min_cell_z + index_z(i),
-                    column[quart_index],
-                );
+            if let Some(biome) = column.as_ref().and_then(|column| column[quart_index]) {
+                consumer(min_cell_x + index_x(i), min_cell_z + index_z(i), biome);
             }
         }
     }
@@ -1010,6 +1008,66 @@ mod tests {
         let mut seen: Vec<i64> = map.iter().copied().collect();
         seen.sort_unstable();
         assert_eq!(seen, (0..200).collect::<Vec<_>>());
+    }
+
+    /// Stone below y 60, with a biome of its own for each quart but `missing`.
+    struct Old {
+        missing: Option<[i32; 3]>,
+    }
+    fn quart_biome([x, y, z]: [i32; 3]) -> BiomeId {
+        BiomeId((x + z * 4 + (y + 16) * 16) as u32)
+    }
+    impl OldChunk for Old {
+        fn has_surface_heightmap(&self) -> bool {
+            false
+        }
+        fn surface_height(&self, _: i32, _: i32) -> i32 {
+            unreachable!("no heightmap")
+        }
+        fn is_surface_block(&self, _: i32, y: i32, _: i32) -> bool {
+            y < 60
+        }
+        fn is_ground(&self, _: i32, y: i32, _: i32) -> bool {
+            y < 60
+        }
+        fn biome_column_at(&self, x: i32, quart_y: i32, z: i32) -> Option<BiomeId> {
+            let quart = [x >> 2, quart_y, z >> 2];
+            (Some(quart) != self.missing).then(|| quart_biome(quart))
+        }
+    }
+
+    #[test]
+    fn a_biome_without_a_value_alone_is_left_out_of_the_blending() {
+        let calculated = |missing| {
+            let mut sides = Sides::default();
+            for side in Direction8::ALL {
+                sides.insert(side);
+            }
+            let data = BlendingData::unpack(-4, 20, None).unwrap();
+            data.calculated(&Old { missing }, sides)
+        };
+        let biomes = |data: &BlendingData, quart_y| {
+            let mut found = Vec::new();
+            data.iterate_biomes(0, quart_y, 0, |x, z, biome| found.push((x, z, biome)));
+            found
+        };
+        // The column at cell 0 2, on the west side.
+        let (healthy, broken) = (calculated(None), calculated(Some([0, 5, 2])));
+        assert_eq!(broken.heights, healthy.heights);
+        assert!(broken.heights.iter().all(|height| *height == 59.));
+        assert_eq!(broken.densities, healthy.densities);
+        assert!(broken.densities.iter().all(Option::is_some));
+        for y in -16..80 {
+            // An outside column (cell 4) reads the chunk's last quart.
+            let mut expected: Vec<_> = (0..CELL_COLUMN_COUNT)
+                .map(|i| (index_x(i), index_z(i)))
+                .map(|(x, z)| (x, z, quart_biome([x.min(3), y, z.min(3)])))
+                .collect();
+            assert_eq!(biomes(&healthy, y), expected, "{y}");
+            expected.retain(|&(x, z, _)| (x, y, z) != (0, 5, 2));
+            assert_eq!(biomes(&broken, y), expected, "{y}");
+        }
+        assert_eq!(biomes(&broken, 5).len(), CELL_COLUMN_COUNT - 1);
     }
 
     #[test]

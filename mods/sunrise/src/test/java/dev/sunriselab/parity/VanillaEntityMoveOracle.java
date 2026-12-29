@@ -43,7 +43,7 @@ public final class VanillaEntityMoveOracle {
         Data d;@Override public boolean isInsideCloseToBorder(Entity e,AABB b){d.query(box("border-test",b));return false;}
     }
     static final class Level extends net.minecraft.server.level.ServerLevel {
-        Data d;Border border;Level(){super(null,null,null,null,null,null,false,0L,List.of(),false);}
+        Data d;Border border;Level(){super(null,null,null,null,null,null,List.of(),false);}
         @Override public boolean isClientSide(){d.query("client");return d.flag("client");}
         @Override public BlockState getBlockState(BlockPos p){d.query("block "+pos(p));return d.state;}
         @Override public WorldBorder getWorldBorder(){d.query("border");return border;}
@@ -68,7 +68,7 @@ public final class VanillaEntityMoveOracle {
         @Override public void setOnGroundWithMovement(boolean below,boolean horizontal,Vec3 v){d.query(vec("ground-set "+below+" "+horizontal,v));d.grounded=below;horizontalCollision=horizontal;}
         @Override protected boolean isHorizontalCollisionMinor(Vec3 v){d.query(vec("minor",v));return d.flag("minor_result");}
         @Override public BlockPos getOnPosLegacy(){d.query("legacy");return new BlockPos(17,-64,-33);}
-        @Override protected void checkFallDamage(double dy,boolean ground,BlockState s,BlockPos p){d.query(String.format("fall %016x %s %s",Double.doubleToLongBits(dy),ground,pos(p)));if(d.flag("fall_mutates")){fallDistance=3;d.velocity=new Vec3(17,18,19);horizontalCollision=d.flag("mutated_horizontal");verticalCollision=d.flag("mutated_vertical");verticalCollisionBelow=d.flag("mutated_below");}if(d.flag("fall_removes"))write(removal,this,Entity.RemovalReason.DISCARDED);}
+        @Override protected void checkFallDamage(boolean ground,BlockState s,BlockPos p){d.query(String.format("fall %016x %s %s",Double.doubleToLongBits(fallDistance),ground,pos(p)));if(d.flag("fall_mutates")){fallDistance=3;d.velocity=new Vec3(17,18,19);horizontalCollision=d.flag("mutated_horizontal");verticalCollision=d.flag("mutated_vertical");verticalCollisionBelow=d.flag("mutated_below");}if(d.flag("fall_removes"))write(removal,this,Entity.RemovalReason.DISCARDED);}
         @Override public void resetFallDistance(){d.query("reset-fall");fallDistance=0;}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return false;}
         @Override protected double getEntityBounciness(){d.query("entity-bounce");return 0;}

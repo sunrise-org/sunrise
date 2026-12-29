@@ -397,6 +397,7 @@ fn a_mob_keeps_a_mod_effect() {
     let mut synced = MobSyncedWork::for_mob(&m, None);
     m.add_effect(
         &mut synced,
+        None,
         crate::brewing::effect("testfx:glow").unwrap().id,
         200,
         2,
@@ -438,14 +439,15 @@ fn an_amplifier_of_zero_is_left_out_of_active_effects() {
     let mut m = Mob::new(types["minecraft:pig"].clone(), 0.0);
     let mut synced = MobSyncedWork::for_mob(&m, None);
     let speed = crate::brewing::effect("minecraft:speed").unwrap().id;
-    m.add_effect(&mut synced, speed, 200, 0);
+    m.add_effect(&mut synced, None, speed, 200, 0);
     m.add_effect(
         &mut synced,
+        None,
         crate::brewing::effect("minecraft:slowness").unwrap().id,
         200,
         2,
     );
-    m.add_effect(&mut synced, "minecraft:slowness", 90, 3);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 90, 3);
     let tag = mob_to_nbt(
         &m,
         &body(&m, [1, 2, 3, 4]),

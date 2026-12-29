@@ -563,7 +563,7 @@ impl crate::game::ClientGame<'_> {
                 // VecDeltaCodec.decode: each step's position from the last.
                 let path = m.delta.as_ref().map(|d| match d {
                     play::VecDelta::Linear(_) => Path::Linear(d.end(base)),
-                    play::VecDelta::Stepped(steps) => {
+                    play::VecDelta::Stepped(steps, start_immediately) => {
                         let mut at = base;
                         Path::Stepped(
                             steps
@@ -573,6 +573,7 @@ impl crate::game::ClientGame<'_> {
                                     (at, *ticks)
                                 })
                                 .collect(),
+                            *start_immediately,
                         )
                     }
                 });
@@ -600,6 +601,7 @@ impl crate::game::ClientGame<'_> {
             C::SetEntityData(p) => self.apply_set_entity_data_packet(lp, p)?,
             C::SetEquipment(p) => self.apply_set_equipment_packet(lp, p),
             C::TakeItemEntity(p) => self.apply_take_item_entity_packet(lp, p),
+            C::AddEntityMotion(p) => self.apply_add_entity_motion_packet(lp, p)?,
             C::SetEntityMotion(p) => self.apply_set_entity_motion_packet(lp, p)?,
             C::ProjectilePower(p) => self.apply_projectile_power_packet(lp, p),
             C::DamageEvent(p) => self.apply_damage_event_packet(lp, p),
@@ -1210,7 +1212,12 @@ impl crate::game::ClientGame<'_> {
             false,
         );
         self.remote_synced_since(lp, &before);
-        self.send_action(lp, if all { 4 } else { 5 });
+        let action = if all {
+            play::PlayerActionKind::DropAllItems
+        } else {
+            play::PlayerActionKind::DropItem
+        };
+        self.send_action(lp, action);
         if dropped.is_some() {
             self.swing_hand(lp, Hand::Main, SwingAnimation::DEFAULT);
         }
@@ -1391,7 +1398,11 @@ impl crate::game::ClientGame<'_> {
                     .map(|wire| wire.get())
             })
     }
-    pub(in crate::game) fn send_action(&self, lp: &crate::game::ClientTurn, action: i32) {
+    pub(in crate::game) fn send_action(
+        &self,
+        lp: &crate::game::ClientTurn,
+        action: play::PlayerActionKind,
+    ) {
         self.send(
             lp,
             S::PlayerAction(play::PlayerAction {
@@ -1463,7 +1474,13 @@ impl crate::game::ClientGame<'_> {
             if let S::Attack(_) | S::Interact(_) | S::UseItem(_) = &packet {
                 self.remote_send_carried(lp);
             } else if let S::PlayerAction(a) = &packet
-                && matches!(a.action, 4 | 5 | 6 | 8)
+                && matches!(
+                    a.action,
+                    play::PlayerActionKind::DropAllItems
+                        | play::PlayerActionKind::DropItem
+                        | play::PlayerActionKind::ReleaseUseItem
+                        | play::PlayerActionKind::Stab
+                )
             {
                 self.remote_send_carried(lp);
             }
@@ -1503,7 +1520,7 @@ impl crate::game::ClientGame<'_> {
     /// (ServerboundPlayerActionPacket SWAP_ITEM_WITH_OFFHAND at BlockPos.ZERO, facing down) and
     /// sends both slots back; nothing is predicted.
     pub(in crate::game) fn remote_swap_hands(&mut self, lp: &mut crate::game::ClientTurn) {
-        self.send_action(lp, 7);
+        self.send_action(lp, play::PlayerActionKind::SwapItemWithOffhand);
         // Equal stacks swap with no slot update to wait for.
         let (main, off) = (
             self.common.stack_in(&lp.common, lp.common.pl.selected),

@@ -204,12 +204,18 @@ pub fn connect_vanilla_to_config(port: u16, name: &str) -> Connection {
         .encode(),
     )
     .unwrap();
+    let mut options = sunrise_protocol::connection::ClientLoginOptions::default();
     loop {
         let (id, payload) = c.recv().unwrap();
         match login::Clientbound::decode(id, &payload).unwrap() {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-            login::Clientbound::LoginFinished(_) => {
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
+            login::Clientbound::LoginFinished(p) => {
+                options
+                    .apply(
+                        &mut c,
+                        p.options,
+                        &login::Serverbound::LoginAcknowledged(Empty),
+                    )
                     .unwrap();
                 break;
             }

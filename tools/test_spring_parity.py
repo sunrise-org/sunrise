@@ -37,10 +37,10 @@ def corpus(facts, placement):
         yield case(spring(valid_blocks=['stone','air'],requires_block_below=False,
                           rock_count=sum(v in [0,1] for v in choices),hole_count=choices.count(0)),states=initial)
     fluids=[{'id':'empty'}]
-    for name in ['water','lava','flowing_water','flowing_lava']:
-        for falling in ['false','true']:
-            for level in (range(1,9) if name.startswith('flowing') else [8]):
-                fluids.append({'id':name,'properties':{'falling':falling,'level':str(level)}})
+    for name in ['water','lava']:
+        for source in ['true','false']:
+            for level in ([8] if source=='true' else range(1,9)):
+                fluids.append({'id':name,'properties':{'source':source,'level':str(level)}})
     for fluid,legacy,fail,reject,origin in itertools.product(fluids,[False,True],[-1,*range(16)],[0,1,3],
             [[0,64,0],[2147483647,2147483647,2147483647],[-2147483648,-2147483648,-2147483648]]):
         yield case(spring(fluid),legacy=legacy,seed=-1,fail=fail,reject=reject,origin=origin,repeats=2)

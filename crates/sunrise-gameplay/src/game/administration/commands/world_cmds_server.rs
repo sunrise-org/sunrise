@@ -103,9 +103,9 @@ impl crate::game::ServerGame<'_> {
                             &id, 1,
                         )))
                     }
-                    ParticleType::ItemSlime
-                    | ParticleType::ItemSnowball
-                    | ParticleType::ItemCobweb => Some(ServerParticle::simple(ty)),
+                    ParticleType::ItemSlime | ParticleType::ItemCobweb => {
+                        Some(ServerParticle::simple(ty))
+                    }
                     ParticleType::Block
                     | ParticleType::BlockCrumble
                     | ParticleType::FallingDust
@@ -147,16 +147,20 @@ impl crate::game::ServerGame<'_> {
                     }
                     // Every other type with options decodes its own codec
                     // (`ParticleTypes.CODEC`): dust, spells, sculk charge, shriek,
-                    // geysers. A type without options keeps the defaults.
+                    // geysers, bubble columns. Omitted options take the codec's defaults;
+                    // a trail is not sent (`particle_options`).
                     _ => {
-                        let options = opts
-                            .as_ref()
-                            .and_then(|c| {
-                                sunrise_gameplay_common::particle_options::particle_options(ty, c)
-                            })
-                            .unwrap_or_else(|| {
+                        let decoded = sunrise_gameplay_common::particle_options::particle_options(
+                            ty,
+                            &opts.clone().unwrap_or_default(),
+                        );
+                        let options = match decoded {
+                            Some(options) => options,
+                            None if ty == ParticleType::Trail => {
                                 sunrise_level::particle_options::ParticleOptions::simple(ty)
-                            });
+                            }
+                            None => return Err(err("particle.invalidOptions", &[&name])),
+                        };
                         sunrise_gameplay_common::game::lan_particle_data::server_particle_from_options(&options, None)
                     }
                 };

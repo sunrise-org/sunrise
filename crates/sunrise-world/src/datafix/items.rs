@@ -1208,17 +1208,9 @@ pub(super) fn unflatten_particle(description: &str) -> Tag {
     match id.as_str() {
         "minecraft:item" => {
             let mut stack = Tag::compound([("Count", Tag::Int(1))]);
-            match contents.find('{') {
-                None => set(&mut stack, "id", string(contents)),
-                Some(i) => {
-                    set(&mut stack, "id", string(&contents[..i]));
-                    if let Ok((tag, used)) = sunrise_core::nbt::parse_snbt(&contents[i..])
-                        && used == contents[i..].len()
-                    {
-                        set(&mut stack, "tag", tag);
-                    }
-                }
-            }
+            // The SNBT tag after the name is dropped.
+            let name = contents.split_once('{').map_or(contents, |(name, _)| name);
+            set(&mut stack, "id", string(name));
             set(&mut result, "item", stack);
         }
         "minecraft:block"

@@ -9,7 +9,7 @@ pub trait LevelWorldgenBackend {
     /// Side: server.
     /// `ServerLevel.findClosestBiome3d`: search this level's generator for an id or `#tag`.
     /// The result follows vanilla's sampled spiral and vertical order; it is not a search
-    /// through edited biome cells. Does not load resident chunks or switch parked levels.
+    /// through edited biomes. Does not load resident chunks or switch parked levels.
     /// None for no match, a stale/unavailable level, an unavailable generator, a negative
     /// radius, or nonpositive sampling steps.
     /// Positive vertical steps larger than the build height sample only the clamped origin.
@@ -59,13 +59,13 @@ pub trait LevelWorldgenBackend {
         structure: &str,
     ) -> Option<Vec<String>>;
     /// Side: server.
-    /// The biome id selected by `LevelReader.getBiome` and this level's biome zoom.
+    /// The biome id stored for the block at `pos` (`LevelReader.getBiome`), Y clamped to the level.
     /// Reads an active or parked server level. None for a
-    /// stale handle or an unloaded selected noise column. Never generates or loads chunks.
+    /// stale handle or an unloaded column. Never generates or loads chunks.
     fn level_biome_at(&self, level: LevelRef, pos: [i32; 3]) -> Option<String>;
     /// Side: client.
     /// The biome in the client's current level (`LevelReader.getBiome`). None before
-    /// login, for a stale or foreign dimension, or an unloaded selected column. Never loads chunks.
+    /// login, for a stale or foreign dimension, or an unloaded column. Never loads chunks.
     fn level_client_biome(&self, level: LevelRef, pos: [i32; 3]) -> Option<String>;
     /// Side: both.
     /// A biome's natural spawners by category (`MobSpawnSettings.getMobs`), from the level's
@@ -90,7 +90,7 @@ pub trait LevelWorldgenBackend {
     /// (`Biome.ClimateSettings`). None for a stale handle or an unknown biome. Reads no chunks.
     fn level_biome_properties(&self, level: LevelRef, biome: &str) -> Option<BiomeProperties>;
     /// Side: both.
-    /// `Biome::getTemperature(pos, seaLevel)` for the biome selected at `pos` (quart Y clamped like `ChunkAccess::getNoiseBiome`; height adjustment uses `pos[1]` directly), or `None` for a stale/unavailable level, unloaded column, or unresolved client biome.
+    /// `Biome::getTemperature(pos, seaLevel)` for the biome stored at `pos` (Y clamped to the level's height; height adjustment uses `pos[1]` directly), or `None` for a stale/unavailable level, unloaded column, or unresolved client biome.
     fn level_biome_temperature_at(&self, level: LevelRef, pos: [i32; 3]) -> Option<f32>;
     /// Side: both.
     /// `Biome::getPrecipitationAt(pos, seaLevel)` from the same height-adjusted temperature (`Some(Precipitation::None)` without precipitation, else `Rain` or `Snow` below 0.15; outer `None` as for [`LevelRef::biome_temperature_at`](crate::LevelRef::biome_temperature_at)).
@@ -153,10 +153,10 @@ pub trait LevelWorldgenBackendMut {
         pos: [i32; 3],
     ) -> Result<bool, PlaceFeatureRefusal>;
     /// Side: both.
-    /// Set the biome of the 4x4x4 cell holding `pos` to `biome` (`minecraft:plains`), as
-    /// `/fillbiome` does for one cell. False for a refused write, a stale or parked handle, a
-    /// client, an unknown biome and an unchanged cell.
-    /// Tentative reads see the new cells inside a transaction. Abort restores the cells
+    /// Set the biome of the block at `pos` to `biome` (`minecraft:plains`), as `/fillbiome` does
+    /// for one block. False for a refused write, a stale or parked handle, a client, an unknown
+    /// biome and an unchanged block.
+    /// Tentative reads see the new biome inside a transaction. Abort restores the old one
     /// without publishing. Saving, remeshing and resending wait for the outermost commit,
     /// once per column. Outside a transaction they run immediately.
     fn level_set_biome(&mut self, level: LevelRef, pos: [i32; 3], biome: &str) -> bool;

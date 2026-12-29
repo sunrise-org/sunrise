@@ -97,7 +97,7 @@ def blocks(world, chunks):
         chunk = regions[(rx, rz)].get((cx & 31, cz & 31))
         if chunk is None:
             continue
-        status = chunk.get("Status", "")
+        status = anvil_dump.chunk_status(chunk)
         column = {}
         for section in chunk.get("sections", []):
             sy = section["Y"][1] if isinstance(section["Y"], tuple) else section["Y"]

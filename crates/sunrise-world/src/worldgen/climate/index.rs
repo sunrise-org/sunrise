@@ -600,7 +600,8 @@ mod tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../.local/sunrise-client/26.3")
+                    .join("../../.local/sunrise-client")
+                    .join(sunrise_core::VANILLA_VERSION)
             });
         let path = root.join(format!("worldgen/biome_parameters/{name}.json"));
         let Ok(report) = std::fs::read_to_string(&path) else {

@@ -12,7 +12,7 @@ PistonMovingBlockEntity.loadAdditional	port	crates/sunrise-gameplay/src/game/wor
 SideChainPart.whenConnectedToTheRight	port	crates/sunrise-world/src/level/shelf.rs::Part::connected_to_the_right	same arms as vanilla
 SideChainPart.whenConnectedToTheLeft	port	crates/sunrise-world/src/level/shelf.rs::Part::connected_to_the_left	same arms as vanilla
 ProtoChunk.getFluidState	port	crates/sunrise-world/src/worldgen/feature_region.rs::TerrainRegion::fluid_state	gap: minor: read through the region's block queries; no chunk-level accessor, fluid comes from the block state
-ProtoChunk.getNoiseBiome	port	crates/sunrise-world/src/worldgen/generator.rs::ProtoChunk::biome_id_at	gap: minor: takes block coordinates (quart shift inside); no check that the BIOMES status was reached, vanilla throws before it
+ProtoChunk.getBiome	port	crates/sunrise-world/src/worldgen/feature_region.rs::TerrainRegion::biome_at	the stored block biome; an error before the BIOMES status, where vanilla throws
 StructureTemplate.Palette.jigsaws	port	crates/sunrise-world/src/worldgen/structure/template.rs::StructureTemplate::jigsaws	per-palette OnceLock stands in for cachedJigsaws
 SkyLightEngine.updateSourcesInColumn	inline	crates/sunrise-level/src/light.rs::relight_region	column loop finds the lowest sky source and reseeds cells above and below it
 FlyNodeEvaluator.findAcceptedNode	port	crates/sunrise-sim/src/mobs/path.rs::Finder::fly_accepted	cost, walkable +1 and node update match vanilla

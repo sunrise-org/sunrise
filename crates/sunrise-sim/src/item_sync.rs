@@ -365,23 +365,6 @@ pub fn equippable(stack: &ItemStack, items: &crate::items::Items) -> Option<Equi
     out
 }
 
-/// `Equippable.equipSound` from the stack's component, else the item's.
-/// A present component without the field is the generic armour sound (None),
-/// not the prototype's.
-pub fn equip_sound(stack: &ItemStack, items: &crate::items::Items) -> Option<String> {
-    let data = stack.data();
-    if data.is_some_and(|d| d.other("!minecraft:equippable").is_some()) {
-        return None;
-    }
-    if let Some(tag) = data.and_then(|d| d.other("minecraft:equippable")) {
-        return match tag.get("equip_sound") {
-            Some(Tag::String(sound)) => Some(sound.to_string_lossy()),
-            _ => None,
-        };
-    }
-    items.get(&stack.item).and_then(|i| i.equip_sound.clone())
-}
-
 /// `Equippable.damageOnHurt`: a present component's field (default true),
 /// a removed component false, else the item's prototype.
 pub fn damage_on_hurt(stack: &ItemStack, default: bool) -> bool {
@@ -422,9 +405,9 @@ fn namespaced(id: String) -> String {
 fn decode_equippable(bytes: &[u8]) -> Option<Equippable> {
     let mut r = Reader::new(bytes);
     let slot = equipment_slot_name(r.varint().ok()?)?.to_owned();
-    // SoundEvent.STREAM_CODEC (ByteBufCodecs.holder): a registry id + 1, or 0
-    // then the direct event, its id and optional fixed range.
-    if r.varint().ok()? == 0 {
+    // Optional SoundEvent.STREAM_CODEC (26.4): bool present, then registry id + 1
+    // or 0 followed by the direct event, its id and optional fixed range.
+    if r.bool().ok()? && r.varint().ok()? == 0 {
         r.string(32767).ok()?;
         if r.bool().ok()? {
             r.f32().ok()?;
@@ -841,7 +824,11 @@ fn components_tag(
                     Tag::List(colors.iter().map(|c| Tag::Int(*c)).collect()),
                 ),
             ]),
-            Component::TooltipDisplay { hide, hidden } => {
+            Component::TooltipDisplay {
+                split_lines,
+                hide,
+                hidden,
+            } => {
                 let hidden = hidden
                     .iter()
                     .filter_map(|id| Some(Tag::String(name(*id)?.into())));
@@ -849,6 +836,9 @@ fn components_tag(
                 // out when it is false; `decode_components` compares the raid
                 // captain banner's tooltip against that form exactly.
                 let mut entries = vec![("hidden_components", Tag::List(hidden.collect()))];
+                if !split_lines {
+                    entries.push(("split_lines", Tag::Byte(0)));
+                }
                 if *hide {
                     entries.push(("hide_tooltip", Tag::Byte(1)));
                 }
@@ -1134,7 +1124,11 @@ fn consumable_tag(
         .get(animation_id as usize)
         .copied()
         .unwrap_or("none");
-    let sound = sound_tag(&mut r, builtin)?;
+    let sound = if r.bool().ok()? {
+        Some(sound_tag(&mut r, builtin)?)
+    } else {
+        None
+    };
     let particles = r.bool().ok()?;
     let n = r.count(r.remaining()).ok()?;
     let mut effects = Vec::with_capacity(n.min(64));
@@ -1147,9 +1141,11 @@ fn consumable_tag(
     let mut fields = vec![
         ("consume_seconds", Tag::Float(seconds.to_bits())),
         ("animation", Tag::String(animation.into())),
-        ("sound", sound),
         ("has_consume_particles", Tag::Byte(i8::from(particles))),
     ];
+    if let Some(sound) = sound {
+        fields.push(("sound", sound));
+    }
     if !effects.is_empty() {
         fields.push(("on_consume_effects", Tag::List(effects)));
     }
@@ -1694,49 +1690,6 @@ mod tests {
         });
     }
 
-    /// `Equippable.equipSound` is the stack's component's own: a replaced
-    /// component without one plays the generic sound, a removed one none.
-    #[test]
-    fn equippable_equip_sound_comes_from_the_stack() {
-        let mut stack = ItemStack::new("minecraft:golden_helmet", 1);
-        stack.data_mut().set_other(
-            "minecraft:equippable",
-            Some(Tag::compound([("slot", Tag::String("head".into()))])),
-        );
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client")
-            .join(sunrise_core::VANILLA_VERSION);
-        if !root.join("items.json").exists() {
-            return;
-        }
-        let defaults = sunrise_world::item_defaults::shared(&root).unwrap();
-        let items = crate::items::Items::tags_only(
-            &root,
-            &sunrise_world::loot::PackOverlay::NONE,
-            &defaults,
-        )
-        .unwrap();
-        assert_eq!(equip_sound(&stack, &items), None);
-        stack.data_mut().set_other(
-            "minecraft:equippable",
-            Some(Tag::compound([
-                ("slot", Tag::String("head".into())),
-                (
-                    "equip_sound",
-                    Tag::String("minecraft:item.armor.equip_gold".into()),
-                ),
-            ])),
-        );
-        assert_eq!(
-            equip_sound(&stack, &items).as_deref(),
-            Some("minecraft:item.armor.equip_gold")
-        );
-        stack.data_mut().set_other(
-            "!minecraft:equippable",
-            Some(Tag::compound(Vec::<(&str, Tag)>::new())),
-        );
-        assert_eq!(equip_sound(&stack, &items), None);
-    }
     /// `Equippable.damageOnHurt` is the stack's component's own: true when a
     /// replaced component leaves it out, false when the component is removed.
     #[test]
@@ -1772,9 +1725,9 @@ mod tests {
                 crate::item_data::Wire::new(stack.clone(), Arc::from(patch.to_vec()));
             stack
         };
-        // Equippable: slot 3 (chest), a sound reference, no asset, overlay or
-        // allowed entities, its five flags, the shearing sound.
-        let equippable = [3, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1];
+        // Equippable: slot 3 (chest), optional sound present + reference, no asset,
+        // overlay or allowed entities, its five flags, optional shearing sound present + reference.
+        let equippable = [3, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1];
         let mut adds = vec![
             2,
             0,
@@ -1843,7 +1796,7 @@ mod tests {
         assert_eq!(c.seconds, 1.6);
         assert_eq!(c.ticks(), 32);
         assert_eq!(c.animation, UseAnimation::Eat);
-        assert_eq!(c.sound, "minecraft:entity.generic.eat");
+        assert_eq!(c.sound, None);
         assert!(c.particles);
 
         // /give @s stick[consumable={consume_seconds:3.0f,animation:"drink",sound:"minecraft:entity.generic.drink"}]
@@ -1863,7 +1816,7 @@ mod tests {
         assert_eq!(c.seconds, 3.0);
         assert_eq!(c.ticks(), 60);
         assert_eq!(c.animation, UseAnimation::Drink);
-        assert_eq!(c.sound, "minecraft:entity.generic.drink");
+        assert_eq!(c.sound.as_deref(), Some("minecraft:entity.generic.drink"));
         assert!(!c.particles);
 
         // removal !minecraft:consumable
@@ -1907,6 +1860,7 @@ mod tests {
         let mut r = ::sunrise_core::vanilla_bytes::Writer::new();
         r.f32(2.0);
         r.varint(2); // Drink
+        r.bool(true); // Optional sound present (26.4)
         r.varint(0); // Direct sound
         r.string("minecraft:custom_drink");
         r.bool(false); // No fixed sound range
@@ -1921,7 +1875,7 @@ mod tests {
             .expect("wire patch consumable");
         assert_eq!(c.seconds, 2.0);
         assert_eq!(c.animation, UseAnimation::Drink);
-        assert_eq!(c.sound, "minecraft:custom_drink");
+        assert_eq!(c.sound.as_deref(), Some("minecraft:custom_drink"));
         assert!(c.particles);
 
         // Removal
@@ -1945,6 +1899,7 @@ mod tests {
         let mut r = ::sunrise_core::vanilla_bytes::Writer::new();
         r.f32(1.6);
         r.varint(2); // Drink
+        r.bool(true); // Optional sound present (26.4)
         r.varint(1); // Registered sound holder (id 0 + 1)
         r.bool(true); // particles
         r.varint(4); // 4 effects
@@ -2035,7 +1990,10 @@ mod tests {
             .consumable(None)
             .expect("network stack consumable");
         assert_eq!(net_c.animation, UseAnimation::Drink);
-        assert_eq!(net_c.sound, "minecraft:entity.generic.drink");
+        assert_eq!(
+            net_c.sound.as_deref(),
+            Some("minecraft:entity.generic.drink")
+        );
         assert_eq!(net_c.effects, effects);
 
         s.added.clear();
@@ -2183,7 +2141,7 @@ mod tests {
             )])),
         );
         assert_eq!(
-            stack.consumable(None).map(|c| c.sound.as_str()),
+            stack.consumable(None).and_then(|c| c.sound.as_deref()),
             Some("minecraft:entity.generic.drink")
         );
         stack.data_mut().set_other(
@@ -2235,7 +2193,10 @@ mod tests {
         let previous = stack.consumable(None).unwrap();
         assert_eq!(previous.seconds, 2.0);
         assert_eq!(previous.animation, UseAnimation::Drink);
-        assert_eq!(previous.sound, "minecraft:item.honey_bottle.drink");
+        assert_eq!(
+            previous.sound.as_deref(),
+            Some("minecraft:item.honey_bottle.drink")
+        );
         assert!(!previous.particles);
         assert_eq!(previous.effects, [ConsumeEffect::ClearAllEffects]);
         stack.data_mut().set_other(
@@ -2251,7 +2212,7 @@ mod tests {
         let c = stack.consumable(None).expect("saved consumable");
         assert_eq!(c.seconds, 1.6);
         assert_eq!(c.animation, UseAnimation::Eat);
-        assert_eq!(c.sound, "minecraft:entity.generic.drink");
+        assert_eq!(c.sound.as_deref(), Some("minecraft:entity.generic.drink"));
         assert!(c.particles);
         assert!(c.effects.is_empty(), "replacement removes previous effects");
         stack.data_mut().set_other(
@@ -3318,13 +3279,14 @@ mod tests {
         assert_eq!(
             slot.component(component::TOOLTIP_DISPLAY),
             Some(&Component::TooltipDisplay {
+                split_lines: true,
                 hide: false,
                 hidden: vec![component::BANNER_PATTERNS, component::ITEM_NAME],
             })
         );
     }
 
-    /// A painting's `painting/variant` (a `painting_variant` holder, id 109)
+    /// A painting's `painting/variant` (a `painting_variant` holder)
     /// crosses the wire both ways: a server's creative slot gets the variant
     /// its client picked, and a client's tooltip names the server's.
     #[test]
@@ -3332,8 +3294,8 @@ mod tests {
         use sunrise_core::vanilla_bytes::Writer;
         use sunrise_protocol::buf::{Codec, Reader};
         use sunrise_protocol::item::Slot;
-        let mut components = vec![String::new(); 110];
-        components[109] = "minecraft:painting/variant".into();
+        let mut components = vec![String::new(); component::PAINTING_VARIANT as usize + 1];
+        components[component::PAINTING_VARIANT as usize] = "minecraft:painting/variant".into();
         let items = ["minecraft:air", "minecraft:painting"];
         let builtin = Builtin {
             registries: [
@@ -3358,8 +3320,8 @@ mod tests {
             ..Default::default()
         };
         // ItemStack.OPTIONAL_STREAM_CODEC: count 1, the painting, one added
-        // component (109: the reference to kebab, its id plus one), none removed.
-        let vanilla = [1u8, 1, 1, 0, 109, 2];
+        // component (PAINTING_VARIANT: the reference to kebab, its id plus one), none removed.
+        let vanilla = [1u8, 1, 1, 0, component::PAINTING_VARIANT as u8, 2];
         let stack = Slot::read(&mut Reader::new(&vanilla)).unwrap().unwrap();
         let back = from_network(&stack, &builtin, &dynamic);
         let variant = |s: &ItemStack| {
@@ -3380,7 +3342,7 @@ mod tests {
         );
         let mut w = Writer::new();
         Slot::write(&wire, &mut w);
-        assert_eq!(w.data, [1, 1, 1, 0, 109, 1]);
+        assert_eq!(w.data, [1, 1, 1, 0, component::PAINTING_VARIANT as u8, 1]);
         let wire = Slot::read(&mut Reader::new(&w.data)).unwrap().unwrap();
         assert_eq!(
             variant(&from_network(&wire, &builtin, &dynamic)),
@@ -3479,16 +3441,16 @@ mod tests {
 
     /// A sign picked with its data (`SignBlockEntity.collectImplicitComponents`)
     /// keeps its text across the wire both ways: `sign_text_front` and
-    /// `sign_text_back` (ids 118 and 119, `SignText.STREAM_CODEC`) reach the
+    /// `sign_text_back` (`SignText.STREAM_CODEC`) reach the
     /// client's stack, whose own placement puts the text on the sign (#8102).
     #[test]
     fn a_signs_text_crosses_the_wire() {
         use sunrise_core::vanilla_bytes::Writer;
         use sunrise_protocol::buf::Reader;
         use sunrise_protocol::item::Slot;
-        let mut components = vec![String::new(); 120];
-        components[118] = "minecraft:sign_text_front".into();
-        components[119] = "minecraft:sign_text_back".into();
+        let mut components = vec![String::new(); component::SIGN_TEXT_BACK as usize + 1];
+        components[component::SIGN_TEXT_FRONT as usize] = "minecraft:sign_text_front".into();
+        components[component::SIGN_TEXT_BACK as usize] = "minecraft:sign_text_back".into();
         let items = ["minecraft:air", "minecraft:oak_sign"];
         let builtin = Builtin {
             registries: [

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the in-game HUD with the vanilla 26.3 client's Hud.
+"""Compare the in-game HUD with the vanilla 26.4 client's Hud.
 
 The Java oracle (VanillaHudOracle) runs vanilla's own code on a stand-in
 client whose player answers from the case, and records every

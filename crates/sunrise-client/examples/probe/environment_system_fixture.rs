@@ -22,7 +22,7 @@ fn format(value: &Value) -> String {
     }
 }
 
-/// The oracle's test grid: a cell's biome is picked by a hash of its coordinates.
+/// The oracle's test grid: a block's biome is picked by a hash of its coordinates.
 fn cell(grid: &[String], x: i32, y: i32, z: i32) -> &str {
     let hash = (x
         .wrapping_mul(31)
@@ -73,29 +73,25 @@ fn run(
     }
     let system = builder.build();
 
-    let quart = |c: f64| (c / 4.0).floor() as i32;
+    let block = |c: f64| c.floor() as i32;
     let here = map(cell(
         &grid,
-        quart(position[0]),
-        quart(position[1]),
-        quart(position[2]),
+        block(position[0]),
+        block(position[1]),
+        block(position[2]),
     ))?;
     let mut blend = BiomeBlend::default();
     let blended = case["blend"].as_bool() == Some(true);
     if blended {
-        let scaled = [position[0] * 0.25, position[1] * 0.25, position[2] * 0.25];
-        gaussian_sample(
-            scaled,
-            |x, y, z| &maps[cell(&grid, x, y, z)],
-            |w, m| blend.accumulate(w, m),
-        );
+        gaussian_sample([position[0], position[1], position[2]], |[x, y, z], w| {
+            blend.accumulate(w, &maps[cell(&grid, x, y, z)]);
+        });
     }
-    let biome = |_full: bool| Some(here);
     let conditions = Conditions {
         rain: case["rain"].as_f64().ok_or("rain")? as f32,
         thunder: case["thunder"].as_f64().ok_or("thunder")? as f32,
         blend: blended.then_some(&blend),
-        biome: &biome,
+        biome: Some(here),
         clock: &|_| case["ticks"].as_i64().unwrap_or(0),
         post_blend: None,
         post_biome: None,

@@ -4,7 +4,8 @@ use super::{
         CompiledSurfaceRule, MaterialConditions, MaterialDensitySources, MaterialRule,
         MaterialSurfaceQueries,
     },
-    material_stage::{SurfaceError, TopMaterialInputs, top_material_cell},
+    material_stage::{SurfaceError, TopMaterialInputs},
+    noise_cells::{NoiseCell, NoiseCells, ceiling_below},
     terrain::{TerrainAquifer, TerrainBlockStates, TerrainChunk, TerrainError},
 };
 use crate::{
@@ -23,16 +24,18 @@ pub struct CarvingBlocks {
     flags: Vec<u8>,
 }
 impl CarvingBlocks {
+    const UNCARVABLE: u8 = 1;
+    const DIRT: u8 = 2;
     pub fn from_registry(
         registry: &BlockRegistry,
         uncarvable: &BTreeSet<String>, // LOOKUP
     ) -> Result<Self, TerrainError> {
         // ORDER-FREE: sorted keys, error only
-        for name in uncarvable.iter().map(String::as_str).chain([
-            "minecraft:grass_block",
-            "minecraft:mycelium",
-            "minecraft:dirt",
-        ]) {
+        for name in uncarvable
+            .iter()
+            .map(String::as_str)
+            .chain(["minecraft:dirt"])
+        {
             if registry.default_state(name).is_none() {
                 return Err(TerrainError::InvalidState);
             }
@@ -40,12 +43,14 @@ impl CarvingBlocks {
         let flags = (0..registry.len())
             .map(|index| {
                 let name = &registry.state(BlockStateId(index as u32)).unwrap().name;
-                u8::from(uncarvable.contains(name))
-                    | (u8::from(matches!(
-                        name.as_str(),
-                        "minecraft:grass_block" | "minecraft:mycelium"
-                    )) << 1)
-                    | (u8::from(name == "minecraft:dirt") << 2)
+                let mut flags = 0;
+                if uncarvable.contains(name) {
+                    flags |= Self::UNCARVABLE;
+                }
+                if name == "minecraft:dirt" {
+                    flags |= Self::DIRT;
+                }
+                flags
             })
             .collect();
         Ok(Self { flags })
@@ -58,11 +63,9 @@ impl CarvingBlocks {
     }
 }
 
-/// Visit mask runs in packed order and each interval top to bottom. The filter
-/// receives local X/Z and absolute Y before any block or aquifer lookup. A run
-/// remembers grass/mycelium even if its aquifer returns no replacement. Exposed
-/// dirt below subsequent carved cells is restored through `top_material`.
-/// Earlier writes, aquifer state and fluid postprocessing survive later errors.
+/// Carve terrain the chunk already holds, taking each of its solid blocks for the rule's.
+/// The filter receives local X/Z and absolute Y of each carved cell, before any block or aquifer
+/// lookup. Earlier writes, aquifer state and fluid postprocessing survive later errors.
 pub fn apply_carving_mask<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStates>(
     chunk: &mut TerrainChunk<'_, B>,
     mask: &CarvingMask,
@@ -75,12 +78,17 @@ pub fn apply_carving_mask<R: RandomSource, S: MaterialSurfaceQueries, B: Terrain
 where
     R::Positional: Clone,
 {
+    let mut cells = NoiseCells::default();
+    cells.read_blocks(chunk, chunk.min_y(), chunk.height() as usize);
+    let mut mask = mask.clone();
+    mask.retain(filter);
     apply_carving_mask_shared(
-        chunk, mask, &rule, &mut None, inputs, aquifer, blocks, filter,
+        chunk, &mask, &rule, &mut None, inputs, &cells, aquifer, blocks,
     )
 }
-/// `apply_carving_mask` with the rule compiled once for the chunks `shared`
-/// serves (`MaterialConditions::add_shared_rule`).
+/// Carve the solid cells of `mask` after the material rule gave them their blocks: the aquifer
+/// decides what fills them, and a carved surface gives the dirt below it the rule's top block.
+/// `shared` keeps the rule compiled for the chunks it serves (`MaterialConditions::add_shared_rule`).
 pub fn apply_carving_mask_shared<
     R: RandomSource,
     S: MaterialSurfaceQueries,
@@ -91,9 +99,9 @@ pub fn apply_carving_mask_shared<
     rule: &MaterialRule,
     shared: &mut Option<CompiledSurfaceRule<R>>,
     inputs: TopMaterialInputs<'_, R, S>,
+    cells: &NoiseCells,
     aquifer: &mut (impl TerrainAquifer + ?Sized),
     blocks: &CarvingBlocks,
-    filter: impl FnMut([i32; 3]) -> bool,
 ) -> Result<(), SurfaceError>
 where
     R::Positional: Clone,
@@ -101,9 +109,7 @@ where
     if mask.is_empty() {
         return Ok(());
     }
-    // Restoring the dirt under a carved cell used to build a fresh material
-    // worker, compile the whole surface rule and allocate its bindings for every
-    // cell. One worker now serves the pass; only the 1x1x1 bindings move.
+    // One worker serves the pass; only its 1x1x1 density bindings move.
     let TopMaterialInputs {
         generation,
         root,
@@ -129,9 +135,9 @@ where
         shared,
         &mut worker,
         density_context,
+        cells,
         aquifer,
         blocks,
-        filter,
     );
     // On failure too: `shared` keeps the lent rule and the density storage.
     worker.finish_shared(shared);
@@ -144,50 +150,106 @@ fn carve_columns<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStat
     shared: &mut Option<CompiledSurfaceRule<R>>,
     worker: &mut MaterialConditions<R, MaterialDensitySources<S>>,
     density_context: &mut SamplerContext,
+    cells: &NoiseCells,
     aquifer: &mut (impl TerrainAquifer + ?Sized),
     blocks: &CarvingBlocks,
-    mut filter: impl FnMut([i32; 3]) -> bool,
 ) -> Result<(), SurfaceError>
 where
     R::Positional: Clone,
 {
     let rule = worker.add_shared_rule(rule, shared)?;
-    let cx = chunk.position().x.wrapping_shl(4);
-    let cz = chunk.position().z.wrapping_shl(4);
-    for column in mask.columns() {
-        let mut found_surface = false;
-        let x = cx.wrapping_add(column.x);
-        let z = cz.wrapping_add(column.z);
-        for y in (column.min_y..=column.max_y).rev() {
-            if !filter([column.x, y, column.z]) {
+    // The lowest carved y of each column: runs come lowest first.
+    let mut lowest = [[None; 16]; 16];
+    for run in mask.columns() {
+        lowest[run.x as usize][run.z as usize].get_or_insert(run.min_y);
+    }
+    for (lx, by_z) in (0..).zip(&lowest) {
+        for (lz, &lowest) in (0..).zip(by_z) {
+            if let Some(lowest) = lowest {
+                carve_column(
+                    chunk,
+                    mask,
+                    rule,
+                    worker,
+                    density_context,
+                    cells,
+                    aquifer,
+                    blocks,
+                    [lx, lz],
+                    lowest,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+fn carve_column<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStates>(
+    chunk: &mut TerrainChunk<'_, B>,
+    mask: &CarvingMask,
+    rule: usize,
+    worker: &mut MaterialConditions<R, MaterialDensitySources<S>>,
+    density_context: &mut SamplerContext,
+    cells: &NoiseCells,
+    aquifer: &mut (impl TerrainAquifer + ?Sized),
+    blocks: &CarvingBlocks,
+    [lx, lz]: [i32; 2],
+    lowest: i32,
+) -> Result<(), SurfaceError> {
+    let x = chunk.position().x.wrapping_shl(4).wrapping_add(lx);
+    let z = chunk.position().z.wrapping_shl(4).wrapping_add(lz);
+    let column = cells.column(lx, lz);
+    let mut above = 0;
+    let mut water = i32::MIN;
+    let mut carved_top = false;
+    for (index, &cell) in column.iter().enumerate().rev() {
+        let y = cells.min_y() + index as i32;
+        if y < lowest && !carved_top {
+            break;
+        }
+        let carved = mask.is_carved(lx, y, lz);
+        match cell {
+            NoiseCell::Air => {
+                above = 0;
+                water = i32::MIN;
+                carved_top &= carved;
                 continue;
             }
-            let flags = blocks.flags(chunk.block(x, y, z))?;
-            if flags & 1 != 0 {
+            NoiseCell::Fluid => {
+                if water == i32::MIN {
+                    water = y + 1;
+                }
+                carved_top &= carved;
                 continue;
             }
-            found_surface |= flags & 2 != 0;
-            let Some(state) = aquifer
+            NoiseCell::Solid => above += 1,
+        }
+        let block = chunk.block(x, y, z);
+        let flags = blocks.flags(block)?;
+        if carved
+            && flags & CarvingBlocks::UNCARVABLE == 0
+            && let Some(state) = aquifer
                 .compute_substance(density_context, [x, y, z], 0.)
                 .map_err(TerrainError::from)?
-            else {
-                continue;
-            };
+        {
+            carved_top |= above == 1;
+            if chunk.block_properties(block).has_fluid() {
+                chunk.unmark_postprocessing(x, y, z);
+            }
             chunk.set_block_worldgen(x, y, z, state)?;
             if aquifer.should_schedule_fluid_update() && chunk.block_properties(state).has_fluid() {
                 chunk.mark_postprocessing(x, y, z);
             }
-            let below = y.wrapping_sub(1);
-            if found_surface && blocks.flags(chunk.block(x, below, z))? & 4 != 0 {
-                let submerged = chunk.block_properties(state).has_fluid();
-                worker.retarget_surface_densities([x, below, z])?;
-                let replacement =
-                    top_material_cell(worker, chunk, rule, BlockPos::new(x, below, z), submerged)?;
-                if let Some(replacement) = replacement {
-                    chunk.set_block_worldgen(x, below, z, replacement)?;
-                    if chunk.block_properties(replacement).has_fluid() {
-                        chunk.mark_postprocessing(x, below, z);
-                    }
+            continue;
+        }
+        if std::mem::take(&mut carved_top) && flags & CarvingBlocks::DIRT != 0 {
+            let [gx, gz] = cells.gradient(lx, lz);
+            worker.retarget_surface_densities([x, y, z])?;
+            worker.update_xz(x, z, gx, gz);
+            worker.update_y(1, index as i32 - ceiling_below(column, index) + 1, water, y);
+            if let Some(top) = worker.try_apply(rule, BlockPos::new(x, y, z))? {
+                chunk.set_block_worldgen(x, y, z, top)?;
+                if chunk.block_properties(top).has_fluid() {
+                    chunk.mark_postprocessing(x, y, z);
                 }
             }
         }

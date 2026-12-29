@@ -104,7 +104,7 @@ fn riptide_ground_release_keeps_launch_velocity() {
                                 assert!(
                                     packets
                                         .iter()
-                                        .any(|p| matches!(p, S::PlayerAction(a) if a.action == 6))
+                                        .any(|p| matches!(p, S::PlayerAction(a) if a.action == sunrise_protocol::packets::play::PlayerActionKind::ReleaseUseItem))
                                 );
                                 let teleports = server_to_client(&rx, client, lp2);
                                 let body = lp2.common.pl.player.as_ref().unwrap();

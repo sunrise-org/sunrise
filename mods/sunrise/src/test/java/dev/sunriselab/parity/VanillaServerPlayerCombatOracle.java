@@ -25,7 +25,7 @@ public final class VanillaServerPlayerCombatOracle {
     static final class Tracker extends CombatTracker {Data d;Tracker(){super(null);}@Override public void recordDamage(DamageSource s,float v){d.event("record "+bits(v));d.recorded=v;d.hit=true;}}
     static final class Rules extends GameRules {Data d;Rules(){super(FeatureFlagSet.of());}@SuppressWarnings("unchecked") @Override public <T>T get(GameRule<T> rule){String n=rule==GameRules.DROWNING_DAMAGE?"drowning":rule==GameRules.FALL_DAMAGE?"fall":rule==GameRules.FIRE_DAMAGE?"fire":rule==GameRules.FREEZE_DAMAGE?"freeze":null;if(n==null)throw new AssertionError();d.event("rule "+n);return (T)Boolean.valueOf(d.flag("rule_"+n));}}
     static final class Connection extends ServerGamePacketListenerImpl {Data d;Connection(){super(null,null,null,null);}@Override public boolean hasClientLoaded(){d.event("loaded");return d.flag("loaded");}}
-    static final class Server extends ServerLevel {Data d;Server(){super(null,null,null,null,null,null,false,0L,List.of(),false);}@Override public GameRules getGameRules(){d.event("rules");return d.rules;}@Override public void broadcastDamageEvent(Entity a,DamageSource s){d.event("broadcast");}@Override public boolean isClientSide(){d.event("client");return d.flag("client");}@Override public net.minecraft.world.Difficulty getDifficulty(){d.event("difficulty");return net.minecraft.world.Difficulty.values()[d.op.getAsJsonArray("difficulties").get(d.difficultyCalls++).getAsInt()];}@Override public long getGameTime(){d.event("game-time");return d.op.get("game_time").getAsLong();}}
+    static final class Server extends ServerLevel {Data d;Server(){super(null,null,null,null,null,null,List.of(),false);}@Override public GameRules getGameRules(){d.event("rules");return d.rules;}@Override public void broadcastDamageEvent(Entity a,DamageSource s){d.event("broadcast");}@Override public boolean isClientSide(){d.event("client");return d.flag("client");}@Override public net.minecraft.world.Difficulty getDifficulty(){d.event("difficulty");return net.minecraft.world.Difficulty.values()[d.op.getAsJsonArray("difficulties").get(d.difficultyCalls++).getAsInt()];}@Override public long getGameTime(){d.event("game-time");return d.op.get("game_time").getAsLong();}}
     static final class Effect extends MobEffectInstance {Data d;int id;Effect(){super(MobEffects.RESISTANCE);}@Override public void onMobHurt(ServerLevel l,LivingEntity a,DamageSource s,float v){d.event("effect "+id+" "+bits(v));}}
     static final class Actor extends net.minecraft.world.entity.decoration.ArmorStand {Actor(){super(null,null);}
 
@@ -43,7 +43,8 @@ public final class VanillaServerPlayerCombatOracle {
         @Override public boolean isSleeping(){d.event("sleeping");return d.flag("sleeping");}
         @Override public void stopSleeping(){d.event("wake");}
         @Override public ItemStack getUseItem(){d.event("use-item");return d.flag("component")?shield:ItemStack.EMPTY;}
-        @Override public float applyItemBlocking(ServerLevel l,DamageSource s,float v){d.event("blocking "+bits(v));return single(d.op.get("blocked"));}
+        @Override public boolean isSilent(){return false;}
+        @Override public Optional<Float> applyItemBlocking(ServerLevel l,DamageSource s,float v){d.event("blocking "+bits(v));float blocked=single(d.op.get("blocked"));return blocked>0?Optional.of(blocked):Optional.empty();}
         @Override public boolean is(TagKey<EntityType<?>> tag){if(tag==EntityTypeTags.FALL_DAMAGE_IMMUNE){d.event("fall-immune");return d.flag("fall_immune");}if(tag!=EntityTypeTags.FREEZE_HURTS_EXTRA_TYPES)throw new AssertionError();d.event("freeze-extra");return d.flag("freeze_extra");}
         @Override public ItemStack getItemBySlot(EquipmentSlot slot){d.event("slot "+slot.ordinal());return slot==EquipmentSlot.HEAD&&d.flag("helmet")?plain:ItemStack.EMPTY;}
         @Override protected void hurtHelmet(DamageSource s,float v){d.event("hurt-helmet "+bits(v));}
@@ -75,7 +76,8 @@ public final class VanillaServerPlayerCombatOracle {
         @Override public boolean isSleeping(){d.event("sleeping");return d.flag("sleeping");}
         @Override public void stopSleeping(){d.event("wake");}
         @Override public ItemStack getUseItem(){d.event("use-item");return d.flag("component")?shield:ItemStack.EMPTY;}
-        @Override public float applyItemBlocking(ServerLevel l,DamageSource s,float v){d.event("blocking "+bits(v));return single(d.op.get("blocked"));}
+        @Override public boolean isSilent(){return false;}
+        @Override public Optional<Float> applyItemBlocking(ServerLevel l,DamageSource s,float v){d.event("blocking "+bits(v));float blocked=single(d.op.get("blocked"));return blocked>0?Optional.of(blocked):Optional.empty();}
         @Override public boolean is(TagKey<EntityType<?>> tag){if(tag==EntityTypeTags.FALL_DAMAGE_IMMUNE){d.event("fall-immune");return d.flag("fall_immune");}if(tag!=EntityTypeTags.FREEZE_HURTS_EXTRA_TYPES)throw new AssertionError();d.event("freeze-extra");return d.flag("freeze_extra");}
         @Override public ItemStack getItemBySlot(EquipmentSlot slot){d.event("slot "+slot.ordinal());return slot==EquipmentSlot.HEAD&&d.flag("helmet")?plain:ItemStack.EMPTY;}
         @Override protected void hurtHelmet(DamageSource s,float v){d.event("hurt-helmet "+bits(v));}

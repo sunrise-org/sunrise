@@ -334,7 +334,7 @@ pub(crate) mod tests {
             ));
             game.with_mob_turn(lp, mob_key, |t| {
                 t.mob
-                    .add_effect(t.synced, "minecraft:fire_resistance", 400, 0)
+                    .add_effect(t.synced, None, "minecraft:fire_resistance", 400, 0)
             });
             assert!(matches(
                 game,
@@ -347,7 +347,7 @@ pub(crate) mod tests {
             ));
             let finite = admit_inert_mob(game, lp, 32301, actor());
             game.with_mob_turn(lp, finite, |t| {
-                t.mob.add_effect(t.synced, "minecraft:speed", 400, 0)
+                t.mob.add_effect(t.synced, None, "minecraft:speed", 400, 0)
             });
             assert!(matches(
                 game,

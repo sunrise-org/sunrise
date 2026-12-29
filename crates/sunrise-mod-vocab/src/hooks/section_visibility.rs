@@ -48,8 +48,8 @@ The input is the 16-cubed section and a one-block border on all six sides, edges
 cells), with each cell's light, stored biome and deterministic model seed. A cell is the state the world holds,
 before any visibility answer: an ore a `block_render_visibility` part hides still reads as the ore. A neighbouring
 column not loaded reads `Missing`: not air, but neither occluding nor matching; the section is asked again when
-the column arrives or unloads. `SectionVisibilityInput::biome` returns the stored `BiomeKey` before biome zoom
-and blending or `None` for a missing column or an unresolved slot. It never returns the rendering default in
+the column arrives or unloads. `SectionVisibilityInput::biome` returns the stored `BiomeKey` before
+blending or `None` for a missing column or an unresolved slot. It never returns the rendering default in
 place of a missing registered key. Reads beyond the border are refused.
 
 Answers only take away. A face mask removes faces after normal culling and never forces a culled face to show. A

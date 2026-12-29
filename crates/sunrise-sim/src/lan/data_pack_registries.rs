@@ -30,6 +30,9 @@ pub struct RegistryKind {
     decode: fn(&mut Decoder<'_>, &str, Value) -> Result<Definition, String>,
 }
 
+#[path = "data_pack_block_codecs.rs"]
+mod block_codecs;
+
 /// The registry kinds, in `WORLD_REGISTRIES` order. The others stay the game's own: Sunrise's
 /// gameplay reads them from the prepared resources only.
 /// Enchantments are among them: the items' enchantment catalog reads a
@@ -169,6 +172,14 @@ pub const REGISTRY_KINDS: &[RegistryKind] = &[
     RegistryKind {
         key: "minecraft:timeline",
         decode: decode_timeline,
+    },
+    RegistryKind {
+        key: "minecraft:block_sound_set",
+        decode: block_codecs::decode_block_sound_set,
+    },
+    RegistryKind {
+        key: "minecraft:dispense_behavior",
+        decode: block_codecs::decode_dispense_behavior,
     },
 ];
 
@@ -731,8 +742,7 @@ impl PackRegistryDefinitions {
                 entries.insert(key, None);
             }
         }
-        // RegistryDataLoader.validateRegistry: every test_environment, world_clock and timeline
-        // holder a winning test_environment or test_instance names is bound.
+        // RegistryDataLoader.validateRegistry: every holder a winning entry names is bound.
         let held = |registry: &str| -> BTreeSet<String> {
             definitions
                 .entries
@@ -745,10 +755,12 @@ impl PackRegistryDefinitions {
         };
         let held_environments = held("minecraft:test_environment");
         let held_timelines = held("minecraft:timeline");
+        let held_transformers = held("minecraft:block_transformer");
         for reference in decoder.holder_references {
             let bound = match reference.target_registry {
                 "minecraft:test_environment" => &held_environments,
                 "minecraft:world_clock" => &held_clocks,
+                "minecraft:block_transformer" => &held_transformers,
                 _ => &held_timelines,
             };
             if !bound.contains(&reference.target_id) {
@@ -816,6 +828,8 @@ impl PackRegistryDefinitions {
                 | "minecraft:chicken_sound_variant"
                 | "minecraft:frog_variant"
                 | "minecraft:zombie_nautilus_variant"
+                | "minecraft:block_sound_set"
+                | "minecraft:dispense_behavior"
         )
     }
 
@@ -1241,8 +1255,7 @@ struct Decoder<'a> {
     defaults: &'a ItemDefaults,
     sound_exists: &'a dyn Fn(&str) -> bool,
     dialog_references: Vec<Vec<Reference>>,
-    /// The registry holders `test_environment` and `test_instance` entries name, which their
-    /// registries (and `world_clock` and `timeline`) must hold.
+    /// The registry holders the winning entries name, which their registries must hold.
     holder_references: Vec<HolderReference>,
 }
 
@@ -3186,7 +3199,7 @@ mod tests {
         assert!(built[0].items.contains("minecraft:slime_block"));
         assert!(built[0].buoyant);
         assert_eq!(built[0].bounciness, 0.75);
-        assert_eq!(built[0].hit_sound, "entity.sulfur_cube.regular.hit");
+        assert_eq!(built[0].hit_sound, Some("entity.sulfur_cube.regular.hit"));
         let mut wire = Vec::new();
         staged.append_encoded("minecraft:sulfur_cube_archetype", &mut wire);
         assert_eq!(wire.len(), 1);

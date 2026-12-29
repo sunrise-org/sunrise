@@ -1,6 +1,6 @@
 # Biomes
 
-Use biome content, region declarations and level handles to control biome generation, query biomes and edit biome cells.
+Use biome content, region declarations and level handles to control biome generation, query biomes and edit biomes.
 
 | I want to | Use | Side |
 |---|---|---|
@@ -12,7 +12,7 @@ Use biome content, region declarations and level handles to control biome genera
 | Read a biome's temperature or precipitation at a position | `LevelRef::biome_temperature_at`, `LevelRef::biome_precipitation_at` ([biome climate](#read-a-biomes-climate-at-a-position)) | Both |
 | Check a biome's tag membership | [`Host::level_biome_in_tag`](#check-biome-tags) | Both |
 | Find the nearest biome or tag | `LevelRef::find_closest_biome` with a `BiomeSearch` | Server |
-| Change a biome | `LevelRef::set_biome`, one 4x4x4 cell, as `/fillbiome` does | Server |
+| Change a biome | `LevelRef::set_biome`, one block, as `/fillbiome` does | Server |
 | Run bone meal at a position | `LevelRef::bone_meal` | Server |
 | Place a feature (a tree, a patch, an ore vein) | `LevelRef::place_feature`, as `/place feature` does ([placing a template](placing-a-template.md#placing-a-feature)) | Server |
 | Add a feature type of my own (my tree's shape) | `Registrar::register_feature_type`, named by a configured feature's `"type"` ([feature types](feature-types.md)) | Both |
@@ -43,9 +43,9 @@ Pass the namespaced tag with or without a leading `#`.
 ## Read and write limits
 
 - `biome_at` never loads or generates a chunk: an unloaded column answers `None`.
-- `find_closest_biome` follows vanilla's sampled spiral (`ServerLevel.findClosestBiome3d`), so it is not a search through cells a mod edited; a negative radius or nonpositive step returns `None`.
-- `set_biome` refuses a client, an unknown biome and an unchanged cell, and returns false rather than an error.
-- **Biome writes in transactions:** reads inside a transaction see tentative `LevelRef::set_biome` cells, and an abort restores them without publishing changes. Saving, remeshing and resending wait for the outermost commit, once per column. An inner commit does not publish; its cells still roll back if the outer transaction aborts. Outside a transaction these effects run immediately.
+- `find_closest_biome` follows vanilla's sampled spiral (`ServerLevel.findClosestBiome3d`), so it is not a search through biomes a mod edited; a negative radius or nonpositive step returns `None`.
+- `set_biome` refuses a client, an unknown biome and a block that already has it, and returns false rather than an error.
+- **Biome writes in transactions:** reads inside a transaction see tentative `LevelRef::set_biome` writes, and an abort restores the old biomes without publishing changes. Saving, remeshing and resending wait for the outermost commit, once per column. An inner commit does not publish; its writes still roll back if the outer transaction aborts. Outside a transaction these effects run immediately.
 
 ## Read biome data
 

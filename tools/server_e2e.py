@@ -43,7 +43,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab, test_rust_parity as base
+from tools import lab, net_capture, test_rust_parity as base
 from tools.agent_control_e2e import Failed
 from tools.lan_e2e import Game
 from tools.test_dedicated_server_parity import Server  # noqa: E402
@@ -143,16 +143,15 @@ class PacketProxy:
             pass
 
     def open_book(self, hand=0):
-        # ClientboundOpenBookPacket: protocol 777, play packet 0x3b.
-        self.send_packet(0x3b, lab.varint(hand))
+        self.send_packet('open_book', lab.varint(hand))
 
     def close_container(self, container=0):
-        # ClientboundContainerClosePacket: protocol 777, play packet 0x11 (Paper's closeInventory).
-        self.send_packet(0x11, lab.varint(container))
+        # ClientboundContainerClosePacket (Paper's closeInventory).
+        self.send_packet('container_close', lab.varint(container))
 
     def send_packet(self, packet, data):
         assert self.ready.wait(10), 'client did not connect through the proxy'
-        body = b'\0' + lab.varint(packet) + data
+        body = b'\0' + lab.varint(net_capture.packet_id('play', 'clientbound', packet)) + data
         with self.lock:
             self.client.sendall(lab.varint(len(body)) + body)
 

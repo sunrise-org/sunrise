@@ -301,21 +301,21 @@ impl ClientGame<'_> {
         };
         (situation.music(), situation.volume())
     }
-    /// `BiomeManager.getNoiseBiomeAtPosition`: the quart cell holding a position.
+    /// The biome of the block holding a position.
     pub fn biome_at(&self, lp: &crate::game::ClientTurn, p: [f64; 3]) -> &str {
-        let (x, y, z) = (
-            p[0].floor() as i32,
-            p[1].floor() as i32,
-            p[2].floor() as i32,
-        );
+        self.block_biome(lp, p.map(|v| v.floor() as i32))
+    }
+    /// A block's stored biome, plains where no chunk is loaded.
+    pub(in crate::game::client_side) fn block_biome(
+        &self,
+        lp: &crate::game::ClientTurn,
+        [x, y, z]: [i32; 3],
+    ) -> &str {
         lp.common
             .lv
             .world
-            .chunks
-            .get(&(x >> 4, z >> 4))
-            .map_or("minecraft:plains", |c| {
-                world_biomes!(self).name(c.biome(x, y, z))
-            })
+            .biome_at(x, y, z)
+            .map_or("minecraft:plains", |b| world_biomes!(self).name(b))
     }
     /// `isEyeInFluid(WATER)`: the eye inside the water of its block column.
     pub(in crate::game::client_side) fn eye_in_water(

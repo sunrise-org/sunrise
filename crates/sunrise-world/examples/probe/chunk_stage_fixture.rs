@@ -1,5 +1,5 @@
 //! Test transport for pre-light ProtoChunk writes and stage heightmap transitions.
-use crate::support::common::tag;
+use crate::support::{chunk_upgrade::complete_status, common::tag};
 use serde_json::Value;
 use std::{
     collections::BTreeSet,
@@ -15,7 +15,7 @@ use {
         chunk_status::ChunkStatus,
         heightmap::{HeightmapState, HeightmapType},
         registry::{BlockRegistry, BlockStateId},
-        retrogen::BelowZeroRetrogen,
+        retrogen::RetroGen,
         worldgen::{
             tags::TagDefinitions,
             terrain::{PreLightChunkStage, TerrainBlockStates, TerrainChunk},
@@ -57,6 +57,10 @@ impl TerrainBlockStates for Properties<'_> {
 fn n(v: &Value) -> i32 {
     v.as_i64().unwrap() as i32
 }
+fn words(v: &Value) -> Vec<u64> {
+    let words = v.as_array().unwrap().iter();
+    words.map(|v| v.as_i64().unwrap() as u64).collect()
+}
 fn fixture(
     f: &Value,
     registry: &BlockRegistry,
@@ -85,24 +89,26 @@ fn fixture(
                     .into_iter()
                     .find(|s| s.name() == op[1].as_str().unwrap())
                     .unwrap();
-                chunk.set_generation_stage(stage);
-                writeln!(out, "stage {}", chunk.generation_stage().name())?;
+                if !complete_status(&mut chunk, stage.status()) {
+                    return Err("the fixture's upgrade skips past the pre-light stages".into());
+                }
+                writeln!(out, "stage {}", chunk.generation_stage().status().name())?;
             }
             "upgrade" => {
                 let data = if op[1].is_null() {
                     None
                 } else {
-                    Some(BelowZeroRetrogen::new(
+                    let rerun = op[3].as_array().unwrap().iter();
+                    Some(RetroGen::new(
                         ChunkStatus::parse(op[1].as_str().unwrap())?,
-                        op[2]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .map(|v| v.as_i64().unwrap() as u64)
-                            .collect(),
+                        rerun
+                            .map(|v| ChunkStatus::parse(v.as_str().unwrap()))
+                            .collect::<Result<_, _>>()?,
+                        true,
+                        words(&op[2]),
                     )?)
                 };
-                chunk.set_below_zero_retrogen(data);
+                chunk.set_retrogen(data);
                 writeln!(out, "upgrade")?;
             }
             "upgrade_info" => {
@@ -112,25 +118,17 @@ fn fixture(
                     "upgrade_info {} {} {min_y} {height} {}",
                     chunk.is_upgrading(),
                     chunk
-                        .below_zero_retrogen()
+                        .retrogen()
                         .map_or("none", |data| data.target_status().name()),
                     chunk.highest_generated_status().name()
                 )?;
             }
             "replace_bedrock" => {
-                BelowZeroRetrogen::replace_old_bedrock(&mut chunk)?;
+                RetroGen::replace_old_bedrock(&mut chunk)?;
                 writeln!(out, "replace_bedrock")?;
             }
             "mask" => {
-                let data = BelowZeroRetrogen::new(
-                    ChunkStatus::Full,
-                    op[1]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|v| v.as_i64().unwrap() as u64)
-                        .collect(),
-                )?;
+                let data = RetroGen::new(ChunkStatus::Full, Vec::new(), true, words(&op[1]))?;
                 data.apply_bedrock_mask(&mut chunk)?;
                 writeln!(out, "mask")?;
             }

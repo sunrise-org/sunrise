@@ -25,8 +25,8 @@ from tools import lab, oracle_harness as harness, test_rust_parity as base, test
 STONE = 1  # Block.stateById(1) in 26.3
 
 # Types Sunrise implements, with the options each is built with.
-SIMPLE = """angry_villager ash bubble bubble_column_up bubble_pop campfire_cosy_smoke campfire_signal_smoke
-cherry_leaves cloud composter crimson_spore crit current_down damage_indicator dolphin dripping_dripstone_lava
+SIMPLE = """angry_villager ash bubble bubble_pop campfire_cosy_smoke campfire_signal_smoke
+cherry_leaves cloud composter crimson_spore crit damage_indicator dolphin dripping_dripstone_lava
 dripping_dripstone_water dripping_honey dripping_lava dripping_obsidian_tear dripping_water egg_crack enchant
 enchanted_hit end_rod explosion explosion_emitter falling_dripstone_lava falling_dripstone_water falling_honey
 falling_lava falling_nectar falling_obsidian_tear falling_spore_blossom falling_water firework flame copper_fire_flame
@@ -34,9 +34,9 @@ gust gust_emitter_large gust_emitter_small happy_villager heart infested landing
 landing_obsidian_tear large_smoke lava mycelium nautilus note pale_oak_leaves poof portal rain reverse_portal
 sculk_charge_pop sculk_soul smoke small_flame small_gust sneeze snowflake sonic_boom soul soul_fire_flame splash
 spore_blossom_air totem_of_undying underwater vault_connection warped_spore white_ash white_smoke witch
-sweep_attack glow wax_on wax_off electric_spark scrape squid_ink glow_squid_ink item_slime item_snowball item_cobweb
+sweep_attack glow wax_on wax_off electric_spark scrape squid_ink glow_squid_ink item_slime item_cobweb
 sulfur_cube_goo firefly trial_spawner_detection trial_spawner_detection_ominous trial_omen raid_omen ominous_spawning
-spit fishing dust_plume red_poplar_leaves orange_poplar_leaves yellow_poplar_leaves pause_mob_growth
+spit fishing freezing dust_plume red_poplar_leaves orange_poplar_leaves yellow_poplar_leaves pause_mob_growth
 reset_mob_growth sulfur_bubbles""".split()
 
 
@@ -65,6 +65,10 @@ def options(kind, rng):
         return dict(water_blocks=rng.choice([1, 2, 3, 5, 8]), burst_impulse_base=rng.choice([0.0, 0.25, 0.5, 1.0]))
     if kind == 'sculk_charge':
         return dict(scale=rng.choice([0.0, 1.5707964, 3.1415927]))
+    if kind == 'current_down':
+        return dict(scale=rng.choice([0.5, 0.0, 1.25]))
+    if kind == 'bubble_column_up':
+        return dict(scale=rng.choice([0.5, 0.0, 1.0]))
     if kind == 'shriek':
         return dict(scale=rng.choice([0, 5]))
     if kind == 'trail':
@@ -74,7 +78,7 @@ def options(kind, rng):
 
 def cases(rng):
     kinds = SIMPLE + ['block', 'block_crumble', 'dust_pillar', 'falling_dust', 'dust', 'dust_color_transition', 'effect',
-                      'instant_effect', 'entity_effect', 'tinted_leaves', 'dragon_breath', 'sculk_charge', 'shriek', 'trail',
+                      'instant_effect', 'entity_effect', 'tinted_leaves', 'dragon_breath', 'sculk_charge', 'current_down', 'bubble_column_up', 'shriek', 'trail',
                       'block_marker', 'flash', 'item']
     # Dyadic values: serde_json's decimal parsing may round others a unit off.
     starts = [([0.3125, 66.6875, -0.40625], False), ([0.3125, 64.046875, -0.40625], True), ([-5.75, 64.59375, 3.125], True)]
@@ -84,11 +88,11 @@ def cases(rng):
             for vel in velocities:
                 yield dict(type=kind, options=options(kind, rng), pos=pos, vel=vel, floor=floor,
                            seed=rng.randrange(-2**63, 2**63), ticks=80)
-    # In still water (sources from y 64 to 67): the bubbles rise until they leave it.
-    for kind in ['sulfur_bubbles', 'bubble', 'bubble_column_up']:
+    # In still water (sources from y 64 to 67): the bubbles rise or circle down until they leave it.
+    for kind in ['sulfur_bubbles', 'bubble', 'bubble_column_up', 'current_down']:
         for (pos, floor) in [([0.3125, 64.046875, -0.40625], True), ([-5.75, 66.59375, 3.125], False)]:
             for vel in velocities:
-                yield dict(type=kind, options={}, pos=pos, vel=vel, floor=floor, water=True,
+                yield dict(type=kind, options=options(kind, rng), pos=pos, vel=vel, floor=floor, water=True,
                            seed=rng.randrange(-2**63, 2**63), ticks=80)
     # The sulfur geyser and the noxious gas around it: the types whose options carry a water
     # column (and, on the base and the poof, the burst impulse), the gas the cloud keeps

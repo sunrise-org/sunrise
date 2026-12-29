@@ -7,10 +7,7 @@ use std::{
     cell::{Cell, OnceCell},
     sync::Arc,
 };
-use sunrise_core::{
-    biome::BiomeZoom,
-    position::{BlockPos, ChunkPos},
-};
+use sunrise_core::position::ChunkPos;
 use sunrise_world::registry::BlockStateId;
 
 /// The ring index of the centre column; `1..=8` name the neighbour slots `0..8`.
@@ -205,18 +202,11 @@ impl<'a> ChunkCursor<'a> {
         }
     }
 
-    /// [`World::noise_biome`].
-    #[inline]
-    pub fn noise_biome(&self, x: i32, y: i32, z: i32) -> Option<u16> {
-        self.world
-            .noise_biome_with_chunk(x, y, z, self.chunk(x >> 4, z >> 4))
-    }
-
     /// [`World::biome_at`].
     #[inline]
-    pub fn biome_at(&self, zoom: BiomeZoom, x: i32, y: i32, z: i32) -> Option<u16> {
-        let [qx, qy, qz] = zoom.quart_at_block(BlockPos::new(x, y, z));
-        self.noise_biome(qx << 2, qy << 2, qz << 2)
+    pub fn biome_at(&self, x: i32, y: i32, z: i32) -> Option<u16> {
+        self.world
+            .biome_with_chunk(x, y, z, self.chunk(x >> 4, z >> 4))
     }
 
     /// [`World::world_surface`].
@@ -447,7 +437,6 @@ mod tests {
 
     /// Every read the cursor answers, against the world's own.
     fn assert_matches_world(world: &World, cursor: &ChunkCursor<'_>) {
-        let zoom = BiomeZoom::new(sunrise_core::biome::obfuscate_seed(12345));
         for (x, z) in columns() {
             let at = (x, z, cursor.center());
             assert_eq!(cursor.loaded(x, z), world.loaded(x, z), "{at:?}");
@@ -476,16 +465,7 @@ mod tests {
                     world.is_loaded_at(x, y, z),
                     "{at:?}"
                 );
-                assert_eq!(
-                    cursor.noise_biome(x, y, z),
-                    world.noise_biome(x, y, z),
-                    "{at:?}"
-                );
-                assert_eq!(
-                    cursor.biome_at(zoom, x, y, z),
-                    world.biome_at(zoom, x, y, z),
-                    "{at:?}"
-                );
+                assert_eq!(cursor.biome_at(x, y, z), world.biome_at(x, y, z), "{at:?}");
                 let section = world
                     .chunk_at(x >> 4, z >> 4)
                     .and_then(|c| Some(&*c.sections[c.section_index(y)?]));

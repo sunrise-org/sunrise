@@ -154,11 +154,11 @@ public final class VanillaSectionMeshOracle {
             return baked.computeIfAbsent(state, s -> Objects.requireNonNull(roots.get(s), () -> "no model for " + s).bake(s, baker));
         }
     }
-    /** ClientLevel.calculateBlockTint over a BiomeManager with a fixed noise-biome map:
-     * quart cells listed in the scene, a default elsewhere in the 3x3 chunk region and
+    /** ClientLevel.calculateBlockTint over the stored biomes of a fixed map of 4x4x4
+     * block cells: those listed in the scene, a default elsewhere in the 3x3 chunk region and
      * plains outside it (chunks that are not loaded). */
     private static final class TintBiomes {
-        final BiomeManager manager; final int radius;
+        final int radius;
         final Map<Long, Holder<Biome>> cells = new HashMap<>();
         final Holder<Biome> dflt, plains;
         TintBiomes(JsonObject o, HolderLookup.RegistryLookup<Biome> lookup) {
@@ -170,20 +170,21 @@ public final class VanillaSectionMeshOracle {
                 var c = item.getAsJsonArray();
                 cells.put(BlockPos.asLong(c.get(0).getAsInt(), c.get(1).getAsInt(), c.get(2).getAsInt()), named.apply(c.get(3).getAsString()));
             }
-            manager = new BiomeManager((qx, qy, qz) -> {
-                if (qx < -4 || qx >= 8 || qz < -4 || qz >= 8) return plains;
-                return cells.getOrDefault(BlockPos.asLong(qx, Math.max(-16, Math.min(79, qy)), qz), dflt);
-            }, o.get("seed").getAsLong());
+        }
+        Holder<Biome> at(BlockPos pos) {
+            int qx = pos.getX() >> 2, qy = pos.getY() >> 2, qz = pos.getZ() >> 2;
+            if (qx < -4 || qx >= 8 || qz < -4 || qz >= 8) return plains;
+            return cells.getOrDefault(BlockPos.asLong(qx, Math.max(-16, Math.min(79, qy)), qz), dflt);
         }
         int tint(BlockPos pos, ColorResolver resolver) {
-            if (radius == 0) return resolver.getColor(manager.getBiome(pos).value(), pos.getX(), pos.getZ());
+            if (radius == 0) return resolver.getColor(at(pos).value(), pos.getX(), pos.getZ());
             int count = (radius * 2 + 1) * (radius * 2 + 1);
             int red = 0, green = 0, blue = 0;
             var cursor = new Cursor3D(pos.getX() - radius, pos.getY(), pos.getZ() - radius, pos.getX() + radius, pos.getY(), pos.getZ() + radius);
             var next = new BlockPos.MutableBlockPos();
             while (cursor.advance()) {
                 next.set(cursor.nextX(), cursor.nextY(), cursor.nextZ());
-                int color = resolver.getColor(manager.getBiome(next).value(), next.getX(), next.getZ());
+                int color = resolver.getColor(at(next).value(), next.getX(), next.getZ());
                 red += ARGB.red(color); green += ARGB.green(color); blue += ARGB.blue(color);
             }
             return ARGB.color(red / count, green / count, blue / count);
@@ -226,6 +227,8 @@ public final class VanillaSectionMeshOracle {
             }
         }
     }
+    /** 26.4 keeps the tint and the shade apart until the terrain vertex shader multiplies them. */
+    private static int shaded(int color, int brightness) { return ARGB.scaleRGB(color, brightness / 255.0F); }
     private static String layer(ChunkSectionLayer layer) { return layer.name().toLowerCase(Locale.ROOT); }
     private static Object scene(JsonObject row, Models models, FluidStateModelSet fluids, HolderLookup.RegistryLookup<Biome> biomeLookup) {
         var scene = new Scene();
@@ -258,9 +261,9 @@ public final class VanillaSectionMeshOracle {
             int slot = Arrays.asList(FLUID_SPRITES).indexOf(recorder.sprite);
             for (int i = 0; i < 4; i++) {
                 var p = quad.position(i); long uv = quad.packedUV(i);
-                float u = Float.intBitsToFloat((int) (uv >>> 32));
-                recorder.vertex(p.x() + x, p.y() + y, p.z() + z, instance.getColor(i),
-                    slot < 0 ? u : u * STRIP - 2 * slot, Float.intBitsToFloat((int) uv), instance.getLightCoordsWithEmission(i, emission));
+                float u = net.minecraft.client.model.geom.builders.UVPair.unpackU(uv);
+                recorder.vertex(p.x() + x, p.y() + y, p.z() + z, shaded(instance.getColor(), instance.getBrightness(i)),
+                    slot < 0 ? u : u * STRIP - 2 * slot, net.minecraft.client.model.geom.builders.UVPair.unpackV(uv), instance.getLightCoordsWithEmission(i, emission));
             }
         };
         int baseY = row.get("section_y").getAsInt() * 16;
@@ -270,21 +273,15 @@ public final class VanillaSectionMeshOracle {
             recorder.block = pos.immutable();
             var fluid = state.getFluidState();
             if (!fluid.isEmpty()) {
-                fluidRenderer.tesselate(scene, pos, sectionLayer -> new VertexConsumer() {
-                    public void addVertex(float x, float y, float z, int color, float u, float v, int overlay, int light, float nx, float ny, float nz) {
+                fluidRenderer.tesselate(scene, pos, (sectionLayer, x, y, z, quad, tint, brightness, lightCoords) -> {
+                    for (int i = 0; i < 4; i++) {
+                        var p = quad.position(i); long uv = quad.packedUV(i);
+                        float u = net.minecraft.client.model.geom.builders.UVPair.unpackU(uv);
                         int slot = (int) Math.floor(u * STRIP / 2.0f);
                         recorder.kind = "fluid"; recorder.layer = layer(sectionLayer); recorder.sprite = FLUID_SPRITES[slot];
-                        recorder.vertex(x, y, z, color, u * STRIP - 2 * slot, v, light);
+                        recorder.vertex(p.x() + x, p.y() + y, p.z() + z, shaded(tint, brightness), u * STRIP - 2 * slot,
+                            net.minecraft.client.model.geom.builders.UVPair.unpackV(uv), lightCoords);
                     }
-                    public VertexConsumer addVertex(float x, float y, float z) { throw new AssertionError(); }
-                    public VertexConsumer setColor(int r, int g, int b, int a) { throw new AssertionError(); }
-                    public VertexConsumer setColor(int color) { throw new AssertionError(); }
-                    public VertexConsumer setUv(float u, float v) { throw new AssertionError(); }
-                    public VertexConsumer setUv1(int u, int v) { throw new AssertionError(); }
-                    public VertexConsumer setUv2(int u, int v) { throw new AssertionError(); }
-                    public VertexConsumer setUv3(float u, float v) { throw new AssertionError(); }
-                    public VertexConsumer setNormal(float x, float y, float z) { throw new AssertionError(); }
-                    public VertexConsumer setLineWidth(float width) { throw new AssertionError(); }
                 }, state, fluid);
             }
             if (state.getRenderShape() == RenderShape.MODEL) {

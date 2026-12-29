@@ -2,12 +2,28 @@
 //! login plugin queries and the finished game profile.
 use crate::{
     Result,
-    buf::{Bool, Bytes, Codec, Ident, Opt, Reader, RestN, Str, StrN, Uuid, VarInt},
+    buf::{
+        Bool, Byte, Bytes, BytesN, Codec, Ident, Long, Opt, Reader, RestN, Str, StrN, Uuid, VarInt,
+    },
     packet, packet_enum,
     packets::Empty,
     retained::OwnedHeap,
 };
 use sunrise_core::{profile::AccountProperty, vanilla_bytes::Writer};
+
+/// Fixed-size raw byte array codec (`ByteBufCodecs.fixedSizeByteArray`, no VarInt length prefix).
+pub(crate) struct FixedBytes<const N: usize>;
+impl<const N: usize> Codec<[u8; N]> for FixedBytes<N> {
+    fn read(r: &mut Reader) -> Result<[u8; N]> {
+        let slice = r.bytes(N)?;
+        let mut out = [0u8; N];
+        out.copy_from_slice(slice);
+        Ok(out)
+    }
+    fn write(v: &[u8; N], w: &mut Writer) {
+        w.data.extend_from_slice(v);
+    }
+}
 
 /// The network form of authlib's profile property.
 pub(crate) struct PropertyCodec;
@@ -47,12 +63,20 @@ packet!(
 );
 packet!(Disconnect { reason_json: String => StrN<262144> });
 packet!(Hello {
+    salt: i64 => Long,
     server_id: String => StrN<20>,
-    public_key: Vec<u8> => Bytes,
-    challenge: Vec<u8> => Bytes,
+    public_key: Vec<u8> => BytesN<{ crate::x25519::MAX_X509_XDH_KEY_BYTES }>,
     should_authenticate: bool => Bool,
 });
-packet!(LoginFinished { profile: GameProfile => GameProfile, session: u128 => Uuid });
+/// `ConnectionOptionsPacket.FLAG_ENCRYPTION` (26.4).
+pub const FLAG_ENCRYPTION: i8 = 1;
+/// `ConnectionOptionsPacket.FLAG_COMPRESSION` (26.4).
+pub const FLAG_COMPRESSION: i8 = 2;
+packet!(LoginFinished {
+    profile: GameProfile => GameProfile,
+    session: u128 => Uuid,
+    options: i8 => Byte,
+});
 packet!(Compression { threshold: i32 => VarInt });
 /// `ClientboundCustomQueryPacket.MAX_PAYLOAD_SIZE` and `ServerboundCustomQueryAnswerPacket.MAX_PAYLOAD_SIZE`.
 pub const MAX_QUERY_PAYLOAD: usize = 1_048_576;
@@ -62,18 +86,23 @@ packet!(CustomQuery {
     data: Vec<u8> => RestN<MAX_QUERY_PAYLOAD>,
 });
 packet!(CookieRequest { key: String => Ident });
+packet!(ApplyOptions { options: i8 => Byte });
 
 packet_enum!(Clientbound, crate::ids::login::clientbound {
     Disconnect(Disconnect) = LOGIN_DISCONNECT,
-    Hello(Hello) = HELLO,
+    Hello(Hello) = KEY,
     LoginFinished(LoginFinished) = LOGIN_FINISHED,
-    Compression(Compression) = LOGIN_COMPRESSION,
+    Compression(Compression) = SETUP_COMPRESSION,
     CustomQuery(CustomQuery) = CUSTOM_QUERY,
     CookieRequest(CookieRequest) = COOKIE_REQUEST,
+    ApplyOptions(ApplyOptions) = APPLY_OPTIONS,
 });
 
 packet!(ServerHello { name: String => StrN<16>, uuid: u128 => Uuid });
-packet!(Key { key: Vec<u8> => Bytes, challenge: Vec<u8> => Bytes });
+packet!(Key {
+    public_key: Vec<u8> => BytesN<{ crate::x25519::MAX_X509_XDH_KEY_BYTES }>,
+    signature: [u8; 32] => FixedBytes<32>,
+});
 packet!(CustomQueryAnswer {
     transaction: i32 => VarInt,
     payload: Option<Vec<u8>> => Opt<RestN<MAX_QUERY_PAYLOAD>>,
@@ -86,10 +115,16 @@ packet_enum!(Serverbound, crate::ids::login::serverbound {
     CustomQueryAnswer(CustomQueryAnswer) = CUSTOM_QUERY_ANSWER,
     LoginAcknowledged(Empty) = LOGIN_ACKNOWLEDGED,
     CookieResponse(CookieResponse) = COOKIE_RESPONSE,
+    OptionsApplied(Empty) = OPTIONS_APPLIED,
 });
 
 // Generated retained-allocation traversals; regenerate with protocol-retained-gen.
-
+impl crate::retained::OwnedHeap for PropertyCodec {
+    fn owned_heap_bytes(&self) -> usize {
+        let Self = self;
+        0usize
+    }
+}
 // End generated retained traversals.
 
 #[cfg(test)]
@@ -113,14 +148,15 @@ mod tests {
                 reason_json: "{\"text\":\"bye\"}".into(),
             }),
             Clientbound::Hello(Hello {
-                server_id: String::new(),
-                public_key: vec![1, 2],
-                challenge: vec![3; 4],
+                salt: 0x0102_0304_0506_0708,
+                server_id: "server".into(),
+                public_key: crate::x25519::encode_x25519_spki(&[1u8; 32]),
                 should_authenticate: true,
             }),
             Clientbound::LoginFinished(LoginFinished {
                 profile,
                 session: 7,
+                options: FLAG_COMPRESSION,
             }),
             Clientbound::Compression(Compression { threshold: 256 }),
             Clientbound::CustomQuery(CustomQuery {
@@ -129,6 +165,9 @@ mod tests {
                 data: vec![1],
             }),
             Clientbound::CookieRequest(CookieRequest { key: "a:b".into() }),
+            Clientbound::ApplyOptions(ApplyOptions {
+                options: FLAG_ENCRYPTION,
+            }),
         ] {
             round_trip(p, Clientbound::encode, Clientbound::decode);
         }
@@ -138,8 +177,8 @@ mod tests {
                 uuid: 1,
             }),
             Serverbound::Key(Key {
-                key: vec![9; 128],
-                challenge: vec![8; 128],
+                public_key: crate::x25519::encode_x25519_spki(&[9u8; 32]),
+                signature: [8u8; 32],
             }),
             Serverbound::CustomQueryAnswer(CustomQueryAnswer {
                 transaction: 3,
@@ -150,8 +189,64 @@ mod tests {
                 key: "a:b".into(),
                 payload: Some(vec![1]),
             }),
+            Serverbound::OptionsApplied(Empty),
         ] {
             round_trip(p, Serverbound::encode, Serverbound::decode);
+        }
+
+        // Exact 26.4 wire format for ServerboundKeyPacket: VarInt len + SPKI + raw 32-byte signature (no VarInt prefix).
+        let spki = crate::x25519::encode_x25519_spki(&[0xAB; 32]);
+        let sig = [0xCD; 32];
+        let encoded = Serverbound::Key(Key {
+            public_key: spki.clone(),
+            signature: sig,
+        })
+        .encode();
+        // 1-byte packet ID (1) + 1-byte VarInt(44) + 44-byte SPKI + 32-byte raw signature = 78 bytes.
+        assert_eq!(encoded.len(), 1 + 1 + 44 + 32);
+        assert_eq!(encoded[0], crate::ids::login::serverbound::KEY as u8);
+        assert_eq!(encoded[1], 44);
+        assert_eq!(&encoded[2..46], spki.as_slice());
+        assert_eq!(&encoded[46..78], &sig);
+        // Truncated signature (31 bytes) must be rejected.
+        assert!(Serverbound::decode(crate::ids::login::serverbound::KEY, &encoded[1..77]).is_err());
+        // Oversized key (> 384 bytes) must be rejected.
+        let mut oversized = vec![0x81, 0x03]; // VarInt 385
+        oversized.extend(vec![0u8; 385 + 32]);
+        assert!(Serverbound::decode(crate::ids::login::serverbound::KEY, &oversized).is_err());
+    }
+
+    #[test]
+    fn login_finished_carries_26_4_options_byte() {
+        let profile = GameProfile {
+            uuid: crate::crypto::offline_uuid("Tester"),
+            name: "Tester".into(),
+            properties: vec![],
+        };
+        for options in [
+            0,
+            FLAG_ENCRYPTION,
+            FLAG_COMPRESSION,
+            FLAG_ENCRYPTION | FLAG_COMPRESSION,
+        ] {
+            let packet = Clientbound::LoginFinished(LoginFinished {
+                profile: profile.clone(),
+                session: 0x0102_0304_0506_0708_090a_0b0c_0d0e_0f10,
+                options,
+            });
+            let wire = packet.encode();
+            let mut r = crate::buf::Reader::new(&wire);
+            let id = r.varint().unwrap();
+            assert_eq!(id, crate::ids::login::clientbound::LOGIN_FINISHED);
+            let payload = &wire[wire.len() - r.remaining()..];
+            assert_eq!(payload.last().copied(), Some(options as u8));
+            assert_eq!(Clientbound::decode(id, payload).unwrap(), packet);
+            // Missing the 26.4 options byte must fail decoding.
+            assert!(Clientbound::decode(id, &payload[..payload.len() - 1]).is_err());
+            // Any extra trailing byte beyond options must fail decoding.
+            let mut extra = payload.to_vec();
+            extra.push(0);
+            assert!(Clientbound::decode(id, &extra).is_err());
         }
     }
 

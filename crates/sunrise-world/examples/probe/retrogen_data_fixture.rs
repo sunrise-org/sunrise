@@ -3,7 +3,7 @@ use std::{
     fs,
     io::{self, Write},
 };
-use {sunrise_core::nbt::Tag, sunrise_world::retrogen::BelowZeroRetrogen};
+use {sunrise_core::nbt::Tag, sunrise_world::retrogen::RetroGen};
 fn tag(row: &Value) -> Tag {
     let value = &row[1];
     match row[0].as_str().unwrap() {
@@ -57,7 +57,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (index, line) in fs::read_to_string(&args[1])?.lines().enumerate() {
         writeln!(out, "case {index}")?;
         let row: Value = serde_json::from_str(line)?;
-        let Ok(data) = BelowZeroRetrogen::from_nbt(&tag(&row)) else {
+        let Ok(data) = RetroGen::from_nbt(&tag(&row)) else {
             writeln!(out, "decoded error")?;
             continue;
         };
@@ -72,6 +72,23 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             data.has_bedrock_holes(),
             fields.len()
         )?;
+        let Some(Tag::List(rerun)) = encoded.get("statuses_to_rerun") else {
+            unreachable!()
+        };
+        let rerun = rerun
+            .iter()
+            .map(|status| match status {
+                Tag::String(name) => name.to_string(),
+                _ => unreachable!(),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        writeln!(out, "rerun {}", rerun.join(","))?;
+        let below_zero = match encoded.get("has_below_zero_retrogen") {
+            None => false,
+            Some(Tag::Byte(value)) => *value != 0,
+            _ => unreachable!(),
+        };
+        writeln!(out, "below_zero {below_zero}")?;
         let Some(Tag::String(target)) = encoded.get("target_status") else {
             unreachable!()
         };

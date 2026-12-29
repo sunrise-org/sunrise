@@ -742,7 +742,7 @@ pub fn apply_setup(t: &mut sunrise_sim::mobs::MobTurn<'_>, setup: &SpawnSetup) {
         t.mob.extra.age = -24000;
     }
     if setup.nausea {
-        t.mob.add_effect(t.synced, "minecraft:nausea", 200, 0);
+        t.mob.add_effect(t.synced, None, "minecraft:nausea", 200, 0);
     }
     if setup.size > 0 {
         t.mob.extra.size = setup.size;
@@ -784,18 +784,10 @@ impl crate::game::CommonGame<'_> {
         }
     }
     /// Biome facts at a position for finalizeSpawn and variant rules.
-    pub fn biome_facts(
-        &self,
-        lp: &crate::game::CommonTurn,
-        biome_zoom: sunrise_core::biome::BiomeZoom,
-        x: i32,
-        y: i32,
-        z: i32,
-    ) -> BiomeFacts {
+    pub fn biome_facts(&self, lp: &crate::game::CommonTurn, x: i32, y: i32, z: i32) -> BiomeFacts {
         biome_facts::biome_facts_in(
             &lp.lv.world,
             world_biomes!(self),
-            biome_zoom,
             self.res.mob_data(),
             x,
             y,

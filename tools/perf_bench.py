@@ -1533,7 +1533,7 @@ def main():
     p.add_argument("--mod-jars", help="neoforge: the mod jars to load (the user's own; never committed)")
     p.add_argument("--deps", help="neoforge: their required libraries")
     p.add_argument("--server", choices=["sunrise", "vanilla"],
-                   help="join a local dedicated server (Sunrise's, or your own 26.3 server.jar) instead of creating "
+                   help="join a local dedicated server (Sunrise's, or your own 26.4 server.jar) instead of creating "
                         "a world: startup.join_ms is connect to loaded")
     p.add_argument("--server-build", help="--server sunrise: the server's binary folder (default --build)")
     p.add_argument("--server-bots", type=int, default=0,

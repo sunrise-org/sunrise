@@ -200,7 +200,6 @@ impl crate::game::ClientGame<'_> {
                 pos,
                 &region,
                 world_biomes!(self),
-                self.client.streaming.biome_zoom,
                 self.client.streaming.biome_blend,
                 self.client.streaming.nether_shading,
             )

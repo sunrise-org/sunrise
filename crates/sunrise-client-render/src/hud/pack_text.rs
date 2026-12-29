@@ -424,7 +424,7 @@ pub(crate) const STARS: [Required; 1] = [Required {
     glue: &crate::gfx::core_sky::GLUE,
 }];
 
-/// `core/screenquad` with `core/lightmap`.
+/// `core/screentriangle` with `core/lightmap`.
 pub(crate) const LIGHTMAP: [Required; 1] = [Required {
     pipeline: "minecraft:pipeline/lightmap",
     defines: &[],
@@ -445,7 +445,7 @@ type Blocks<'a> = (
 type Checked = (Translated, Vec<crate::polytone_post::ExpressionUniform>);
 
 /// The packs' core shader stages `names` (`shaders/core/<name>.vsh` and `.fsh`, which may
-/// differ, as `core/screenquad` and `core/lightmap` do) over `defaults` (the game's own
+/// differ, as `core/screentriangle` and `core/lightmap` do) over `defaults` (the game's own
 /// resources), as vanilla compiles them for each of `required`'s pipelines: none when no pack
 /// changes either stage or an include any of them keeps, else each pipeline's program in
 /// `required`'s order, with its expression uniforms. A program any of them can't make refuses
@@ -555,7 +555,7 @@ fn load_one(
 /// the renderer when the device refuses a pipeline it draws, through the same reload failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequiredShaderRefused {
-    /// The pipeline's location, `minecraft:pipeline/oit_transmittance_clouds`.
+    /// The pipeline's location, `minecraft:pipeline/oit_transmittance_text`.
     pub pipeline: &'static str,
     pub why: String,
 }
@@ -572,66 +572,130 @@ impl std::fmt::Display for RequiredShaderRefused {
 
 impl std::error::Error for RequiredShaderRefused {}
 
-/// The packs' `core/clouds`, when the packs change it (a stage or an include it uses),
-/// translated as vanilla compiles it for each of its pipelines: once for `CLOUDS`, and once for
-/// each stage of `OIT_CLOUDS` with that stage's defines (`core_clouds::OIT_STAGES`). Every pass
-/// gives it `CloudInfo` and the `CloudFaces` texel buffer besides vanilla's blocks, and an
-/// Improved Transparency stage its samplers. A program any of them can't use refuses the whole
-/// load, named by its pipeline; one declaring a vanilla block past the slot Sunrise binds it in
-/// leaves the native clouds (`expression_blocks::OversizedBlock`).
+/// A cloud program's pipeline: its location, its defines and its check beside the translation.
+struct CloudPipeline<'a> {
+    pipeline: &'static str,
+    defines: &'a [&'a str],
+    check: fn(&Translated) -> Result<(), sunrise_glsl::Error>,
+}
+
+/// `stages` as `at` compiles them, `provided` naming what the pass gives besides vanilla's
+/// blocks; or the load's refusal, named by the pipeline.
+fn translate_cloud(
+    root: &ResourceSource,
+    stages: &(String, String),
+    names: (&str, &str),
+    glue: &Glue,
+    provided: &dyn Fn(&str) -> bool,
+    at: CloudPipeline<'_>,
+) -> Result<Translated, RequiredShaderRefused> {
+    translate_selected(root, stages, names, at.defines, glue, provided)
+        .map_err(|e| e.to_string())
+        .and_then(|program| match (at.check)(&program) {
+            Ok(()) => Ok(program),
+            Err(e) => Err(e.to_string()),
+        })
+        .map_err(|why| RequiredShaderRefused {
+            pipeline: at.pipeline,
+            why,
+        })
+}
+
+/// Whether Sunrise can bind `programs`' blocks; one past its slot is said in the log, and the
+/// native shader draws in place of the packs' `core/<name>` (`expression_blocks::OversizedBlock`).
+fn cloud_blocks_fit(programs: &[Translated], name: &str) -> bool {
+    let own = [crate::gfx::core_clouds::INFO_BLOCK];
+    let oversized =
+        (programs.iter()).find_map(|p| crate::gfx::expression_blocks::oversized_block(p, &own));
+    match oversized {
+        Some(oversized) => {
+            log::warn!("the resource pack's core/{name} is drawn natively: {oversized}");
+            false
+        }
+        None => {
+            log::info!("the resource pack's core/{name} translated");
+            true
+        }
+    }
+}
+
+/// The packs' `core/clouds` and `core/blit_clouds`, each when the packs change it (a stage or an
+/// include it uses): none when they change neither. A program a pipeline can't use refuses the
+/// whole load, named by its pipeline.
 fn load_clouds(
     root: &ResourceSource,
     defaults: &ResourceSource,
 ) -> Result<Option<Arc<crate::clouds::pack::Programs>>, RequiredShaderRefused> {
-    use crate::gfx::core_clouds::{self as clouds, CLASSIC_DEFINES, OIT_STAGES};
-    let variants = [
-        &CLASSIC_DEFINES[..],
-        OIT_STAGES[0].defines,
-        OIT_STAGES[1].defines,
-        OIT_STAGES[2].defines,
-    ];
-    let Some(stages) = selected_stages(root, defaults, ("clouds", "clouds"), &variants) else {
+    let clouds = load_cloud_faces(root, defaults)?;
+    let blit = load_cloud_blit(root, defaults)?;
+    Ok((clouds.is_some() || blit.is_some())
+        .then(|| Arc::new(crate::clouds::pack::Programs { clouds, blit })))
+}
+
+/// The packs' `core/clouds`, compiled once with no define of its own, whatever the transparency:
+/// the pass gives it `CloudInfo` and the `CloudFaces` texel buffer.
+fn load_cloud_faces(
+    root: &ResourceSource,
+    defaults: &ResourceSource,
+) -> Result<Option<Translated>, RequiredShaderRefused> {
+    use crate::gfx::core_clouds::{self as clouds, CLASSIC_DEFINES, CLASSIC_PIPELINE};
+    let names = ("clouds", "clouds");
+    let Some(stages) = selected_stages(root, defaults, names, &[&CLASSIC_DEFINES[..]]) else {
         return Ok(None);
     };
     let stages = stages.map_err(|e| RequiredShaderRefused {
-        pipeline: clouds::CLASSIC_PIPELINE,
+        pipeline: CLASSIC_PIPELINE,
         why: e.to_string(),
     })?;
-    let translate = |defines: &[&str], samplers: &[&str], pipeline| {
-        translate_selected(
+    let program = translate_cloud(
+        root,
+        &stages,
+        names,
+        &clouds::GLUE,
+        &|name| matches!(name, clouds::INFO_BLOCK | clouds::FACES),
+        CloudPipeline {
+            pipeline: CLASSIC_PIPELINE,
+            defines: &CLASSIC_DEFINES,
+            check: clouds::check,
+        },
+    )?;
+    Ok(cloud_blocks_fit(std::slice::from_ref(&program), "clouds").then_some(program))
+}
+
+/// The packs' `core/blit_clouds` with `core/screentriangle`, compiled for each Improved
+/// Transparency stage with that stage's defines (`core_clouds::OIT_STAGES`): the pass gives it
+/// the clouds' colour and depth and the stage's samplers.
+fn load_cloud_blit(
+    root: &ResourceSource,
+    defaults: &ResourceSource,
+) -> Result<Option<Box<[Translated; 3]>>, RequiredShaderRefused> {
+    use crate::gfx::core_clouds::{OIT_STAGES, blit};
+    let names = ("screentriangle", "blit_clouds");
+    let variants = OIT_STAGES.each_ref().map(|stage| stage.defines);
+    let Some(stages) = selected_stages(root, defaults, names, &variants) else {
+        return Ok(None);
+    };
+    let stages = stages.map_err(|e| RequiredShaderRefused {
+        pipeline: OIT_STAGES[0].pipeline,
+        why: e.to_string(),
+    })?;
+    let program = |i: usize| {
+        let stage = &OIT_STAGES[i];
+        translate_cloud(
             root,
             &stages,
-            ("clouds", "clouds"),
-            defines,
-            &clouds::GLUE,
-            &|name| matches!(name, clouds::INFO_BLOCK | clouds::FACES) || samplers.contains(&name),
+            names,
+            &blit::GLUE,
+            &|name| blit::SAMPLERS.contains(&name) || stage.samplers.contains(&name),
+            CloudPipeline {
+                pipeline: stage.pipeline,
+                defines: stage.defines,
+                check: blit::check,
+            },
         )
-        .map_err(|e| e.to_string())
-        .and_then(|program| {
-            clouds::check(&program)
-                .map(|()| program)
-                .map_err(|e| e.to_string())
-        })
-        .map_err(|why| RequiredShaderRefused { pipeline, why })
     };
-    let classic = translate(&CLASSIC_DEFINES, &[], clouds::CLASSIC_PIPELINE)?;
-    let stage = |i: usize| {
-        let s = &OIT_STAGES[i];
-        translate(s.defines, s.samplers, s.pipeline)
-    };
-    let oit = Box::new([stage(0)?, stage(1)?, stage(2)?]);
-    let oversized = std::iter::once(&classic)
-        .chain(oit.iter())
-        .find_map(|p| crate::gfx::expression_blocks::oversized_block(p, &[clouds::INFO_BLOCK]));
-    if let Some(oversized) = oversized {
-        log::warn!("the resource pack's clouds shader is drawn natively: {oversized}");
-        return Ok(None);
-    }
-    log::info!("the resource pack's clouds shader translated, with Improved Transparency's");
-    Ok(Some(Arc::new(crate::clouds::pack::Programs {
-        classic,
-        oit,
-    })))
+    let programs = [program(0)?, program(1)?, program(2)?];
+    Ok(cloud_blocks_fit(&programs, "blit_clouds").then(|| Box::new(programs)))
 }
 
 /// The packs' core shaders the atlas carries (text, clouds, block outline, sky, stars,
@@ -696,7 +760,7 @@ pub(super) fn load_shaders(
     Ok(())
 }
 
-/// The packs' `core/lightmap` with `core/screenquad`, when a pack replaces either stage or an
+/// The packs' `core/lightmap` with `core/screentriangle`, when a pack replaces either stage or an
 /// include they keep: the pass gives it `LightmapInfo` besides vanilla's blocks, and the packs'
 /// expression uniforms (`modifiers`) of either stage's file. Unspecified float blocks read zero.
 fn load_lightmap(
@@ -705,7 +769,7 @@ fn load_lightmap(
     modifiers: &crate::polytone_post::ShaderModifiers,
 ) -> Result<Option<Loaded>, RequiredShaderRefused> {
     let shaders = crate::gfx::core_lightmap::SHADERS;
-    let names = ("screenquad", "lightmap");
+    let names = ("screentriangle", "lightmap");
     let own = [
         crate::gfx::core_lightmap::INFO_BLOCK,
         sunrise_polytone::globals::BLOCK,
@@ -1056,7 +1120,7 @@ mod tests {
         use sunrise_assets::resource_source::Resource;
         let vanilla = [
             (
-                "assets/minecraft/shaders/core/screenquad.vsh",
+                "assets/minecraft/shaders/core/screentriangle.vsh",
                 "#version 330\nlayout(location = 0) out vec2 texCoord;\n\
                  void main() {\n    vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);\n\
                      gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n    texCoord = uv;\n}\n",
@@ -1112,7 +1176,7 @@ mod tests {
                       void main() {\n    fragColor = vec4(value, info.SkyFactor, 0.0, 1.0);\n}\n";
         let on =
             |shader: &str| format!("assets/minecraft/polytone/shader_modifiers/core/{shader}.json");
-        for stage in ["lightmap", "screenquad"] {
+        for stage in ["lightmap", "screentriangle"] {
             let (program, expressions) =
                 lightmap_with_expressions(&[(fsh, tinted), (&on(stage), r#"{"Tint": "1"}"#)])
                     .unwrap()
@@ -1230,7 +1294,7 @@ mod tests {
             translate_pair(
                 &ResourceSource::indexed(files),
                 &defaults,
-                ("screenquad", "lightmap"),
+                ("screentriangle", "lightmap"),
                 &[],
                 &crate::gfx::core_lightmap::GLUE,
                 &|block| block == sunrise_polytone::globals::BLOCK,
@@ -1268,7 +1332,7 @@ mod tests {
         translate_pair(
             &root,
             &defaults,
-            ("screenquad", "lightmap"),
+            ("screentriangle", "lightmap"),
             &[],
             &crate::gfx::core_lightmap::GLUE,
             &|block| block == crate::gfx::core_lightmap::INFO_BLOCK,
@@ -1299,7 +1363,7 @@ mod tests {
             translate_pair(
                 root,
                 &defaults,
-                ("screenquad", "lightmap"),
+                ("screentriangle", "lightmap"),
                 &[],
                 &crate::gfx::core_lightmap::GLUE,
                 &|block| block == crate::gfx::core_lightmap::INFO_BLOCK,
@@ -1326,7 +1390,7 @@ mod tests {
     fn a_file_the_selected_packs_hid_does_not_come_back() {
         use sunrise_assets::resource_source::Resource;
         let fsh = "assets/minecraft/shaders/core/lightmap.fsh";
-        let vsh = "assets/minecraft/shaders/core/screenquad.vsh";
+        let vsh = "assets/minecraft/shaders/core/screentriangle.vsh";
         let tint = "assets/minecraft/shaders/core/tint.glsl";
         let (full, defaults) = lightmap_packs(&[(fsh, IMPORTING_FSH), (tint, TINT_GLSL)]);
         // The stack without one file: a filter hid it, though the game's resources have it.
@@ -1361,7 +1425,7 @@ mod tests {
             translate_pair(
                 root,
                 &defaults_with_tint,
-                ("screenquad", "lightmap"),
+                ("screentriangle", "lightmap"),
                 &[],
                 &crate::gfx::core_lightmap::GLUE,
                 &|block| block == crate::gfx::core_lightmap::INFO_BLOCK,
@@ -1427,7 +1491,7 @@ mod tests {
         let refused = translate_pair(
             &root,
             &defaults,
-            ("screenquad", "lightmap"),
+            ("screentriangle", "lightmap"),
             &[],
             &crate::gfx::core_lightmap::GLUE,
             &|block| block == crate::gfx::core_lightmap::INFO_BLOCK,
@@ -1515,7 +1579,7 @@ mod tests {
         );
     }
 
-    /// A pack's `core/lightmap` is loaded with vanilla's `core/screenquad` (a stage of another
+    /// A pack's `core/lightmap` is loaded with vanilla's `core/screentriangle` (a stage of another
     /// name), and the reverse; none when no pack replaces either; the load fails when it reads
     /// an extra block whose layout the lightmap pass cannot bind.
     #[test]
@@ -1524,7 +1588,7 @@ mod tests {
                    layout(location = 0) in vec2 texCoord;\nlayout(location = 0) out vec4 fragColor;\n\
                    void main() {\n    fragColor = vec4(info.SkyFactor, 0.0, 0.0, 1.0);\n}\n";
         let fsh = "assets/minecraft/shaders/core/lightmap.fsh";
-        let vsh = "assets/minecraft/shaders/core/screenquad.vsh";
+        let vsh = "assets/minecraft/shaders/core/screentriangle.vsh";
         let program = lightmap(&[(fsh, red)])
             .unwrap()
             .expect("the pack's lightmap");

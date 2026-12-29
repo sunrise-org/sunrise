@@ -67,7 +67,7 @@ fn breathing_effects_and_bubble_columns_preserve_mob_air() {
                             (4, "minecraft:breath_of_the_nautilus"),
                         ] {
                             if mask & bit != 0 {
-                                mob.add_effect(&mut mob_synced, effect, 100, 0);
+                                mob.add_effect(&mut mob_synced, None, effect, 100, 0);
                             }
                         }
                         base_tick(

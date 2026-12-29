@@ -1,2 +1,3 @@
 # Registry sync: one pack entry in every synchronized registry; reads the prepared resources.
+sunrise-sim lan::data::synchronized_tests::prepared_sound_sets_and_dispense_behaviors_reach_clients lib daily resources
 sunrise-sim lan::data::tests::world_packs_add_an_entry_to_every_synchronized_registry lib daily resources

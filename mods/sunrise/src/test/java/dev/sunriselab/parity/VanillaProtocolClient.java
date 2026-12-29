@@ -80,7 +80,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.handshake.HandshakeProtocols;
-import net.minecraft.network.protocol.login.ClientboundLoginCompressionPacket;
+import net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
@@ -394,15 +394,17 @@ public final class VanillaProtocolClient {
         outbound = LoginProtocols.SERVERBOUND;
         inbound = LoginProtocols.CLIENTBOUND;
         UUID uuid = UUIDUtil.createOfflinePlayerUUID(name);
+        var login = new VanillaLoginOptions();
         send(new ServerboundHelloPacket(name, uuid));
         while (true) {
             Received r = read();
-            if (r.packet instanceof ClientboundLoginCompressionPacket p) {
-                threshold = p.getCompressionThreshold();
-                record("login", r.type + " " + threshold);
+            if (r.packet instanceof ClientboundSetupCompressionPacket p) {
+                login.compression(p);
+                record("login", r.type + " " + p.compressionThreshold());
             } else if (r.packet instanceof ClientboundLoginFinishedPacket p) {
-                record("login", r.type + " " + p.gameProfile().id() + " " + p.gameProfile().name() + " " + p.gameProfile().properties().size());
+                record("login", r.type + " " + p.gameProfile().id() + " " + p.gameProfile().name() + " " + p.gameProfile().properties().size() + " options " + p.options());
                 send(ServerboundLoginAcknowledgedPacket.INSTANCE);
+                threshold = login.threshold(p.options(), threshold);
                 break;
             } else if (r.packet instanceof ClientboundLoginDisconnectPacket p) {
                 record("login", r.type + " " + json(p.reason()));
@@ -1086,8 +1088,8 @@ public final class VanillaProtocolClient {
             for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
                 content.append(net.minecraft.world.level.block.Block.getId(section.getBlockState(x, y, z))).append(',');
             }
-            for (int y = 0; y < 4; y++) for (int z = 0; z < 4; z++) for (int x = 0; x < 4; x++) {
-                content.append(section.getNoiseBiome(x, y, z).getRegisteredName()).append(',');
+            for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+                content.append(section.getBiome(x, y, z).getRegisteredName()).append(',');
             }
         }
         StringBuilder entities = new StringBuilder();
@@ -1183,8 +1185,8 @@ public final class VanillaProtocolClient {
                 states.append(net.minecraft.world.level.block.Block.getId(section.getBlockState(x, y, z))).append(',');
             }
             StringBuilder biomes = new StringBuilder();
-            for (int y = 0; y < 4; y++) for (int z = 0; z < 4; z++) for (int x = 0; x < 4; x++) {
-                biomes.append(section.getNoiseBiome(x, y, z).getRegisteredName()).append(',');
+            for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+                biomes.append(section.getBiome(x, y, z).getRegisteredName()).append(',');
             }
             byte[] bytes = new byte[buf.readerIndex() - start];
             buf.getBytes(start, bytes);
@@ -1199,8 +1201,7 @@ public final class VanillaProtocolClient {
 
     /** The command tree, one line per top-level command with its subtree. */
     private void commandTree(net.minecraft.network.protocol.game.ClientboundCommandsPacket p) {
-        var context = net.minecraft.commands.CommandBuildContext.simple(ParityData.access, net.minecraft.world.flag.FeatureFlags.VANILLA_SET);
-        var root = p.getRoot(context, new net.minecraft.network.protocol.game.ClientboundCommandsPacket.NodeBuilder<Object>() {
+        var root = p.getRoot(new net.minecraft.network.protocol.game.ClientboundCommandsPacket.NodeBuilder<Object>() {
             @Override
             public com.mojang.brigadier.builder.ArgumentBuilder<Object, ?> createLiteral(String id) {
                 return com.mojang.brigadier.builder.LiteralArgumentBuilder.literal(id);
@@ -1208,8 +1209,8 @@ public final class VanillaProtocolClient {
 
             @Override
             public com.mojang.brigadier.builder.ArgumentBuilder<Object, ?> createArgument(String id, com.mojang.brigadier.arguments.ArgumentType<?> type,
-                net.minecraft.resources.Identifier suggestionId) {
-                return com.mojang.brigadier.builder.RequiredArgumentBuilder.argument(id + ":" + type.getClass().getSimpleName() + ":" + suggestionId, type);
+                net.minecraft.commands.suggestions.CustomSuggestion suggestion) {
+                return com.mojang.brigadier.builder.RequiredArgumentBuilder.argument(id + ":" + type.getClass().getSimpleName() + ":" + text(suggestion), type);
             }
 
             @Override

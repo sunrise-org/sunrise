@@ -29,7 +29,7 @@ import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ClientRecipeContainer;
-import net.minecraft.client.multiplayer.ClientSuggestionProvider;
+import net.minecraft.client.multiplayer.ClientSuggestionContext;
 import net.minecraft.client.multiplayer.chat.ChatAbilities;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
@@ -92,6 +92,7 @@ public final class VanillaScreenBuildOracle {
             (proxy, method, args) -> method.getReturnType() == boolean.class ? false : null);
         put(narrator, GameNarrator.class, "narrator", silent);
         put(mc, Minecraft.class, "narrator", narrator);
+        put(mc, Minecraft.class, "userPropertiesFuture", java.util.concurrent.CompletableFuture.completedFuture(com.mojang.authlib.minecraft.UserApiService.OFFLINE_PROPERTIES));
         // A furnace screen centers its title in init: any advance will do.
         var font = alloc(Font.class);
         put(font, Font.class, "splitter", new StringSplitter((codePoint, style) -> 6f));
@@ -170,8 +171,8 @@ public final class VanillaScreenBuildOracle {
         put(mc, Minecraft.class, "textInputManager", alloc(NoTextInput.class));
         put(mc.player, LocalPlayer.class, "chatAbilities", ChatAbilities.NO_RESTRICTIONS);
         var connection = alloc(ClientPacketListener.class);
-        put(connection, ClientPacketListener.class, "commands", new com.mojang.brigadier.CommandDispatcher<ClientSuggestionProvider>());
-        put(connection, ClientPacketListener.class, "suggestionsProvider", alloc(ClientSuggestionProvider.class));
+        put(connection, net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl.class, "commandSuggestions", net.minecraft.commands.SuggestionBox.EMPTY);
+        put(connection, ClientPacketListener.class, "suggestionsProvider", alloc(ClientSuggestionContext.class));
         put(mc.player, LocalPlayer.class, "connection", connection);
         Screen screen = switch (kind) {
             case "chat" -> new InBedChatScreen("", false);
@@ -230,9 +231,11 @@ public final class VanillaScreenBuildOracle {
         field.setAccessible(true);
         unsafe = field.get(null);
         allocate = unsafe.getClass().getMethod("allocateInstance", Class.class);
-        hovered = AbstractContainerScreen.class.getDeclaredMethod("getHoveredSlot", double.class, double.class);
+        hovered = AbstractContainerScreen.class.getDeclaredMethod("getHoveredSlot");
         hovered.setAccessible(true);
         minecraft();
+        var mouse = alloc(VanillaContainerScreenOracle.Mouse.class);
+        put(mc, Minecraft.class, "mouseHandler", mouse);
         var player = player();
         var inventory = player.getInventory();
         var out = new StringBuilder();
@@ -305,12 +308,10 @@ public final class VanillaScreenBuildOracle {
                 put(screen, Screen.class, "minecraft", mc);
                 screen.init(width, height);
                 if (c.has("book") && c.get("book").getAsBoolean() && screen instanceof AbstractRecipeBookScreen book) {
-                    // The book's visibility moves the menu beside it (updateScreenPosition).
+                    // The book's visibility moves the menu beside it (updateScreenPositions).
                     var component = (RecipeBookComponent) field(book, AbstractRecipeBookScreen.class, "recipeBookComponent");
-                    put(component, RecipeBookComponent.class, "visible", true);
-                    int imageWidth = (int) field(screen, AbstractContainerScreen.class, "imageWidth");
-                    int moved = component.updateScreenPosition(width, imageWidth);
-                    put(screen, AbstractContainerScreen.class, "leftPos", moved);
+                    put(component, net.minecraft.client.gui.components.AbstractWidget.class, "visible", true);
+                    book.updateScreenPositions();
                 }
                 int left = (int) field(screen, AbstractContainerScreen.class, "leftPos");
                 int top = (int) field(screen, AbstractContainerScreen.class, "topPos");
@@ -327,13 +328,19 @@ public final class VanillaScreenBuildOracle {
                 }
                 result.add("slots", slots);
                 var hits = new JsonArray();
+                // 26.4 slots answer the pointer only after mouse input.
+                put(mc, Minecraft.class, "lastInputType", InputType.MOUSE);
                 for (var point : c.getAsJsonArray("points")) {
                     double x = point.getAsJsonArray().get(0).getAsDouble();
                     double y = point.getAsJsonArray().get(1).getAsDouble();
-                    var hover = (Slot) hovered.invoke(screen, x, y);
+                    mouse.x = x;
+                    mouse.y = y;
+                    var widget = (net.minecraft.client.gui.components.inventory.SlotWidget) hovered.invoke(screen);
+                    var hover = widget == null ? null : widget.slot();
                     if (hover == null) hits.add(JsonNull.INSTANCE);
                     else hits.add(pair(left + hover.x, top + hover.y));
                 }
+                put(mc, Minecraft.class, "lastInputType", InputType.KEYBOARD_TAB);
                 result.add("hits", hits);
             } catch (Throwable e) {
                 Throwable t = e instanceof InvocationTargetException ite ? ite.getCause() : e;

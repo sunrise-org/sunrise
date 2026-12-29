@@ -192,7 +192,7 @@ fn rotate_swing(d: &mut Dispatcher, root: usize) {
             ),
         );
         d.executes(animation, "swing");
-        let duration = d.argument(animation, "duration", ArgType::Time { min: 1 });
+        let duration = d.argument(animation, "duration", ArgType::time(1));
         d.executes(duration, "swing");
     }
 }
@@ -347,7 +347,7 @@ fn worldborder(d: &mut Dispatcher, root: usize) {
             "worldborder.set"
         };
         d.executes(distance, id);
-        let time = d.argument(distance, "time", ArgType::Time { min: 0 });
+        let time = d.argument(distance, "time", ArgType::time(0));
         d.executes(time, id);
     }
     let center = d.literal(w, "center");
@@ -367,7 +367,7 @@ fn worldborder(d: &mut Dispatcher, root: usize) {
     let v = d.argument(wd, "distance", integer(0));
     d.executes(v, "worldborder.warning.distance");
     let wt = d.literal(warning, "time");
-    let v = d.argument(wt, "time", ArgType::Time { min: 0 });
+    let v = d.argument(wt, "time", ArgType::time(0));
     d.executes(v, "worldborder.warning.time");
 }
 

@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 /// Generation stage requested from [`DetachedChunkGenerator::generate_chunk`].
 ///
-/// Follows vanilla 26.3's `net.minecraft.world.level.chunk.status.ChunkStatus` progression
-/// (`BIOMES -> TERRAIN -> FEATURES -> INITIALIZE_LIGHT -> LIGHT -> SPAWN -> FULL`), exposing the
+/// Follows vanilla 26.4's `net.minecraft.world.level.chunk.status.ChunkStatus` progression
+/// (`NOISE_BIOMES -> BIOMES -> TERRAIN -> FEATURES -> INITIALIZE_LIGHT -> LIGHT -> SPAWN -> FULL`), exposing the
 /// three sub-phases of `ChunkStatus.TERRAIN` ([`Self::Noise`], [`Self::Surface`], and
 /// [`Self::Carvers`]) so callers can stop before surface painting or cave carving when they only
 /// need coarse terrain.
@@ -15,7 +15,7 @@ use std::sync::Arc;
 )]
 #[non_exhaustive]
 pub enum GenerationStage {
-    /// `ChunkStatus.BIOMES`: biome layout only (3D quart biomes, no terrain blocks).
+    /// `ChunkStatus.BIOMES`: biome layout only (one biome per block, no terrain blocks).
     /// Deterministic and bit-exact with live worldgen. `has_light() == false`.
     Biomes,
     /// First sub-phase of `ChunkStatus.TERRAIN`: noise terrain and aquifers (default

@@ -2369,10 +2369,12 @@ impl crate::game::ServerGame<'_> {
             f64::from(pos[1]) + 0.5,
             f64::from(pos[2]) + 0.5,
         ];
-        if self.server.players.actor_conn().is_some() {
-            lp.pl.out.player_sounds.push((sound.clone(), at, 1.0, 1.0));
-        } else {
-            self.server_play_sound(&sound, at, 1.0, 1.0);
+        if let Some(sound) = sound {
+            if self.server.players.actor_conn().is_some() {
+                lp.pl.out.player_sounds.push((sound, at, 1.0, 1.0));
+            } else {
+                self.server_play_sound(&sound, at, 1.0, 1.0);
+            }
         }
         // ItemStack.useOn: a use that acted counts as one of the item.
         self.award_stat(lp, "used", &stack.item, 1);
@@ -3093,7 +3095,6 @@ impl crate::game::ServerGame<'_> {
                         .map(|t| &*t.data_maps.biome_keys)
                 })
                 .flatten(),
-                biome_zoom: lp.lv.streaming.biome_zoom,
                 seed: self.common.level.seed,
                 behaviours: self.common.res.behaviours(),
                 items,

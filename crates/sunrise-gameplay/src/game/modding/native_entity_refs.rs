@@ -849,8 +849,8 @@ impl crate::game::ServerGame<'_> {
             None => self.brush_block(lp, pos, face, tool, false),
         }
     }
-    /// Set the biome of the cell holding `pos` to `biome` (`/fillbiome` for one cell). False for a
-    /// refused write, a stale handle, a client, an unknown biome and an unchanged cell.
+    /// Set the biome of the block at `pos` to `biome` (`/fillbiome` for one block). False for a
+    /// refused write, a stale handle, a client, an unknown biome and an unchanged block.
     pub fn level_set_biome(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

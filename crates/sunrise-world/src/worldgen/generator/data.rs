@@ -442,7 +442,7 @@ pub(in crate::worldgen) fn load_fluid_tags_with(
 ) -> Result<BTreeMap<String, Vec<String>>, GeneratorError> {
     let name = "fluid_tags";
     let raw = read_registry_bundle(dir, overrides, name)?.unwrap_or_default();
-    let built = bind_tags(
+    let mut built = bind_tags(
         TagDefinitions::with_conventions("fluid")?,
         &raw,
         overrides,
@@ -450,6 +450,14 @@ pub(in crate::worldgen) fn load_fluid_tags_with(
         known,
         |message| Err(resource(message)),
     )?;
+    // Built-in convention tags (such as `neoforge:converts_zombies_to_drowned` ->
+    // `#minecraft:water`) may reference vanilla tags absent from an empty or partial fluid-tag
+    // bundle; omit them silently while keeping strict checking for prepared and pack entries.
+    built.missing.retain(|_, entries| {
+        entries
+            .iter()
+            .any(|entry| entry.source != "sunrise:convention")
+    });
     // Preserve the prepared-only fluid bundle's strict resolution policy.
     if overrides.tags(name).next().is_none() && !built.missing.is_empty() {
         return Err(resource(format!(
@@ -875,6 +883,15 @@ impl GeneratorData {
             .get(state.0 as usize)
             .copied()
             .unwrap_or(false)
+    }
+    /// `BiomeTags.GENERATED_IN_BELOW_ZERO_RETROGEN`: the biomes a below-zero upgrade puts over the old column's.
+    pub const GENERATED_IN_BELOW_ZERO_RETROGEN_TAG: &'static str =
+        "minecraft:generated_in_below_zero_retrogen";
+    /// Whether the bound data packs list `biome` in [`Self::GENERATED_IN_BELOW_ZERO_RETROGEN_TAG`].
+    pub fn is_generated_in_below_zero_retrogen(&self, biome: &str) -> bool {
+        self.biome_tags
+            .get(Self::GENERATED_IN_BELOW_ZERO_RETROGEN_TAG)
+            .is_some_and(|members| members.iter().any(|entry| entry == biome))
     }
     pub fn biome_name(&self, id: BiomeId) -> &str {
         &self.biome_names[id.0 as usize]

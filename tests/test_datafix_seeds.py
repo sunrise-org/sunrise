@@ -121,7 +121,8 @@ class DatafixSeedKeyTests(unittest.TestCase):
     def test_source_files_are_this_tool_and_the_generator_with_what_it_imports(self):
         self.assertEqual(datafix_seeds.source_files(), [
             'tools/anvil_dump.py', 'tools/datafix_paths.py', 'tools/datafix_scene.py', 'tools/datafix_scene_12.py',
-            'tools/datafix_scene_old.py', 'tools/datafix_seeds.py', 'tools/datafix_worlds.py'])
+            'tools/datafix_scene_old.py', 'tools/datafix_seeds.py', 'tools/datafix_worlds.py',
+            'tools/login_options.py'])
 
     def test_a_tools_module_the_generator_gains_is_a_source_file(self):
         from tools import datafix_worlds as worlds, file_lock

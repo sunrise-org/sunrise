@@ -1,6 +1,6 @@
 # Paper event parity
 
-`tools/paper_parity.py` runs the same fixed-seed scenario against Paper 26.3
+`tools/paper_parity.py` runs the same fixed-seed scenario against Paper 26.4
 (a logging Java plugin) and Sunrise (a native trace mod), driven by `sunrise-bots`.
 It compares observable events, cancellation and resulting state where covered.
 Hook → event mappings come from `paper = "..."` attributes in
@@ -22,7 +22,7 @@ The executable contract is [paper_parity_scenarios.json](../tools/paper_parity_s
 
 Install stable Rust, Python 3.10+ and JDK 25 (`java` and `javac` on PATH).
 On Linux install the build prerequisites in [CONTRIBUTING](../CONTRIBUTING.md).
-Use your own Minecraft 26.3 installation and server jar: `lab.py prepare`
+Use your own Minecraft 26.4 installation and server jar: `lab.py prepare`
 imports and checks them against `research-lock.json`; it does not download Mojang's game.
 Use `python3 tools/lab.py prepare --help` for non-default installation paths.
 
@@ -51,7 +51,7 @@ python tools/paper_parity.py run --engine "$env:CARGO_TARGET_DIR/release/paper-t
 ```
 
 Set `CARGO_TARGET_DIR` before staging: the script installs the trace fixture beside
-the engine there. The default resources are `.local/sunrise-client/26.3`;
+the engine there. The default resources are `.local/sunrise-client/26.4`;
 use `--resources /absolute/path` to override. `run` runs all scenarios by default;
 `--scenario hotbar` selects one scenario and `--startup-timeout 2400`
 allows slower server startup on network/slow disks (default 1500 seconds).

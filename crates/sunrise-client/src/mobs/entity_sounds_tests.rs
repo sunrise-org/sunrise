@@ -25,7 +25,9 @@ fn fixture(template: &str, sounds: serde_json::Value, run: impl FnOnce(&MobWorld
     let base = std::env::var_os("SUNRISE_TEST_RESOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         });
     if !base.join("entity-types.json").exists() {
         assert!(

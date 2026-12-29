@@ -1225,16 +1225,14 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let b = self.b;
         let fluid = b.fluid(state);
         b.is_block(state, b.named.bubble_column)
-            || (b.fluid_in(fluid.kind(), b.fluid_tags.bubble_column_can_occupy)
+            || (b.fluid_source_in(fluid, b.fluid_tags.bubble_column_can_occupy)
                 && b.instance_of(state, Class::Liquid)
-                && fluid.is_source()
                 && fluid.amount() >= 8)
     }
     pub(crate) fn should_bubble_column_occupy(&self, state: BlockStateId) -> bool {
         let fluid = self.b.fluid(state);
         self.b
-            .fluid_in(fluid.kind(), self.b.fluid_tags.bubble_column_can_occupy)
-            && fluid.is_source()
+            .fluid_source_in(fluid, self.b.fluid_tags.bubble_column_can_occupy)
             && fluid.is_full()
     }
     pub(crate) fn try_schedule_bubble_column(

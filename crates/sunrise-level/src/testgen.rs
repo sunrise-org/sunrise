@@ -1,9 +1,14 @@
 //! Simple rolling terrain used only until the vanilla overworld generator is
 //! bound (`--test-terrain`). Not vanilla generation.
-use crate::{chunk::Chunk, chunk_streamer::ChunkGenerator};
+use crate::{
+    chunk::{BIOME_STRATEGY, Chunk, LevelShape, NOISE_BIOME_STRATEGY, NoiseBiomes},
+    chunk_streamer::ChunkGenerator,
+};
+use sunrise_core::paletted::PalettedContainer;
 use sunrise_world::registry::BlockRegistry;
 
 pub struct TestTerrain {
+    shape: LevelShape,
     stone: u32,
     dirt: u32,
     grass: u32,
@@ -16,7 +21,11 @@ pub struct TestTerrain {
     plains: u16,
 }
 impl TestTerrain {
-    pub fn new(registry: &BlockRegistry, biomes: &crate::biome::Biomes) -> crate::Result<Self> {
+    pub fn new(
+        registry: &BlockRegistry,
+        biomes: &crate::biome::Biomes,
+        shape: LevelShape,
+    ) -> crate::Result<Self> {
         let id = |name: &str| -> crate::Result<u32> {
             Ok(registry
                 .default_state(name)
@@ -24,6 +33,7 @@ impl TestTerrain {
                 .0)
         };
         Ok(Self {
+            shape,
             stone: id("minecraft:stone")?,
             dirt: id("minecraft:dirt")?,
             grass: id("minecraft:grass_block")?,
@@ -64,6 +74,13 @@ fn hash(x: i32, z: i32) -> u32 {
 impl ChunkGenerator for TestTerrain {
     type Worker = ();
     fn worker(&self) {}
+    fn noise_biome_chunk(&self, _: i32, _: i32) -> Option<NoiseBiomes> {
+        let plains = PalettedContainer::new(NOISE_BIOME_STRATEGY, u32::from(self.plains));
+        Some(NoiseBiomes {
+            min_section: self.shape.min_section(),
+            sections: vec![plains; self.shape.section_count()],
+        })
+    }
     fn proto(&self, w: &mut (), x: i32, z: i32) -> Result<crate::chunk_streamer::Proto, String> {
         Ok(Box::new(self.generate(w, x, z)))
     }
@@ -80,21 +97,21 @@ impl ChunkGenerator for TestTerrain {
 }
 impl TestTerrain {
     fn generate(&self, _: &mut (), cx: i32, cz: i32) -> Chunk {
-        let mut chunk = Chunk::empty(cx, cz);
+        let mut chunk = Chunk::with_layout(cx, cz, self.shape.column());
         for s in &mut chunk.sections {
-            std::sync::Arc::make_mut(s).biomes = sunrise_core::paletted::PalettedContainer::new(
-                crate::chunk::BIOME_STRATEGY,
-                u32::from(self.plains),
-            );
+            std::sync::Arc::make_mut(s).biomes =
+                PalettedContainer::new(BIOME_STRATEGY, u32::from(self.plains));
         }
         for z in 0..16 {
             for x in 0..16 {
                 let (wx, wz) = (cx * 16 + x, cz * 16 + z);
-                let h = Self::height(wx, wz);
-                for y in -64..=h.max(62) {
-                    let b = if y == -64 {
+                let max_y = self.shape.max_y() - 1;
+                let h = Self::height(wx, wz).clamp(self.shape.min_y, max_y);
+                let water_top = 62.clamp(self.shape.min_y, max_y);
+                for y in self.shape.min_y..=h.max(water_top) {
+                    let b = if y == self.shape.min_y {
                         self.bedrock
-                    } else if y > h {
+                    } else if y > h && y <= water_top {
                         self.water
                     } else if y < h - 3 {
                         self.stone
@@ -139,5 +156,32 @@ impl TestTerrain {
             std::sync::Arc::make_mut(s).compact();
         }
         chunk
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_terrain_stays_inside_the_dimension_build_range() {
+        let terrain = TestTerrain {
+            shape: LevelShape::NETHER,
+            stone: 1,
+            dirt: 2,
+            grass: 3,
+            water: 4,
+            sand: 5,
+            bedrock: 6,
+            log: 7,
+            leaves: 8,
+            short_grass: 9,
+            plains: 1,
+        };
+        let chunk = terrain.generate(&mut (), 0, 0);
+        assert_eq!(chunk.min_y(), -64); // Nether chunks retain vanilla's widened column.
+        assert_eq!(chunk.get(0, -1, 0), 0);
+        assert_ne!(chunk.get(0, 64, 0), 0);
+        assert_eq!(chunk.get(0, 256, 0), 0);
     }
 }

@@ -35,6 +35,7 @@ pub struct StillEdgePose {
     pub position: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
+    pub head_yaw: f32,
     pub on_ground: bool,
 }
 /// `HappyGhast.notifyLeashHolder` for a leashed mob that supports a quad lead.
@@ -350,6 +351,7 @@ pub fn set_still_timeout(m: &mut Mob, base: &EntityBase, synced: &mut MobSyncedW
             position: base.position().components(),
             yaw: base.yaw,
             pitch: base.pitch,
+            head_yaw: m.head_yaw,
             on_ground: base.flags.contains(BaseFlags::ON_GROUND),
         }));
     }
@@ -1104,11 +1106,13 @@ mod still_edge_tests {
         let mut g = adult();
         g.base.yaw = 123.0;
         g.base.pitch = -7.5;
+        g.mob.head_yaw = 45.0;
         g.base.flags.insert(BaseFlags::ON_GROUND);
         set(&mut g, 10);
         g.base = g.base.with_position(Vec3::new(9.0, 80.0, 9.0));
         g.base.yaw = 200.0;
         g.base.pitch = 30.0;
+        g.mob.head_yaw = 135.0;
         g.base.flags.remove(BaseFlags::ON_GROUND);
         assert_eq!(
             take_still_edge(&mut g.mob),
@@ -1116,6 +1120,7 @@ mod still_edge_tests {
                 position: [1.5, 70.0, -2.5],
                 yaw: 123.0,
                 pitch: -7.5,
+                head_yaw: 45.0,
                 on_ground: true,
             })
         );

@@ -32,6 +32,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import lab  # noqa: E402
 CHECKS = ['blocks', 'properties', 'sounds', 'shapes', 'drops', 'placement', 'tags', 'recipes', 'items', 'item_stats']
 EXAMPLES = 8
 
@@ -222,7 +224,7 @@ def compare_mod(mod, oracle, sunrise, carry, upgrades, old_items, carry_dir=None
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--work', required=True)
-    parser.add_argument('--resources', default=str(ROOT / '.local/sunrise-client/26.3'))
+    parser.add_argument('--resources', default=str(lab.RESOURCES))
     parser.add_argument('--jars', help='export the oracle facts from these jars first')
     parser.add_argument('--deps')
     parser.add_argument('mods', nargs='*')

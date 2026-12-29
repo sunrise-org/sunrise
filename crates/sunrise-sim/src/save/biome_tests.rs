@@ -69,6 +69,8 @@ fn a_biome_the_world_lacks_is_saved_back_unchanged() {
     assert_eq!(again.saved_name(id), "gone_mod:highland");
     for i in 0..9 {
         let id = reloaded.biome((i % 4) * 4, 16, (i / 4) * 4);
+        let far_corner = reloaded.biome((i % 4) * 4 + 3, 19, (i / 4) * 4 + 3);
+        assert_eq!(far_corner, id, "the cell fills its blocks");
         assert!(id > 255);
         assert_eq!(again.saved_name(id), format!("gone_mod:cell_{i}"));
     }
@@ -105,8 +107,13 @@ fn vanilla_biome_palettes_are_byte_identical_after_reload() {
             }),
         );
     }
+    // One block of a cell holds its own biome.
+    let desert = biomes.id("minecraft:desert");
+    chunk.set_biome(5, 17, 6, desert);
     let saved = encode(&chunk, assets.registry, &biomes, &Default::default());
     let loaded = decode(&saved, assets.registry, &biomes).expect("chunk");
+    assert_eq!(loaded.biome(5, 17, 6), desert);
+    assert_eq!(biomes.name(loaded.biome(4, 17, 6)), "minecraft:plains");
     let resaved = encode(&loaded, assets.registry, &biomes, &Default::default());
     let palettes = |root: &NamedTag| {
         let Some(Tag::List(sections)) = root.tag.get("sections") else {

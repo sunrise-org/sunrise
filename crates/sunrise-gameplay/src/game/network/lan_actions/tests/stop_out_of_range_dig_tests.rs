@@ -67,7 +67,7 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
             lp,
             1,
             S::PlayerAction(play::PlayerAction {
-                action: 0,
+                action: play::PlayerActionKind::StartDestroyBlock,
                 pos,
                 direction: 1,
                 sequence: 1,
@@ -109,7 +109,7 @@ fn issue_6853_out_of_range_stop_keeps_the_active_dig() {
             lp,
             1,
             S::PlayerAction(play::PlayerAction {
-                action: 3,
+                action: play::PlayerActionKind::StopDestroyBlock,
                 pos,
                 direction: 1,
                 sequence: 2,
@@ -193,7 +193,7 @@ fn dig_game<'a>(
 fn action(
     game: &mut crate::game::ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
-    action: i32,
+    action: play::PlayerActionKind,
     pos: [i32; 3],
     sequence: i32,
 ) {
@@ -235,7 +235,7 @@ fn issue_7119_a_guest_turned_creative_keeps_its_dig_and_breaks_nothing_on_the_ti
             .world
             .set(pos[0], pos[1], pos[2], stone)
             .unwrap();
-        action(game, lp, 0, pos, 1);
+        action(game, lp, play::PlayerActionKind::StartDestroyBlock, pos, 1);
         assert!(
             game.server
                 .players
@@ -300,7 +300,7 @@ fn issue_7119_an_instant_start_arms_no_dig() {
             .world
             .set(pos[0], pos[1], pos[2], torch)
             .unwrap();
-        action(game, lp, 0, pos, 1);
+        action(game, lp, play::PlayerActionKind::StartDestroyBlock, pos, 1);
         assert!(
             game.common
                 .res
@@ -321,7 +321,7 @@ fn issue_7119_an_instant_start_arms_no_dig() {
             .world
             .set(pos[0], pos[1], pos[2], torch)
             .unwrap();
-        action(game, lp, 3, pos, 2);
+        action(game, lp, play::PlayerActionKind::StopDestroyBlock, pos, 2);
         for _ in 0..3 {
             game.tick_guests(lp);
         }
@@ -365,8 +365,14 @@ fn issue_7119_an_instant_start_keeps_an_earlier_dig() {
             .world
             .set(instant[0], instant[1], instant[2], torch)
             .unwrap();
-        action(game, lp, 0, dug, 1);
-        action(game, lp, 0, instant, 2);
+        action(game, lp, play::PlayerActionKind::StartDestroyBlock, dug, 1);
+        action(
+            game,
+            lp,
+            play::PlayerActionKind::StartDestroyBlock,
+            instant,
+            2,
+        );
         assert!(
             game.common
                 .res

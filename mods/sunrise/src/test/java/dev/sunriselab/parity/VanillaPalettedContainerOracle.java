@@ -30,6 +30,13 @@ public final class VanillaPalettedContainerOracle {
         public Iterator<Integer> iterator() { return java.util.stream.IntStream.range(0, size).boxed().iterator(); }
     }
     private static long fnv(long h, int b) { return (h ^ (b & 0xFF)) * 0x100000001b3L; }
+    /** The 26.4 registry sizes; 700 biomes reach the global palette past 8 bits. */
+    private static final int BLOCK_STATES, NOISE_BIOMES = 68, BIOMES = 700;
+    static {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        BLOCK_STATES = net.minecraft.world.level.block.Block.BLOCK_STATE_REGISTRY.size();
+    }
     private static final long BASIS = 0xcbf29ce484222325L;
     private static long hashBytes(byte[] bytes) {
         long h = BASIS;
@@ -60,8 +67,11 @@ public final class VanillaPalettedContainerOracle {
     private static String scenario(String line) {
         var t = line.trim().split(" ");
         boolean blocks = t[1].equals("blocks");
-        int bits = blocks ? 4 : 2;
-        Strategy<Integer> strategy = blocks ? Strategy.createForBlockStates(new Ids(35723)) : Strategy.createForBiomes(new Ids(67));
+        boolean noise = t[1].equals("noise_biomes");
+        if (!blocks && !noise && !t[1].equals("biomes")) throw new IllegalArgumentException(t[1]);
+        int bits = noise ? 2 : 4;
+        Strategy<Integer> strategy = blocks ? Strategy.createForBlockStates(new Ids(BLOCK_STATES))
+            : noise ? Strategy.createForNoiseBiomes(new Ids(NOISE_BIOMES)) : Strategy.createForBiomes(new Ids(BIOMES));
         var c = new PalettedContainer<>(intern(Integer.parseInt(t[2])), strategy);
         int every = Integer.parseInt(t[3]);
         var checkpoints = new StringJoiner(",");
@@ -89,6 +99,12 @@ public final class VanillaPalettedContainerOracle {
         var loaded = PalettedContainer.unpack(strategy, new PalettedContainerRO.PackedData<>(packed.paletteEntries(),
             Optional.ofNullable(storage).map(LongStream::of), -1)).getOrThrow();
         out.add("loaded=" + hashValues(loaded, bits) + "/" + wire(loaded));
+        // The container CachedChunkBiomeResolver fills: one per bit width that is not global.
+        var recreated = new StringJoiner(",");
+        int initial = Integer.parseInt(t[2]);
+        for (int width = 0; width <= (noise ? 3 : 8); width++)
+            recreated.add(wire(new PalettedContainer<>(intern(initial), strategy).recreate(intern(initial), width)));
+        out.add("recreated=" + recreated);
         return out.toString();
     }
     public static void main(String[] args) throws Exception {

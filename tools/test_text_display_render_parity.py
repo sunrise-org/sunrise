@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a text display's text geometry with the vanilla 26.3 client's TextDisplayRenderer.
+"""Compare a text display's text geometry with the vanilla 26.4 client's TextDisplayRenderer.
 
 The Java oracle (VanillaTextDisplayRenderOracle) sets a text display's synced data
 (text, line width, background, opacity, flags), runs the real

@@ -1,4 +1,5 @@
 use crate::support::common::f32_bits;
+use crate::support::ranges::{catch_range, check_range, result_name};
 use serde_json::Value;
 use std::{
     fs,
@@ -22,6 +23,7 @@ struct World<'a> {
     calls: i64,
     changed: bool,
     slots: &'a [Value],
+    armor: i32,
 }
 impl World<'_> {
     fn state(&self) -> &Value {
@@ -72,12 +74,12 @@ impl DamageReductionWorld for World<'_> {
     }
     fn armor_value(&mut self) -> io::Result<i32> {
         self.query("armor")?;
-        Ok(damage_reduction::armor_from_attribute(number(
-            &self.state()["armor"],
-        )))
+        self.armor = damage_reduction::armor_from_attribute(number(&self.state()["armor"]));
+        Ok(self.armor)
     }
     fn toughness_attribute(&mut self) -> io::Result<f64> {
         self.query("toughness")?;
+        check_range(f64::from(self.armor as f32 * 0.2), 20.0);
         Ok(number(&self.state()["toughness"]))
     }
     fn has_resistance(&mut self) -> io::Result<bool> {
@@ -123,24 +125,23 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             calls: 0,
             changed: false,
             slots: slots.as_array().unwrap(),
+            armor: 0,
         };
         let mode = f["mode"].as_str().unwrap();
-        let result = if mode == "armor-value" {
-            w.armor_value().and_then(|v| writeln!(w.out, "int {v}"))
-        } else {
-            let d = single(&f["damage"]);
-            let r = if mode == "armor" {
-                damage_reduction::after_armor(&mut w, d)
+        let result = catch_range(|| {
+            if mode == "armor-value" {
+                w.armor_value().and_then(|v| writeln!(w.out, "int {v}"))
             } else {
-                damage_reduction::after_magic(&mut w, &mut DamageContainer::new(d), d)
-            };
-            r.and_then(|v| writeln!(w.out, "float {:08x}", f32_bits(v)))
-        };
-        writeln!(
-            w.out,
-            "result {}",
-            if result.is_ok() { "ok" } else { "error" }
-        )?;
+                let d = single(&f["damage"]);
+                let r = if mode == "armor" {
+                    damage_reduction::after_armor(&mut w, d)
+                } else {
+                    damage_reduction::after_magic(&mut w, &mut DamageContainer::new(d), d)
+                };
+                r.and_then(|v| writeln!(w.out, "float {:08x}", f32_bits(v)))
+            }
+        });
+        writeln!(w.out, "result {}", result_name(&result))?;
         writeln!(w.out, "queries {}", w.calls)?;
     }
     Ok(())

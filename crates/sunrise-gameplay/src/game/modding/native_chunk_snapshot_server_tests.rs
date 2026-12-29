@@ -49,7 +49,7 @@ fn chunk_snapshot_shares_cow_sections_and_isolates_blocks_biomes_and_light() {
                 sec.set(10, dirt_id);
                 sec.set(10, 0);
             }
-            column.set_biome_cell(0, 16, 0, desert_idx); // quart (0, 0, 0) in section 4
+            column.set_biome(35, 3, -47, desert_idx); // local (3, 3, 1) in section 4
 
             lp.common.lv.world.chunks.insert((2, -3), Arc::new(column));
             let level = game.level(lp, "minecraft:overworld").unwrap();
@@ -80,7 +80,7 @@ fn chunk_snapshot_shares_cow_sections_and_isolates_blocks_biomes_and_light() {
                     sec.set(0, dirt_id);
                     sec.light = Light::Uniform(0x00);
                 }
-                live.set_biome_cell(0, 16, 0, plains_idx);
+                live.set_biome(35, 3, -47, plains_idx);
             }
             let post_sec4_ptr = Arc::as_ptr(&lp.common.lv.world.chunks[&(2, -3)].sections[4]);
             assert_ne!(
@@ -95,7 +95,8 @@ fn chunk_snapshot_shares_cow_sections_and_isolates_blocks_biomes_and_light() {
                 assert_eq!(worker_snap.light(0, 0, 0), Some((12, 7)));
 
                 let desert = mod_api::BiomeKey::parse("minecraft:desert").unwrap();
-                assert_eq!(worker_snap.biome(3, 3, 3), Some(&desert));
+                assert_eq!(worker_snap.biome(3, 3, 1), Some(&desert));
+                assert_ne!(worker_snap.biome(2, 3, 1), Some(&desert));
 
                 let sec4 = worker_snap.section(4).unwrap();
                 assert_eq!(sec4.section_y(), 0);
@@ -104,8 +105,9 @@ fn chunk_snapshot_shares_cow_sections_and_isolates_blocks_biomes_and_light() {
                 assert_eq!(sec4.uniform_light(), None);
                 assert_eq!(sec4.block_state(0, 0, 0).unwrap().block(), stone_key);
                 assert_eq!(sec4.light(0, 0, 0), Some((12, 7)));
-                assert_eq!(sec4.biome_quart(0, 0, 0), Some(&desert));
-                assert_eq!(sec4.biome_quart(4, 0, 0), None);
+                assert_eq!(sec4.biome(3, 3, 1), Some(&desert));
+                assert_ne!(sec4.biome(0, 0, 0), Some(&desert));
+                assert_eq!(sec4.biome(16, 0, 0), None);
                 assert_eq!(sec4.block_state(16, 0, 0), None);
                 assert_eq!(sec4.light(0, 16, 0), None);
 

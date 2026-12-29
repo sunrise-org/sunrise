@@ -1,0 +1,2 @@
+# The whole 26.4 command tree on the wire (P1-5, #8184): needs the prepared commands.json and registries.json reports.
+sunrise-sim lan::commands::suggestion_tests::every_suggestion_of_vanillas_tree_reaches_the_wire lib daily resources

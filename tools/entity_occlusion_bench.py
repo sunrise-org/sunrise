@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import perf_bench as bench, stress_scenes as stress
+from tools import lab, perf_bench as bench, stress_scenes as stress
 
 # Keep this run isolated from the normal benchmark workspace.
 bench.WORK = Path('/tmp/sunrise-entity-occlusion-release-quick')
@@ -129,7 +129,7 @@ def args_for():
     return Namespace(
         build=str(ROOT / 'target/release'),
         game='sunrise',
-        resources=str(ROOT / '.local/sunrise-client/26.3'),
+        resources=str(lab.RESOURCES),
         width=1280,
         height=720,
         offscreen=True,

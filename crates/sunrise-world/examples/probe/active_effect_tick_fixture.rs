@@ -333,10 +333,12 @@ impl<R: RandomSource> TickHooks<Key> for World<'_, R> {
         blending_in: bool,
     ) -> Result<i32, Self::Error> {
         self.event(s, format!("blend-duration {} {blending_in}", effect.id))?;
-        Ok(n(
+        let ticks = n(
             self.config(),
             if blending_in { "blend_in" } else { "blend_out" },
-        ))
+        );
+        // A negative duration inverts the bounds of the step's clamp.
+        if ticks < 0 { Err("range") } else { Ok(ticks) }
     }
     fn particles(&self) -> Vec<i32> {
         self.config()["particles"]

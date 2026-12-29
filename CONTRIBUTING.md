@@ -1,6 +1,6 @@
 # Contributing to Sunrise
 
-Thanks for helping. Sunrise is Minecraft: Java Edition 26.3 rewritten in Rust, and the one rule that shapes
+Thanks for helping. Sunrise is Minecraft: Java Edition 26.4 rewritten in Rust, and the one rule that shapes
 everything is that **it plays exactly like vanilla**. This page is the short version of how we work; questions are
 welcome on [Discord](https://discord.gg/playsunrise).
 
@@ -36,7 +36,7 @@ checkout fails the wiring check.
 
 - **Prerequisites:** Rust (stable), Python 3.11+, JDK 25, git 2.38 or newer, and on Linux the ALSA and udev headers
   (`libasound2-dev libudev-dev`).
-- **Resources:** Client preparation reads your own copy of Minecraft 26.3, as in [Build from source](README.md#build-from-source).
+- **Resources:** Client preparation reads your own copy of Minecraft 26.4, as in [Build from source](README.md#build-from-source).
   Only the launcher downloads client files, for a signed-in account that owns the game. For a dedicated server,
   `sunrise-prepare --server` and `sunrise-server init` may download Mojang's free `server.jar` and Java runtime from
   Mojang's URLs, with SHA-1 checks, on the server owner's machine or in CI. Never commit, publish or ship Mojang's
@@ -53,7 +53,7 @@ checkout fails the wiring check.
 ## Vanilla first
 
 Wherever vanilla has a feature, vanilla is the specification, down to the order of random calls. **Parity** means
-Sunrise behaves and looks bit-exactly like Minecraft: Java Edition 26.3 on the same machine: the same inputs give the
+Sunrise behaves and looks bit-exactly like Minecraft: Java Edition 26.4 on the same machine: the same inputs give the
 same outputs, every float, random draw and pixel. A **harness** checks it: a `tools/test_*_parity.py` script that
 runs a small Java oracle against the real game and a Rust probe against Sunrise, and compares their outputs exactly.
 A harness compares the values that decide behaviour and the picture: floats, random draws, entity and block state,
@@ -71,7 +71,7 @@ by area. A pull request never adds one, and isn't held back by one it didn't add
   `python3 tools/rea_vanilla.py method net.minecraft.world.level.block.DispenserBlock dispenseFrom`.
   Java is the reference for behaviour, never for structure or speed: code that looks like Java proves nothing, a
   bit-exact harness does. Say in your pull request which vanilla classes and methods you read.
-- **One version: 26.3.** Parity work targets 26.3 until its parity is good, redstone first. Don't open pull requests
+- **One version: 26.4.** Parity work targets 26.4 until its parity is good, redstone first. Don't open pull requests
   that move Sunrise to a newer Minecraft version for now; to join servers on a newer version, put a Via proxy
   (ViaVersion, ViaProxy) in front of them.
 - **Gameplay changes come with a harness**, new or extended, so the next change can't silently break them.
@@ -98,7 +98,7 @@ by area. A pull request never adds one, and isn't held back by one it didn't add
 ## Only original code, or code whose license allows it
 
 Sunrise's code is under the PolyForm Shield licence ([LICENSING.md](LICENSING.md)).
-Its code is written from Minecraft 26.3 itself and from public documentation. Since 30 October 2026
+Its code is written from Minecraft 26.4 itself and from public documentation. Since 30 October 2026
 another project's source may also be read and used, **only when that project's license allows it**:
 
 - **Allowed:** MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, 0BSD, ISC, zlib, Apache-2.0, Unlicense, and the CC0-1.0

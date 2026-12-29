@@ -12,6 +12,8 @@ mod exact;
 mod gameplay;
 pub(crate) mod ops;
 mod raw;
+#[cfg(test)]
+mod vanilla_26_4_tests;
 use super::consume_effects::AdmissionLookup;
 use super::{
     Component, FireworkExplosion, Hashed, Stack, StackHashError, WirePatch, component as kind,
@@ -326,9 +328,20 @@ impl Component {
                 )
                 .build()
             }
-            Self::TooltipDisplay { hide, hidden } => {
+            Self::TooltipDisplay {
+                split_lines,
+                hide,
+                hidden,
+            } => {
                 let rec = or_default_with::<O, _>(
                     Record::<O>::new(),
+                    "split_lines",
+                    *split_lines,
+                    true,
+                    O::create_boolean(*split_lines),
+                );
+                let rec = or_default_with::<O, _>(
+                    rec,
                     "hide_tooltip",
                     *hide,
                     false,
@@ -764,6 +777,7 @@ mod tests {
                 "tooltip",
                 k::TOOLTIP_DISPLAY,
                 C::TooltipDisplay {
+                    split_lines: true,
                     hide: true,
                     hidden: vec![k::DAMAGE, k::ENCHANTMENTS],
                 },
@@ -773,6 +787,7 @@ mod tests {
                 "tooltip_default",
                 k::TOOLTIP_DISPLAY,
                 C::TooltipDisplay {
+                    split_lines: true,
                     hide: false,
                     hidden: vec![],
                 },

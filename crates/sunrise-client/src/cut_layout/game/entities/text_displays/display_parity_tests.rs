@@ -34,7 +34,7 @@ fn parity_witness() -> serde_json::Value {
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("failed to read {path}: {e}"));
     let w: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(w["meta"]["game_version"], "26.3");
+    assert_eq!(w["meta"]["game_version"], sunrise_core::VANILLA_VERSION);
     w
 }
 
@@ -2010,10 +2010,8 @@ fn set_camera_on_display_and_unbobbed_culling_match_vanilla_26_3() {
             let spawn = SpawnInfo {
                 dimension_type: 0,
                 dimension: "minecraft:overworld".into(),
-                seed: 0,
                 game_type: 3,
                 previous_game_type: None,
-                debug: false,
                 flat: true,
                 last_death: None,
                 portal_cooldown: 0,

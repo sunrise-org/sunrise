@@ -13,7 +13,7 @@ pub(crate) fn run_summon_replies_with_the_custom_name_of_every_kind() {
         )
     });
     let witness: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(witness["minecraft"], "26.3");
+    assert_eq!(witness["minecraft"], sunrise_core::VANILLA_VERSION);
     assert_eq!(
         witness["oracle"],
         "dev.sunriselab.parity.VanillaCommandExecOracle"

@@ -58,7 +58,7 @@ public final class VanillaPassengerRotationOracle {
 
     static final class Lvl extends ClientLevel {
         int next;
-        Lvl() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        Lvl() { super(null, null, null, null, 0, 0, null, 0); }
         @Override public boolean isClientSide() { return true; }
         @Override public int getNextEntityId() { return next++; }
         @Override public Entity getEntity(int id) { return ENTITIES.get(id); }

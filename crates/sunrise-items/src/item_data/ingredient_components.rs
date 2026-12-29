@@ -770,7 +770,6 @@ fn enum_index(tag: &Tag, allowed: &[&str]) -> Option<usize> {
 
 #[derive(Clone, Copy)]
 enum SoundSpec<'a> {
-    DefaultEat,
     Registered(crate::properties::resolvable::Identifier<'a>),
     Direct {
         id: crate::properties::resolvable::Identifier<'a>,
@@ -796,10 +795,6 @@ impl<'a> SoundSpec<'a> {
 
     fn equal(self, other: Self) -> bool {
         match (self, other) {
-            (Self::DefaultEat, Self::DefaultEat) => true,
-            (Self::DefaultEat, Self::Registered(id)) | (Self::Registered(id), Self::DefaultEat) => {
-                id.matches_str("minecraft:entity.generic.eat")
-            }
             (Self::Registered(a), Self::Registered(b)) => a == b,
             (
                 Self::Direct {
@@ -989,7 +984,7 @@ fn consumable_equal(a: Option<&Tag>, b: Option<&Tag>) -> bool {
     struct Consumable<'a> {
         seconds: u32,
         animation: usize,
-        sound: SoundSpec<'a>,
+        sound: Option<SoundSpec<'a>>,
         particles: bool,
         effects: &'a [Tag],
     }
@@ -1009,8 +1004,8 @@ fn consumable_equal(a: Option<&Tag>, b: Option<&Tag>) -> bool {
             Some(v) => enum_index(v, ANIMATIONS)?,
         };
         let sound = match opt_field(tag, "sound") {
-            None => SoundSpec::DefaultEat,
-            Some(v) => SoundSpec::parse(v)?,
+            None => None,
+            Some(v) => Some(SoundSpec::parse(v)?),
         };
         let particles = match opt_field(tag, "has_consume_particles") {
             None => true,
@@ -1033,7 +1028,11 @@ fn consumable_equal(a: Option<&Tag>, b: Option<&Tag>) -> bool {
     };
     a.seconds == b.seconds
         && a.animation == b.animation
-        && a.sound.equal(b.sound)
+        && match (a.sound, b.sound) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.equal(b),
+            _ => false,
+        }
         && a.particles == b.particles
         && a.effects.len() == b.effects.len()
         && a.effects
@@ -1464,7 +1463,7 @@ mod tests {
             )
         });
         let witness: Witness = serde_json::from_str(&witness_raw).unwrap();
-        assert_eq!(witness.minecraft, "26.3");
+        assert_eq!(witness.minecraft, sunrise_core::VANILLA_VERSION);
         let id = "minecraft:writable_book_content";
         let mut parsed = std::collections::HashMap::new();
         for case in &witness.codec_cases {
@@ -1577,7 +1576,7 @@ mod tests {
         let items = defaults_catalog(
             r#"{
                 "minecraft:dried_kelp": {
-                    "minecraft:consumable": {"consume_seconds": 0.8},
+                    "minecraft:consumable": {"consume_seconds": 0.8, "sound": "minecraft:entity.generic.eat"},
                     "minecraft:attribute_modifiers": []
                 },
                 "minecraft:honey_bottle": {
@@ -1597,7 +1596,6 @@ mod tests {
             }"#,
         );
         for snbt in [
-            r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:0.8f}}}"#,
             r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:0.8f,animation:"eat",sound:"entity.generic.eat",has_consume_particles:1b,on_consume_effects:[]}}}"#,
             r#"{id:"minecraft:honey_bottle",count:1,components:{"minecraft:consumable":{animation:"drink",consume_seconds:2.0f,has_consume_particles:0b,on_consume_effects:[{type:"remove_effects",effects:["poison"]}],sound:"item.honey_bottle.drink"}}}"#,
             r#"{id:"minecraft:chorus_fruit",count:1,components:{"minecraft:consumable":{consume_seconds:1.6f,on_consume_effects:[{type:"teleport_randomly",diameter:16.0f,directional_particles:1b}]}}}"#,
@@ -1610,9 +1608,11 @@ mod tests {
             );
         }
         for snbt in [
+            // An omitted sound is silent in 26.4, not the prototype's eating sound.
+            r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:0.8f}}}"#,
             r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:1.6f}}}"#,
-            r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:0.8f,has_consume_particles:0b}}}"#,
-            r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:0.8f,animation:"drink"}}}"#,
+            r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:0.8f,sound:"entity.generic.eat",has_consume_particles:0b}}}"#,
+            r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:0.8f,sound:"entity.generic.eat",animation:"drink"}}}"#,
             r#"{id:"minecraft:dried_kelp",count:1,components:{"minecraft:consumable":{consume_seconds:0.8f,sound:{sound_id:"minecraft:entity.generic.eat"}}}}"#,
             r#"{id:"minecraft:honey_bottle",count:1,components:{"minecraft:consumable":{animation:"drink",consume_seconds:2.0f,has_consume_particles:0b,on_consume_effects:[{type:"minecraft:remove_effects",effects:"minecraft:wither"}],sound:"minecraft:item.honey_bottle.drink"}}}"#,
             r#"{id:"minecraft:chorus_fruit",count:1,components:{"minecraft:consumable":{on_consume_effects:[{type:"minecraft:teleport_randomly",diameter:8.0f}]}}}"#,

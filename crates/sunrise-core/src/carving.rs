@@ -98,6 +98,37 @@ impl CarvingMask {
         self.used_words = self.used_words.max(word + 1);
         Ok(())
     }
+    /// Whether a local X/Z and a Y in the mask's range is carved; anything outside is not.
+    pub fn is_carved(&self, x: i32, y: i32, z: i32) -> bool {
+        if !(0..16).contains(&x) || !(0..16).contains(&z) || !(self.min_y..=self.max_y).contains(&y)
+        {
+            return false;
+        }
+        let index = ((x * 16 + z) * self.height + (y - self.min_y)) as usize;
+        self.words[index / 64] & (1 << (index & 63)) != 0
+    }
+    /// Uncarves every cell `keep` refuses, in packed order.
+    pub fn retain(&mut self, mut keep: impl FnMut([i32; 3]) -> bool) {
+        for word in 0..self.used_words {
+            let mut bits = self.words[word];
+            while bits != 0 {
+                let index = word * 64 + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let (column, dy) = (index / self.height as usize, index % self.height as usize);
+                let position = [
+                    ((column >> 4) & 15) as i32,
+                    self.min_y + dy as i32,
+                    (column & 15) as i32,
+                ];
+                if !keep(position) {
+                    self.words[word] &= !(1 << (index & 63));
+                }
+            }
+        }
+        while self.used_words > 0 && self.words[self.used_words - 1] == 0 {
+            self.used_words -= 1;
+        }
+    }
     /// Traverse ascending packed runs, splitting each run at column boundaries.
     /// No per-cell or per-column allocation is required.
     pub fn columns(&self) -> impl Iterator<Item = CarvingColumn> + '_ {
@@ -219,5 +250,25 @@ mod tests {
         let before = reused.words.clone();
         assert_eq!(reused.reset(10, 9), Err(CarvingMaskError::InvalidBounds));
         assert_eq!(reused.words, before);
+    }
+
+    #[test]
+    fn a_filter_uncarves_what_it_refuses_and_can_empty_the_mask() {
+        let mut mask = CarvingMask::new(-4, 7).unwrap();
+        carve_all(&mut mask, &[[3, 2, 5], [3, 3, 5], [15, -4, 15]]);
+        assert!(mask.is_carved(3, 2, 5) && mask.is_carved(15, -4, 15));
+        for [x, y, z] in [[3, 1, 5], [3, -5, 5], [3, 8, 5], [-1, 2, 5], [3, 2, 16]] {
+            assert!(!mask.is_carved(x, y, z), "{x} {y} {z}");
+        }
+        let mut seen = Vec::new();
+        mask.retain(|position| {
+            seen.push(position);
+            position[1] == 3
+        });
+        assert_eq!(seen, [[3, 2, 5], [3, 3, 5], [15, -4, 15]]);
+        assert_eq!(mask.columns().count(), 1);
+        assert!(mask.is_carved(3, 3, 5) && !mask.is_carved(3, 2, 5));
+        mask.retain(|_| false);
+        assert!(mask.is_empty());
     }
 }

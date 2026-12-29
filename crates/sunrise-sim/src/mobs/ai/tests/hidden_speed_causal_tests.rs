@@ -12,8 +12,8 @@ fn mob() -> (Mob, EntityBase, MobSyncedWork) {
 #[test]
 fn zero_active_never_promotes_and_infinite_fallback_counts_once() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "speed", 200, 0);
-    m.add_effect(&mut synced, "speed", 0, 1);
+    m.add_effect(&mut synced, None, "speed", 200, 0);
+    m.add_effect(&mut synced, None, "speed", 0, 1);
     assert_eq!(m.extra.effect_chains.len(), 1);
     tick_effects(
         &mut m,
@@ -24,8 +24,8 @@ fn zero_active_never_promotes_and_infinite_fallback_counts_once() {
         None,
     );
     assert!(m.extra.effects.is_empty() && m.extra.effect_chains.is_empty());
-    m.add_effect(&mut synced, "speed", -1, 0);
-    m.add_effect(&mut synced, "speed", 2, 1);
+    m.add_effect(&mut synced, None, "speed", -1, 0);
+    m.add_effect(&mut synced, None, "speed", 2, 1);
     tick_effects(
         &mut m,
         &mut base,
@@ -103,7 +103,7 @@ fn native_cancellation_drops_the_whole_chain_before_promotion() {
     for duration in [1, -1] {
         let (mut m, mut base, mut synced) = mob();
         base.tick_count = 17;
-        m.add_effect(&mut synced, "h202:cancel", 200, 0);
+        m.add_effect(&mut synced, None, "h202:cancel", 200, 0);
         if duration == -1 {
             // A loaded subtree can accompany an infinite active instance.
             m.extra.effects[0].duration = -1;
@@ -121,7 +121,7 @@ fn native_cancellation_drops_the_whole_chain_before_promotion() {
             m.extra.effects[0].amplifier = 1;
             m.extra.effect_chains.push(h);
         } else {
-            m.add_effect(&mut synced, "h202:cancel", duration, 1);
+            m.add_effect(&mut synced, None, "h202:cancel", duration, 1);
         }
         // This fixture stands in for a registered mod effect at slot zero.
         m.extra.effects[0].registry_index = Some(0);

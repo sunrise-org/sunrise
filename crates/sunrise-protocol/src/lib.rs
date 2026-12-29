@@ -12,6 +12,7 @@ pub mod chunk_batch;
 pub mod collider_sync;
 pub mod connection;
 pub mod connection_groups;
+pub mod connection_properties;
 pub mod crypto;
 pub mod custom_book;
 pub mod entity_data;
@@ -37,6 +38,7 @@ pub mod secure_chat;
 pub mod servers;
 pub mod text;
 pub mod viewed_levels;
+pub mod x25519;
 
 /// SharedConstants.getProtocolVersion().
 pub const PROTOCOL_VERSION: i32 = sunrise_core::version::PROTOCOL_VERSION;
@@ -169,6 +171,20 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
+impl retained::OwnedHeap for Error {
+    fn owned_heap_bytes(&self) -> usize {
+        self.0.capacity().saturating_add(match &self.1 {
+            Some(ErrorDetail::Payload(detail)) => detail.id.capacity(),
+            Some(
+                ErrorDetail::Frame(_)
+                | ErrorDetail::UnknownPacketId(_)
+                | ErrorDetail::ExtraBytes { .. }
+                | ErrorDetail::SignLine(_),
+            )
+            | None => 0,
+        })
+    }
+}
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Self::new(e.to_string())

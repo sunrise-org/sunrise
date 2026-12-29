@@ -1,9 +1,10 @@
 //! Fixes of 1.21.6 to 26.3 (keys 4424 to 5016).
+use super::component_ids::{component_fix, remove_component, split_component};
 use super::dynamic::{
     as_bool, as_double, as_float, as_int, as_long, as_str, as_string, boolean, empty_map, int_list,
     namespaced, remove, rename, rename_and_fix, set, stream, string, update,
 };
-use super::fixes_a::{block_rename, component_fix};
+use super::fixes_a::block_rename;
 use super::fixes_b::{advancements_rename, attributes_rename, feature_flag_remove};
 use super::schema::{Key, Ty, key};
 use super::{Cx, FixFn, id_is, renamer};
@@ -141,7 +142,6 @@ pub(super) fn register(out: &mut Vec<(Key, FixFn)>) {
             set(be, "sherds", unpack_pot_decorations(sherds));
         });
     }));
-    out.push((key(4997, 0), |cx| cx.each_out(Ty::Chunk, blending_data)));
     out.push((key(5002, 0), |cx| {
         cx.block_entity("minecraft:sign", |be| {
             set(be, "allow_op_features", boolean(true))
@@ -159,16 +159,15 @@ pub(super) fn register(out: &mut Vec<(Key, FixFn)>) {
         });
     }));
     out.push((key(5007, 0), |cx| {
-        cx.each(Ty::DataComponents, |c| {
-            if let Some(swing) = remove(c, "minecraft:swing_animation") {
-                set(c, "minecraft:attack_animation", swing.clone());
-                set(c, "minecraft:interact_animation", swing);
-            }
-        });
+        split_component(
+            cx,
+            "minecraft:swing_animation",
+            &["minecraft:attack_animation", "minecraft:interact_animation"],
+        )
     }));
     out.push((key(5008, 0), explorer_map_item));
     out.push((key(5008, 0), |cx| {
-        component_fix(cx, "minecraft:map_color", "minecraft:map_color", |_| None)
+        remove_component(cx, "minecraft:map_color")
     }));
     out.push((key(5009, 0), |cx| {
         cx.each(Ty::Chunk, |c| {
@@ -239,13 +238,12 @@ pub(super) fn register(out: &mut Vec<(Key, FixFn)>) {
 
 // ------------------------------------------------------------------ 4424
 
-/// `AddFieldFix` with the path `locator_bar_icon`: as vanilla does it, the
-/// value is replaced by its `locator_bar_icon` with a style added.
+/// `LocatorBarIconStyleFix`.
 fn add_locator_bar_style(v: &mut Tag) {
-    if let Some(mut icon) = v.get("locator_bar_icon").cloned() {
+    update(v, "locator_bar_icon", |mut icon| {
         set(&mut icon, "style", string("minecraft:default"));
-        *v = icon;
-    }
+        icon
+    });
 }
 
 // ------------------------------------------------------------------ 4544, 4548, 4658, 4766
@@ -812,7 +810,7 @@ fn level_dat_to_saved_data_preparation(cx: &mut Cx) {
     });
 }
 
-// ------------------------------------------------------------------ 4885, 4996, 4997
+// ------------------------------------------------------------------ 4885, 4996
 
 /// `RemoveBlockEntityTagFix` for beds: strips bed block-entity data from items, falling blocks, chunks, and templates.
 fn remove_bed_block_entities(cx: &mut Cx) {
@@ -861,41 +859,6 @@ fn unpack_pot_decorations(original: Tag) -> Tag {
         set(&mut result, side, Tag::compound([("id", string(&id))]));
     }
     result
-}
-
-fn blending_data(c: &mut Tag) {
-    remove(c, "blending_data");
-    let overworld = c
-        .get("__context")
-        .and_then(|ctx| as_str(ctx.get("dimension")))
-        .is_some_and(|d| d == "minecraft:overworld");
-    let Some(status) = c.get("Status") else {
-        return;
-    };
-    if !overworld {
-        return;
-    }
-    const SKIP: [&str; 4] = [
-        "minecraft:empty",
-        "minecraft:structure_starts",
-        "minecraft:structure_references",
-        "minecraft:biomes",
-    ];
-    let status = namespaced(&as_string(Some(status), "empty"));
-    let blending = |height: i32, min_y: i32| {
-        Tag::compound([
-            ("min_section", Tag::Int(min_y >> 4)),
-            ("max_section", Tag::Int((min_y + height) >> 4)),
-        ])
-    };
-    if !SKIP.contains(&status.as_str()) {
-        set(c, "blending_data", blending(384, -64));
-    } else if let Some(retrogen) = c.get("below_zero_retrogen") {
-        let target = namespaced(&as_string(retrogen.get("target_status"), "empty"));
-        if !SKIP.contains(&target.as_str()) {
-            set(c, "blending_data", blending(256, 0));
-        }
-    }
 }
 
 // ------------------------------------------------------------------ 5008, 5013

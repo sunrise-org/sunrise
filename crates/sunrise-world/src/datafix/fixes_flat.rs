@@ -6,7 +6,8 @@ use std::sync::OnceLock;
 use super::block_state_data as bsd;
 use super::chunk_leaves;
 use super::dynamic::{
-    as_int, as_number, as_str, empty_map, is_list, namespaced, remove, set, stream, string,
+    as_int, as_number, as_str, empty_map, is_list, namespaced, pack_namespaced_with_dot, remove,
+    set, stream, string,
 };
 use super::schema::{Key, Ty, key};
 use super::tables as t;
@@ -670,14 +671,6 @@ fn flat_generator_info(cx: &mut Cx) {
 
 // ------------------------------------------------------------------ 1451.6
 
-/// `V1451_6.packNamespacedWithDot`.
-fn pack_namespaced_with_dot(location: &str) -> String {
-    match super::identifier(location) {
-        Some((ns, path)) => format!("{ns}.{path}"),
-        None => location.to_owned(),
-    }
-}
-
 /// `StatsCounterFix.unpackLegacyKey`: the stat type and its key.
 fn unpack_legacy_key(k: &str) -> t::Result<Option<(String, String)>> {
     if t::stats_skip()?.contains(&k) {
@@ -772,7 +765,7 @@ fn jukebox_record(cx: &mut Cx) {
             .find(|(id, _)| *id == record)
             .map_or("minecraft:air", |(_, n)| *n);
         if let Some(id) = update_item(name, 0)? {
-            // `tag.remove("Record")` is not kept: Dynamics are immutable.
+            remove(be, "Record");
             let mut stack = Tag::compound([("id", string(id)), ("Count", Tag::Byte(1))]);
             items::add_names(&mut stack);
             set(be, "RecordItem", stack);

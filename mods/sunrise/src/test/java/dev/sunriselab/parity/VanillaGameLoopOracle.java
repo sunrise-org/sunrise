@@ -92,7 +92,7 @@ public final class VanillaGameLoopOracle {
 
     static final class StubServer extends MinecraftServer {
         StubServer() {
-            super(null, null, null, null, null, null, null, null, null, false, null);
+            super(null, null, null, null, null, null, null, null, null, false, null, 0L);
         }
 
         @Override public PlayerList getPlayerList() { return stubPlayers; }
@@ -220,7 +220,7 @@ public final class VanillaGameLoopOracle {
                     m.endTickWork();
                     spend.setLong(m, before + (op.get(1).getAsLong() - startTime.getLong(m)));
                 }
-                case "stopsprint" -> result = " " + m.stopSprinting();
+                case "stopsprint" -> result = " " + m.stopSprinting(null);
                 case "tick" -> m.tick();
                 default -> throw new IllegalArgumentException(name);
             }
@@ -277,6 +277,7 @@ public final class VanillaGameLoopOracle {
         Minecraft mc = make(Minecraft.class);
         field(Minecraft.class, "window").set(mc, window);
         field(Minecraft.class, "options").set(mc, options);
+        field(Minecraft.class, "gui").set(mc, make(Gui.class));
         field(Minecraft.class, "framerateLimitTracker").set(mc, make(FramerateLimitTracker.class));
         field(Minecraft.class, "tutorial").set(mc, make(Tutorial.class));
         StubPlayer player = make(StubPlayer.class);
@@ -339,6 +340,7 @@ public final class VanillaGameLoopOracle {
         options.discreteMouseScroll().set(c.get("discrete").getAsBoolean());
         options.mouseWheelSensitivity().set(d(c.get("sens")));
         MouseHandler h = handler(mc);
+        field(Minecraft.class, "mouseHandler").set(mc, h);
         out.println("scroll");
         for (var e : c.getAsJsonArray("ops")) {
             var op = e.getAsJsonArray();

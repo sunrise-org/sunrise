@@ -514,7 +514,6 @@ impl crate::game::ClientGame<'_> {
         let radius = self.client.settings.weather_radius.clamp(0, 15);
         let eye = camera.to_array();
         let sea_level = self.weather_sea_level(lp);
-        let biome_zoom = self.client.streaming.biome_zoom;
         let biomes = world_biomes!(self.common);
         // Saturation keeps extreme camera coordinates from overflowing the loop.
         for z in cz.saturating_sub(radius)..=cz.saturating_add(radius) {
@@ -528,7 +527,6 @@ impl crate::game::ClientGame<'_> {
                 let Some(snow) = precipitation_at(
                     &lp.common.lv.world,
                     biomes,
-                    biome_zoom,
                     BlockPos::new(x, cy, z),
                     sea_level,
                 ) else {

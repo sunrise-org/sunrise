@@ -121,6 +121,18 @@ fn particle_options_carry_their_codec_data() {
     );
     assert_eq!(charge.ty, ParticleType::SculkCharge);
     assert_eq!(charge.scale, 0.5);
+    // WaterCurrentDownParticleOptions.radius.
+    let down = drawn(
+        game,
+        lp, "particle minecraft:current_down{radius:0.75} 0.5 100.5 0.5 0 0 0 0 1",
+    );
+    assert_eq!((down.ty, down.scale), (ParticleType::CurrentDown, 0.75));
+    // BubbleColumnUpParticleOptions.popChance: 0 when left out.
+    let up = drawn(
+        game,
+        lp, "particle minecraft:bubble_column_up 0.5 100.5 0.5 0 0 0 0 1",
+    );
+    assert_eq!((up.ty, up.scale), (ParticleType::BubbleColumnUp, 0.0));
     // VibrationParticleOption: its block destination and arrival ticks.
     let vibration = drawn(
         game,

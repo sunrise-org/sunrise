@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch the vanilla 26.3 client offline (no Microsoft account, no auth
+"""Launch the vanilla 26.4 client offline (no Microsoft account, no auth
 servers: --offlineDeveloperMode) and optionally join a server straight away
 (--quickPlayMultiplayer). Meant to run on a virtual screen:
 

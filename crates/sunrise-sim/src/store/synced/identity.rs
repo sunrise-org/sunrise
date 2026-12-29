@@ -1,13 +1,13 @@
 pub use super::super::classes_generated::CanonicalId;
 use super::types::{
-    Identified, SCULK_CHARGE_PARTICLE_ID, SlotItemStack, SlotParticle, SlotParticles, SlotValue,
-    java_f32_eq,
+    Identified, SlotItemStack, SlotParticle, SlotParticles, SlotValue, java_f32_eq,
 };
 use super::write::SyncedSnapshotValue;
 use std::mem;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use sunrise_protocol::entity_data::{Particle, ParticleData};
+use sunrise_world::particle_type::ParticleType;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SlotIdentity {
@@ -290,7 +290,17 @@ fn particle_equality(p: &Particle) -> ParticleEquality {
         Some(ParticleData::Trail(..) | ParticleData::Geyser(_) | ParticleData::GeyserBase(..)) => {
             ParticleEquality::Record
         }
-        Some(ParticleData::Scalar(_)) if p.id == SCULK_CHARGE_PARTICLE_ID => {
+        // `PowerParticleOption` (dragon_breath) is a class, the other float options records.
+        Some(ParticleData::Scalar(_))
+            if matches!(
+                ParticleType::from_id(p.id),
+                Some(
+                    ParticleType::SculkCharge
+                        | ParticleType::CurrentDown
+                        | ParticleType::BubbleColumnUp
+                )
+            ) =>
+        {
             ParticleEquality::Record
         }
         _ => ParticleEquality::Instance,

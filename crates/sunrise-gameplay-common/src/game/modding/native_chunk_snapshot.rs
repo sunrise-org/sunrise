@@ -1,7 +1,7 @@
 //! Immutable, copy-on-write chunk column snapshots (`ChunkRef::snapshot`, #5233).
 //!
-//! Each `Section` in `sunrise_level::chunk::Chunk` stores blocks, 3D quart biomes, and sky/block
-//! light together behind one `Arc<Section>`, and every live mutation goes through `Arc::make_mut`.
+//! Each `Section` in `sunrise_level::chunk::Chunk` stores blocks, biomes, and sky/block light
+//! together behind one `Arc<Section>`, and every live mutation goes through `Arc::make_mut`.
 //! Capturing a `ChunkSnapshot` therefore clones only the `Vec<Arc<Section>>` pointers plus shared
 //! read-only tables (`Index`, `Biomes`, `Properties`) with zero array copies.
 use crate::game::api_values::block_state::Index;
@@ -161,10 +161,11 @@ impl mod_api::__private::ChunkSnapshotBackend for EngineChunkSnapshot {
             return None;
         }
         let (section, ly) = self.section_and_local_y(y)?;
-        let qx = usize::from(lx >> 2);
-        let qy = ly >> 2;
-        let qz = usize::from(lz >> 2);
-        Some(section.biomes.get((qy << 4) | (qz << 2) | qx))
+        Some(
+            section
+                .biomes
+                .get((ly << 8) | (usize::from(lz) << 4) | usize::from(lx)),
+        )
     }
 
     #[inline]
@@ -250,15 +251,15 @@ impl mod_api::__private::ChunkSnapshotBackend for EngineChunkSnapshot {
     }
 
     #[inline]
-    fn section_biome_quart(&self, section_index: usize, qx: u8, qy: u8, qz: u8) -> Option<u32> {
-        if qx >= 4 || qy >= 4 || qz >= 4 {
+    fn section_biome(&self, section_index: usize, lx: u8, ly: u8, lz: u8) -> Option<u32> {
+        if lx >= 16 || ly >= 16 || lz >= 16 {
             return None;
         }
         let section = self.sections.get(section_index)?;
         Some(
             section
                 .biomes
-                .get((usize::from(qy) << 4) | (usize::from(qz) << 2) | usize::from(qx)),
+                .get((usize::from(ly) << 8) | (usize::from(lz) << 4) | usize::from(lx)),
         )
     }
 }

@@ -55,26 +55,28 @@ impl<'a> BiomeBlend<'a> {
     }
 }
 
-/// `GaussianSampler.sample`: a 6x6x6 kernel around `position - 0.5`, z then x then y.
-pub fn gaussian_sample<V>(
-    position: [f64; 3],
-    mut sampler: impl FnMut(i32, i32, i32) -> V,
-    mut accumulate: impl FnMut(f64, V),
-) {
+/// `GaussianSampler.sample` over the 4x4x4 cells around `position`, in blocks: a 6x6x6 kernel,
+/// z then x then y, handing over each cell's centre block and its weight.
+pub fn gaussian_sample(position: [f64; 3], mut accumulate: impl FnMut([i32; 3], f64)) {
     const KERNEL: [f64; 7] = [0.0, 1.0, 4.0, 6.0, 4.0, 1.0, 0.0];
-    let p = position.map(|c| c - 0.5);
+    let p = position.map(|c| c * 0.25 - 0.5);
     let integral = p.map(|c| c.floor() as i32);
     let relative: [f64; 3] = std::array::from_fn(|i| p[i] - f64::from(integral[i]));
     // `Mth.lerp(double)`: `p0 + alpha * (p1 - p0)`.
     let weight =
         |axis: usize, i: usize| KERNEL[i + 1] + relative[axis] * (KERNEL[i] - KERNEL[i + 1]);
+    // Far outside the world the coordinates wrap, as Java's ints do.
+    let centre = |axis: usize, i: usize| {
+        let cell = integral[axis].wrapping_add(i as i32 - 2);
+        cell.wrapping_mul(4).wrapping_add(2)
+    };
     for z in 0..6 {
-        let (wz, sz) = (weight(2, z), integral[2] - 2 + z as i32);
+        let (wz, bz) = (weight(2, z), centre(2, z));
         for x in 0..6 {
-            let (wx, sx) = (weight(0, x), integral[0] - 2 + x as i32);
+            let (wx, bx) = (weight(0, x), centre(0, x));
             for y in 0..6 {
-                let (wy, sy) = (weight(1, y), integral[1] - 2 + y as i32);
-                accumulate(wx * wy * wz, sampler(sx, sy, sz));
+                let (wy, by) = (weight(1, y), centre(1, y));
+                accumulate([bx, by, bz], wx * wy * wz);
             }
         }
     }
@@ -87,15 +89,14 @@ pub struct Conditions<'a, 'b> {
     pub thunder: f32,
     /// The biomes around the position, for spatially interpolated attributes.
     pub blend: Option<&'b BiomeBlend<'a>>,
-    /// The biome's attributes at the position: the noise biome, or the block's biome for
-    /// attributes with full-resolution biomes.
-    pub biome: &'b dyn Fn(bool) -> Option<&'a AttributeMap>,
+    /// The attributes of the biome stored for the block at the position.
+    pub biome: Option<&'a AttributeMap>,
     /// `ClockManager.getInstance(clock).totalTicks()` for a `WorldClock` id.
     pub clock: &'b dyn Fn(&str) -> i64,
     /// A second biome group that applies after the weather (resource packs' biome
     /// `post_process` layers): its mix and the map at the position, as for the biome layer.
     pub post_blend: Option<&'b BiomeBlend<'a>>,
-    pub post_biome: Option<&'b dyn Fn(bool) -> Option<&'a AttributeMap>>,
+    pub post_biome: Option<&'a AttributeMap>,
 }
 
 enum Layer {
@@ -297,7 +298,7 @@ impl Sampler {
                     Some(blend) if attribute.spatially_interpolated() => {
                         blend.apply(attribute, &result)
                     }
-                    _ => match (conditions.biome)(attribute.full_resolution_biomes()) {
+                    _ => match conditions.biome {
                         Some(map) => map.apply(attribute, &result),
                         None => result,
                     },
@@ -310,10 +311,7 @@ impl Sampler {
                     Some(blend) if attribute.spatially_interpolated() => {
                         blend.apply(attribute, &result)
                     }
-                    _ => match conditions
-                        .post_biome
-                        .and_then(|f| f(attribute.full_resolution_biomes()))
-                    {
+                    _ => match conditions.post_biome {
                         Some(map) => map.apply(attribute, &result),
                         None => result,
                     },
@@ -430,4 +428,63 @@ pub fn weather_maps() -> (AttributeMap, AttributeMap) {
         map((0.6, 0.75), 0.5, 0.6, (0.24, 0.5), 0.3125),
         map((0.24, 0.94), 0.25, 0.3, (0.095, 0.94), 0.527_343_75),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::environment_attributes::attribute;
+    use serde_json::json;
+
+    /// 216 samples at the cells' centre blocks; their weights sum to the kernel's 16 per axis.
+    #[test]
+    fn gaussian_samples_are_the_centre_blocks_of_the_cells() {
+        let mut seen = Vec::new();
+        let mut total = 0.0;
+        gaussian_sample([10.0, 64.0, -8.0], |block, weight| {
+            seen.push(block);
+            total += weight;
+        });
+        assert_eq!(seen.len(), 216);
+        assert_eq!(seen[0], [2, 54, -18]);
+        assert_eq!(seen[1], [2, 58, -18]);
+        assert_eq!(seen[6], [6, 54, -18]);
+        assert_eq!(seen[215], [22, 74, 2]);
+        assert_eq!(total, 4096.0);
+    }
+
+    /// The biome layer mixes only what is spatially interpolated; every other attribute,
+    /// natural mob spawns included, takes the biome at the position.
+    #[test]
+    fn only_interpolated_attributes_use_the_mix() {
+        let map = |evaporates: bool, end: f32| {
+            AttributeMap::parse(&json!({
+                "minecraft:gameplay/water_evaporates": evaporates,
+                "minecraft:visual/fog_end_distance": end,
+            }))
+            .unwrap()
+        };
+        let (here, around) = (map(true, 16.0), map(false, 64.0));
+        let mut builder = Builder::default();
+        builder.biome_layer([&here, &around]);
+        let system = builder.build();
+        let mut blend = BiomeBlend::default();
+        blend.accumulate(1.0, &around);
+        let value = |id: &str, blend| {
+            let conditions = Conditions {
+                rain: 0.0,
+                thunder: 0.0,
+                blend,
+                biome: Some(&here),
+                clock: &|_| 0,
+                post_blend: None,
+                post_biome: None,
+            };
+            system.value(attribute(id).unwrap(), &conditions)
+        };
+        let (evaporates, end) = ("gameplay/water_evaporates", "visual/fog_end_distance");
+        assert_eq!(value(evaporates, Some(&blend)), Some(Value::Bool(true)));
+        assert_eq!(value(end, Some(&blend)), Some(Value::Float(64.0)));
+        assert_eq!(value(end, None), Some(Value::Float(16.0)));
+    }
 }

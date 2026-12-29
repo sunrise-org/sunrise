@@ -19,7 +19,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tools import lab, oracle_harness, test_rust_parity as base
+from tools import lab, net_capture, oracle_harness, test_rust_parity as base
 from tools.test_dedicated_server_parity import Server, free_port, game_time
 
 UUID = '0000014b-0000-0000-0000-000000000001'
@@ -31,9 +31,9 @@ def recorded_sounds(folder):
     stamps = [r['timestamp_ms'] for r in rows]
     assert stamps[0] >= 0 and stamps == sorted(stamps), 'out-of-order recording timestamps'
     assert [r['sequence'] for r in rows] == list(range(len(rows))), 'incomplete recording'
-    # 119 is ClientboundSoundPacket in pinned protocol 777. Decode and reencode
-    # with the existing official codec below; no handwritten sound decoder.
-    sounds = [r for r in rows if bytes.fromhex(r['payload'])[0] == 119]
+    # The existing official codec below decodes and reencodes: no handwritten sound decoder.
+    sound = net_capture.packet_id('play', 'clientbound', 'sound')
+    sounds = [r for r in rows if bytes.fromhex(r['payload'])[0] == sound]
     assert sounds, 'no sound packets'
     path = folder / 'sound-inputs.jsonl'
     path.write_text(''.join(json.dumps(r)+'\n' for r in sounds))

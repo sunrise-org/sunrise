@@ -288,11 +288,16 @@ mod tests {
         std::fs::write(dir.join(".installed"), "").unwrap();
         std::fs::write(
             dir.join("research-lock.json"),
-            r#"{"minecraft":{"version":"26.3"}}"#,
+            format!(
+                r#"{{"minecraft":{{"version":"{}"}}}}"#,
+                sunrise_core::VANILLA_VERSION
+            ),
         )
         .unwrap();
         if prepared {
-            let res = dir.join(".local/sunrise-client/26.3");
+            let res = dir
+                .join(".local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION);
             std::fs::create_dir_all(&res).unwrap();
             std::fs::write(res.join("sunrise-resources.json"), "{}").unwrap();
         }
@@ -316,7 +321,7 @@ mod tests {
             install
                 .resources
                 .unwrap()
-                .ends_with(".local/sunrise-client/26.3")
+                .ends_with(Path::new(".local/sunrise-client").join(sunrise_core::VANILLA_VERSION))
         );
         assert_eq!(install.cwd, Some(game_home()));
         let picked = find(None, Some("2026.10.2"), None, &home).unwrap();

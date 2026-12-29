@@ -9,7 +9,7 @@ use std::{
 };
 use storage::{Properties, State};
 use sunrise_core::{
-    biome::obfuscate_seed,
+    paletted::{PalettedContainer, Strategy},
     position::{BlockPos, ChunkPos},
 };
 use sunrise_world::{
@@ -17,7 +17,7 @@ use sunrise_world::{
     registry::{BlockRegistry, BlockStateId},
     worldgen::{
         anchor::WorldGenerationContext,
-        biome_chunk::{BiomeChunk, BiomeRegion},
+        biome_chunk::BlockBiomes,
         biome_predicate::BiomePredicateBindings,
         block_feature::FeatureBlockBindings,
         decoration::{DecorationBiome, DecorationWorld, FeatureDecorationPlan},
@@ -36,7 +36,6 @@ struct World<'a, W> {
     out: &'a mut W,
     f: &'a Value,
     region: TerrainRegion<'a, Properties<'a>>,
-    biomes: BiomeRegion<DecorationBiome>,
     settings: Vec<Vec<Vec<FeatureIdentity>>>,
     writes: i32,
 }
@@ -47,7 +46,9 @@ impl<W: Write> DecorationWorld for World<'_, W> {
     }
     fn chunk_biomes(&mut self, p: ChunkPos) -> Result<Vec<DecorationBiome>, ()> {
         writeln!(self.out, "chunk {} {}", p.x, p.z).map_err(|_| ())?;
-        self.biomes.present_in_chunk(p).map_err(|_| ())
+        let biomes = self.region.block_biomes(p.x, p.z).map_err(|_| ())?;
+        let ids = biomes.possible_biomes().into_iter();
+        Ok(ids.map(|id| DecorationBiome(id.0)).collect())
     }
     fn set_currently_generating(&mut self, feature: Option<FeatureIdentity>) -> Result<(), ()> {
         match feature {
@@ -89,9 +90,10 @@ impl<W: Write> FeatureWorld for World<'_, W> {
 }
 impl<W: Write> PlacementContext for World<'_, W> {
     fn biome_identity(&mut self, p: [i32; 3]) -> Result<DecorationBiome, PlacementQueryError> {
-        let id = *self
+        let id = self
             .region
-            .biome_at(&self.biomes, BlockPos::new(p[0], p[1], p[2]))
+            .biome_at(BlockPos::new(p[0], p[1], p[2]))
+            .map(|id| DecorationBiome(id.0))
             .map_err(|e| PlacementQueryError::Failed(e.to_string()))?;
         writeln!(self.out, "biome {} {} {} {}", p[0], p[1], p[2], id.0)
             .map_err(|e| PlacementQueryError::Failed(e.to_string()))?;
@@ -216,24 +218,28 @@ fn fixture(
             let values = f["palettes"][((dz + 1) * 3 + dx + 1) as usize]
                 .as_array()
                 .unwrap();
-            let mut biomes =
-                BiomeChunk::new(p, min, height, DecorationBiome(settings.len() as u32))?;
-            biomes.fill(min, min + height - 1, |[x, y, z]| {
-                let index = ((y - (min >> 2)) * 16 + (z & 3) * 4 + (x & 3))
-                    .rem_euclid(values.len() as i32) as usize;
-                Ok::<_, std::convert::Infallible>(DecorationBiome(n(&values[index]) as u32))
-            })?;
-            biome_chunks.push(biomes);
+            // One biome per block, in y, z, x order from the chunk's lowest corner.
+            let blocks: Vec<_> = (0..height as usize * 256)
+                .map(|block| n(&values[block % values.len()]) as u32)
+                .collect();
+            biome_chunks.push(Arc::new(BlockBiomes {
+                position: p,
+                min_y: min,
+                sections: blocks
+                    .chunks(4096)
+                    .map(|section| PalettedContainer::from_values(Strategy::biomes(16), section))
+                    .collect(),
+            }));
         }
     }
     let mut world = World {
         out,
         f,
         region: TerrainRegion::new(chunks, WorldGenerationContext::new(-64, 384, 63))?,
-        biomes: BiomeRegion::new(biome_chunks, obfuscate_seed(f["seed"].as_i64().unwrap()))?,
         settings,
         writes: 0,
     };
+    world.region.set_block_biomes(biome_chunks)?;
     for _ in 0..2 {
         world.writes = 0;
         let result = plan.decorate_features(

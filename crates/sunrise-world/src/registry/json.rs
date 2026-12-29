@@ -1,4 +1,4 @@
-//! Java 26.3 compact/full block-state JSON codecs over a pinned registry.
+//! Java 26.4 compact/full block-state JSON codecs over a pinned registry.
 use super::{BlockRegistry, BlockStateId};
 use crate::compression::invalid;
 use serde_json::Value;

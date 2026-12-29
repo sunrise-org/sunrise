@@ -78,18 +78,19 @@ mod tests {
         crate::game::api_values::register_game_keys([]);
         for kind in FluidKind::ALL {
             let engine =
-                EngineFluidState::new(kind, if kind == FluidKind::Empty { 0 } else { 8 }, true);
+                EngineFluidState::new(kind, if kind == FluidKind::Empty { 0 } else { 8 }, false);
             let api = api_fluid_state(engine).unwrap();
             assert_eq!(api.is_empty(), kind == FluidKind::Empty);
             assert_eq!(api.is_source(), engine.is_source());
             assert_eq!(mod_api::__private::fluid_id(api.fluid), Some(kind.name()));
         }
-        let source = api_fluid_state(EngineFluidState::new(FluidKind::Water, 8, true)).unwrap();
-        let flowing =
-            api_fluid_state(EngineFluidState::new(FluidKind::FlowingWater, 8, false)).unwrap();
-        assert!(source.falling && source.is_source());
-        assert_eq!(flowing.amount, 8);
-        assert!(!flowing.is_source());
+        let source = api_fluid_state(EngineFluidState::WATER).unwrap();
+        let falling =
+            api_fluid_state(EngineFluidState::new(FluidKind::FlowingWater, 8, true)).unwrap();
+        assert!(!source.falling && source.is_source());
+        assert_eq!(falling.fluid, source.fluid);
+        assert_eq!(falling.amount, 8);
+        assert!(falling.falling && !falling.is_source());
     }
 
     #[test]
@@ -279,7 +280,7 @@ mod tests {
                 }
                 assert_eq!(
                     engine_members(TagRegistry::Fluid, "minecraft:water").unwrap(),
-                    ["minecraft:water", "minecraft:flowing_water"]
+                    ["minecraft:water"]
                 );
                 assert_eq!(
                     engine_members(TagRegistry::Item, "nope:missing"),
@@ -580,7 +581,7 @@ mod tests {
         });
     }
 
-    /// Sources and their flowing forms are one fluid, the empty fluid has no bucket and no
+    /// A fluid is the same as itself alone, the empty fluid has no bucket and no
     /// pickup sound, and a name no fluid has answers nothing, through a mod's `Host`.
     #[test]
     #[ignore = "daily"]
@@ -592,20 +593,19 @@ mod tests {
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 let states = host.block_states();
                 let water = host.fluid_key("minecraft:water").unwrap();
-                let flowing_water = host.fluid_key("minecraft:flowing_water").unwrap();
                 let lava = host.fluid_key("lava").unwrap();
-                let flowing_lava = host.fluid_key("flowing_lava").unwrap();
+                assert_eq!(host.fluid_key("minecraft:flowing_water"), None);
+                assert_eq!(host.fluid_key("flowing_lava"), None);
                 let empty = host.fluid_key("minecraft:empty").unwrap();
                 assert_eq!(host.fluid_key("nope:missing"), None);
 
-                assert!(water.is_same(&states, flowing_water));
-                assert!(flowing_lava.is_same(&states, lava));
+                assert!(water.is_same(&states, water));
                 assert!(empty.is_same(&states, empty));
                 assert!(!water.is_same(&states, lava));
                 assert!(!water.is_same(&states, empty));
 
                 assert_eq!(
-                    flowing_water
+                    water
                         .bucket(&states)
                         .and_then(mod_api::__private::item_key_id),
                     Some("minecraft:water_bucket")
@@ -622,13 +622,13 @@ mod tests {
                     Some("minecraft:item.bucket.fill")
                 );
                 assert_eq!(
-                    flowing_lava.pickup_sound(&states),
+                    lava.pickup_sound(&states),
                     Some("minecraft:item.bucket.fill_lava")
                 );
                 assert_eq!(empty.pickup_sound(&states), None);
 
                 assert_eq!(
-                    flowing_water.empty_sound(&states),
+                    water.empty_sound(&states),
                     Some("minecraft:item.bucket.empty")
                 );
                 assert_eq!(

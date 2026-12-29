@@ -390,6 +390,7 @@ pub(crate) mod tests {
                         properties: vec![],
                     },
                     session: 1,
+                    options: 0,
                 })
                 .encode(),
             )
@@ -399,8 +400,7 @@ pub(crate) mod tests {
             login::Serverbound::decode(id, &body).unwrap(),
             login::Serverbound::LoginAcknowledged(_)
         ));
-        reader.recv().unwrap();
-        reader.recv().unwrap();
+        sunrise_client_gameplay::game::ClientGame::read_test_identity(|| reader.recv());
         writer
             .send(
                 &cfg::Clientbound::RegistryData(
@@ -416,10 +416,11 @@ pub(crate) mod tests {
             .unwrap();
         game.acknowledge_test_configuration(lp);
         let (id, body) = reader.recv().unwrap();
-        assert!(matches!(
-            cfg::Serverbound::decode(id, &body).unwrap(),
-            cfg::Serverbound::FinishConfiguration(_)
-        ));
+        let answer = cfg::Serverbound::decode(id, &body).unwrap();
+        assert!(
+            matches!(answer, cfg::Serverbound::FinishConfiguration(_)),
+            "{answer:?}"
+        );
         // The play listener's registries publish before any play packet a test then hands in.
         game.drain_test_remote_join(lp);
         (reader, writer)
@@ -463,10 +464,8 @@ pub(crate) mod tests {
         let spawn = SpawnInfo {
             dimension_type: 0,
             dimension: "minecraft:overworld".into(),
-            seed: 0,
             game_type: 0,
             previous_game_type: None,
-            debug: false,
             flat: true,
             last_death: None,
             portal_cooldown: 0,

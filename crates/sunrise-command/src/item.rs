@@ -278,6 +278,19 @@ pub fn decode_component(id: &str, t: &Tag, reg: &Registries) -> Result<(), Strin
     }
     match id {
         "minecraft:container_loot" => container_loot(t).map(|_| ()),
+        "minecraft:block_transformer" => match identifier_value(t)? {
+            Tag::String(name) => {
+                registry_element("minecraft:block_transformer", &name.to_string_lossy(), reg)
+            }
+            _ => Err("Not a string".into()),
+        },
+        "minecraft:dispense_behavior" => {
+            use sunrise_world::component_value::source;
+            source::dispense_behavior_references(
+                &source::from_component_tag(id, t)?,
+                &mut |registry, name| registry_element(registry, name, reg),
+            )
+        }
         "minecraft:lodestone_tracker" => lodestone_tracker(t).map(|_| ()),
         "minecraft:recipes" => recipes(t).map(|_| ()),
         "minecraft:mob_visibility" => {
@@ -505,6 +518,17 @@ pub fn decode_component(id: &str, t: &Tag, reg: &Registries) -> Result<(), Strin
             _ => Ok(()),
         },
         _ => Ok(()),
+    }
+}
+
+/// `RegistryFileCodec.decode`: a reference must name an element of the registry.
+fn registry_element(registry: &str, name: &str, reg: &Registries) -> Result<(), String> {
+    if reg.ids(registry).iter().any(|id| id == name) {
+        Ok(())
+    } else {
+        Err(format!(
+            "Failed to get element {name} from registry {registry}"
+        ))
     }
 }
 

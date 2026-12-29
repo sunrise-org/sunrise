@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare biome zoom, quart lookup and seed obfuscation with pinned vanilla."""
+"""Compare biome zoom, whole-chunk biome upscaling and seed obfuscation with pinned vanilla."""
 import argparse
 import json
 import os
@@ -27,11 +27,9 @@ def corpus():
     for _ in range(32768):
         seed=rng.randrange(-2**63,2**63);x,y,z=[rng.randrange(-2**31,2**31) for _ in range(3)]
         yield f'b {seed} {x} {y} {z}'
-    import struct
-    float_values=[float(v) for v in edges]+[-0.,0.1,-0.1,3.9999999999999996,-4.000000000000001,1e100,-1e100,float('inf'),-float('inf'),float('nan')]
-    bits=[struct.pack('>d',v).hex() for v in float_values]+['0000000000000001','8000000000000001','7ff0000000000001','fff8000000000000']
-    for a,b,c in itertools.product(bits,repeat=3):yield f'p {a} {b} {c}'
-    for _ in range(32768):yield 'p '+' '.join(f'{rng.getrandbits(64):016x}' for _ in range(3))
+    # Whole chunks: seed, chunk, lowest section, sections, then the salt, biome count and quart shift of the noise pattern.
+    for (cx,cz),(bottom,sections),count,shift in itertools.product([(0,0),(-1,2),(1875000,-1875000)],[(-4,24),(0,8),(-1,1)],[1,2,3,5,17,64,512],[0,1,2]):
+        yield f'u {rng.randrange(-2**63,2**63)} {cx} {cz} {bottom} {sections} {rng.randrange(-1000,1000)} {count} {shift}'
 
 
 def main():
@@ -71,9 +69,9 @@ def main():
     base.ensure_sources_unchanged(sources,tested_sources);base.ensure_sources_unchanged(fixture_paths,tested_fixtures)
     report={"schema":1,"minecraft":lock["minecraft"]["version"],"manifest_sha1":lock["minecraft"]["manifest_sha1"],"platform":platform.platform(),
             "java":subprocess.check_output(["java","--version"],text=True).splitlines()[0],"rustc":subprocess.check_output(["rustc","--version"],text=True).strip(),
-            "fixtures":len(fixtures),"seed_hashes":sum(f.startswith("s ") for f in fixtures),"block_queries":sum(f.startswith("b ") for f in fixtures),"position_queries":sum(f.startswith("p ") for f in fixtures),
+            "fixtures":len(fixtures),"seed_hashes":sum(f.startswith("s ") for f in fixtures),"block_queries":sum(f.startswith("b ") for f in fixtures),"upscaled_chunks":sum(f.startswith("u ") for f in fixtures),
             "sources_sha256":tested_sources,"fixtures_sha256":tested_fixtures,"rust_output_sha256":lab.digest(build/"rust.txt","sha256"),"references":references,
-            "scope":"Actual BiomeManager seed obfuscation, block-position eight-corner jitter selection, direct block/double-to-quart queries, and source replacement preserving the zoom seed. Captured resolver coordinates are compared, including dense local grids, signed coordinate overflow, negative boundaries, distant blocks, long-seed boundaries, random seeds/positions, double infinities/NaNs/subnormals and saturating conversion. SHA-256 seed transforms are also compared against Python hashlib independently. Biome storage/source generation, blending, chunk integration and gameplay remain separate work."}
+            "scope":"Actual BiomeManager seed obfuscation, block-position eight-corner jitter selection, and ProtoChunk.fillBiomes with the actual CachedChunkBiomeResolver over patterned noise biomes. Captured resolver coordinates are compared, including dense local grids, signed coordinate overflow, negative boundaries, distant blocks, long-seed boundaries and random seeds/positions. Upscaled sections compare bit widths, palette order and every block, for uniform to 512-biome patterns across section and chunk borders. SHA-256 seed transforms are also compared against Python hashlib independently. Biome source generation, blending, chunk integration and gameplay remain separate work."}
 
     lab.write_json(report_path,report);print(f"Scoped biome-zoom parity passed: {report_path}")
 

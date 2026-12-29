@@ -3,7 +3,7 @@
 //! (`Minecraft.rollbackResourcePacks`, `clearResourcePacksOnError`), on a reload and at startup,
 //! and the pack's other overrides go with it. So does a pack whose `core/clouds` one of the
 //! pipelines vanilla requires can't be made from (`ShaderManager.apply`'s "Failed to load
-//! required shader programs"), even with Improved Transparency off. Each case runs in a process
+//! required shader programs"). Each case runs in a process
 //! of its own, in a folder whose `resourcepacks` holds the packs.
 use sunrise_client_gameplay::game::client_side::model_baking_completed_tests::reload;
 pub(super) use sunrise_client_gameplay::game::client_side::packs::cloud_pack_fixture::{
@@ -18,12 +18,12 @@ use {
 const NAME: &str = "cut_layout::game::client_side::packs::clouds_reload_tests::a_pack_whose_clouds_vanilla_reads_past_fails_the_load";
 const CASE: &str = "SUNRISE_CLOUDS_RELOAD_CASE";
 
-/// A `clouds.fsh` (for vanilla's `clouds.vsh`) only the transmittance stage of `OIT_CLOUDS`
-/// can't use: there it reads a block no clouds pipeline gives.
-const OIT_ONLY_BROKEN_FSH: &str = "#version 330\nlayout(location = 0) in float vertexDistance;\n\
+/// A `clouds.fsh` (for vanilla's `clouds.vsh`) its pipeline can't use: it reads a block no clouds
+/// pipeline gives.
+const BROKEN_FSH: &str = "#version 330\nlayout(location = 0) in float vertexDistance;\n\
     layout(location = 1) in vec4 vertexColor;\n\
     layout(std140) uniform Other {\n    vec4 Tint;\n};\nlayout(location = 0) out vec4 fragColor;\n\
-    void main() {\n    fragColor = vertexColor;\n#ifdef OIT_TRANSMITTANCE\n    fragColor *= Tint;\n#endif\n}\n";
+    void main() {\n    fragColor = vertexColor * Tint;\n}\n";
 
 const PAST: &[[u32; 2]] = &[[0, 2], [2, 1]];
 
@@ -47,12 +47,9 @@ fn a_pack_whose_clouds_vanilla_reads_past_fails_the_load() {
     write_pack("inner", INNER);
     write_pack("past", PAST);
     write_pack_with(
-        "oit_broken",
+        "broken",
         INNER,
-        &[(
-            "assets/minecraft/shaders/core/clouds.fsh",
-            OIT_ONLY_BROKEN_FSH,
-        )],
+        &[("assets/minecraft/shaders/core/clouds.fsh", BROKEN_FSH)],
     );
     match std::env::var(CASE).unwrap().as_str() {
         "reload" => a_reload_fails_and_drops_the_selection("file/past"),
@@ -71,10 +68,10 @@ fn a_pack_whose_clouds_vanilla_reads_past_fails_the_load() {
             a_reload_fails_and_drops_the_selection("file/filtered");
         }
         "startup_rollback_pending" => startup_rollback_waits_for_world_resources(),
-        "shader_reload" => a_reload_fails_and_drops_the_selection("file/oit_broken"),
+        "shader_reload" => a_reload_fails_and_drops_the_selection("file/broken"),
         "shader_startup" => a_startup_load_fails_back_to_the_games_resources(
-            "file/oit_broken",
-            "failed to load required shader program minecraft:pipeline/oit_transmittance_clouds",
+            "file/broken",
+            "failed to load required shader program minecraft:pipeline/clouds",
         ),
         _ => a_startup_load_fails_back_to_the_games_resources(
             "file/past",
@@ -230,7 +227,10 @@ fn content_entity_stays_registered_after_startup_pack_rollback() {
     let mod_dir = game_dir.join(sunrise_mod_package::mod_list::DIR);
     std::fs::create_dir(&mod_dir).unwrap();
     let package = sunrise_mod_package::Package::write_files(
-        "id = 'rollback_entity'\nname = 'Rollback entity'\nversion = '1'\napi = '0.2'\ncapabilities = ['registries']\n",
+        &format!(
+            "game='{}'\nid = 'rollback_entity'\nname = 'Rollback entity'\nversion = '1'\napi = '0.2'\ncapabilities = ['registries']\n",
+            sunrise_core::VANILLA_VERSION
+        ),
         &[(
             "data/rollback_entity/sunrise/entity_type/moss_zombie.json",
             br#"{"template":"minecraft:zombie"}"#,

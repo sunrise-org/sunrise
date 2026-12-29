@@ -1,9 +1,10 @@
 //! Initial world-position predicates with ordered short-circuit evaluation.
 use super::anchor::VerticalAnchor;
-use super::placement::{PlacementContext, PlacementQueryError};
+use super::placement::{PlacementContext, PlacementQueryError, heightmap};
 use super::{DecodeError, Object, density::identifier, integer, optional, required};
 use crate::{
     block_properties::{BlockProperty, BoundBlockProperty},
+    heightmap::HeightmapType,
     registry::BlockStateId,
 };
 use serde_json::value::RawValue;
@@ -89,6 +90,7 @@ pub enum BlockPredicate {
         min: VerticalAnchor,
         max: VerticalAnchor,
     },
+    BelowHeightmap(HeightmapType),
     Volume {
         min: [i32; 3],
         max: [i32; 3],
@@ -185,15 +187,21 @@ impl BlockPredicate {
                     .ok_or(DecodeError::Field("predicate biome registry"))?
                     .predicate_biome_set(required(&object, "biomes")?.get())?,
             )),
-            "minecraft:matching_fluids" => Ok(Self::MatchingFluids {
-                fluids: blocks
+            "minecraft:matching_fluids" => {
+                let fluids = blocks
                     .ok_or(DecodeError::Field("predicate fluid registry"))?
-                    .predicate_fluid_set(required(&object, "fluids")?.get())?,
-                offset: optional(&object, "offset")
-                    .map(offset)
-                    .transpose()?
-                    .unwrap_or([0; 3]),
-            }),
+                    .predicate_fluid_set(required(&object, "fluids")?.get())?;
+                Ok(Self::MatchingFluids {
+                    fluids: match optional(&object, "state") {
+                        Some(state) => fluids.with_state(state.get())?,
+                        None => fluids,
+                    },
+                    offset: optional(&object, "offset")
+                        .map(offset)
+                        .transpose()?
+                        .unwrap_or([0; 3]),
+                })
+            }
             "minecraft:matching_blocks" => Ok(Self::MatchingBlocks {
                 states: blocks
                     .ok_or(DecodeError::Field("predicate block registry"))?
@@ -216,6 +224,7 @@ impl BlockPredicate {
                 min: VerticalAnchor::from_json(required(&object, "min_inclusive")?.get())?,
                 max: VerticalAnchor::from_json(required(&object, "max_inclusive")?.get())?,
             }),
+            "minecraft:below_heightmap" => Ok(Self::BelowHeightmap(heightmap(&object)?)),
             "minecraft:volume_match" => {
                 let min = offset(required(&object, "min")?)?;
                 let max = offset(required(&object, "max")?)?;
@@ -318,6 +327,9 @@ impl BlockPredicate {
                 let min = min.resolve(context);
                 let max = max.resolve(context);
                 Ok(position[1] >= min && position[1] <= max)
+            }
+            Self::BelowHeightmap(kind) => {
+                Ok(position[1] < world.height(*kind, position[0], position[2])?)
             }
             Self::Volume {
                 min,

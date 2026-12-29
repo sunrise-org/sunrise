@@ -3,9 +3,10 @@
 
 Vanilla's unmodified SteppedInterpolationHandler.InterpolationData (VanillaSteppedInterpolationOracle
 drives it as the handler does) and sunrise-world's SteppedInterpolation replay the same packets and
-client ticks: move packets with and without a position or rotation, straight or stepped paths,
-repeats of the one the entity is headed for, packets a tick apart that pile up and others after it
-stopped, for update intervals of 1 to 3 ticks, plus a punched pig's knockback as the server sends it
+client ticks: move packets with and without a position or rotation, straight or stepped paths
+(started immediately or not), repeats of the one the entity is headed for, packets a tick apart that pile up and others after it
+stopped, for update intervals of 1 to 3 ticks
+and a player's 3 steps over its interval of 2, plus a punched pig's knockback as the server sends it
 (its first move at once, `needsSync`, then every update interval). The entity's position and rotation
 after every event must match bit for bit. The handler's entity hooks (deltas, passengers) are out of
 scope.
@@ -40,7 +41,7 @@ def cases(count, seed):
     for interval in (1, 2, 3):
         # The knockback: a packet for the hit tick's move, then every interval (each phase).
         for phase in range(interval):
-            lines.append(f'case {interval} 10.5 64.0 0.5 90.0 0.0')
+            lines.append(f'case {interval} 10.5 64.0 0.5 90.0 0.0 {interval}')
             for k in range(1, len(KNOCKBACK)):
                 if k == 1 or (k + phase) % interval == 0:
                     x, y = KNOCKBACK[k]
@@ -50,7 +51,8 @@ def cases(count, seed):
     for _ in range(count):
         p = [rng.uniform(-100, 100), rng.uniform(-64, 300), rng.uniform(-100, 100)]
         yaw, pitch = rotation(rng)
-        lines.append(f'case {rng.choice([1, 2, 3, 3, 3])} {p[0]!r} {p[1]!r} {p[2]!r} {yaw!r} {pitch!r}')
+        steps, interval = rng.choice([(1, 1), (2, 2), (3, 3), (3, 3), (3, 2)])
+        lines.append(f'case {steps} {p[0]!r} {p[1]!r} {p[2]!r} {yaw!r} {pitch!r} {interval}')
         last = None
         for _ in range(rng.randrange(1, 40)):
             if rng.random() < 0.45:
@@ -67,7 +69,7 @@ def cases(count, seed):
                     for _ in range(n):
                         p = position(rng, p)
                         steps.append(f'{p[0]!r} {p[1]!r} {p[2]!r} {rng.randrange(1, 4)}')
-                    line = f'move S {n} ' + ' '.join(steps)
+                    line = f'move S {rng.randrange(2)} {n} ' + ' '.join(steps)
                 else:
                     p = position(rng, p) if rng.random() < 0.9 else p
                     line = f'move L {p[0]!r} {p[1]!r} {p[2]!r}'

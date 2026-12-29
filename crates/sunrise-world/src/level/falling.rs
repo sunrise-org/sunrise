@@ -2,7 +2,7 @@
 //! landing branch of `FallingBlockEntity.tick`. The falling entity itself
 //! (motion, collision, entity damage) is simulated by the caller.
 use super::{Behaviours, LevelAccess, LevelEvent, Sim, Ticks, classes::Class, update::below};
-use crate::registry::BlockStateId;
+use crate::{fluid::FluidKind, registry::BlockStateId};
 use sunrise_core::{geometry::Direction, position::BlockPos};
 
 /// Outcome of [`Behaviours::falling_block_landed`].
@@ -125,7 +125,7 @@ impl Behaviours {
         }
         let mut placed = state;
         if self.table.has(placed, self.props.waterlogged)
-            && self.is_water_fluid(sim.fluid_at(pos).kind())
+            && sim.fluid_at(pos).kind() == FluidKind::Water
         {
             placed = self.table.set_bool(placed, self.props.waterlogged, true);
         }

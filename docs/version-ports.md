@@ -25,8 +25,8 @@ to players. Players still prepare their own copy from their official launcher (`
   exporters (`mods/sunrise/src/test/java/dev/sunriselab/parity/Vanilla*Exporter.java`) against the jar for block
   behaviours, worldgen bundles and the like. CI does the same through `tools/ci/vanilla-data.sh`, keyed by the
   version in `research-lock.json`.
-- **Version facts in the code.** The client jar's own `version.json` states them (26.3: world version 5023,
-  protocol 777, resource pack 97.1, data pack 121.0, Java 25). `tools/gen_version_consts.py` writes them into
+- **Version facts in the code.** The client jar's own `version.json` states them (26.4: world version 5136,
+  protocol 778, resource pack 104.0, data pack 129.0, Java 25). `tools/gen_version_consts.py` writes them into
   one generated file, `crates/sunrise-core/src/version.rs` (`VANILLA_VERSION`, `PROTOCOL_VERSION`,
   `DATA_VERSION`, the pack formats, Java, `/version`'s build time), and every Rust site reads them from there
   (`sunrise_protocol::PROTOCOL_VERSION`, `sunrise_world::DATA_VERSION` and the save's version name are aliases
@@ -40,9 +40,10 @@ to players. Players still prepare their own copy from their official launcher (`
   | --- | --- | --- |
   | `crates/sunrise-core/src/version.rs` | `gen_version_consts.py` | the client jar's `version.json` |
   | `crates/sunrise-protocol/src/ids.rs` | `generate_packet_ids.py` | `packets.json` report |
-  | `crates/sunrise-world/src/component_value/component.rs` | `generate_component_ids.py` | `registries.json` report (`minecraft:data_component_type`) |
-  | `crates/sunrise-client/src/lan/tracking.rs` | `generate_entity_tracking.py` | decompiled `EntityTypes` |
-  | `crates/sunrise-client/src/lan/command_suggestions.rs` | `generate_command_suggestions.py` | `VanillaCommandSuggestionsExporter` |
+  | `crates/sunrise-core/src/component_types.rs` | `generate_component_ids.py` | `registries.json` report (`minecraft:data_component_type`) |
+  | `crates/sunrise-mod-runtime/src/vanilla_entity_types.rs`, `crates/sunrise-mod-vocab/src/entity/vanilla_types.rs` | `generate_entity_registry.py` | decompiled `EntityTypeIds` and `EntityTypes` |
+  | `crates/sunrise-sim/src/store/classes_generated.rs` | `generate_entity_classes.py` | decompiled entity sources on both sides |
+  | `crates/sunrise-protocol/data/command_argument_types.txt` | `generate_command_argument_types.py` | `registries.json` report (`minecraft:command_argument_type`) |
   | `crates/sunrise-client/src/lan/command_order.rs` | `generate_lan_command_order.py` | vanilla's command tree |
   | `crates/sunrise-command/src/vanilla_order.rs` | `generate_command_order.py` | command-parse harness export |
 
@@ -182,11 +183,12 @@ neither, is reported as such.
    jar and its libraries, verified by sha1) into `versions/NEW/game`, so the candidate's jars, libraries and
    manifest are exactly what a player's install gives. `datagen/out/reports` links to NEW's reports, `tools` to the
    shared tools. Nothing is written into `shared-local/`.
-3. **Decompiled sources**: only the classes a generator parses (`EntityTypes`, `BlockStateData`), each decompiled
-   alone with the full jar and its libraries on Vineflower's path, into `versions/NEW/sources/` (seconds instead of
-   a 10-minute full run). The source is not the full run's text (inner classes of the jar's other classes are
-   imported, chained calls are not wrapped), but what the generators read from it is: from 26.3's they write the
-   committed tables byte for byte.
+3. **Decompiled sources**: small generators get only the classes they parse (`EntityTypeIds`, `EntityTypes`,
+   `BlockStateData`), each decompiled alone with the full jar and its libraries on Vineflower's path, into
+   `versions/NEW/sources/`. The entity-class generator reads the full client and server source trees because it
+   validates entity ancestry, synced-data callbacks, and interpolation rules across those trees. The source is not
+   the full run's text (inner classes of the jar's other classes are imported, chained calls are not wrapped), but
+   every generator validates the source details it consumes before writing a table.
 4. **The generators**, every row of the table above, each recorded in `diff-OLD-NEW/regen.json` as unchanged,
    regenerated (with its `--numstat`) or failed (with the end of its output and, when an exporter or oracle no
    longer compiles, javac's errors one per line: they name the vanilla API that changed). Rust outputs are
@@ -196,8 +198,7 @@ The report then lists what was regenerated in its summary and makes each failed 
 guessing which tables the diff made stale. `--only NAME...` reruns some generators; `port NEW` runs `regen` after
 `diff` (`--no-regen` for snapshots).
 
-Three generators run vanilla through Sunrise's Java oracles (`VanillaCommandSuggestionsExporter`,
-`VanillaCommandParseOracle`) and one builds `command_parse_fixture` (Sunrise's command tree in its own registration
+Two generators run vanilla through Sunrise's Java oracle `VanillaCommandParseOracle`, and one of them builds `command_parse_fixture` (Sunrise's command tree in its own registration
 order, before `vanilla_order.rs` reorders it), so `regen` needs Java and Cargo. `sunrise-prepare` (the resources the
 harnesses read) is the next stage's first step.
 
@@ -350,7 +351,7 @@ takes. On the Mac mini, `prepare 26.2` took 9 s (136 MB), `diff 26.2 26.3` 6 s a
 | `ids.rs`: `ADD_TRANSIENT_BLOCK`, `POST_EFFECTS` (configuration and play), `SWING_ANIMATION`, serverbound `PUNCH` instead of `SWING`; handlers in `packets/play.rs`, `lan/hub.rs` | rank 1: exactly those packets, 131 renumbered, those files, and "regenerate `ids.rs`". Regenerating from 26.3's report reproduces the committed file byte for byte (after rustfmt); from 26.2's it differs by 274 lines |
 | DataFixers 4996-5016 in `datafix/fixes_c.rs` | rank 1: schemas V4996, V4996_1, V4997, V5000 and 16 new fixes (`MergeTerrainChunkStatusFix`, `ExplorerMapItemFix`, `SwingAnimationComponentSplitFix`...), with `datafix/` |
 | `swing_animation` split into `attack_animation` and `interact_animation` (`first_person.rs`, `game/items/hand.rs`, `item_model.rs`) | rank 1: data component types +13 -2, those files among the ones naming them; per component, 1,537 items affected |
-| `lan/tracking.rs` and the command tables | rank 1: regenerate `tracking.rs`, `command_suggestions.rs`, `command_order.rs`, `vanilla_order.rs` |
+| `lan/tracking.rs` and the command tables | rank 1: regenerate `tracking.rs`, `command_order.rs`, `vanilla_order.rs` and the command suggestion table (a generated file until 26.4) |
 | 133 methods that exist only in 26.3 and that Sunrise's comments name (`Minecraft.startAttack`, `MultiPlayerGameMode.piercingAttack`, `SkyRenderer.buildEndSky`, `GameRenderer.render3dHud`...) | all 133: 132 in rank 2-3 items with the method named, on the file that ports it; 1 in the save-format item |
 | 49 classes that exist only in 26.3 and that Sunrise names (`ComputeCommand`, `PostEffectCommand`, `LivingEntity.SwingState`, `BlockTransformer`, `StrawBedBlock`...) | all 49, in rank 4 "New in <package>" items |
 
@@ -374,7 +375,7 @@ Mojang (`prepare --download`):
 | `entity_tracking` | regenerated (+10 -13) | regenerated (+13 -10), back to the committed file |
 | `block_state_data` | regenerated (+1 -1: the version in its header; `BlockStateData` is unchanged) | regenerated, back to the committed file |
 | `lan_command_order`, `vanilla_command_order` | failed: `VanillaCommandParseOracle.java:81: no suitable constructor found for CommandSourceStack(...)` and 2 more | unchanged |
-| `command_suggestions` | failed: `ParityData.java:45: cannot find symbol: variable WORLD (class RegistryLayer)`, `WORLD_REGISTRIES` | unchanged |
+| `command_suggestions` (generator and table removed in the 26.4 port) | failed: `ParityData.java:45: cannot find symbol: variable WORLD (class RegistryLayer)`, `WORLD_REGISTRIES` | unchanged |
 
 After the round trip, `port/26.3` equals the branch it started from except `research-lock.json`'s five lines of
 republished 26.3 version JSONs it accepts (which a port cannot know). So every table Sunrise commits is what the

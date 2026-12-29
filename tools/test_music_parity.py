@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the music manager with the vanilla 26.3 client.
+"""Compare the music manager with the vanilla 26.4 client.
 
 The oracle runs the real `MusicManager` over the real `SoundEngine` (OpenAL
 Soft "No Output" device, see VanillaSoundRig). The situation

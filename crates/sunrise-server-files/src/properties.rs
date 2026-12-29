@@ -29,6 +29,7 @@ pub struct ServerProperties {
     pub server_ip: String,
     pub allow_flight: bool,
     pub motd: String,
+    pub status_contact_details: String,
     pub code_of_conduct: bool,
     pub bug_report_link: String,
     pub force_game_mode: bool,
@@ -74,6 +75,7 @@ pub struct ServerProperties {
     pub region_file_compression: String,
     pub enable_jmx_monitoring: bool,
     pub enable_status: bool,
+    pub enable_legacy_status: bool,
     pub hide_online_players: bool,
     pub entity_broadcast_range_percentage: i32,
     pub text_filtering_config: String,
@@ -84,6 +86,7 @@ pub struct ServerProperties {
     pub enforce_secure_profile: bool,
     pub log_ips: bool,
     pub pause_when_empty_seconds: i32,
+    pub allowed_connection_ids: String,
     pub accepts_transfers: bool,
     pub level_seed: String,
     pub seed: i64,
@@ -252,6 +255,7 @@ impl ServerProperties {
         let server_ip = r.string("server-ip", "");
         let allow_flight = r.boolean("allow-flight", false);
         let motd = r.string("motd", "A Minecraft Server");
+        let status_contact_details = r.string("status-contact-details", "");
         let code_of_conduct = r.boolean("enable-code-of-conduct", false);
         let bug_report_link = r.string("bug-report-link", "");
         let force_game_mode = r.boolean("force-gamemode", false);
@@ -321,6 +325,7 @@ impl ServerProperties {
         let region_file_compression = r.string("region-file-compression", "deflate");
         let enable_jmx_monitoring = r.boolean("enable-jmx-monitoring", false);
         let enable_status = r.boolean("enable-status", true);
+        let enable_legacy_status = r.boolean("enable-legacy-status", true);
         let hide_online_players = r.boolean("hide-online-players", false);
         // Its deserializer is not wrapped: a non-number throws out of the constructor.
         let entity_broadcast_range_percentage = match r.raw("entity-broadcast-range-percentage") {
@@ -343,6 +348,7 @@ impl ServerProperties {
         let enforce_secure_profile = r.boolean("enforce-secure-profile", true);
         let log_ips = r.boolean("log-ips", true);
         let pause_when_empty_seconds = r.int("pause-when-empty-seconds", 60);
+        let allowed_connection_ids = r.string("allowed-connection-ids", "");
         let accepts_transfers = r.boolean("accepts-transfers", false);
         // The constructor body.
         let configured_seed =
@@ -400,6 +406,7 @@ impl ServerProperties {
             server_ip,
             allow_flight,
             motd,
+            status_contact_details,
             code_of_conduct,
             bug_report_link,
             force_game_mode,
@@ -443,6 +450,7 @@ impl ServerProperties {
             region_file_compression,
             enable_jmx_monitoring,
             enable_status,
+            enable_legacy_status,
             hide_online_players,
             entity_broadcast_range_percentage,
             text_filtering_config,
@@ -453,6 +461,7 @@ impl ServerProperties {
             enforce_secure_profile,
             log_ips,
             pause_when_empty_seconds,
+            allowed_connection_ids,
             accepts_transfers,
             level_seed,
             seed,
@@ -508,6 +517,16 @@ impl ServerProperties {
         p.put(key, value);
         Self::new(p, &mut SystemEntropy::default())
     }
+}
+
+/// `DedicatedServerProperties.acceptsConnectionId`: `allowed-connection-ids` is split
+/// on `,`, each token trimmed and empties omitted, and one must be `id` exactly.
+pub fn accepts_connection_id(allowed_connection_ids: &str, id: &str) -> bool {
+    allowed_connection_ids
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .any(|allowed| allowed == id)
 }
 
 fn server_pack_info(
@@ -640,6 +659,34 @@ mod tests {
         }
     }
     #[test]
+    fn enable_legacy_status_defaults_true_and_honors_explicit_values() {
+        let default = ServerProperties::new(Properties::default(), &mut Fixed).unwrap();
+        assert!(default.enable_status);
+        assert!(default.enable_legacy_status);
+        assert_eq!(
+            default.raw.get("enable-legacy-status").as_deref(),
+            Some("true")
+        );
+
+        let mut raw = Properties::default();
+        raw.put("enable-legacy-status", "false".into());
+        let disabled = ServerProperties::new(raw, &mut Fixed).unwrap();
+        assert!(disabled.enable_status);
+        assert!(!disabled.enable_legacy_status);
+        assert_eq!(
+            disabled.raw.get("enable-legacy-status").as_deref(),
+            Some("false")
+        );
+
+        let mut raw = Properties::default();
+        raw.put("enable-status", "false".into());
+        raw.put("enable-legacy-status", "true".into());
+        let status_off = ServerProperties::new(raw, &mut Fixed).unwrap();
+        assert!(!status_off.enable_status);
+        assert!(status_off.enable_legacy_status);
+    }
+
+    #[test]
     fn unicode_decimal_server_settings_match_java_number_parsers() {
         for value in ["12", "\u{0661}\u{0662}", "\u{ff11}\u{ff12}"] {
             let mut raw = Properties::default();
@@ -720,8 +767,9 @@ mod tests {
         assert_eq!(secret.len(), 40);
         assert!(secret.bytes().all(|b| b.is_ascii_alphanumeric()));
         assert!(stored.contains(&format!("\nmanagement-server-secret={secret}\n")));
+        assert!(stored.contains("\nenable-legacy-status=true\n"));
         assert!(stored.ends_with("\nview-distance=10\nwhite-list=true\n"));
-        assert_eq!(stored.lines().count(), 71);
+        assert_eq!(stored.lines().count(), 74);
         assert!(p.random_seed);
         assert_eq!(p.seed, 7);
     }
@@ -765,5 +813,43 @@ mod tests {
             parse_uuid("1-2-3-4-5"),
             Some(0x0000_0001_0002_0003_0004_0000_0000_0005)
         );
+    }
+
+    #[test]
+    fn status_contact_details_defaults_empty_and_round_trips() {
+        let default = ServerProperties::new(Properties::default(), &mut Fixed).unwrap();
+        assert_eq!(default.status_contact_details, "");
+        assert_eq!(
+            default.raw.get("status-contact-details").as_deref(),
+            Some("")
+        );
+
+        let mut raw = Properties::default();
+        raw.put("status-contact-details", "admin@example.com".into());
+        let populated = ServerProperties::new(raw, &mut Fixed).unwrap();
+        assert_eq!(populated.status_contact_details, "admin@example.com");
+        assert_eq!(
+            populated.raw.get("status-contact-details").as_deref(),
+            Some("admin@example.com")
+        );
+    }
+
+    #[test]
+    fn allowed_connection_ids_gate_matches_vanilla() {
+        let default = ServerProperties::new(Properties::default(), &mut Fixed).unwrap();
+        assert_eq!(default.allowed_connection_ids, "");
+        assert_eq!(
+            default.raw.get("allowed-connection-ids").as_deref(),
+            Some("")
+        );
+
+        let mut raw = Properties::default();
+        raw.put("allowed-connection-ids", " lobby-1 , , arena-2, ".into());
+        let gated = ServerProperties::new(raw, &mut Fixed).unwrap();
+        let accepts = |id| accepts_connection_id(&gated.allowed_connection_ids, id);
+        assert!(accepts("lobby-1"));
+        assert!(accepts("arena-2"));
+        assert!(!accepts("other"));
+        assert!(!accepts(""));
     }
 }

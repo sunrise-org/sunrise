@@ -400,8 +400,8 @@ pub(crate) mod tests {
                         game.with_mob_turn(lp, key, |t| {
                             t.synced.set_no_ai(true);
                             t.synced.set_health(5.0);
-                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
-                            t.mob.add_effect(t.synced, "test:nourishment", 20, 0);
+                            t.mob.add_effect(t.synced, None, "test:comfort", 80, 0);
+                            t.mob.add_effect(t.synced, None, "test:nourishment", 20, 0);
                         });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
@@ -413,8 +413,9 @@ pub(crate) mod tests {
                         );
                         game.with_mob_turn(lp, key, |t| t.mob.retain_effects(t.synced, |_| false));
                         game.with_mob_turn(lp, key, |t| {
-                            t.mob.add_effect(t.synced, "minecraft:regeneration", 99, 0);
-                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                            t.mob
+                                .add_effect(t.synced, None, "minecraft:regeneration", 99, 0);
+                            t.mob.add_effect(t.synced, None, "test:comfort", 80, 0);
                         });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
@@ -426,8 +427,9 @@ pub(crate) mod tests {
                         );
                         game.with_mob_turn(lp, key, |t| t.mob.retain_effects(t.synced, |_| false));
                         game.with_mob_turn(lp, key, |t| {
-                            t.mob.add_effect(t.synced, "minecraft:regeneration", 1, 0);
-                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                            t.mob
+                                .add_effect(t.synced, None, "minecraft:regeneration", 1, 0);
+                            t.mob.add_effect(t.synced, None, "test:comfort", 80, 0);
                         });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
@@ -440,8 +442,9 @@ pub(crate) mod tests {
 
                         game.with_mob_turn(lp, key, |t| t.mob.retain_effects(t.synced, |_| false));
                         game.with_mob_turn(lp, key, |t| {
-                            t.mob.add_effect(t.synced, "minecraft:regeneration", 1, 0);
-                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                            t.mob
+                                .add_effect(t.synced, None, "minecraft:regeneration", 1, 0);
+                            t.mob.add_effect(t.synced, None, "test:comfort", 80, 0);
                         });
                         cancel_expiry.store(true, std::sync::atomic::Ordering::SeqCst);
                         game.tick_creature_entities(lp).unwrap();
@@ -463,7 +466,7 @@ pub(crate) mod tests {
                         );
                         cancel_expiry.store(false, std::sync::atomic::Ordering::SeqCst);
                         game.with_mob_turn(lp, key, |t| {
-                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                            t.mob.add_effect(t.synced, None, "test:comfort", 80, 0);
                         });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
@@ -476,9 +479,11 @@ pub(crate) mod tests {
 
                         game.with_mob_turn(lp, key, |t| t.mob.retain_effects(t.synced, |_| false));
                         game.with_mob_turn(lp, key, |t| {
-                            t.mob.add_effect(t.synced, "minecraft:regeneration", 200, 0);
-                            t.mob.add_effect(t.synced, "minecraft:regeneration", 1, 1);
-                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                            t.mob
+                                .add_effect(t.synced, None, "minecraft:regeneration", 200, 0);
+                            t.mob
+                                .add_effect(t.synced, None, "minecraft:regeneration", 1, 1);
+                            t.mob.add_effect(t.synced, None, "test:comfort", 80, 0);
                         });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
@@ -609,7 +614,7 @@ pub(crate) mod tests {
                 let key = admit_mob(game, lp, 12, mob, Vec3::new(1.0, 64.0, 1.0));
                 game.with_mob_turn(lp, key, |t| {
                     t.mob
-                        .add_effect(t.synced, brewing::effect("test:effect").unwrap().id, 10, 2);
+                        .add_effect(t.synced, None, brewing::effect("test:effect").unwrap().id, 10, 2);
                 });
                 game.tick_creature_entities(lp).unwrap();
                 assert!(!sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)

@@ -49,7 +49,7 @@ public final class VanillaPackResourcesOracle {
     public static void main(String[] args) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
-        SpriteSources.bootstrap();
+        net.minecraft.client.core.registries.BuiltInClientRegistries.bootStrap();
         List<String> lines = Files.readAllLines(Path.of(args[0]));
         JsonArray root = JsonParser.parseString(lines.get(0)).getAsJsonArray();
         if (root.size() < 3 || !root.get(0).getAsString().equals("root")) {

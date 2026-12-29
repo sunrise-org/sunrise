@@ -77,8 +77,7 @@ macro_rules! server_game_side {
             meta,
             $s.common.level.enabled_features.as_arc(),
             (session_lock && !$s.common.options.execution_role.is_client())
-                .then(|| $s.common.res.items()),
-            $lp.lv.streaming.biome_zoom;
+                .then(|| $s.common.res.items());
             dim
         )
     }};

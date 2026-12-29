@@ -192,7 +192,7 @@ class PrReadyTests(unittest.TestCase):
                 return pr_ready.block(args(), "origin/main", "abcdef123", [], {}, [step], "skip-release", 0,
                                       ("a" * 40, "", ""))
             self.assertIn("data-backed tests not run: no prepared data here", render())
-            prepared = pr_ready.ROOT / ".local/sunrise-client/26.3"
+            prepared = pr_ready.ROOT / ".local/sunrise-client" / pr_ready.lab.VERSION
             prepared.mkdir(parents=True)
             self.assertIn("data-backed tests not run: no prepared data here", render())
             (prepared / "gameplay-facts.json").write_text("{}")
@@ -1193,7 +1193,7 @@ class PrReadyTests(unittest.TestCase):
             make(root, crate)
             self.assertIsNone(run(root, "rel").status)
             # `..` segments come back to the checkout and print without them.
-            lock = ".local/sunrise-client/26.3"
+            lock = f".local/sunrise-client/{pr_ready.lab.VERSION}"
             relative = f"../../{lock}"
             outside = make(root, lock, output_version=stale)
             step = run(root, relative)

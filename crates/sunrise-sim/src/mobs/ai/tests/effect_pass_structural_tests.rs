@@ -45,10 +45,10 @@ fn durations(m: &Mob) -> Vec<(&'static str, i32, i32)> {
 #[test]
 fn an_effect_tick_that_adds_an_effect_ends_the_pass() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "minecraft:speed", 10, 0);
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:speed", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
     run_pass(&mut m, &mut base, &mut synced, &mut |m, _, synced| {
-        m.add_effect(synced, "minecraft:regeneration", 100, 0);
+        m.add_effect(synced, None, "minecraft:regeneration", 100, 0);
     });
     assert_eq!(
         durations(&m),
@@ -64,9 +64,9 @@ fn an_effect_tick_that_adds_an_effect_ends_the_pass() {
 #[test]
 fn an_effect_tick_that_removes_an_effect_ends_the_pass() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "minecraft:speed", 10, 0);
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
-    m.add_effect(&mut synced, "minecraft:weakness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:speed", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:weakness", 10, 0);
     run_pass(&mut m, &mut base, &mut synced, &mut |m, _, synced| {
         m.retain_effects(synced, |e| e.id != "minecraft:weakness");
     });
@@ -80,11 +80,11 @@ fn an_effect_tick_that_removes_an_effect_ends_the_pass() {
 #[test]
 fn an_effect_tick_that_clears_and_adds_ends_the_pass() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
-    m.add_effect(&mut synced, "minecraft:weakness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:weakness", 10, 0);
     run_pass(&mut m, &mut base, &mut synced, &mut |m, _, synced| {
         m.retain_effects(synced, |_| false);
-        m.add_effect(synced, "minecraft:regeneration", 900, 0);
+        m.add_effect(synced, None, "minecraft:regeneration", 900, 0);
     });
     assert_eq!(
         durations(&m),
@@ -96,10 +96,10 @@ fn an_effect_tick_that_clears_and_adds_ends_the_pass() {
 #[test]
 fn an_expiring_effect_whose_tick_edits_the_list_is_not_removed() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "minecraft:speed", 1, 0);
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:speed", 1, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
     run_pass(&mut m, &mut base, &mut synced, &mut |m, _, synced| {
-        m.add_effect(synced, "minecraft:regeneration", 100, 0);
+        m.add_effect(synced, None, "minecraft:regeneration", 100, 0);
     });
     assert_eq!(
         durations(&m),
@@ -133,9 +133,9 @@ fn an_expiring_mod_effect_that_edits_the_list_is_not_removed() {
         }
     }
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "h4190:refuse", 7, 0);
+    m.add_effect(&mut synced, None, "h4190:refuse", 7, 0);
     m.extra.effects[0].registry_index = Some(0);
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
     let mods = Refuser;
     let mut level = crate::health::TestLevel::new(0);
     let pass = EffectPass::new(&m);
@@ -147,7 +147,7 @@ fn an_expiring_mod_effect_that_edits_the_list_is_not_removed() {
         &mut level.level(),
         Some(&mods),
         &mut |m, _, synced| {
-            m.add_effect(synced, "minecraft:regeneration", 100, 0);
+            m.add_effect(synced, None, "minecraft:regeneration", 100, 0);
         },
         true,
         pass,
@@ -166,14 +166,14 @@ fn an_expiring_mod_effect_that_edits_the_list_is_not_removed() {
 #[test]
 fn an_in_place_effect_update_does_not_end_the_pass() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "minecraft:speed", 10, 0);
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:speed", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
     let mut updated = false;
     run_pass(&mut m, &mut base, &mut synced, &mut |m, _, synced| {
         if !updated {
             updated = true;
             // Same key: `MobEffectInstance.update`, not a new map entry.
-            m.add_effect(synced, "minecraft:speed", 10, 1);
+            m.add_effect(synced, None, "minecraft:speed", 10, 1);
         }
     });
     assert_eq!(
@@ -186,14 +186,14 @@ fn an_in_place_effect_update_does_not_end_the_pass() {
 #[test]
 fn rolling_back_an_in_place_effect_update_does_not_end_the_pass() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "minecraft:speed", 10, 0);
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:speed", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
     let mut rolled_back = false;
     run_pass(&mut m, &mut base, &mut synced, &mut |m, _, synced| {
         if !rolled_back {
             rolled_back = true;
             let snapshot = m.extra.effects.clone();
-            m.add_effect(synced, "minecraft:speed", 10, 1);
+            m.add_effect(synced, None, "minecraft:speed", 10, 1);
             m.restore_effects_snapshot(snapshot);
         }
     });
@@ -207,9 +207,9 @@ fn rolling_back_an_in_place_effect_update_does_not_end_the_pass() {
 #[test]
 fn removing_an_earlier_effect_still_counts_down_the_ticking_instance() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "minecraft:speed", 10, 0);
-    m.add_effect(&mut synced, "minecraft:wither", 40, 0);
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:speed", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:wither", 40, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
     let mut step = 0;
     run_pass(&mut m, &mut base, &mut synced, &mut |m, _, synced| {
         step += 1;
@@ -228,11 +228,11 @@ fn removing_an_earlier_effect_still_counts_down_the_ticking_instance() {
 #[test]
 fn clearing_and_re_adding_same_effect_does_not_tick_down_the_replacement() {
     let (mut m, mut base, mut synced) = mob();
-    m.add_effect(&mut synced, "minecraft:regeneration", 10, 0);
-    m.add_effect(&mut synced, "minecraft:slowness", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:regeneration", 10, 0);
+    m.add_effect(&mut synced, None, "minecraft:slowness", 10, 0);
     run_pass(&mut m, &mut base, &mut synced, &mut |m, _, synced| {
         m.retain_effects(synced, |_| false);
-        m.add_effect(synced, "minecraft:regeneration", 900, 1);
+        m.add_effect(synced, None, "minecraft:regeneration", 900, 1);
     });
     assert_eq!(
         durations(&m),

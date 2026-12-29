@@ -727,7 +727,8 @@ mod tests {
     #[test]
     fn always_edible_and_consume_effects_loaded() {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client/26.3");
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         if !root.join("items.json").exists() {
             return;
         }
@@ -766,7 +767,10 @@ mod tests {
         assert!(milk.food.is_none());
         assert_eq!(drink.effects, [ConsumeEffect::ClearAllEffects]);
         assert_eq!((drink.ticks(), drink.animation), (32, UseAnimation::Drink));
-        assert_eq!(drink.sound, "minecraft:entity.generic.drink");
+        assert_eq!(
+            drink.sound.as_deref(),
+            Some("minecraft:entity.generic.drink")
+        );
         assert!(!drink.particles);
         let remainder = |info: &sunrise_items::items::ItemInfo| {
             info.component_prototype
@@ -778,7 +782,10 @@ mod tests {
         let honey = items.get("minecraft:honey_bottle").expect("honey bottle");
         let sip = honey.consumable.as_ref().unwrap();
         assert_eq!(sip.ticks(), 40);
-        assert_eq!(sip.sound, "minecraft:item.honey_bottle.drink");
+        assert_eq!(
+            sip.sound.as_deref(),
+            Some("minecraft:item.honey_bottle.drink")
+        );
         assert_eq!(
             sip.effects,
             [ConsumeEffect::RemoveEffects(vec![
@@ -789,7 +796,7 @@ mod tests {
         let kelp = items.get("minecraft:dried_kelp").unwrap();
         let bite = kelp.consumable.as_ref().unwrap();
         assert_eq!((bite.ticks(), bite.animation), (16, UseAnimation::Eat));
-        assert_eq!(bite.sound, "minecraft:entity.generic.eat");
+        assert_eq!(bite.sound.as_deref(), Some("minecraft:entity.generic.eat"));
         assert!(bite.particles && remainder(kelp).is_none());
         let chorus = items.get("minecraft:chorus_fruit").unwrap();
         assert_eq!(

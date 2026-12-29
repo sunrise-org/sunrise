@@ -469,8 +469,9 @@ class BotFailedJoinTests(unittest.TestCase):
 
     def test_a_failed_configuration_closes_the_socket(self):
         # Login succeeds, then the bot has no select_known_packs id for protocol 999 and refuses.
-        error, sock = self.join_against([(2, b'')], 999)
+        error, sock = self.join_against([(2, b'\x00')], 999)
         self.assertIsInstance(error, ValueError)
+        self.assertIn('SELECT_KNOWN_PACKS_ID', str(error))
         self.assertEqual(sock.fileno(), -1)
 
 

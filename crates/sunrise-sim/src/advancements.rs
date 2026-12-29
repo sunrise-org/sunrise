@@ -3360,9 +3360,10 @@ mod tests {
     }
     #[test]
     fn uh_oh_accepts_either_tnt_event_only_for_adult_sulfur_cubes() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(
-            "../../.local/sunrise-client/26.3/data/minecraft/advancement/husbandry/uh_oh.json",
-        );
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION)
+            .join("data/minecraft/advancement/husbandry/uh_oh.json");
         if !path.exists() {
             return;
         }

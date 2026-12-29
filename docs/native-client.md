@@ -1,6 +1,6 @@
 # Sunrise native client
 
-`sunrise-client` is the playable Rust client for Minecraft Java Edition 26.3.
+`sunrise-client` is the playable Rust client for Minecraft Java Edition 26.4.
 It streams a world around the player on worker threads, renders every vanilla
 block model with smooth lighting and biome tints, and runs the validated player
 physics, health and hunger at 20 ticks per second. You can mine with vanilla
@@ -20,12 +20,12 @@ The launcher does not create firewall rules or change network-profile settings.
 ## Run from a checkout
 
 Use current stable Rust (1.90+) and JDK 25 (Python 3.11+ only for the development
-harnesses). Full client preparation imports **your own copy** (the 26.3
-client from your official launcher install, and the 26.3 server jar you
+harnesses). Full client preparation imports **your own copy** (the 26.4
+client from your official launcher install, and the 26.4 server jar you
 downloaded yourself; see [Build from source](#run-from-a-checkout)),
 verifies it against the pinned checksums, runs vanilla's data generator and small
 exporters against those jars, and extracts the jar's assets and data into ignored
-`.local/sunrise-client/26.3/`. Sounds (about 380 MB) are copied from your
+`.local/sunrise-client/26.4/`. Sounds (about 380 MB) are copied from your
 launcher's asset store by `sunrise-prepare sounds`, each file checked against the asset
 index's SHA-1. Preparation also tries to replace the JAR's gray 1×1 title panorama
 placeholders with the full textures from that asset store. If the store is missing or

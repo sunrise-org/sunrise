@@ -535,6 +535,8 @@ mod tests {
 
             // 2. Malformed saved NBT records return Err(SavedChunkError::Io(_)) (or Ok(None) for
             // non-full status) without panicking.
+            let current =
+                |rest: &str| format!("{{DataVersion:{},{rest}", sunrise_core::version::DATA_VERSION);
             let write_raw_tag = |cx: i32, cz: i32, text: &str| {
                 let tag = snbt::parse_fully(text).expect("valid snbt");
                 let mut region =
@@ -554,30 +556,30 @@ mod tests {
                 region.sync().expect("sync");
             };
 
-            // Missing Status at current DATA_VERSION (5023) -> Err(Io); older DataVersion without
+            // Missing status at current DATA_VERSION -> Err(Io); older DataVersion without
             // Status gets upgraded to minecraft:empty -> Ok(None) (not full).
-            write_raw_tag(2, 0, r#"{DataVersion:5023,xPos:2,zPos:0,sections:[]}"#);
+            write_raw_tag(2, 0, &current(r#"xPos:2,zPos:0,sections:[]}"#));
             assert!(
                 matches!(reader.read([2, 0]), Err(SavedChunkError::Io(_))),
-                "missing Status at current DataVersion must fail cleanly"
+                "missing status at current DataVersion must fail cleanly"
             );
 
-            // Non-string Status -> Err(Io)
+            // Non-string status -> Err(Io)
             write_raw_tag(
                 2,
                 1,
-                r#"{DataVersion:5023,xPos:2,zPos:1,Status:42,sections:[]}"#,
+                &current(r#"xPos:2,zPos:1,status:42,sections:[]}"#),
             );
             assert!(
                 matches!(reader.read([2, 1]), Err(SavedChunkError::Io(_))),
-                "non-string Status must fail cleanly"
+                "non-string status must fail cleanly"
             );
 
-            // Non-full Status -> Ok(None)
+            // Non-full status -> Ok(None)
             write_raw_tag(
                 3,
                 0,
-                r#"{DataVersion:5023,xPos:3,zPos:0,Status:"minecraft:biomes",sections:[]}"#,
+                &current(r#"xPos:3,zPos:0,status:"minecraft:biomes",sections:[]}"#),
             );
             assert!(
                 matches!(reader.read([3, 0]), Ok(None)),
@@ -588,7 +590,7 @@ mod tests {
             write_raw_tag(
                 4,
                 0,
-                r#"{DataVersion:5023,xPos:99,zPos:-99,Status:"minecraft:full",sections:[]}"#,
+                &current(r#"xPos:99,zPos:-99,status:"minecraft:full",sections:[]}"#),
             );
             assert!(
                 matches!(reader.read([4, 0]), Err(SavedChunkError::Io(_))),
@@ -600,7 +602,7 @@ mod tests {
             write_raw_tag(
                 5,
                 0,
-                r#"{DataVersion:5023,xPos:5,zPos:0,Status:"minecraft:full",sections:[{Y:2147483647,block_states:{palette:[{Name:"minecraft:netherrack"}]}},{Y:-2147483648,block_states:{palette:[{Name:"minecraft:netherrack"}]}}],block_entities:[{id:"minecraft:chest",x:2147483647,y:0,z:0}]}"#,
+                &current(r#"xPos:5,zPos:0,status:"minecraft:full",sections:[{Y:2147483647,block_states:{palette:[{Name:"minecraft:netherrack"}]}},{Y:-2147483648,block_states:{palette:[{Name:"minecraft:netherrack"}]}}],block_entities:[{id:"minecraft:chest",x:2147483647,y:0,z:0}]}"#),
             );
             let safe_snap = reader
                 .read([5, 0])

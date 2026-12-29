@@ -78,7 +78,7 @@ pub enum FeatureDefinition {
     Iceberg(Box<super::iceberg::IcebergFeature>),
     RootSystem(Box<super::root_system::RootSystemFeature>),
     SpeleothemCluster(Box<super::dripstone::SpeleothemClusterFeature>),
-    LargeDripstone(Box<super::dripstone::LargeDripstoneFeature>),
+    LargeSpeleothem(Box<super::dripstone::LargeSpeleothemFeature>),
     HugeFungus(Box<super::fungus::HugeFungusFeature>),
     SculkPatch(Box<super::sculk::SculkPatchFeature>),
     EndSpike(Box<super::end_spike::EndSpikeFeature>),
@@ -620,13 +620,13 @@ impl FeatureDefinition {
                 remaining,
             )
             .map(|f| Self::SpeleothemCluster(Box::new(f))),
-            "minecraft:large_dripstone" => super::dripstone::LargeDripstoneFeature::decode(
+            "minecraft:large_speleothem" => super::dripstone::LargeSpeleothemFeature::decode(
                 json,
                 blocks.ok_or(DecodeError::Field("large dripstone bindings"))?,
                 depth,
                 remaining,
             )
-            .map(|f| Self::LargeDripstone(Box::new(f))),
+            .map(|f| Self::LargeSpeleothem(Box::new(f))),
             "minecraft:projected_random_patchy_square" => {
                 super::projected::ProjectedPatchySquareFeature::decode(
                     json,
@@ -1006,7 +1006,7 @@ impl FeatureDefinition {
             Self::Geode(feature) => feature.place(world, random, origin),
             Self::Iceberg(feature) => feature.place(world, random, origin),
             Self::SpeleothemCluster(feature) => feature.place(world, random, origin),
-            Self::LargeDripstone(feature) => feature.place(world, random, origin),
+            Self::LargeSpeleothem(feature) => feature.place(world, random, origin),
             Self::HugeFungus(feature) => feature.place(world, random, origin),
             Self::SculkPatch(feature) => feature.place(world, random, origin),
             Self::EndSpike(feature) => feature.place(world, random, origin),

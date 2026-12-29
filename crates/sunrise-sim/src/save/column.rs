@@ -1,4 +1,6 @@
+use super::biomes::{encode_container, section_at, unsaveable};
 use super::*;
+use sunrise_world::retrogen::RetroGen;
 
 /// A record's `free_tickets` from the POI file the chunk had, while the same
 /// POI is still there: a bed or job site a villager claimed stays claimed.
@@ -166,6 +168,7 @@ pub(super) fn nibbles(light: &Light, sky: bool) -> Vec<u8> {
     out
 }
 
+/// [`encode_with`] of an Overworld chunk.
 pub fn encode(
     chunk: &Chunk,
     registry: &BlockRegistry,
@@ -189,7 +192,7 @@ pub(super) fn encode_saved(
     blending: Option<&BlendingData>,
     items: &crate::items::Items,
     encode_context: sunrise_mod_runtime::attachments::CodecContext<'_>,
-) -> NamedTag {
+) -> std::io::Result<NamedTag> {
     let chunk_attachments = chunk.saved.as_deref().map(|extras| {
         extras
             .attachments
@@ -217,11 +220,11 @@ pub(super) fn encode_saved(
             attachments: chunk_attachments.as_ref(),
             block_entity_attachments: block_entity_attachments.as_deref(),
         },
-    );
+    )?;
     if let Some(data) = blending {
         put_calculated_blending(&mut root, data);
     }
-    root
+    Ok(root)
 }
 pub(super) fn put_calculated_blending(root: &mut NamedTag, data: &BlendingData) {
     let Tag::Compound(map) = &mut root.tag else {
@@ -249,7 +252,10 @@ pub(super) fn put_calculated_blending(root: &mut NamedTag, data: &BlendingData) 
     map.insert("blending_data".into(), Tag::compound(fields));
 }
 /// The chunk NBT vanilla's `SerializableChunkData.write` produces for a full
-/// chunk in a level of `shape`.
+/// chunk in a level of `shape`, for tests and tools.
+///
+/// # Panics
+/// When a biome of the chunk has no value; a [`SaveDir`] reports that and keeps the old record.
 pub fn encode_with(
     chunk: &Chunk,
     registry: &BlockRegistry,
@@ -267,6 +273,7 @@ pub fn encode_with(
         items,
         ChunkEncodingEdits::default(),
     )
+    .expect("every biome has a value")
 }
 
 pub(super) struct ChunkEncodingEdits<'a> {
@@ -293,7 +300,7 @@ pub(super) fn encode_full(
     shape: LevelShape,
     items: &crate::items::Items,
     edits: ChunkEncodingEdits<'_>,
-) -> NamedTag {
+) -> std::io::Result<NamedTag> {
     let sky_light = shape.sky_light;
     let mut sections = Vec::new();
     // Sky layers below the highest section with light other than 15 are
@@ -355,6 +362,7 @@ pub(super) fn encode_full(
         // PalettedContainer.pack: distinct states in index order, indices at
         // the saved width.
         let packed = section.blocks.pack();
+        let packed = packed.map_err(|error| unsaveable(y, "block_states", error))?;
         let mut states = vec![(
             "palette",
             Tag::List(
@@ -385,26 +393,11 @@ pub(super) fn encode_full(
                 Tag::LongArray(data.iter().map(|&w| w as i64).collect()),
             ));
         }
-        let biome_packed = section.biomes.pack();
-        let mut biome_tag = vec![(
-            "palette",
-            Tag::List(
-                biome_packed
-                    .palette
-                    .iter()
-                    .map(|&b| string(&biomes.saved_name(b as u16)))
-                    .collect(),
-            ),
-        )];
-        if let Some(data) = &biome_packed.data {
-            biome_tag.push((
-                "data",
-                Tag::LongArray(data.iter().map(|&w| w as i64).collect()),
-            ));
-        }
+        let packed_biomes = encode_container(&section.biomes, biomes)
+            .map_err(|error| unsaveable(y, "biomes", error))?;
         entries.extend([
             ("block_states", Tag::compound(states)),
-            ("biomes", Tag::compound(biome_tag)),
+            ("biomes", packed_biomes),
         ]);
         sections.push(Tag::compound(entries));
     }
@@ -533,21 +526,25 @@ pub(super) fn encode_full(
             }
         }
     }
-    let mut root = extras
-        .map(|e| Tag::Compound(e.root.clone()))
-        .unwrap_or_else(|| Tag::Compound(Compound::new()));
+    let mut kept = extras.map(|e| e.root.clone()).unwrap_or_default();
+    for key in STATUS_KEYS {
+        kept.remove_str(key);
+    }
+    let mut root = Tag::Compound(kept);
     for (key, value) in [
         ("DataVersion", Tag::Int(DATA_VERSION)),
         ("xPos", Tag::Int(chunk.x)),
         ("zPos", Tag::Int(chunk.z)),
         ("yPos", Tag::Int(shape.min_section())),
-        ("Status", string("minecraft:full")),
+        ("status", string("minecraft:full")),
         ("LastUpdate", Tag::Long(extras.map_or(0, |e| e.last_update))),
-        ("isLightOn", Tag::Byte(i8::from(chunk.lit))),
         ("sections", Tag::List(sections)),
         ("block_entities", Tag::List(block_entities)),
     ] {
         put(&mut root, key, value);
+    }
+    if chunk.lit {
+        put(&mut root, "isLightOn", Tag::Byte(1));
     }
     if let Some(Tag::Compound(map)) = Some(&mut root) {
         let attachments = if let Some(attachments) = edits.attachments {
@@ -635,18 +632,17 @@ pub(super) fn encode_full(
         put(&mut root, "block_ticks", tick_list(blocks, names));
         put(&mut root, "fluid_ticks", tick_list(fluids, fluid_name));
     }
-    NamedTag {
+    Ok(NamedTag {
         name: "".into(),
         tag: root,
-    }
+    })
 }
 /// Root keys `encode_with` regenerates; everything else is kept as loaded.
-const GENERATED_KEYS: [&str; 14] = [
+pub(super) const GENERATED_KEYS: [&str; 13] = [
     "DataVersion",
     "xPos",
     "zPos",
     "yPos",
-    "Status",
     "LastUpdate",
     "isLightOn",
     "sections",
@@ -657,312 +653,11 @@ const GENERATED_KEYS: [&str; 14] = [
     "entities",
     "CarvingMask",
 ];
-pub fn decode(root: &NamedTag, registry: &BlockRegistry, biomes: &Biomes) -> Option<Chunk> {
-    decode_with(root, registry, biomes, None, ColumnLayout::VANILLA)
-}
-/// Decode a full chunk for read-only inspection (`SavedChunkReader`):
-/// - Rejects missing, non-string, or non-full `Status` (matching vanilla 26.3
-///   `SerializableChunkData.parse`, which rejects missing/empty `Status`).
-/// - Rejects records whose `xPos`/`zPos` do not match `expected_pos` (returns `Err`).
-/// - Bounds section `Y` with checked arithmetic against `shape`'s actual section range
-///   (`min_section..min_section + section_count`), preventing signed overflow panics on
-///   malformed NBT.
-/// - Skips block-entity and scheduled-tick decoding (read-only snapshots only expose blocks,
-///   biomes, heightmaps, and light).
-pub fn decode_readonly_full(
-    root: &NamedTag,
-    expected_pos: (i32, i32),
-    registry: &BlockRegistry,
-    biomes: &Biomes,
-    shape: LevelShape,
-) -> std::result::Result<Option<Chunk>, String> {
-    let tag = &root.tag;
-    let Some(status) = text(tag.get("Status")) else {
-        return Err("missing or non-string chunk Status".into());
-    };
-    if status != "minecraft:full" && status != "full" {
-        return Ok(None);
-    }
-    let Some(Tag::Int(x)) = tag.get("xPos") else {
-        return Err("missing or non-int chunk xPos".into());
-    };
-    let Some(Tag::Int(z)) = tag.get("zPos") else {
-        return Err("missing or non-int chunk zPos".into());
-    };
-    if (*x, *z) != expected_pos {
-        return Err(format!(
-            "saved chunk coordinates ({x}, {z}) do not match requested ({}, {})",
-            expected_pos.0, expected_pos.1
-        ));
-    }
-    let layout = shape.column();
-    let min_section = i64::from(shape.min_y >> 4);
-    let max_section_excl = min_section + i64::from(shape.section_count() as i32);
-    let mut chunk = Chunk::with_layout(*x, *z, layout);
-    let Some(air) = registry.default_state("minecraft:air").map(|id| id.0) else {
-        return Err("missing minecraft:air in block registry".into());
-    };
-    if let Some(Tag::List(sections)) = tag.get("sections") {
-        for section in sections {
-            let Some(y) = number(section.get("Y")) else {
-                continue;
-            };
-            if y < min_section || y >= max_section_excl {
-                continue;
-            }
-            let Some(y_blocks) = i32::try_from(y).ok().and_then(|sy| sy.checked_mul(16)) else {
-                continue;
-            };
-            let Some(si) = layout.section_index(y_blocks) else {
-                continue;
-            };
-            if let Some(states) = section.get("block_states")
-                && let Some(Tag::List(palette)) = states.get("palette")
-            {
-                let palette: Vec<u32> = palette
-                    .iter()
-                    .map(|p| registry.saved_state_id(p).map_or(air, |id| id.0))
-                    .collect();
-                let target = Arc::make_mut(&mut chunk.sections[si]);
-                let data = match states.get("data") {
-                    Some(Tag::LongArray(data)) => {
-                        Some(data.iter().map(|&w| w as u64).collect::<Vec<_>>())
-                    }
-                    _ => None,
-                };
-                if let Ok(blocks) =
-                    PalettedContainer::from_packed(block_strategy(), palette, data.as_deref())
-                {
-                    target.blocks = blocks;
-                }
-            }
-            if let Some(b) = section.get("biomes")
-                && let Some(Tag::List(palette)) = b.get("palette")
-            {
-                let ids: Vec<u16> = palette
-                    .iter()
-                    .map(|p| match p {
-                        Tag::String(s) => biomes.saved_id(&s.to_string_lossy()),
-                        _ => 0,
-                    })
-                    .collect();
-                let data = match b.get("data") {
-                    Some(Tag::LongArray(data)) => {
-                        Some(data.iter().map(|&w| w as u64).collect::<Vec<_>>())
-                    }
-                    _ => None,
-                };
-                let palette: Vec<u32> = ids.iter().map(|&id| u32::from(id)).collect();
-                let target = Arc::make_mut(&mut chunk.sections[si]);
-                if let Ok(container) =
-                    PalettedContainer::from_packed(BIOME_STRATEGY, palette.clone(), data.as_deref())
-                {
-                    target.biomes = container;
-                } else if let Some(&first) = palette.first() {
-                    target.biomes = PalettedContainer::new(BIOME_STRATEGY, first);
-                }
-            }
-        }
-    }
-    Ok(Some(chunk))
-}
+/// Root keys that say how far a chunk is generated, with their names before 26.4: written from
+/// the chunk itself, never as loaded.
+pub(super) const STATUS_KEYS: [&str; 4] = ["status", "retrogen", "Status", "below_zero_retrogen"];
 
-/// Only full chunks load here; partially generated ones (vanilla's world
-/// border of proto chunks) resume generation through `decode_proto`.
-pub fn decode_with(
-    root: &NamedTag,
-    registry: &BlockRegistry,
-    biomes: &Biomes,
-    tables: Option<&SaveTables>,
-    layout: ColumnLayout,
-) -> Option<Chunk> {
-    if text(root.tag.get("Status")).is_some_and(|s| s != "minecraft:full" && s != "full") {
-        return None;
-    }
-    decode_column(root, registry, biomes, tables, layout)
-}
-/// `decode_with` whatever the chunk's status, into a chunk of `layout`
-/// (sections outside it are left out).
-fn decode_column(
-    root: &NamedTag,
-    registry: &BlockRegistry,
-    biomes: &Biomes,
-    tables: Option<&SaveTables>,
-    layout: ColumnLayout,
-) -> Option<Chunk> {
-    let tag = &root.tag;
-    let Tag::Int(x) = tag.get("xPos")? else {
-        return None;
-    };
-    let Tag::Int(z) = tag.get("zPos")? else {
-        return None;
-    };
-    let mut chunk = Chunk::with_layout(*x, *z, layout);
-    // structures.References: structure id -> packed start chunk positions.
-    if let Some(Tag::Compound(refs)) = tag.get("structures").and_then(|s| s.get("References")) {
-        for (id, v) in refs {
-            if let Tag::LongArray(starts) = v {
-                let id: Arc<str> = Arc::from(id.to_string_lossy());
-                for &p in starts {
-                    chunk
-                        .structure_refs
-                        .push((id.clone(), (p as i32, (p >> 32) as i32)));
-                }
-            }
-        }
-    }
-    let air = registry.default_state("minecraft:air")?.0;
-    let Some(Tag::List(sections)) = tag.get("sections") else {
-        return Some(chunk);
-    };
-    for section in sections {
-        let Some(y) = number(section.get("Y")) else {
-            continue;
-        };
-        let Some(si) = layout.section_index(y as i32 * 16) else {
-            continue;
-        };
-        if let Some(states) = section.get("block_states")
-            && let Some(Tag::List(palette)) = states.get("palette")
-        {
-            let palette: Vec<u32> = palette
-                .iter()
-                .map(|p| registry.saved_state_id(p).map_or(air, |id| id.0))
-                .collect();
-            let target = Arc::make_mut(&mut chunk.sections[si]);
-            let data = match states.get("data") {
-                Some(Tag::LongArray(data)) => {
-                    Some(data.iter().map(|&w| w as u64).collect::<Vec<_>>())
-                }
-                _ => None,
-            };
-            if let Ok(blocks) =
-                PalettedContainer::from_packed(block_strategy(), palette, data.as_deref())
-            {
-                target.blocks = blocks;
-            }
-        }
-        if let Some(b) = section.get("biomes")
-            && let Some(Tag::List(palette)) = b.get("palette")
-        {
-            let ids: Vec<u16> = palette
-                .iter()
-                .map(|p| match p {
-                    Tag::String(s) => biomes.saved_id(&s.to_string_lossy()),
-                    _ => 0,
-                })
-                .collect();
-            let data = match b.get("data") {
-                Some(Tag::LongArray(data)) => {
-                    Some(data.iter().map(|&w| w as u64).collect::<Vec<_>>())
-                }
-                _ => None,
-            };
-            let palette: Vec<u32> = ids.iter().map(|&id| u32::from(id)).collect();
-            let target = Arc::make_mut(&mut chunk.sections[si]);
-            if let Ok(container) =
-                PalettedContainer::from_packed(BIOME_STRATEGY, palette.clone(), data.as_deref())
-            {
-                target.biomes = container;
-            } else if let Some(&first) = palette.first() {
-                target.biomes = PalettedContainer::new(BIOME_STRATEGY, first);
-            }
-        }
-    }
-    let mut extras = ChunkExtras {
-        last_update: number(tag.get("LastUpdate")).unwrap_or(0),
-        ..ChunkExtras::default()
-    };
-    if let Some(Tag::List(entities)) = tag.get("block_entities") {
-        for e in entities {
-            if let Some(at) = block_entity_order::saved_at(e, [*x, *z]) {
-                extras.block_entity_order.push(at);
-            }
-            let int = |k: &str| number(e.get(k)).map(|v| v as i32);
-            let decoded = if let (Some(x), Some(y), Some(z)) = (int("x"), int("y"), int("z")) {
-                let state = chunk.block(x & 15, y, z & 15);
-                registry
-                    .state(state)
-                    .and_then(|block| decode_block_entity_for_block(e, &block.name))
-                    .map(|(_, be)| (block_entity_pos((x, y, z), [chunk.x, chunk.z]), be))
-            } else {
-                None
-            };
-            match decoded {
-                Some(be) => {
-                    if let Ok(Some(data)) = attachment_compound(e.get(ATTACHMENTS_KEY)) {
-                        extras.block_entity_attachments.push((
-                            be.0,
-                            sunrise_mod_runtime::attachments::Attachments::from_nbt(data.clone()),
-                        ));
-                    }
-                    let name = if matches!(
-                        be.1,
-                        crate::containers::BlockEntity::Banner(_)
-                            | crate::containers::BlockEntity::Sign(_)
-                    ) {
-                        text(e.get("CustomName")).map(|name| string(&name))
-                    } else {
-                        e.get("CustomName")
-                            .and_then(crate::block_entity_nbt::component)
-                    };
-                    if let Some(name) = name {
-                        chunk.block_names.push((be.0, name));
-                    }
-                    let block = registry
-                        .state(chunk.block(be.0.0 & 15, be.0.1, be.0.2 & 15))
-                        .map_or("", |state| state.name.as_str());
-                    let randomizable = randomizable_container(&be.1, block);
-                    if randomizable && let Some(pending) = PendingContainerLoot::from_tag(e) {
-                        extras.pending_loot.insert(be.0, pending);
-                    }
-                    let mut source = e.clone();
-                    if let Tag::Compound(map) = &mut source {
-                        if randomizable {
-                            map.remove_str("LootTable");
-                            map.remove_str("LootTableSeed");
-                        }
-                        if matches!(be.1, crate::containers::BlockEntity::Sign(_))
-                            && !block.starts_with("minecraft:")
-                            && crate::block_entity_types::sign_text(block).is_some()
-                        {
-                            for key in ["front_text", "back_text"] {
-                                if map.get_str(key).is_some_and(|side| {
-                                    !crate::block_entity_nbt::sign_side_readable(Some(side))
-                                }) {
-                                    map.remove_str(key);
-                                }
-                            }
-                        }
-                    }
-                    extras.block_entity_sources.push((be.0, source));
-                    chunk.block_entities.push(be);
-                }
-                None => extras.block_entities.push(e.clone()),
-            }
-        }
-    }
-    if let Tag::Compound(map) = tag {
-        if let Ok(Some(data)) = attachment_compound(map.get(&ATTACHMENTS_KEY.into())) {
-            extras.attachments =
-                sunrise_mod_runtime::attachments::Attachments::from_nbt(data.clone());
-        }
-        extras.root = map
-            .iter()
-            .filter(|(k, _)| !GENERATED_KEYS.contains(&k.to_string_lossy().as_str()))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
-    }
-    if let Some(t) = tables {
-        extras.block_ticks = read_ticks(tag.get("block_ticks"), (*x, *z), |n| {
-            t.block_ids.get(n).map(|&i| u32::from(i))
-        });
-        extras.fluid_ticks = read_ticks(tag.get("fluid_ticks"), (*x, *z), fluid_id);
-    }
-    chunk.saved = Some(Arc::new(extras));
-    Some(chunk)
-}
-
+/// [`encode_with`] of a proto chunk, and panics when it does.
 pub fn encode_proto(
     proto: &SavedProto,
     registry: &BlockRegistry,
@@ -972,6 +667,7 @@ pub fn encode_proto(
     items: &crate::items::Items,
 ) -> NamedTag {
     encode_proto_with_attachments(proto, registry, biomes, tables, shape, items, None)
+        .expect("every biome has a value")
 }
 
 pub(super) fn encode_proto_with_attachments(
@@ -982,7 +678,7 @@ pub(super) fn encode_proto_with_attachments(
     shape: LevelShape,
     items: &crate::items::Items,
     attachments: Option<&Compound>,
-) -> NamedTag {
+) -> std::io::Result<NamedTag> {
     let mut root = encode_full(
         &proto.column,
         registry,
@@ -995,7 +691,7 @@ pub(super) fn encode_proto_with_attachments(
             attachments,
             block_entity_attachments: None,
         },
-    );
+    )?;
     let status = if proto.decorated {
         ChunkStatus::Features
     } else {
@@ -1011,9 +707,31 @@ pub(super) fn encode_proto_with_attachments(
             ));
         }
     }
+    if let Some(noise) = proto.noise_biomes.as_ref().filter(|_| !proto.decorated)
+        && let Tag::Compound(map) = &mut root.tag
+        && let Some(Tag::List(sections)) = map.get_str_mut("sections")
+    {
+        for section in sections {
+            if let Some((y, index)) = section_at(section, noise.min_section, noise.sections.len()) {
+                let cells = encode_container(&noise.sections[index], biomes)
+                    .map_err(|error| unsaveable(y as i32, "noise_biomes", error))?;
+                put(section, "noise_biomes", cells);
+            }
+        }
+    }
+    // The light steps come after every status written here.
+    if let Tag::Compound(map) = &mut root.tag {
+        map.remove_str("isLightOn");
+    }
+    // An unfinished upgrade ends when its target is reached.
+    let kept = proto.column.saved.as_deref().map(|extras| &extras.root);
+    if let Some(tag) = kept.and_then(|root| root.get_str("retrogen"))
+        && RetroGen::from_nbt(tag).is_ok_and(|retrogen| status < retrogen.target_status())
+    {
+        put(&mut root.tag, "retrogen", tag.clone());
+    }
     for (key, value) in [
-        ("Status", string(status.name())),
-        ("isLightOn", Tag::Byte(0)),
+        ("status", string(status.name())),
         ("block_entities", Tag::List(proto.block_entities.clone())),
         ("entities", Tag::List(proto.entities.clone())),
         (
@@ -1023,85 +741,5 @@ pub(super) fn encode_proto_with_attachments(
     ] {
         put(&mut root.tag, key, value);
     }
-    root
-}
-/// A proto chunk generation can resume: `terrain` (written to by a
-/// neighbour's decoration) up to `spawn`. Earlier statuses hold nothing that
-/// generating the chunk again doesn't reproduce.
-pub fn decode_proto(
-    root: &NamedTag,
-    registry: &BlockRegistry,
-    biomes: &Biomes,
-    tables: Option<&SaveTables>,
-    layout: ColumnLayout,
-) -> Option<SavedProto> {
-    let status = ChunkStatus::parse(&text(root.tag.get("Status"))?).ok()?;
-    if !(ChunkStatus::Terrain..ChunkStatus::Full).contains(&status) {
-        return None;
-    }
-    let mut column = decode_column(root, registry, biomes, tables, layout)?;
-    column.block_entities.clear();
-    let base = number(root.tag.get("yPos")).map_or(column.min_y(), |y| y as i32 * 16);
-    if let Some(Tag::List(sections)) = root.tag.get("PostProcessing") {
-        for (si, marks) in sections.iter().enumerate() {
-            let Tag::List(marks) = marks else {
-                continue;
-            };
-            for mark in marks {
-                if let Tag::Short(p) = mark {
-                    let p = i32::from(*p);
-                    column.postprocess.push([
-                        column.x * 16 + (p & 15),
-                        base + si as i32 * 16 + ((p >> 4) & 15),
-                        column.z * 16 + ((p >> 8) & 15),
-                    ]);
-                }
-            }
-        }
-    }
-    let list = |key: &str| match root.tag.get(key) {
-        Some(Tag::List(list)) => list.clone(),
-        _ => Vec::new(),
-    };
-    Some(SavedProto {
-        column,
-        decorated: status >= ChunkStatus::Features,
-        block_entities: list("block_entities"),
-        entities: list("entities"),
-    })
-}
-
-/// Read the `SkyLight`/`BlockLight` byte arrays of a chunk saved with
-/// `isLightOn` (`SerializableChunkData.read`, which queues the arrays via
-/// `ThreadedLevelLightEngine.queueSectionData`). The render cache inherits missing
-/// sky light from the bottom row of the next stored layer above, or gets full
-/// sky above all stored layers. Empty layers omitted by NBT are restored from
-/// published section status when the chunk's light is initialized.
-pub fn load_light(tag: &Tag, chunk: &mut Chunk, sky_light: bool) {
-    if tag.get("isLightOn") != Some(&Tag::Byte(1)) {
-        return;
-    }
-    let Some(Tag::List(sections)) = tag.get("sections") else {
-        return;
-    };
-    let mut layers = vec![(None, None); chunk.sections.len() + 2];
-    let first = (chunk.min_y() >> 4) - 1;
-    for section in sections {
-        let Some(y) = number(section.get("Y")) else {
-            continue;
-        };
-        let Some(slot) = y
-            .checked_sub(i64::from(first))
-            .and_then(|b| usize::try_from(b).ok())
-            .and_then(|b: usize| layers.get_mut(b))
-        else {
-            continue;
-        };
-        let layer = |name: &str| match section.get(name) {
-            Some(Tag::ByteArray(a)) if a.len() == 2048 => Some(&a[..]),
-            _ => None,
-        };
-        *slot = (layer("SkyLight"), layer("BlockLight"));
-    }
-    crate::light::light_from_saved_layers(chunk, &layers, sky_light);
+    Ok(root)
 }

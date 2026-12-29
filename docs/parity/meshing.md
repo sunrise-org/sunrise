@@ -25,7 +25,7 @@ emit for the same scenes.
   `load_visibility`, `MeshTables`), builds the same blocks and light in real
   client `Chunk`s (a 3x3 chunk region), sets every biome's colours to the
   scene constants (or, for the biome-blend scenes, keeps the real biome
-  definitions and fills the chunks' quart biome arrays) and runs `Mesher::mesh`.
+  definitions and fills the chunks' block biomes) and runs `Mesher::mesh`.
 - **Comparison**: quads are matched as multisets per scene, keyed by sprite,
   render-layer class (translucent vs. solid/cutout) and geometry rounded to
   1/1000 after binary32 normalisation, with a winding-preserving rotation.
@@ -52,10 +52,10 @@ sculk sensor, glow lichen); Nether shading; every block's default state; every
 scenes mixing all model states with fluids under propagated or random light.
 
 Biome tint blending is compared against the client's real
-`ClientLevel.calculateBlockTint`: the oracle builds a `BiomeManager` (the
-eight-corner zoom with a random hashed seed) over a fixed noise-biome map of
-real `Biome` objects from the registry bootstrap (colormap sampling, colour
-overrides, the dark-forest and swamp grass modifiers), initialises
+`ClientLevel.calculateBlockTint`: the oracle serves the stored biome of each
+block, from a fixed map of 4x4x4 block cells, as real `Biome` objects from the
+registry bootstrap (colormap sampling, colour overrides, the dark-forest and
+swamp grass modifiers), initialises
 `GrassColor`/`FoliageColor`/`DryFoliageColor` from the jar's colormaps, and
 averages the resolver over the blend radius at each block's own height. The
 `biome_blend_r*` scenes (radius 0, 1, 2, 3, 5, 7) put tinted blocks (grass,

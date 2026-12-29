@@ -7,7 +7,7 @@
     "exported_at": "2026-11-03T00:00:00+00:00",
     "name": "Sunrise",
     "author": "horizon-rust@users.noreply.github.com",
-    "description": "Sunrise, Minecraft Java Edition 26.3 in Rust: sunrise-server, one native program, no Java. Needs the game files prepared from your own copy of Minecraft (docs/hosting.md).",
+    "description": "Sunrise, Minecraft Java Edition 26.4 in Rust: sunrise-server, one native program, no Java. Needs the game files prepared from your own copy of Minecraft (docs/hosting.md).",
     "features": [],
     "docker_images": {
         "Debian": "ghcr.io/ptero-eggs/yolks:debian"

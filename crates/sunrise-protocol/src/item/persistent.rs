@@ -245,6 +245,7 @@ mod tests {
     fn full_equippable_and_unit_survive_parent_patch_change() {
         let mut wire = Writer::new();
         wire.varint(3); // chest
+        wire.bool(true); // equip sound is present
         wire.varint(1); // reference equip sound 0
         wire.bool(true);
         wire.string("minecraft:equipment/test");
@@ -256,6 +257,7 @@ mod tests {
         for flag in [false, false, false, true, true] {
             wire.bool(flag);
         }
+        wire.bool(true); // shearing sound is present
         wire.varint(2); // reference shearing sound 1
         let mut stack = Stack::new(1, 1);
         stack.added.push((32, Component::Raw(wire.data)));
@@ -286,13 +288,21 @@ mod tests {
         wire.nbt(&Tag::String("song".into()));
         wire.f32(1.5);
         wire.varint(7);
-        let value = component_value(66, &Component::Raw(wire.data), &Registry).unwrap();
+        let value = component_value(
+            kind::JUKEBOX_PLAYABLE,
+            &Component::Raw(wire.data),
+            &Registry,
+        )
+        .unwrap();
         assert!(matches!(&value, Value::StreamOnly(_)));
         assert!(value.to_tag().is_err());
-        let rebuilt = component_from_value(66, &value, &registry_id).unwrap();
-        assert_eq!(component_value(66, &rebuilt, &Registry).unwrap(), value);
+        let rebuilt = component_from_value(kind::JUKEBOX_PLAYABLE, &value, &registry_id).unwrap();
+        assert_eq!(
+            component_value(kind::JUKEBOX_PLAYABLE, &rebuilt, &Registry).unwrap(),
+            value
+        );
         let reference = component_value(
-            66,
+            kind::JUKEBOX_PLAYABLE,
             &Component::Raw(vec![1]),
             &NameLookup::new(&|registry, id| {
                 (registry == "minecraft:jukebox_song" && id == 0)
@@ -424,8 +434,16 @@ mod tests {
             wire.bool(true);
             wire.varint(id);
             wire.bool(false);
-            assert!(component_value(39, &Component::Raw(wire.data), &Registry).is_err());
-            for kind in [27, 58, 66, 109] {
+            assert!(
+                component_value(kind::KINETIC_WEAPON, &Component::Raw(wire.data), &Registry)
+                    .is_err()
+            );
+            for kind in [
+                kind::DAMAGE_RESISTANT,
+                kind::TRIM,
+                kind::JUKEBOX_PLAYABLE,
+                kind::PAINTING_VARIANT,
+            ] {
                 let mut wire = Writer::new();
                 wire.varint(id);
                 assert!(component_value(kind, &Component::Raw(wire.data), &Registry).is_err());
@@ -458,7 +476,11 @@ mod tests {
                 vec![(damage(), kept)]
             );
             // The same patch nested in a bundle takes the nested-writer path.
-            let nested = component_from_value(51, &bundle_of(stone(patch.clone())), &registry_id);
+            let nested = component_from_value(
+                kind::BUNDLE_CONTENTS,
+                &bundle_of(stone(patch.clone())),
+                &registry_id,
+            );
             let Component::Stacks(inner) = nested.unwrap() else {
                 panic!("bundle contents are stacks");
             };
@@ -587,9 +609,48 @@ mod tests {
     }
 
     #[test]
+    fn tooltip_split_lines_uses_two_boolean_bytes_and_defaults_to_true() {
+        use crate::item::component as k;
+        let make = |split_lines| Component::TooltipDisplay {
+            split_lines,
+            hide: false,
+            hidden: Vec::new(),
+        };
+        for (tag, split, wire) in [
+            (Tag::Compound(Default::default()), true, [1, 0, 0]),
+            (
+                Tag::compound([("split_lines", Tag::Byte(1))]),
+                true,
+                [1, 0, 0],
+            ),
+            (
+                Tag::compound([("split_lines", Tag::Byte(0))]),
+                false,
+                [0, 0, 0],
+            ),
+        ] {
+            assert_eq!(
+                component_from_tag(k::TOOLTIP_DISPLAY, &tag, &registry_id).unwrap(),
+                make(split),
+            );
+            assert_eq!(
+                Component::read(k::TOOLTIP_DISPLAY, &mut Reader::new(&wire)).unwrap(),
+                make(split),
+            );
+            let encoded = component_to_tag(k::TOOLTIP_DISPLAY, &make(split), &Registry)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                encoded.get("split_lines"),
+                (!split).then_some(&Tag::Byte(0))
+            );
+        }
+    }
+
+    #[test]
     fn tooltip_wire_values_keep_hidden_types_in_first_seen_order() {
         use crate::item::component as k;
-        let mut r = Reader::new(&[0, 3, 3, 20, 3]);
+        let mut r = Reader::new(&[1, 0, 3, 3, 20, 3]);
         let component = Component::read(k::TOOLTIP_DISPLAY, &mut r).unwrap();
         let hidden = Tag::List(vec![
             Tag::String("minecraft:damage".into()),
@@ -654,10 +715,10 @@ mod tests {
     fn a_registry_id_at_the_top_of_the_range_is_refused_not_wrapped() {
         let top = |_: &str, _: &str| Some(i32::MAX);
         for (kind, registry) in [
-            (83, "minecraft:sound_event"),
-            (64, "minecraft:trim_material"),
-            (66, "minecraft:jukebox_song"),
-            (109, "minecraft:painting_variant"),
+            (kind::BREAK_SOUND, "minecraft:sound_event"),
+            (kind::PROVIDES_TRIM_MATERIAL, "minecraft:trim_material"),
+            (kind::JUKEBOX_PLAYABLE, "minecraft:jukebox_song"),
+            (kind::PAINTING_VARIANT, "minecraft:painting_variant"),
         ] {
             let error = component_from_value(kind, &Value::string("minecraft:test"), &top)
                 .unwrap_err()
@@ -666,6 +727,74 @@ mod tests {
                 error.contains(registry) && error.contains("overflows"),
                 "{error}"
             );
+        }
+    }
+
+    #[test]
+    fn consumable_and_equippable_sounds_are_optional_on_the_wire() {
+        use sunrise_core::nbt::parse_snbt;
+        let ids = |reg: &str, name: &str| match (reg, name) {
+            ("minecraft:sound_event", "minecraft:entity.generic.eat") => Some(1),
+            ("minecraft:sound_event", "minecraft:item.armor.equip_generic") => Some(2),
+            ("minecraft:sound_event", "minecraft:item.shears.snip") => Some(3),
+            _ => None,
+        };
+        struct Names;
+        impl crate::item::hash::Names for Names {
+            fn name(&self, registry: &str, id: i32) -> Option<String> {
+                match (registry, id) {
+                    ("minecraft:sound_event", 1) => Some("minecraft:entity.generic.eat".into()),
+                    ("minecraft:sound_event", 2) => {
+                        Some("minecraft:item.armor.equip_generic".into())
+                    }
+                    ("minecraft:sound_event", 3) => Some("minecraft:item.shears.snip".into()),
+                    _ => None,
+                }
+            }
+        }
+
+        // Omitted sound vs explicit default sound must produce distinct wire bytes and hashes.
+        let (silent_cons_tag, _) = parse_snbt(r#"{consume_seconds: 1.6f}"#).unwrap();
+        let (eat_cons_tag, _) =
+            parse_snbt(r#"{consume_seconds: 1.6f, sound: "minecraft:entity.generic.eat"}"#)
+                .unwrap();
+        let silent_cons = component_from_tag(kind::CONSUMABLE, &silent_cons_tag, &ids).unwrap();
+        let eat_cons = component_from_tag(kind::CONSUMABLE, &eat_cons_tag, &ids).unwrap();
+        assert_ne!(silent_cons, eat_cons);
+        assert_ne!(
+            silent_cons.hash(kind::CONSUMABLE, &Names),
+            eat_cons.hash(kind::CONSUMABLE, &Names)
+        );
+        // Round-trip through Component::read (which runs skip::component for Raw components).
+        for comp in [&silent_cons, &eat_cons] {
+            let mut w = Writer::new();
+            comp.write(kind::CONSUMABLE, &mut w);
+            let mut r = Reader::new(&w.data);
+            let decoded = Component::read(kind::CONSUMABLE, &mut r).unwrap();
+            assert_eq!(r.remaining(), 0);
+            assert_eq!(&decoded, comp);
+        }
+
+        // Equippable with omitted sounds vs explicit generic sounds.
+        let (silent_eq_tag, _) = parse_snbt(r#"{slot: "head"}"#).unwrap();
+        let (loud_eq_tag, _) = parse_snbt(
+            r#"{slot: "head", equip_sound: "minecraft:item.armor.equip_generic", shearing_sound: "minecraft:item.shears.snip"}"#,
+        )
+        .unwrap();
+        let silent_eq = component_from_tag(kind::EQUIPPABLE, &silent_eq_tag, &ids).unwrap();
+        let loud_eq = component_from_tag(kind::EQUIPPABLE, &loud_eq_tag, &ids).unwrap();
+        assert_ne!(silent_eq, loud_eq);
+        assert_ne!(
+            silent_eq.hash(kind::EQUIPPABLE, &Names),
+            loud_eq.hash(kind::EQUIPPABLE, &Names)
+        );
+        for comp in [&silent_eq, &loud_eq] {
+            let mut w = Writer::new();
+            comp.write(kind::EQUIPPABLE, &mut w);
+            let mut r = Reader::new(&w.data);
+            let decoded = Component::read(kind::EQUIPPABLE, &mut r).unwrap();
+            assert_eq!(r.remaining(), 0);
+            assert_eq!(&decoded, comp);
         }
     }
 }

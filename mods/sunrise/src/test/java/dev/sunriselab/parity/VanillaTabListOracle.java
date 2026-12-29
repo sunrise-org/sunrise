@@ -18,7 +18,7 @@ import net.minecraft.client.renderer.texture.SkinTextureDownloader;
 import net.minecraft.client.resources.SkinManager;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.server.Services;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.serialization.JsonOps;
 import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;
@@ -135,10 +135,10 @@ public final class VanillaTabListOracle {
         var uris = new ArrayList<String>();
         for (var u : c.getAsJsonArray("validUris")) uris.add(u.getAsString());
         var endpoints = new Endpoints(Map.of("getTexture", new Endpoint(null, uris)));
-        var response = new DiscoveryResponse("prod", "minecraft", new Discovery("minecraft", Endpoints.empty(), Endpoints.empty(), Endpoints.empty(), endpoints, Endpoints.empty()));
-        var dc = MinecraftServicesDiscoveryService.class.getDeclaredConstructor(java.net.Proxy.class, boolean.class, java.util.function.Supplier.class);
+        var response = new DiscoveryResponse("prod", "minecraft", new Discovery("minecraft", Endpoints.empty(), Endpoints.empty(), Endpoints.empty(), endpoints, Endpoints.empty(), Endpoints.empty()));
+        var dc = MinecraftServicesDiscoveryService.class.getDeclaredConstructor(java.net.Proxy.class, boolean.class, java.util.function.Supplier.class, String.class);
         dc.setAccessible(true);
-        var discovery = dc.newInstance(java.net.Proxy.NO_PROXY, false, (java.util.function.Supplier<DiscoveryResponse>) () -> response);
+        var discovery = dc.newInstance(java.net.Proxy.NO_PROXY, false, (java.util.function.Supplier<DiscoveryResponse>) () -> response, "26.4");
         var key = (ServicesKeyInfo) Proxy.newProxyInstance(ServicesKeyInfo.class.getClassLoader(), new Class<?>[] {ServicesKeyInfo.class},
             (proxy, method, a) -> switch (method.getName()) {
                 case "validateProperty" -> "valid".equals(((Property) a[0]).signature());
@@ -171,21 +171,21 @@ public final class VanillaTabListOracle {
         private Capture() { super(null, null, 0, 0); }
         @Override public int guiWidth() { return width; }
         @Override public void nextStratum() { }
-        @Override public void fill(RenderPipeline p, int x0, int y0, int x1, int y1, int color) {
+        @Override public void fill(GuiPipeline p, int x0, int y0, int x1, int y1, int color) {
             var o = new JsonObject();
             o.addProperty("type", "fill");
             o.addProperty("x0", x0); o.addProperty("y0", y0); o.addProperty("x1", x1); o.addProperty("y1", y1);
             o.addProperty("color", color);
             draws.add(o);
         }
-        @Override public void blitSprite(RenderPipeline p, Identifier id, int x, int y, int w, int h, int color) {
+        @Override public void blitSprite(GuiPipeline p, Identifier id, int x, int y, int w, int h, int color) {
             var o = new JsonObject();
             o.addProperty("type", "sprite");
             o.addProperty("sprite", id.getPath());
             o.addProperty("x", x); o.addProperty("y", y); o.addProperty("w", w); o.addProperty("h", h);
             draws.add(o);
         }
-        @Override public void blit(RenderPipeline p, Identifier texture, int x, int y, float u, float v, int w, int h, int sw, int sh, int tw, int th, int color) {
+        @Override public void blit(GuiPipeline p, Identifier texture, int x, int y, float u, float v, int w, int h, int sw, int sh, int tw, int th, int color) {
             var o = new JsonObject();
             o.addProperty("type", "blit");
             String path = texture.getPath();
@@ -335,6 +335,8 @@ public final class VanillaTabListOracle {
                 if (!c.get("footer").isJsonNull()) overlay.setFooter(component(c.get("footer")));
                 @SuppressWarnings("unchecked")
                 var health = (Map<UUID, ?>) get(overlay, PlayerTabOverlay.class, "healthStates");
+                var contents = PlayerTabOverlay.class.getDeclaredMethod("extractContents", GuiGraphicsExtractor.class, int.class, Scoreboard.class, Objective.class);
+                contents.setAccessible(true);
                 var capture = alloc(Capture.class);
                 var frames = new JsonArray();
                 for (var f : c.getAsJsonArray("frames")) {
@@ -355,7 +357,7 @@ public final class VanillaTabListOracle {
                         put(overlay, PlayerTabOverlay.class, "visible", visible);
                     }
                     draws = new JsonArray();
-                    if (visible) overlay.extractRenderState(capture, width, board, objective);
+                    if (visible) contents.invoke(overlay, capture, width, board, objective);
                     frames.add(draws);
                 }
                 result.add("frames", frames);

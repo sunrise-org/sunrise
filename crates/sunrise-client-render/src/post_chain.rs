@@ -10,7 +10,7 @@
 //! by `post_glsl` and bound as vanilla binds it (`SamplerInfo`, `Globals`, the pass's
 //! own uniform blocks, a sampler per input: a target's colour or depth, or a
 //! `textures/effect/` image). Sunrise's own WGSL stand-ins (`post_chain.wgsl`) for the
-//! vanilla `core/screenquad`, `post/rotscale`, `post/invert`, `post/blit`, `post/bits`,
+//! vanilla `core/screentriangle`, `post/rotscale`, `post/invert`, `post/blit`, `post/bits`,
 //! `post/color_convolve`, `post/box_blur` and `post/spiderclip` are only the fallback
 //! for a pass whose GLSL is missing or does not translate. A chain that cannot load
 //! (an unknown shader without a stand-in, a target the frame has no equivalent of)
@@ -341,8 +341,8 @@ impl Config {
 }
 
 /// A stand-in for a vanilla vertex shader: its entry point and uniform block.
-const VERTEX: [(&str, &str, &str); 2] = [
-    ("minecraft:core/screenquad", "vs_quad_gl", ""),
+static VERTEX: [(&str, &str, &str); 2] = [
+    ("minecraft:core/screentriangle", "vs_quad_gl", ""),
     ("minecraft:post/rotscale", "vs_rotscale", "RotScaleConfig"),
 ];
 // The stand-ins are the fallback for a pass whose GLSL is missing or does not translate.
@@ -367,6 +367,11 @@ const FRAGMENT: [(&str, &str, &str, usize); 6] = [
     ),
 ];
 const SAMPLERS: [&str; 2] = ["In", "Blur"];
+
+/// The stand-in for the vertex shader `id`, none for one 26.4 has not.
+fn standin_vertex(id: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
+    VERTEX.iter().find(|v| v.0 == id)
+}
 
 /// A pass input resolved against the chain's targets.
 #[derive(Clone, Copy)]
@@ -666,7 +671,7 @@ impl Chain {
             };
             match pass.fallback.take() {
                 Some(standin) => {
-                    log::debug!("post effect pass {n} uses the built-in shaders: {e}");
+                    log::warn!("post effect pass {n} uses the built-in shaders: {e}");
                     *pass = *standin;
                 }
                 None => return Err(LoadError::Pass(n, PassRefusal::Pipeline(e))),
@@ -1127,7 +1132,7 @@ impl PostEffects {
                 Ok((id, loaded)) => {
                     self.pending.remove(&id);
                     let loaded = loaded.unwrap_or_else(|e| {
-                        log::warn!("Failed to load post effect {id}: {e}");
+                        log::error!("Failed to load post effect {id}: {e}");
                         self.failed.insert(id.clone());
                         None
                     });
@@ -1247,7 +1252,7 @@ impl PostEffects {
                 }
                 Err(e) => match Self::standin_pass(device, queue, n, p, output, &index) {
                     Ok(pass) => {
-                        log::debug!("post effect {id} pass {n} uses the built-in shaders: {e}");
+                        log::warn!("post effect {id} pass {n} uses the built-in shaders: {e}");
                         pass
                     }
                     Err(_) => return Err(LoadError::Pass(n, e)),
@@ -1452,10 +1457,8 @@ impl PostEffects {
         output: usize,
         index: &dyn Fn(&str) -> Option<usize>,
     ) -> Result<Pass, String> {
-        let &(_, vs, vs_block) = VERTEX
-            .iter()
-            .find(|v| v.0 == p.vertex)
-            .ok_or(format!("pass {n}: no vertex shader {}", p.vertex))?;
+        let &(_, vs, vs_block) =
+            standin_vertex(&p.vertex).ok_or(format!("pass {n}: no vertex shader {}", p.vertex))?;
         let &(_, fs, fs_block, samplers) = FRAGMENT
             .iter()
             .find(|f| f.0 == p.fragment)
@@ -1644,7 +1647,7 @@ impl PostEffects {
                 let loaded = match Self::load(&self.root, device, queue, &owned, extras) {
                     Ok(chain) => chain,
                     Err(e) => {
-                        log::warn!("Failed to load post effect {owned}: {e}");
+                        log::error!("Failed to load post effect {owned}: {e}");
                         self.failed.insert(owned.clone());
                         None
                     }
@@ -1666,7 +1669,7 @@ impl PostEffects {
                 return true;
             };
             let id = self.chains[slot].id.clone();
-            log::warn!("Failed to load post effect {id}: {e}");
+            log::error!("Failed to load post effect {id}: {e}");
             self.failed.insert(id);
             self.chains[slot].chain = None;
             false
@@ -2270,18 +2273,41 @@ mod tests {
     const INVERT_THEN_BLIT: &str = r#"{
         "targets": { "swap": {} },
         "passes": [
-            { "vertex_shader": "minecraft:core/screenquad",
+            { "vertex_shader": "minecraft:core/screentriangle",
               "fragment_shader": "minecraft:post/invert",
               "inputs": [ { "sampler_name": "In", "target": "minecraft:main" } ],
               "output": "swap",
               "uniforms": { "InvertConfig": [ { "name": "InverseAmount", "type": "float", "value": 1.0 } ] } },
-            { "vertex_shader": "minecraft:core/screenquad",
+            { "vertex_shader": "minecraft:core/screentriangle",
               "fragment_shader": "minecraft:post/blit",
               "inputs": [ { "sampler_name": "In", "target": "swap", "bilinear": true } ],
               "output": "minecraft:main",
               "uniforms": { "BlitConfig": [ { "name": "ColorModulate", "type": "vec4", "value": [1.0, 0.0, 0.5, 1.0] } ] } }
         ]
     }"#;
+
+    /// 26.4 has no `core/screenquad`: a pass naming it has no stand-in, and one whose pack does
+    /// not ship the file is refused naming that file.
+    #[test]
+    fn screentriangle_has_a_stand_in_and_the_removed_screenquad_is_missing() {
+        assert_eq!(
+            standin_vertex("minecraft:core/screentriangle").map(|v| v.1),
+            Some("vs_quad_gl")
+        );
+        assert!(standin_vertex("minecraft:core/screenquad").is_none());
+        let refused = crate::post_glsl::translate(
+            &ResourceSource::default(),
+            "minecraft:core/screenquad",
+            "minecraft:post/blit",
+            crate::post_glsl::Declarable::of(&wgpu::Limits::default()),
+        )
+        .map(|_| ())
+        .unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "assets/minecraft/shaders/core/screenquad.vsh: not found"
+        );
+    }
 
     /// `Globals::bytes` lays the block out in std140 order, each value little-endian in its own
     /// four bytes.
@@ -2615,12 +2641,12 @@ mod tests {
         const INVERT: &str = r#"{
             "targets": { "swap": {} },
             "passes": [
-                { "vertex_shader": "minecraft:core/screenquad",
+                { "vertex_shader": "minecraft:core/screentriangle",
                   "fragment_shader": "minecraft:post/invert",
                   "inputs": [ { "sampler_name": "In", "target": "minecraft:main" } ],
                   "output": "swap",
                   "uniforms": { "InvertConfig": [ { "name": "InverseAmount", "type": "float", "value": 1.0 } ] } },
-                { "vertex_shader": "minecraft:core/screenquad",
+                { "vertex_shader": "minecraft:core/screentriangle",
                   "fragment_shader": "minecraft:post/blit",
                   "inputs": [ { "sampler_name": "In", "target": "swap" } ],
                   "output": "minecraft:main",
@@ -2670,17 +2696,17 @@ mod tests {
                 "saved": {}
             },
             "passes": [
-                { "vertex_shader": "minecraft:core/screenquad",
+                { "vertex_shader": "minecraft:core/screentriangle",
                   "fragment_shader": "minecraft:post/blit",
                   "inputs": [ { "sampler_name": "In", "target": "minecraft:main" } ],
                   "output": "saved",
                   "uniforms": { "BlitConfig": [ { "name": "ColorModulate", "type": "vec4", "value": [1.0, 0.0, 0.0, 1.0] } ] } },
-                { "vertex_shader": "minecraft:core/screenquad",
+                { "vertex_shader": "minecraft:core/screentriangle",
                   "fragment_shader": "minecraft:post/blit",
                   "inputs": [ { "sampler_name": "In", "target": "prev" } ],
                   "output": "minecraft:main",
                   "uniforms": { "BlitConfig": [ { "name": "ColorModulate", "type": "vec4", "value": [1.0, 1.0, 1.0, 1.0] } ] } },
-                { "vertex_shader": "minecraft:core/screenquad",
+                { "vertex_shader": "minecraft:core/screentriangle",
                   "fragment_shader": "minecraft:post/blit",
                   "inputs": [ { "sampler_name": "In", "target": "saved" } ],
                   "output": "prev",
@@ -3070,7 +3096,7 @@ mod tests {
     }
 
     /// One rule for a refused pass: a pass naming vanilla's shaders whose pipeline the device
-    /// refuses (the pack's `blit.fsh` reads an input its `screenquad.vsh` doesn't write) runs on
+    /// refuses (the pack's `blit.fsh` reads an input its `screentriangle.vsh` doesn't write) runs on
     /// the built-in stand-ins, as one the translator refuses does, and the effect runs: the
     /// frame (0.2, 0.4, 0.6) times (1, 0, 1). The same pass naming no vanilla shader is refused
     /// with its effect (the limits test's `unmatched`).
@@ -3083,7 +3109,7 @@ mod tests {
         };
         let blit = |from: &str, to: &str, modulate: &str| {
             format!(
-                r#"{{"vertex_shader":"minecraft:core/screenquad","fragment_shader":"minecraft:post/blit",
+                r#"{{"vertex_shader":"minecraft:core/screentriangle","fragment_shader":"minecraft:post/blit",
                     "inputs":[{{"sampler_name":"In","target":"{from}"}}],"output":"{to}",
                     "uniforms":{{"BlitConfig":[{{"name":"ColorModulate","type":"vec4","value":{modulate}}}]}}}}"#
             )
@@ -3100,7 +3126,7 @@ mod tests {
         std::fs::create_dir_all(shaders.join("core")).unwrap();
         std::fs::create_dir_all(shaders.join("post")).unwrap();
         std::fs::write(
-            shaders.join("core/screenquad.vsh"),
+            shaders.join("core/screentriangle.vsh"),
             "#version 330\nvoid main() {\n  vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);\n\
                gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n}\n",
         )
@@ -3153,7 +3179,7 @@ mod tests {
         };
         let root = scratch(
             "unknown",
-            r#"{"passes":[{"vertex_shader":"minecraft:core/screenquad","fragment_shader":"minecraft:post/nope",
+            r#"{"passes":[{"vertex_shader":"minecraft:core/screentriangle","fragment_shader":"minecraft:post/nope",
                 "inputs":[{"sampler_name":"In","target":"minecraft:main"}],"output":"minecraft:main"}]}"#,
         );
         let source = ResourceSource::directory(root.clone());
@@ -3161,6 +3187,25 @@ mod tests {
         let names = ["minecraft:unknown".to_owned()];
         assert!(!run(&device, &queue, &mut effects, &source, &names).0);
         assert!(effects.failed.contains("minecraft:unknown"));
+        std::fs::remove_dir_all(root).unwrap();
+
+        // A 26.3 pack's chain names the vertex shader 26.4 removed.
+        let root = scratch(
+            "legacy",
+            &INVERT_THEN_BLIT.replace("core/screentriangle", "core/screenquad"),
+        );
+        let source = ResourceSource::directory(root.clone());
+        let loaded = PostEffects::load(
+            &source,
+            &device,
+            &queue,
+            "minecraft:legacy",
+            &Extras::default(),
+        );
+        assert_eq!(
+            loaded.err().map(|e| e.to_string()).as_deref(),
+            Some("pass 0: assets/minecraft/shaders/core/screenquad.vsh: not found")
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -3258,10 +3303,10 @@ mod tests {
         let root = scratch(
             "upright",
             r#"{"targets":{"swap":{}},"passes":[
-            {"vertex_shader":"minecraft:core/screenquad","fragment_shader":"minecraft:post/blit",
+            {"vertex_shader":"minecraft:core/screentriangle","fragment_shader":"minecraft:post/blit",
              "inputs":[{"sampler_name":"In","target":"minecraft:main"}],"output":"swap",
              "uniforms":{"BlitConfig":[{"name":"ColorModulate","type":"vec4","value":[1.0,1.0,1.0,1.0]}]}},
-            {"vertex_shader":"minecraft:core/screenquad","fragment_shader":"minecraft:post/blit",
+            {"vertex_shader":"minecraft:core/screentriangle","fragment_shader":"minecraft:post/blit",
              "inputs":[{"sampler_name":"In","target":"swap"}],"output":"minecraft:main",
              "uniforms":{"BlitConfig":[{"name":"ColorModulate","type":"vec4","value":[1.0,1.0,1.0,1.0]}]}}]}"#,
         );
@@ -3535,7 +3580,9 @@ mod tests {
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3")
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../.local/sunrise-client")
+                    .join(sunrise_core::VANILLA_VERSION)
             });
         for name in effects {
             let path = root.join(resource_path(name));

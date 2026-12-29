@@ -226,7 +226,10 @@ pub(in crate::game) mod tests {
         fs::create_dir_all(&path).unwrap();
         fs::write(
             path.join("sunrise-mod.toml"),
-            format!("id='{id}'\nname='{id}'\nversion='1.0.0'\napi='0.2'\nside='both'\n{extra}"),
+            format!(
+                "game='{}'\nid='{id}'\nname='{id}'\nversion='1.0.0'\napi='0.2'\nside='both'\n{extra}",
+                sunrise_core::VANILLA_VERSION
+            ),
         )
         .unwrap();
         path
@@ -243,7 +246,8 @@ pub(in crate::game) mod tests {
             &root.join(NATIVE_DIR),
             "native_demo",
             &format!(
-                "capabilities=['registries']\nnamespaces=['native_extra']\n[native]\ngame='26.3'\nsunrise='{}'\nmixins='{}'\n",
+                "capabilities=['registries']\nnamespaces=['native_extra']\n[native]\ngame='{}'\nsunrise='{}'\nmixins='{}'\n",
+                sunrise_core::VANILLA_VERSION,
                 "a".repeat(40),
                 "b".repeat(40)
             ),
@@ -274,7 +278,7 @@ pub(in crate::game) mod tests {
                 mod_api::InstanceDirectory::from_path(Path::new("unused")).unwrap(),
                 mod_api::RuntimeEnvironment::new(
                     mod_api::Dist::Client,
-                    "26.3".into(),
+                    sunrise_core::VANILLA_VERSION.into(),
                     "test".into(),
                     false,
                 ),
@@ -398,8 +402,11 @@ pub(in crate::game) mod tests {
         let payload = br#"{"sunrise_assets_demo.title":"Demo"}"#;
         let builtin_dir = root.join(NATIVE_DIR).join("sunrise_assets_demo");
         fs::create_dir_all(&builtin_dir).unwrap();
-        let manifest = "id='sunrise_assets_demo'\nname='Assets Demo'\nversion='0.1.0'\nside='client'\nbuiltin=true\n";
-        fs::write(builtin_dir.join("sunrise-mod.toml"), manifest).unwrap();
+        let manifest = format!(
+            "game='{}'\nid='sunrise_assets_demo'\nname='Assets Demo'\nversion='0.1.0'\nside='client'\nbuiltin=true\n",
+            sunrise_core::VANILLA_VERSION
+        );
+        fs::write(builtin_dir.join("sunrise-mod.toml"), &manifest).unwrap();
         write(&builtin_dir, asset, payload);
 
         // Even if placed under sunrise-mods/, content_packages excludes builtin (`is_code()`).
@@ -407,7 +414,7 @@ pub(in crate::game) mod tests {
             .join(sunrise_mod_package::mod_list::DIR)
             .join("sunrise_assets_demo");
         fs::create_dir_all(&in_mods_dir).unwrap();
-        fs::write(in_mods_dir.join("sunrise-mod.toml"), manifest).unwrap();
+        fs::write(in_mods_dir.join("sunrise-mod.toml"), &manifest).unwrap();
         write(&in_mods_dir, asset, payload);
 
         const BUILTIN: &[BuiltMod] = &[BuiltMod {

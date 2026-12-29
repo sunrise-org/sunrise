@@ -63,10 +63,10 @@ pub use sunrise_core::prepared_profile::SCHEMA;
 /// the preparer and fails when the output is not the one output-versions.txt gives this number
 /// (`python3 tools/prepare_output.py check`). The launcher reads this line from the version
 /// folder's sources: keep it on one line, as it is.
-pub const OUTPUT_VERSION: u32 = 9;
+pub const OUTPUT_VERSION: u32 = 12;
 
 /// Independent output pin for the dedicated server profile.
-pub const SERVER_OUTPUT_VERSION: u32 = 2;
+pub const SERVER_OUTPUT_VERSION: u32 = 3;
 
 // The checked literals above remain readable by older launchers and output-history tooling.
 const _: () = {
@@ -989,7 +989,7 @@ fn steps(run: &Run, oracle: &Path, minecraft: Option<&Path>) -> Result<(), Strin
                 &export.join("classes"),
                 &["VanillaBlockLandingOracle", "VanillaEntityAttributeOracle"],
                 "768M",
-                &["export".into(), arg(&export)],
+                &["export".into(), arg(&export), arg(root)],
                 &export.join("export.log"),
             )?;
             copy(

@@ -1,6 +1,7 @@
 //! Original transport for native chunk biome fill order and failure state.
 use serde_json::Value;
 use std::{
+    collections::BTreeSet,
     fs,
     io::{self, Write},
     path::Path,
@@ -16,6 +17,7 @@ fn biome_key(id: &i32) -> Option<&str> {
         1 => Some("minecraft:dripstone_caves"),
         2 => Some("minecraft:deep_dark"),
         3 => Some("sunrise:lush_caves"),
+        4 => Some("minecraft:ice_caves"),
         511 => None,
         _ => Some("sunrise:other"),
     }
@@ -26,6 +28,13 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut out = io::BufWriter::new(fs::File::create(dir.join("rust.txt"))?);
     for line in fs::read_to_string(dir.join("inputs.txt"))?.lines() {
         let f: Value = serde_json::from_str(line)?;
+        let generated_in_below_zero_retrogen: BTreeSet<&str> = f["retrogen_biomes"]
+            .as_array()
+            .ok_or("missing retrogen_biomes")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let is_generated = |name: &str| generated_in_below_zero_retrogen.contains(name);
         let height = n(&f["height"]);
         let mut chunk = BiomeChunk::new(
             ChunkPos::new(n(&f["cx"]), n(&f["cz"])),
@@ -57,6 +66,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                     before.as_bool().unwrap(),
                     resolve,
                     biome_key,
+                    is_generated,
                 )
             } else {
                 chunk.fill(n(&op[3]), n(&op[4]), resolve)
@@ -92,7 +102,13 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                             Ok(n(&query[0]))
                         }
                     });
-                let result = resolver.sample(p, biome_key, |old| Ok(*chunk.noise_biome(old)));
+                let result =
+                    resolver.sample(
+                        p,
+                        biome_key,
+                        is_generated,
+                        |old| Ok(*chunk.noise_biome(old)),
+                    );
                 match result {
                     Ok(value) => writeln!(out, "resolver_query {value}")?,
                     Err(()) => writeln!(out, "resolver_query error")?,

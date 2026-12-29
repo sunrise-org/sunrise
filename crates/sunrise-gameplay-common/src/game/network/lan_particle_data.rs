@@ -51,7 +51,9 @@ pub fn server_particle_from_options(
         T::EntityEffect | T::TintedLeaves | T::Flash => {
             ServerParticleData::ColorRgba(options.color)
         }
-        T::DragonBreath | T::SculkCharge => ServerParticleData::Scalar(options.scale),
+        T::DragonBreath | T::SculkCharge | T::CurrentDown | T::BubbleColumnUp => {
+            ServerParticleData::Scalar(options.scale)
+        }
         T::Shriek => ServerParticleData::Delay(options.scale as i32),
         T::Geyser | T::GeyserPlume => match options.geyser {
             Some((water_blocks, _)) => ServerParticleData::Geyser(water_blocks),

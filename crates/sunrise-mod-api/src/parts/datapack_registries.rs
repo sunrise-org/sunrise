@@ -1,7 +1,7 @@
 //! Concrete authoring extracted verbatim from the vocabulary layer.
 use super::*;
 
-/// Vanilla 26.3 `RegistryDataLoader` datapack registries (`WORLD_REGISTRIES`,
+/// Vanilla 26.4 `RegistryDataLoader` datapack registries (`WORLD_REGISTRIES`,
 /// `DIMENSION_REGISTRIES`, `RELOADABLE_REGISTRIES`).
 const BUILTIN_DATAPACK_REGISTRIES: &[&str] = &[
     "minecraft:dimension_type",
@@ -55,6 +55,8 @@ const BUILTIN_DATAPACK_REGISTRIES: &[&str] = &[
     "minecraft:decorated_pot_pattern",
     "minecraft:block_transformer",
     "minecraft:worldgen/block_state_provider",
+    "minecraft:block_sound_set",
+    "minecraft:dispense_behavior",
     "minecraft:dimension",
     "minecraft:loot_table",
     "minecraft:predicate",

@@ -1,5 +1,7 @@
+use super::biome_upgrade::NoiseCells;
 use super::writes::{Captured, Snapshot};
 use super::*;
+use std::sync::atomic::AtomicBool;
 use sunrise_level::world::EntityReadGen;
 
 /// An entity chunk record's `Entities` roots, moved out of the decoded record.
@@ -16,11 +18,11 @@ pub(super) fn entity_roots(root: NamedTag) -> Vec<Tag> {
 /// Encodes a captured queued record or decodes the captured saved bytes; it runs after every lock is released.
 fn decode_snapshot(
     snapshot: Snapshot,
-    read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
+    read_pending: fn(&Record) -> RecordTag,
 ) -> Result<Option<NamedTag>> {
     match snapshot {
         Snapshot::Queued(record) => {
-            let tag = compression_pool::catch_encoding_panic(|| Ok(read_pending(&record)))?;
+            let tag = compression_pool::catch_encoding_panic(|| read_pending(&record))?;
             Ok(tag.map(|tag| (*tag).clone()))
         }
         Snapshot::Saved(stored) => Ok(match stored {
@@ -64,6 +66,11 @@ pub struct SaveDir {
     /// The Overworld's old-world blending cache, read when a save is requested
     /// (installed where `SavedOldWorld` is made for this same folder).
     blending_lookup: OnceLock<BlendingLookup>,
+    /// What chunks from before 26.4 are finished with, installed with the level's generator.
+    pub(super) biome_upgrade: OnceLock<BiomeUpgrade>,
+    pub(super) noise_cells: NoiseCells,
+    /// Whether a saved chunk with blocks outside the level was warned of.
+    pub(super) ignored_blocks_warned: AtomicBool,
 }
 
 /// A chunk save's region and POI records, past their snapshot callbacks and codecs.
@@ -381,6 +388,9 @@ impl SaveDir {
             shape,
             datafix_context: OnceLock::new(),
             blending_lookup: OnceLock::new(),
+            biome_upgrade: OnceLock::new(),
+            noise_cells: Default::default(),
+            ignored_blocks_warned: AtomicBool::new(false),
         }
     }
     /// The saves of level `storage`, bound at construction to its world's publication and reader fence.
@@ -626,8 +636,7 @@ impl SaveDir {
         region_path(&self.root, folder, rx, rz)
     }
     /// The chunks of a region file that an older version generated, as
-    /// `IOWorker.createOldDataForRegion` finds them (bit `x + z * 32`): saved
-    /// before DataVersion 4997, or with `blending_data`.
+    /// `IOWorker.createOldDataForRegion` finds them (bit `x + z * 32`, [`record_is_old`]).
     pub fn old_chunk_bits(&self, rx: i32, rz: i32) -> [u64; 16] {
         let mut bits = [0u64; 16];
         let Ok(region) = RegionFile::open(self.region_path("region", rx, rz)) else {
@@ -692,7 +701,7 @@ impl SaveDir {
         folder: &str,
         x: i32,
         z: i32,
-        read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
+        read_pending: fn(&Record) -> RecordTag,
     ) -> Result<Option<NamedTag>> {
         self.read_current(Folder::of(folder), x, z, true, read_pending)
     }
@@ -703,7 +712,7 @@ impl SaveDir {
         x: i32,
         z: i32,
         open: bool,
-        read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
+        read_pending: fn(&Record) -> RecordTag,
     ) -> Result<Option<NamedTag>> {
         self.read_current_with_gen(kind, x, z, open, read_pending)
             .map(|(_, record)| record)
@@ -715,7 +724,7 @@ impl SaveDir {
         x: i32,
         z: i32,
         open: bool,
-        read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
+        read_pending: fn(&Record) -> RecordTag,
     ) -> Result<(EntityReadGen, Option<NamedTag>)> {
         let storage = self.region_storage(kind);
         let Some(binding) = self.outstanding.binding() else {
@@ -742,7 +751,7 @@ impl SaveDir {
         folder: &str,
         x: i32,
         z: i32,
-        read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
+        read_pending: fn(&Record) -> RecordTag,
     ) -> Result<Option<NamedTag>> {
         self.try_read_record_with_gen(folder, x, z, read_pending)
             .map(|(_, record)| record)
@@ -753,7 +762,7 @@ impl SaveDir {
         folder: &str,
         x: i32,
         z: i32,
-        read_pending: fn(&Record) -> Option<Arc<NamedTag>>,
+        read_pending: fn(&Record) -> RecordTag,
     ) -> Result<(EntityReadGen, Option<NamedTag>)> {
         let (read_gen, record) =
             self.read_current_with_gen(Folder::of(folder), x, z, true, read_pending)?;
@@ -773,12 +782,41 @@ impl SaveDir {
             .ok()
             .flatten()
     }
+    /// A chunk record brought to the current version, through the region file cache or past it.
+    pub(super) fn region_record(
+        &self,
+        (x, z): (i32, i32),
+        cached_regions: bool,
+        read_pending: fn(&Record) -> RecordTag,
+    ) -> Result<Option<NamedTag>> {
+        let record = self.read_current(Folder::Region, x, z, cached_regions, read_pending)?;
+        let Some(mut root) = record else {
+            return Ok(None);
+        };
+        self.upgrade_record(Folder::Region, &mut root)?;
+        Ok(Some(root))
+    }
     pub(super) fn upgrade_record(&self, folder: Folder, record: &mut NamedTag) -> Result<()> {
         upgrade_record(folder, record, || {
             self.datafix_context
-                .get_or_init(|| DatafixContext::of(&self.root))
+                .get_or_init(|| match self.outstanding.binding() {
+                    Some(binding) => DatafixContext::of_level(&self.root, binding.dimension()),
+                    None => DatafixContext::of_folder(&self.root),
+                })
                 .as_ref()
+                .ok_or_else(|| {
+                    format!(
+                        "{} is not the dimension folder of one known world, so its older chunks cannot be upgraded",
+                        self.root.display()
+                    )
+                    .into()
+                })
         })
+    }
+    /// Reports a chunk whose record cannot be read; it is generated again.
+    pub(super) fn report_unreadable(&self, (x, z): (i32, i32), error: &dyn std::fmt::Display) {
+        self.chunk_reports()
+            .report_load_failure(&self.root, x, z, error);
     }
     /// `ChunkMap.handleChunkLoadFailure`: once this chunk's read failure has been reported,
     /// let generation replace it, as `ChunkMap.createEmptyChunk` does.
@@ -796,27 +834,37 @@ impl SaveDir {
         registry: &BlockRegistry,
         biomes: &Biomes,
     ) -> std::result::Result<Option<Chunk>, ()> {
+        let writes = self.noise_cells.writes();
         let Some(root) = self
-            .try_read_record("region", x, z, Record::tag)
-            .map_err(|e| {
-                self.chunk_reports()
-                    .report_load_failure(&self.root, x, z, &e)
-            })?
+            .region_record((x, z), true, Record::tag)
+            .map_err(|e| self.report_unreadable((x, z), &e))?
+            .filter(|root| loaded_status(root) == Some(ChunkStatus::Full))
         else {
             return Ok(None);
         };
         let tables = self.tables.get().map(|t| &**t);
-        let Some(mut chunk) = decode_with(&root, registry, biomes, tables, self.shape.column())
-        else {
-            return Ok(None);
+        let column = self.classify(&root, (x, z), registry, biomes, tables);
+        let column = match column {
+            SavedColumn::Upgrade(upgrade) => self.finish_upgrade(upgrade, biomes, writes, true),
+            column => column,
+        };
+        let mut chunk = match column {
+            SavedColumn::Full(chunk) => chunk,
+            SavedColumn::Unusable(Some(problem)) => {
+                self.report_unreadable((x, z), &problem);
+                return Ok(None);
+            }
+            _ => return Ok(None),
         };
         load_light(&root.tag, &mut chunk, self.shape.sky_light);
         chunk.entities = sunrise_world::chunk::legacy_entities(&root.tag);
         Ok(Some(chunk))
     }
     /// Read the last saved state of full chunk `(x, z)` from pending writes or its `.mca` file
-    /// directly read-only, without touching gameplay `RegionCache`, loading entities, or firing
-    /// mod hooks. Safe to call concurrently from background worker threads.
+    /// directly read-only, without loading entities or firing mod hooks, and past the gameplay
+    /// `RegionCache`: only a chunk from before 26.4 beside chunks that are not saved asks the
+    /// generator for their biomes, which can look up old chunks through that cache. Safe to call
+    /// concurrently from background worker threads.
     pub fn read_saved_chunk_readonly(
         &self,
         x: i32,
@@ -824,14 +872,18 @@ impl SaveDir {
         registry: &BlockRegistry,
         biomes: &Biomes,
     ) -> Result<Option<Chunk>> {
-        let Some(mut root) =
-            self.read_current(Folder::Region, x, z, false, Record::tag_for_metadata)?
-        else {
+        let writes = self.noise_cells.writes();
+        let Some(root) = self.region_record((x, z), false, Record::tag_for_metadata)? else {
             return Ok(None);
         };
-        self.upgrade_record(Folder::Region, &mut root)?;
-        let Some(mut chunk) = decode_readonly_full(&root, (x, z), registry, biomes, self.shape)?
-        else {
+        let column = match decode_readonly_full(&root, (x, z), registry, biomes, self.shape)? {
+            Some(ReadonlyColumn::Upgrade(upgrade)) => {
+                self.finish_upgrade(upgrade, biomes, writes, false)
+            }
+            Some(ReadonlyColumn::Full(chunk)) => SavedColumn::Full(chunk),
+            None => return Ok(None),
+        };
+        let SavedColumn::Full(mut chunk) = column else {
             return Ok(None);
         };
         load_light(&root.tag, &mut chunk, self.shape.sky_light);
@@ -867,7 +919,7 @@ impl SaveDir {
         chunks.dedup();
         Ok(chunks)
     }
-    /// A proto chunk saved before it became final (`decode_proto`).
+    /// A proto chunk saved before it became final (`terrain` up to `spawn`).
     pub fn load_proto(
         &self,
         x: i32,
@@ -887,9 +939,24 @@ impl SaveDir {
         registry: &BlockRegistry,
         biomes: &Biomes,
     ) -> Option<SavedProto> {
-        let root = self.read_record("region", x, z)?;
+        let writes = self.noise_cells.writes();
+        let root = self
+            .read_record("region", x, z)
+            .filter(|root| loaded_status(root) != Some(ChunkStatus::Full))?;
         let tables = self.tables.get().map(|t| &**t);
-        decode_proto(&root, registry, biomes, tables, self.shape.column())
+        let column = self.classify(&root, (x, z), registry, biomes, tables);
+        let column = match column {
+            SavedColumn::Upgrade(upgrade) => self.finish_upgrade(upgrade, biomes, writes, true),
+            column => column,
+        };
+        match column {
+            SavedColumn::Proto(proto) => Some(proto),
+            SavedColumn::Unusable(Some(problem)) => {
+                self.report_unreadable((x, z), &problem);
+                None
+            }
+            _ => None,
+        }
     }
     /// Queue proto chunks for the writer thread; loads see them meanwhile.
     pub fn save_protos(
@@ -963,7 +1030,7 @@ impl SaveDir {
                 let key = (c.x, c.z);
                 match compression_pool::catch_encoding_panic(|| {
                     let blending = self.calculated_blending(c.x, c.z);
-                    Ok(encode_saved(
+                    encode_saved(
                         c,
                         registry,
                         biomes,
@@ -972,7 +1039,7 @@ impl SaveDir {
                         blending.as_deref(),
                         items,
                         codec_ctx.as_ref(),
-                    ))
+                    )
                 }) {
                     Ok(tag) => Some((key, Some(tag))),
                     Err(error) => {
@@ -1070,7 +1137,8 @@ impl SaveDir {
     /// Save the records required by an idle column eviction and wait for queued
     /// writes to finish without forcing every cached region (`sync_all`).
     /// Returns the columns whose own records were refused or skipped; if the
-    /// writer failed, eviction cannot assume any column was written.
+    /// writer failed, eviction cannot assume any column was written. A chunk whose biomes cannot
+    /// be packed is not among them: it unloads unsaved, as in vanilla.
     pub fn save_eviction(
         &self,
         chunks: &[Arc<Chunk>],

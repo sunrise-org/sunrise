@@ -181,10 +181,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         prototypes: std::sync::Arc::new(raw),
         ..Default::default()
     };
+    let mut component_names = DATA_COMPONENT_TYPES.to_vec();
+    component_names.sort_unstable();
     writeln!(
         output,
         "{}",
-        json!({"row":"components","names":DATA_COMPONENT_TYPES.to_vec()})
+        json!({"row":"components","names":component_names})
     )?;
     let items_dir = root.join("assets/minecraft/items");
     let mut files: Vec<_> = fs::read_dir(&items_dir)?.collect::<Result<_, _>>()?;

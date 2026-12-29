@@ -199,6 +199,9 @@ pub fn server_particle_ok(particle: &ServerParticle) -> bool {
                     _ => false,
                 }
         ),
+        T::CurrentDown | T::BubbleColumnUp => {
+            matches!(particle.data, ServerParticleData::Scalar(v) if v.is_finite())
+        }
         T::Geyser | T::GeyserPlume => matches!(
             particle.data,
             ServerParticleData::Geyser(_) | ServerParticleData::GeyserBase { .. }
@@ -305,6 +308,7 @@ pub struct ServerExplosion {
     pub small: bool,
     pub radius: f32,
     pub block_count: usize,
-    pub pushed: Vec<(u32, [f64; 3])>,
+    /// The connections that move a pushed entity themselves, and the motion each is sent.
+    pub pushed: Vec<(u32, sunrise_protocol::packets::play::AddEntityMotion)>,
     pub effects: BlastEffects,
 }

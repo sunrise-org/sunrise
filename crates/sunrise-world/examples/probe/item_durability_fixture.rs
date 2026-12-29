@@ -1,10 +1,11 @@
+use crate::support::ranges::{Ranged, catch_range, damage_text, result_name};
 use serde_json::Value;
 use std::{
     fs,
     io::{self, Write},
     path::Path,
 };
-use sunrise_world::item_durability::{self, DurabilityStack, DurabilityWorld};
+use sunrise_world::item_durability::{self, DurabilityStack, DurabilityStorage, DurabilityWorld};
 fn stack(v: &Value, air: bool) -> DurabilityStack {
     DurabilityStack {
         count: v["count"].as_i64().unwrap() as i32,
@@ -26,12 +27,16 @@ fn snapshot(s: &DurabilityStack) -> String {
         optional(s.damage),
         s.unbreakable,
         s.max_damage(),
-        s.damage(),
+        damage_text(s.max_damage(), true, s.damage()),
         s.is_empty(),
         s.is_damageable(),
-        s.is_damaged(),
-        s.is_broken(),
-        s.next_damage_will_break()
+        damage_text(s.max_damage(), s.is_damageable(), s.is_damaged()),
+        damage_text(s.max_damage(), s.is_damageable(), s.is_broken()),
+        damage_text(
+            s.max_damage(),
+            s.is_damageable(),
+            s.next_damage_will_break()
+        )
     )
 }
 struct World<'a> {
@@ -57,11 +62,11 @@ impl World<'_> {
 }
 impl DurabilityWorld for World<'_> {
     type Error = io::Error;
-    type Stack = DurabilityStack;
+    type Stack = Ranged<DurabilityStack>;
     fn storage_error(error: std::convert::Infallible) -> Self::Error {
         match error {}
     }
-    fn infinite_materials(&mut self, s: &mut DurabilityStack) -> io::Result<bool> {
+    fn infinite_materials(&mut self, s: &mut Self::Stack) -> io::Result<bool> {
         self.event(s, "infinite")?;
         Ok(self.f[if self.changed {
             "after_infinite"
@@ -71,13 +76,13 @@ impl DurabilityWorld for World<'_> {
         .as_bool()
         .unwrap())
     }
-    fn process_enchantments(&mut self, _: &mut DurabilityStack, amount: i32) -> io::Result<i32> {
+    fn process_enchantments(&mut self, _: &mut Self::Stack, amount: i32) -> io::Result<i32> {
         Ok(item_durability::unenchanted_change(amount))
     }
-    fn durability_changed(&mut self, s: &mut DurabilityStack, _: i32) -> io::Result<()> {
+    fn durability_changed(&mut self, s: &mut Self::Stack, _: i32) -> io::Result<()> {
         self.event(s, "criterion")
     }
-    fn broken(&mut self, s: &mut DurabilityStack, copy: DurabilityStack) -> io::Result<()> {
+    fn broken(&mut self, s: &mut Self::Stack, copy: Self::Stack) -> io::Result<()> {
         writeln!(self.out, "copy {}", snapshot(&copy))?;
         self.event(s, "break")
     }
@@ -88,7 +93,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut out = io::BufWriter::new(fs::File::create(dir.join("rust.txt"))?);
     for line in fs::read_to_string(dir.join("inputs.txt"))?.lines() {
         let f: Value = serde_json::from_str(line)?;
-        let mut s = stack(&f["initial"], f["air"].as_bool().unwrap());
+        let mut s = Ranged(stack(&f["initial"], f["air"].as_bool().unwrap()));
         let mut w = World {
             f: &f,
             out: &mut out,
@@ -96,7 +101,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             changed: false,
         };
         let amount = f["amount"].as_i64().unwrap() as i32;
-        let result = match f["mode"].as_str().unwrap() {
+        let result = catch_range(|| match f["mode"].as_str().unwrap() {
             "hurt" => item_durability::hurt_and_break(
                 &mut s,
                 &mut w,
@@ -107,7 +112,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .event(&mut s, "level")
                 .and_then(|()| item_durability::hurt_without_breaking(&mut s, &mut w, amount)),
             "set" => {
-                s.set_damage(amount);
+                let Ok(()) = DurabilityStorage::set_damage(&mut s, amount);
                 Ok(())
             }
             "grow" => {
@@ -120,12 +125,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "query" => Ok(()),
             _ => panic!("mode"),
-        };
-        writeln!(
-            w.out,
-            "result {}",
-            if result.is_ok() { "ok" } else { "error" }
-        )?;
+        });
+        writeln!(w.out, "result {}", result_name(&result))?;
         writeln!(w.out, "state {} {} {}", snapshot(&s), w.calls, w.changed)?;
     }
     Ok(())

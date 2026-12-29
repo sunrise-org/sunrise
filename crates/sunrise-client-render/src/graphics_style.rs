@@ -559,7 +559,7 @@ mod tests {
         assert!(drew_rect(&batch, missing, Some([0.0, 0.0, 17.0, 17.0])));
     }
 
-    /// The settings screens name only sprites the game's own 26.3 resources have.
+    /// The settings screens name only sprites the game's own vanilla resources have.
     #[test]
     #[ignore = "daily"]
     fn the_settings_screens_name_only_sprites_the_game_has() {
@@ -567,8 +567,10 @@ mod tests {
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../.local/sunrise-client/26.3")
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!(
+                    "../../.local/sunrise-client/{}",
+                    sunrise_core::version::VERSION_ID
+                ))
             });
         let atlas = HudAtlas::build(&sunrise_assets::resource_source::ResourceSource::directory(
             root,

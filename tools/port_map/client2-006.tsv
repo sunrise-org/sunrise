@@ -38,12 +38,11 @@ AttackSweepParticle.tick	port	crates/sunrise-client-render/src/particles.rs::Par
 AttackSweepParticle.Provider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	SweepAttack arm: size from xAux
 BaseAshSmokeParticle.<init>	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	Smoke, Ash, WhiteAsh and DustPlume arms: motion, GrowIn size, lifetime
 BreakingItemParticle.CobwebProvider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	ItemCobweb arm; the layer comes from item_sprites (game/items/item_particles.rs)
-BreakingItemParticle.ItemParticleProvider.getSprite	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	Item arms pick a layer with the engine random; ItemCobweb, ItemSlime and ItemSnowball read item_sprites
+BreakingItemParticle.ItemParticleProvider.getSprite	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	Item arms pick a layer with the engine random; ItemCobweb and ItemSlime read item_sprites
 BreakingItemParticle.Provider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	Item arm
 BreakingItemParticle.SlimeProvider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	ItemSlime arm
-BreakingItemParticle.SnowballProvider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	ItemSnowball arm
 BreakingItemParticle.SulfurCubeProvider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	SulfurCubeGoo arm: the first sprite of its set
-BubbleColumnUpParticle.tick	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::tick_particle	BubbleColumnUp arm: removed once it leaves water
+BubbleColumnUpParticle.tick	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::tick_particle	BubbleColumnUp arm: removed once it leaves water, popping with the option's chance
 BubbleColumnUpParticle.Provider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	BubbleColumnUp arm
 BubbleParticle.tick	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::tick_particle	Bubble arm: rises, drag 0.85, removed out of water
 BubbleParticle.Provider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	Bubble arm

@@ -545,7 +545,8 @@ fn missing_original_at_reload_preserves_the_published_data_and_reports_its_owner
     zip.finish().unwrap();
     let original = std::fs::read(&jar_file).unwrap();
     let manifest = format!(
-        "id='reload_test'\nname='Reload Test'\nversion='1'\napi='0.2'\nside='both'\ncapabilities=['registries']\n[[jar]]\nid='original'\nversion='1'\nsha512='{}'\n",
+        "game='{}'\nid='reload_test'\nname='Reload Test'\nversion='1'\napi='0.2'\nside='both'\ncapabilities=['registries']\n[[jar]]\nid='original'\nversion='1'\nsha512='{}'\n",
+        sunrise_core::VANILLA_VERSION,
         jar.sha512()
     );
     let package = root.join("reload_test.smod");
@@ -633,12 +634,15 @@ fn server_reload_delivers_mod_files_overrides_and_preserves_all_data_on_failure(
         .join(format!("server-reload-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let manifest = "id = \"reload_test\"\nname = \"Reload Test\"\nversion = \"0.1.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n";
+    let manifest = format!(
+        "game='{}'\nid = \"reload_test\"\nname = \"Reload Test\"\nversion = \"0.1.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
+        sunrise_core::VANILLA_VERSION
+    );
     let package = root.join("reload_test.smod");
     write(
         &package,
         sunrise_mod_package::Package::write_files(
-            manifest,
+            &manifest,
             &[("data/reload_test/machines/value.json", b"1")],
         )
         .unwrap(),
@@ -829,12 +833,15 @@ fn server_reload_skips_unparsable_files_and_delivers_the_rest() {
         .join(format!("server-reload-skip-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let manifest = "id = \"reload_test\"\nname = \"Reload Test\"\nversion = \"0.1.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n";
+    let manifest = format!(
+        "game='{}'\nid = \"reload_test\"\nname = \"Reload Test\"\nversion = \"0.1.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
+        sunrise_core::VANILLA_VERSION
+    );
     let package = root.join("reload_test.smod");
     write(
         &package,
         sunrise_mod_package::Package::write_files(
-            manifest,
+            &manifest,
             &[("data/reload_test/machines/bar.json", b"\"good\"")],
         )
         .unwrap(),
@@ -1118,12 +1125,15 @@ fn server_reload_retains_listeners_for_other_hooks() {
         .join(format!("server-reload-retained-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let manifest = "id = \"reload_test\"\nname = \"Reload Test\"\nversion = \"0.1.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n";
+    let manifest = format!(
+        "game='{}'\nid = \"reload_test\"\nname = \"Reload Test\"\nversion = \"0.1.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
+        sunrise_core::VANILLA_VERSION
+    );
     let package = root.join("reload_test.smod");
     write(
         &package,
         sunrise_mod_package::Package::write_files(
-            manifest,
+            &manifest,
             &[("data/reload_test/machines/value.json", b"1")],
         )
         .unwrap(),
@@ -1789,8 +1799,7 @@ fn data_maps_updated_fires_for_each_registry_on_first_open_and_every_reload() {
                                 },
                                 "then": { "id": "minecraft:cobblestone" }
                             }]
-                        },
-                        "sound": "minecraft:item.shovel.flatten"
+                        }
                     }),
                     registry,
                     &|_| None,
@@ -1823,6 +1832,7 @@ fn data_maps_updated_fires_for_each_registry_on_first_open_and_every_reload() {
                     .block_transform(lp, &shovel, &hit, false)
                     .expect("synced appender must apply on remote client prediction");
                 assert_eq!(predicted.0, cobblestone);
+                assert_eq!(predicted.1, None, "an omitted sound plays nothing");
 
                 // Reload sync removing the appender clears the client prediction.
                 let cleared_sync = sunrise_sim::data_map_net::encode_sync_payload(

@@ -60,10 +60,8 @@ pub(crate) mod client_screen_tests {
                 spawn: play::SpawnInfo {
                     dimension_type: 0,
                     dimension: "minecraft:overworld".into(),
-                    seed: 1,
                     game_type: 0,
                     previous_game_type: None,
-                    debug: false,
                     flat: false,
                     last_death: None,
                     portal_cooldown: 0,
@@ -298,7 +296,7 @@ pub(crate) mod client_screen_tests {
             )
         });
         let witness: Witness = serde_json::from_str(&witness_raw).unwrap();
-        assert_eq!(witness.minecraft, "26.3");
+        assert_eq!(witness.minecraft, sunrise_core::VANILLA_VERSION);
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let mut reader = logged_in(game, lp);

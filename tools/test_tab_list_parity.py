@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the player list (tab list) with the vanilla 26.3 client.
+"""Compare the player list (tab list) with the vanilla 26.4 client.
 
 The Java oracle (VanillaTabListOracle) runs vanilla's own
 PlayerTabOverlay.extractRenderState, frame after frame, on a stand-in client

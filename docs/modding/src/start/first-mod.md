@@ -129,16 +129,16 @@ the greeting appears in chat, and the mod is listed on the game's **Mods** scree
 
 ### Prepared resources
 
-The game needs resources prepared from your own Minecraft: Java Edition 26.3, using Java 25 or newer
+The game needs resources prepared from your own Minecraft: Java Edition 26.4, using Java 25 or newer
 (on `PATH`, via `JAVA_HOME`, or with `--java-home <path>`). The tool never downloads or bundles
 Mojang's files. `sunrise-prepare` is in the game download for your computer in the
 [Nightly release](https://github.com/sunrise-org/sunrise/releases/tag/nightly). Make the resources once and pass the
 folder to `--resources`:
 
 - **Official Minecraft Launcher:**
-  1. Play Minecraft: Java Edition 26.3 once so the client files are on your computer.
-  2. Download the 26.3 server jar from `minecraft.net/download/server` while 26.3 is the current release,
-     otherwise use the address in `downloads.server.url` in your installation's `versions/26.3/26.3.json`.
+  1. Play Minecraft: Java Edition 26.4 once so the client files are on your computer.
+  2. Download the 26.4 server jar from `minecraft.net/download/server` while 26.4 is the current release,
+     otherwise use the address in `downloads.server.url` in your installation's `versions/26.4/26.4.json`.
   3. Run `sunrise-prepare --prepare --server-jar <server.jar> --output <folder>`. If your client files are in a
      non-default location, `sunrise-prepare --help` explains how to point the tool at them.
 - **Prism Launcher or MultiMC:**

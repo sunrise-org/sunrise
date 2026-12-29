@@ -8,7 +8,7 @@ pub(in crate::game) fn tool_ability_result(
     ability: mod_api::ToolAbility,
 ) -> (
     BlockStateId,
-    String,
+    Option<String>,
     Option<String>,
     u32,
     String,
@@ -26,7 +26,7 @@ pub(in crate::game) fn tool_ability_result(
     };
     (
         new,
-        sound.to_owned(),
+        Some(sound.to_owned()),
         None,
         1,
         particle.to_owned(),

@@ -1999,12 +1999,19 @@ mod tests {
         assert_eq!(
             header(&request, "Cookie"),
             Some(
-                "sid=token:eyJsecret.token.value:0123456789abcdef0123456789abcdef;user=Steve;version=26.3"
+                format!(
+                    "sid=token:eyJsecret.token.value:0123456789abcdef0123456789abcdef;user=Steve;version={}",
+                    version::VANILLA_VERSION
+                )
+                .as_str()
             )
         );
         assert_eq!(header(&request, "Authorization"), None, "{request}");
-        assert_eq!(header(&request, "Client-Ref"), Some("26.3"));
-        assert_eq!(header(&request, "X-NetworkProtocolVersion"), Some("777"));
+        assert_eq!(header(&request, "Client-Ref"), Some(version::VERSION_ID));
+        assert_eq!(
+            header(&request, "X-NetworkProtocolVersion"),
+            Some(version::PROTOCOL_VERSION.to_string().as_str())
+        );
         assert_eq!(header(&request, "Is-Prerelease"), Some("false"));
         assert_eq!(header(&request, "User-Agent"), Some("Java/25"));
         // The token appears once in the whole request: in the cookie.

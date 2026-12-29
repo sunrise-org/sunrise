@@ -17,7 +17,7 @@ use sunrise_world::{
         biome_temperature::{BiomeTemperature, BiomeTemperatureSettings},
         decode_noise,
         material_extensions::{
-            ExtensionBlocks, ExtensionNoises, MaterialColumn, MaterialExtensions,
+            ExtensionBlocks, ExtensionNoises, MaterialCell, MaterialColumn, MaterialExtensions,
         },
     },
 };
@@ -57,6 +57,9 @@ impl Noise for TracedNoise {
 struct Column {
     min: i32,
     values: Vec<BlockStateId>,
+    solid_state: BlockStateId,
+    /// Whether the operation reads it as vanilla's `NoiseColumn`.
+    noise: bool,
     remaining: i32,
     trace: Arc<Mutex<Vec<String>>>,
 }
@@ -65,9 +68,29 @@ impl Column {
         let i = i64::from(y) - i64::from(self.min);
         (i >= 0 && i < self.values.len() as i64).then_some(i as usize)
     }
+    /// `NoiseColumn.topBlockY` + 1.
+    fn surface(&self) -> i32 {
+        let top = self.values.iter().rposition(|state| state.0 != 0);
+        self.min + top.map_or(0, |index| index as i32 + 1)
+    }
+    fn label(&self, state: BlockStateId) -> String {
+        if self.noise && state == self.solid_state {
+            "solid".into()
+        } else {
+            state.0.to_string()
+        }
+    }
 }
 impl MaterialColumn for Column {
     type Error = io::Error;
+    fn cell(&mut self, y: i32) -> io::Result<MaterialCell> {
+        let state = self.block(y)?;
+        Ok(if state == self.solid_state {
+            MaterialCell::Solid
+        } else {
+            MaterialCell::Block(state)
+        })
+    }
     fn block(&mut self, y: i32) -> io::Result<BlockStateId> {
         if self.remaining == 0 {
             self.trace.lock().unwrap().push(format!("read error {y}"));
@@ -77,11 +100,11 @@ impl MaterialColumn for Column {
         let id = self
             .index(y)
             .map(|i| self.values[i])
-            .unwrap_or(BlockStateId(2));
+            .unwrap_or(BlockStateId(if self.noise { 0 } else { 2 }));
         self.trace
             .lock()
             .unwrap()
-            .push(format!("read {y} {}", id.0));
+            .push(format!("read {y} {}", self.label(id)));
         Ok(id)
     }
     fn set_block(&mut self, y: i32, state: BlockStateId) -> io::Result<()> {
@@ -94,8 +117,15 @@ impl MaterialColumn for Column {
         }
         Ok(())
     }
+    fn set_solid(&mut self, y: i32) -> io::Result<()> {
+        self.trace.lock().unwrap().push(format!("write {y} solid"));
+        if let Some(i) = self.index(y) {
+            self.values[i] = self.solid_state;
+        }
+        Ok(())
+    }
     fn is_air(&self, state: BlockStateId) -> bool {
-        state.0 <= 2
+        state.0 == 0 || !self.noise && state.0 <= 2
     }
     fn same_block(&self, a: BlockStateId, b: BlockStateId) -> bool {
         let kind = |id: BlockStateId| match id.0 {
@@ -133,7 +163,6 @@ where
     let system = MaterialExtensions::new(
         root,
         ExtensionBlocks {
-            default: BlockStateId(f["default"].as_u64().unwrap() as u32),
             water: BlockStateId(4),
             packed_ice: BlockStateId(7),
             snow: BlockStateId(6),
@@ -151,14 +180,18 @@ where
     let mut biome = BiomeTemperature::new(BiomeTemperatureSettings::from_json(
         &biomes[f["biome"].as_str().unwrap()],
     )?);
+    let solid_state = BlockStateId(f["default"].as_u64().unwrap() as u32);
+    let values = f["initial"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| BlockStateId(v.as_u64().unwrap() as u32))
+        .collect::<Vec<_>>();
     let mut column = Column {
         min: f["min"].as_i64().unwrap() as i32,
-        values: f["initial"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| BlockStateId(v.as_u64().unwrap() as u32))
-            .collect(),
+        values,
+        solid_state,
+        noise: false,
         remaining: 0,
         trace: trace.clone(),
     };
@@ -166,8 +199,13 @@ where
         column.remaining = f["limit"].as_i64().unwrap() as i32;
         let x = op[1].as_i64().unwrap() as i32;
         let z = op[2].as_i64().unwrap() as i32;
-        let surface = op[3].as_i64().unwrap() as i32;
         let minimum = op[4].as_i64().unwrap() as i32;
+        column.noise = op[0] == "badlands";
+        let surface = if column.noise {
+            column.surface()
+        } else {
+            op[3].as_i64().unwrap() as i32
+        };
         let result = match op[0].as_str().unwrap() {
             "badlands" => system.eroded_badlands(&mut column, x, z, surface, minimum),
             "frozen" => system.frozen_ocean(&mut column, &mut biome, [x, z], surface, minimum),

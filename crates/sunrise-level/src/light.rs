@@ -3154,7 +3154,7 @@ pub mod tests {
             for i in 0..4096 {
                 section.set(i, ((i + si) % 16) as u32);
             }
-            for i in 0..64 {
+            for i in 0..4096 {
                 section.biomes.set(i, (i % 4) as u32);
             }
             section.light = Light::Full(Box::new([0x87; 4096]));
@@ -3170,8 +3170,6 @@ pub mod tests {
             for i in 0..4096 {
                 assert_eq!(a.light(i), b.light(i));
                 assert_eq!(a.get(i), b.get(i));
-            }
-            for i in 0..64 {
                 assert_eq!(a.biomes.get(i), b.biomes.get(i));
             }
         }

@@ -1,7 +1,8 @@
-//! Resident `PalettedContainer` of Java Edition 26.3: single-value, linear and
+//! Resident `PalettedContainer` of Java Edition 26.4: single-value, linear and
 //! hash-map palettes with vanilla's bit-width thresholds, and the global
 //! palette beyond them, over `SimpleBitStorage` words (values never span
-//! longs). One container type serves blocks (16^3 entries) and biomes (4^3).
+//! longs). One container type serves blocks and biomes (16^3 entries) and
+//! noise biomes (4^3).
 //!
 //! Growth follows `PalettedContainer.onResize`: a full palette asks for one
 //! more bit, the new configuration is built by re-adding the distinct values
@@ -10,13 +11,18 @@
 
 use crate::storage::{locate, mask};
 
+mod missing;
+use missing::Missing;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// `Strategy.createForBlockStates`: 4096 entries, linear palettes up to 4
     /// bits and hash-map palettes from 5 to 8.
     Blocks,
-    /// `Strategy.createForBiomes`: 64 entries, linear palettes up to 3 bits.
+    /// `Strategy.createForBiomes`: 4096 entries, a palette of exactly the width up to 8 bits.
     Biomes,
+    /// `Strategy.createForNoiseBiomes`: 64 entries, linear palettes up to 3 bits.
+    NoiseBiomes,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Strategy {
@@ -45,10 +51,16 @@ impl Strategy {
             global_bits,
         }
     }
+    pub const fn noise_biomes(global_bits: u8) -> Self {
+        Self {
+            kind: Kind::NoiseBiomes,
+            global_bits,
+        }
+    }
     pub const fn entries(self) -> usize {
         match self.kind {
-            Kind::Blocks => 4096,
-            Kind::Biomes => 64,
+            Kind::Blocks | Kind::Biomes => 4096,
+            Kind::NoiseBiomes => 64,
         }
     }
     fn config(self, bits: u8) -> Config {
@@ -56,7 +68,7 @@ impl Strategy {
             (_, 0) => Config::Single,
             (Kind::Blocks, 1..=4) => Config::List(4),
             (Kind::Blocks, 5..=8) => Config::List(bits),
-            (Kind::Biomes, 1..=3) => Config::List(bits),
+            (Kind::Biomes, 1..=8) | (Kind::NoiseBiomes, 1..=3) => Config::List(bits),
             _ => Config::Global,
         }
     }
@@ -93,6 +105,8 @@ pub enum PaletteError {
     BadIndex { index: u32, palette: usize },
     /// The declared bit count does not match the palette.
     BadBits { declared: u8, expected: u8 },
+    /// An entry that cannot be saved: it had no value when it was read.
+    MissingValue { entry: usize },
 }
 impl std::fmt::Display for PaletteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -143,7 +157,7 @@ fn first_bad(word: u64, count: usize, bits: usize, len: usize) -> PaletteError {
     }
     unreachable!("check_indices found no field past the palette")
 }
-/// Entries of the largest strategy (a block section).
+/// Entries of the largest strategies (a section's blocks and biomes).
 const MAX_ENTRIES: usize = Strategy::blocks(0).entries();
 /// The low `bits` bits set, for `bits` in `0..=64`.
 fn mask_of(bits: usize) -> u64 {
@@ -154,7 +168,7 @@ fn mask_of(bits: usize) -> u64 {
     }
 }
 /// Values below this are looked up in a table indexed by value once a
-/// palette outgrows the scan: every block state and biome id of 26.3.
+/// palette outgrows the scan: every block state and biome id of 26.4.
 const DENSE_VALUES: u32 = 1 << 16;
 thread_local! {
     /// `palette_ids`' table: 1 + the id of each value seen, 0 for the others.
@@ -258,7 +272,9 @@ pub struct PalettedContainer {
     strategy: Strategy,
     bits: u8,
     palette: Palette,
-    words: Vec<u64>,
+    words: Box<[u64]>,
+    /// The entries without a value, if any.
+    missing: Option<Box<Missing>>,
 }
 impl PalettedContainer {
     /// `new PalettedContainer(initialValue, strategy)`.
@@ -267,8 +283,14 @@ impl PalettedContainer {
             strategy,
             bits: 0,
             palette: Palette::Single(value),
-            words: Vec::new(),
+            words: Box::default(),
+            missing: None,
         }
+    }
+    /// `recreate(value, bits)`: `value` everywhere, stored with room for `1 << min_bits` values.
+    pub fn with_bits(strategy: Strategy, value: u32, min_bits: u8) -> Self {
+        let ids = std::iter::repeat_n(0, strategy.entries());
+        Self::from_ids(strategy, min_bits, vec![value], ids)
     }
     pub fn strategy(&self) -> Strategy {
         self.strategy
@@ -357,7 +379,12 @@ impl PalettedContainer {
     }
     /// The value when every entry is equal, without the palette having to be
     /// minimal.
+    ///
+    /// None for a container with an entry that has no value.
     pub fn uniform(&self) -> Option<u32> {
+        if self.has_missing() {
+            return None;
+        }
         match &self.palette {
             Palette::Single(value) => Some(*value),
             Palette::List(list) if list.len() == 1 => Some(list[0]),
@@ -372,10 +399,16 @@ impl PalettedContainer {
     /// it holds the same values, found without unpacking either. (Containers
     /// stored differently can still hold the same values.)
     pub fn same_storage(&self, other: &Self) -> bool {
-        self.bits == other.bits && self.palette == other.palette && self.words == other.words
+        self.bits == other.bits
+            && self.palette == other.palette
+            && self.words == other.words
+            && self.missing == other.missing
     }
     /// Whether all entries equal `value`.
     pub fn is_uniform(&self, value: u32) -> bool {
+        if self.has_missing() {
+            return false;
+        }
         match &self.palette {
             Palette::Single(v) => *v == value,
             Palette::List(list) => match list.iter().position(|&v| v == value) {
@@ -412,6 +445,9 @@ impl PalettedContainer {
     /// `getAndSet`: stores `value` and returns the previous one.
     pub fn set(&mut self, i: usize, value: u32) -> u32 {
         let id = self.id_for(value);
+        if self.has_missing() {
+            self.found_value(i);
+        }
         match &self.palette {
             Palette::Single(old) => *old,
             Palette::List(list) => {
@@ -497,7 +533,7 @@ impl PalettedContainer {
         let id = id_in(&mut palette, last);
         self.palette = palette;
         self.bits = storage_bits;
-        self.words = words;
+        self.words = words.into();
         id as usize
     }
     /// All values in index order.
@@ -765,29 +801,97 @@ impl PalettedContainer {
             strategy,
             bits,
             palette: Palette::List(palette),
-            words,
+            words: words.into(),
+            missing: None,
         };
         container.check_indices().ok()?;
         Some(container)
     }
     /// A container over a distinct-value `palette` and an id per entry.
     fn build(strategy: Strategy, palette: Vec<u32>, ids: &[u32]) -> Self {
-        let config = strategy.config(ceil_log2(palette.len()));
-        match config {
+        let bits = ceil_log2(palette.len());
+        Self::from_ids(strategy, bits, palette, ids.iter().copied())
+    }
+    /// `build` in the configuration for `bits`, which may be wider than the palette needs.
+    pub(crate) fn from_ids(
+        strategy: Strategy,
+        bits: u8,
+        palette: Vec<u32>,
+        ids: impl Iterator<Item = u32>,
+    ) -> Self {
+        debug_assert!(bits >= ceil_log2(palette.len()));
+        let entries = strategy.entries();
+        match strategy.config(bits) {
             Config::Single => Self::new(strategy, palette[0]),
             Config::List(bits) => Self {
                 strategy,
                 bits,
-                words: pack_words(bits, ids.len(), ids.iter().copied()),
+                words: pack_words(bits, entries, ids).into(),
                 palette: Palette::List(palette),
+                missing: None,
             },
             Config::Global => {
                 let bits = strategy.global_bits;
                 Self {
                     strategy,
                     bits,
-                    words: pack_words(bits, ids.len(), ids.iter().map(|&id| palette[id as usize])),
+                    words: pack_words(bits, entries, ids.map(|id| palette[id as usize])).into(),
                     palette: Palette::Global,
+                    missing: None,
+                }
+            }
+        }
+    }
+    /// The same entries through `f`, called once per palette entry (used or not) where one is listed.
+    ///
+    /// A list palette keeps its stored words unless `f` merges values; a single value stays one.
+    /// An entry without a value still has none, and `f` of its stand-in.
+    pub fn map_values(&self, strategy: Strategy, f: impl FnMut(u32) -> u32) -> Self {
+        self.mapped(strategy, f).marked(self.missing.clone())
+    }
+    fn mapped(&self, strategy: Strategy, mut f: impl FnMut(u32) -> u32) -> Self {
+        assert_eq!(strategy.kind, self.strategy.kind);
+        match &self.palette {
+            Palette::Single(value) => Self::new(strategy, f(*value)),
+            Palette::List(list) => {
+                let palette: Vec<u32> = list.iter().map(|&value| f(value)).collect();
+                let merged = (1..palette.len()).any(|i| palette[..i].contains(&palette[i]));
+                if merged {
+                    let mut values = [0u32; MAX_ENTRIES];
+                    let values = &mut values[..strategy.entries()];
+                    self.unpack_ids_mapped(values, &palette);
+                    return Self::from_values(strategy, values);
+                }
+                Self {
+                    strategy,
+                    bits: self.bits,
+                    palette: Palette::List(palette),
+                    words: self.words.clone(),
+                    missing: None,
+                }
+            }
+            Palette::Global => {
+                let bits = strategy.global_bits;
+                let mut last = None;
+                let values = (0..strategy.entries()).map(|i| {
+                    let value = self.raw(i) as u32;
+                    let mapped = match last {
+                        Some((seen, mapped)) if seen == value => mapped,
+                        _ => f(value),
+                    };
+                    last = Some((value, mapped));
+                    assert!(
+                        u64::from(mapped) <= mask(bits),
+                        "{mapped} is past the global palette"
+                    );
+                    mapped
+                });
+                Self {
+                    strategy,
+                    bits,
+                    words: pack_words(bits, strategy.entries(), values).into(),
+                    palette: Palette::Global,
+                    missing: None,
                 }
             }
         }
@@ -825,7 +929,8 @@ impl PalettedContainer {
                     strategy,
                     bits,
                     palette: Palette::List(palette),
-                    words,
+                    words: words.into(),
+                    missing: None,
                 };
                 container.check_indices()?;
                 Ok(container)
@@ -834,7 +939,8 @@ impl PalettedContainer {
                 strategy,
                 bits: storage_bits,
                 palette: Palette::Global,
-                words,
+                words: words.into(),
+                missing: None,
             }),
         }
     }
@@ -901,8 +1007,10 @@ impl PalettedContainer {
         (self.bits, palette, &self.words)
     }
     /// `PalettedContainer.pack`: distinct values in index order, indices
-    /// re-encoded for the saved bit width.
-    pub fn pack(&self) -> Packed {
+    /// re-encoded for the saved bit width. As in vanilla, a container with an entry that has no
+    /// value cannot be packed.
+    pub fn pack(&self) -> Result<Packed, PaletteError> {
+        self.check_values()?;
         let entries = self.strategy.entries();
         // One value in every cell (air, stone, a filled section): the packed
         // form is that value and no indices, which `uniform` reads off the
@@ -910,11 +1018,11 @@ impl PalettedContainer {
         // thing is most of a section's save cost, and most sections of a
         // column hold one value.
         if let Some(value) = self.uniform() {
-            return Packed {
+            return Ok(Packed {
                 palette: vec![value],
                 bits: 0,
                 data: None,
-            };
+            });
         }
         assert!(entries <= MAX_ENTRIES);
         let mut ids = [0u16; MAX_ENTRIES];
@@ -927,11 +1035,11 @@ impl PalettedContainer {
         };
         let data =
             (bits != 0).then(|| pack_words(bits, entries, ids.iter().map(|&id| u32::from(id))));
-        Packed {
+        Ok(Packed {
             palette,
             bits,
             data,
-        }
+        })
     }
     /// The distinct values in first-occurrence order, and each entry's index in them.
     fn first_seen_ids(&self, ids: &mut [u16]) -> Vec<u32> {
@@ -1032,8 +1140,9 @@ impl PalettedContainer {
             let container = Self {
                 strategy,
                 bits,
-                words: data.to_vec(),
+                words: data.into(),
                 palette: Palette::List(palette),
+                missing: None,
             };
             container.check_indices()?;
             return Ok(container);
@@ -1050,6 +1159,36 @@ impl PalettedContainer {
             ids.push(index);
         }
         Ok(Self::build(strategy, palette, &ids))
+    }
+    /// [`Self::from_packed`] for a container whose reader looks at no entry, as vanilla's does
+    /// not for biomes: `unpack` itself takes an empty palette and, where the palette is kept in
+    /// memory, indices past its end. Those entries have no value here, `stand_in` being what they
+    /// read as, and the error comes along.
+    pub fn from_packed_unchecked(
+        strategy: Strategy,
+        palette: Vec<u32>,
+        data: Option<&[u64]>,
+        stand_in: u32,
+    ) -> Result<(Self, Option<PaletteError>), PaletteError> {
+        if palette.is_empty() {
+            let container = Self::new(strategy, stand_in).with_missing(|_| true);
+            return Ok((container, Some(PaletteError::BadPalette { len: 0 })));
+        }
+        let error = match Self::from_packed(strategy, palette.clone(), data) {
+            Ok(container) => return Ok((container, None)),
+            Err(error) => error,
+        };
+        let (PaletteError::BadIndex { .. }, Config::List(bits), Some(data)) =
+            (&error, strategy.config(ceil_log2(palette.len())), data)
+        else {
+            return Err(error);
+        };
+        let saved = |i| palette.get(read(data, bits, i) as usize).copied();
+        let values: Vec<u32> = (0..strategy.entries())
+            .map(|i| saved(i).unwrap_or(stand_in))
+            .collect();
+        let container = Self::from_values(strategy, &values);
+        Ok((container.with_missing(|i| saved(i).is_none()), Some(error)))
     }
     /// Whether any palette entry satisfies `predicate` (`maybeHas`): entries
     /// no longer used by any position still count.
@@ -1223,7 +1362,8 @@ impl PalettedContainer {
     }
     /// Heap bytes held by the palette and the storage.
     pub fn heap_bytes(&self) -> usize {
-        self.words.capacity() * 8
+        std::mem::size_of_val(&*self.words)
+            + self.missing.as_deref().map_or(0, std::mem::size_of_val)
             + match &self.palette {
                 Palette::List(list) => list.capacity() * 4,
                 _ => 0,
@@ -1231,11 +1371,11 @@ impl PalettedContainer {
     }
 }
 impl PartialEq for PalettedContainer {
-    /// Equal when every entry is. The same width, palette and words are the
+    /// Equal when every entry is, one without a value to another with its stand-in. The same width, palette and words are the
     /// same entries, whatever they are: compared without reading each.
     fn eq(&self, other: &Self) -> bool {
         let entries = self.strategy.entries();
-        if entries != other.strategy.entries() {
+        if entries != other.strategy.entries() || self.missing != other.missing {
             return false;
         }
         let same_palette = match (&self.palette, &other.palette) {
@@ -1252,10 +1392,14 @@ impl PartialEq for PalettedContainer {
 }
 
 #[cfg(test)]
+mod biome_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     const BLOCKS: Strategy = Strategy::blocks(16);
-    const BIOMES: Strategy = Strategy::biomes(7);
+    const BIOMES: Strategy = Strategy::biomes(11);
+    const NOISE_BIOMES: Strategy = Strategy::noise_biomes(7);
 
     #[test]
     fn locate_matches_division_for_every_width() {
@@ -1344,6 +1488,22 @@ mod tests {
             assert_eq!(c.get(n as usize), n);
         }
         let mut b = PalettedContainer::new(BIOMES, 3);
+        for n in 1..=300u32 {
+            b.set(n as usize, n + 3);
+            let want = match n + 1 {
+                2 => 1,
+                3..=4 => 2,
+                5..=8 => 3,
+                9..=16 => 4,
+                17..=32 => 5,
+                33..=64 => 6,
+                65..=128 => 7,
+                129..=256 => 8,
+                _ => 11,
+            };
+            assert_eq!(b.bits(), want, "after {n} biomes");
+        }
+        let mut b = PalettedContainer::new(NOISE_BIOMES, 3);
         for n in 1..=9u32 {
             b.set(n as usize, n + 3);
             let want = match n + 1 {
@@ -1352,12 +1512,19 @@ mod tests {
                 5..=8 => 3,
                 _ => 7,
             };
-            assert_eq!(b.bits(), want, "after {n} biomes");
+            assert_eq!(b.bits(), want, "after {n} noise biomes");
         }
     }
     #[test]
     fn matches_a_plain_array_under_random_edits() {
-        for (strategy, distinct) in [(BLOCKS, 700u64), (BLOCKS, 12), (BIOMES, 9), (BIOMES, 3)] {
+        for (strategy, distinct) in [
+            (BLOCKS, 700u64),
+            (BLOCKS, 12),
+            (BIOMES, 120),
+            (BIOMES, 3),
+            (NOISE_BIOMES, 9),
+            (NOISE_BIOMES, 3),
+        ] {
             let entries = strategy.entries();
             let mut state = 0x1234_5678_9ABC_DEF1u64;
             let mut c = PalettedContainer::new(strategy, 5);
@@ -1375,7 +1542,7 @@ mod tests {
             for (i, &v) in plain.iter().enumerate() {
                 assert_eq!(c.get(i), v);
             }
-            let packed = c.pack();
+            let packed = c.pack().unwrap();
             let loaded = PalettedContainer::from_packed(
                 strategy,
                 packed.palette.clone(),
@@ -1383,10 +1550,10 @@ mod tests {
             )
             .unwrap();
             assert_eq!(loaded, c);
-            assert_eq!(loaded.pack(), packed);
+            assert_eq!(loaded.pack().unwrap(), packed);
             let again = PalettedContainer::from_values(strategy, &plain);
             assert_eq!(again, c);
-            assert_eq!(again.pack(), packed);
+            assert_eq!(again.pack().unwrap(), packed);
             let (bits, palette, words) = c.to_wire();
             let wire =
                 PalettedContainer::from_wire(strategy, bits, palette, words.to_vec()).unwrap();
@@ -1411,8 +1578,11 @@ mod tests {
             (BLOCKS, 65),
             (BLOCKS, 129),
             (BIOMES, 2),
-            (BIOMES, 3),
             (BIOMES, 5),
+            (BIOMES, 129),
+            (NOISE_BIOMES, 2),
+            (NOISE_BIOMES, 3),
+            (NOISE_BIOMES, 5),
         ] {
             let entries = strategy.entries();
             let mut c = PalettedContainer::new(strategy, 0);
@@ -1509,7 +1679,12 @@ mod tests {
         assert!(PalettedContainer::from_wire(BLOCKS, 4, vec![1, 2], vec![0x3333; 256]).is_err());
         assert!(PalettedContainer::from_wire(BLOCKS, 4, vec![], vec![0; 256]).is_err());
         assert!(PalettedContainer::from_wire(BLOCKS, 0, vec![1, 2], vec![]).is_err());
-        assert!(PalettedContainer::from_wire(BIOMES, 2, vec![1, 2, 3, 4, 5], vec![0; 4]).is_err());
+        assert!(PalettedContainer::from_wire(BIOMES, 2, vec![1, 2], vec![0; 4]).is_err());
+        assert!(PalettedContainer::from_wire(BIOMES, 2, vec![1, 2], vec![0; 128]).is_ok());
+        let five = vec![1, 2, 3, 4, 5];
+        assert!(PalettedContainer::from_wire(BIOMES, 2, five.clone(), vec![0; 128]).is_err());
+        assert!(PalettedContainer::from_wire(NOISE_BIOMES, 2, five, vec![0; 2]).is_err());
+        assert!(PalettedContainer::from_wire(NOISE_BIOMES, 2, vec![1, 2], vec![0; 2]).is_ok());
         assert!(PalettedContainer::from_wire(BLOCKS, 0, vec![9], vec![]).is_ok());
     }
     /// Every word of every width against the entry-at-a-time scan, over
@@ -1537,7 +1712,8 @@ mod tests {
                 strategy,
                 bits,
                 palette: Palette::List((0..len as u32).collect()),
-                words: words.to_vec(),
+                words: words.into(),
+                missing: None,
             };
             match (container.check_indices(), scan(strategy, bits, len, words)) {
                 (Ok(()), Ok(())) => {}
@@ -1548,11 +1724,11 @@ mod tests {
             }
         }
         let mut state = 0x2545_F491_4F6C_DD1Du64;
-        for strategy in [BLOCKS, BIOMES] {
+        for strategy in [BLOCKS, BIOMES, NOISE_BIOMES] {
             let entries = strategy.entries();
             let max_len = match strategy.kind {
-                Kind::Blocks => 256,
-                Kind::Biomes => 8,
+                Kind::Blocks | Kind::Biomes => 256,
+                Kind::NoiseBiomes => 8,
             };
             for len in 2..=max_len {
                 let bits = match strategy.config(ceil_log2(len)) {
@@ -1650,7 +1826,8 @@ mod tests {
                     strategy,
                     bits,
                     palette: Palette::List(palette),
-                    words: data.to_vec(),
+                    words: data.into(),
+                    missing: None,
                 },
                 _ => PalettedContainer::build(strategy, palette, &ids),
             })
@@ -1669,7 +1846,7 @@ mod tests {
                 (a, b) => panic!("loader disagreement: {a:?} vs {b:?}"),
             }
         }
-        for strategy in [BLOCKS, BIOMES] {
+        for strategy in [BLOCKS, BIOMES, NOISE_BIOMES] {
             for len in [
                 0, 1, 2, 3, 4, 5, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255,
                 256, 257, 511, 512, 513, 1023, 1024, 1025, 2047, 2048, 2049, 4096, 4097,
@@ -1957,7 +2134,8 @@ mod tests {
             strategy: BLOCKS,
             bits,
             palette: Palette::Global,
-            words: vec![pattern; BLOCKS.entries().div_ceil(per)],
+            words: vec![pattern; BLOCKS.entries().div_ceil(per)].into(),
+            missing: None,
         }
     }
     /// Sections saved from a column: one value (a single palette, and a list
@@ -1968,7 +2146,8 @@ mod tests {
         let mut dead = PalettedContainer::new(BLOCKS, 5);
         dead.set(100, 9);
         dead.set(100, 5);
-        let biomes: Vec<u32> = (0..64).map(|i| (i % 6) as u32 * 2).collect();
+        let biomes: Vec<u32> = (0..4096).map(|i| (i / 700) as u32 * 2).collect();
+        let noise_biomes: Vec<u32> = (0..64).map(|i| (i % 6) as u32 * 2).collect();
         let mut reordered = PalettedContainer::new(BLOCKS, 0);
         for i in 0..4096 {
             reordered.set(4095 - i, (i % 40) as u32 * 3);
@@ -1994,12 +2173,16 @@ mod tests {
             ),
             ("global uniform", global_uniform(3000)),
             ("biomes", PalettedContainer::from_values(BIOMES, &biomes)),
+            (
+                "noise biomes",
+                PalettedContainer::from_values(NOISE_BIOMES, &noise_biomes),
+            ),
         ]
     }
     #[test]
     fn pack_matches_unpacking_every_section() {
         for (name, container) in pack_cases() {
-            assert_eq!(container.pack(), baseline_pack(&container), "{name}");
+            assert_eq!(container.pack(), Ok(baseline_pack(&container)), "{name}");
         }
     }
     /// A section of one value saves as that value and no indices, whatever its
@@ -2017,11 +2200,11 @@ mod tests {
         ] {
             assert_eq!(
                 container.pack(),
-                Packed {
+                Ok(Packed {
                     palette: vec![value],
                     bits: 0,
                     data: None,
-                },
+                }),
                 "{name}"
             );
         }
@@ -2045,7 +2228,7 @@ mod tests {
                     let started = Instant::now();
                     for _ in 0..reps {
                         if optimized {
-                            black_box(container.pack());
+                            black_box(container.pack()).unwrap();
                         } else {
                             black_box(baseline_pack(black_box(&container)));
                         }
@@ -2070,7 +2253,8 @@ mod tests {
     #[test]
     fn candidate_bits_matches_entrywise_across_all_widths_and_predicates() {
         for (strategy, distinct_counts) in [
-            (Strategy::biomes(16), &[1usize, 2, 4, 8, 20][..]),
+            (BIOMES, &[1usize, 2, 4, 8, 20, 100, 200, 300][..]),
+            (Strategy::noise_biomes(16), &[1usize, 2, 4, 8, 20][..]),
             (BLOCKS, &[1usize, 2, 16, 20, 40, 100, 200, 300][..]),
         ] {
             let entries = strategy.entries();
@@ -2216,7 +2400,11 @@ mod tests {
     fn adopted_list_words_behave_like_the_values() {
         let mut state = 0x2545_F491_4F6C_DD1D;
         let value_of = |n: u64| n as u32 * 3 + 1;
-        for (strategy, widths, extra) in [(BLOCKS, 4..=8u8, 300), (BIOMES, 1..=3, 30)] {
+        for (strategy, widths, extra) in [
+            (BLOCKS, 4..=8u8, 300),
+            (BIOMES, 1..=8, 300),
+            (NOISE_BIOMES, 1..=3, 30),
+        ] {
             for bits in widths {
                 for distinct in [2u64, (1 << bits) / 2 + 1, 1 << bits] {
                     let entries = strategy.entries();

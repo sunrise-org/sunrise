@@ -39,14 +39,17 @@ public final class VanillaWorldRayOracle {
         @Override public VoxelShape getCollisionShape(BlockGetter w,BlockPos p,CollisionContext c){d.query("collider "+id+" "+pos(p));return shapes[0];}
         @Override public VoxelShape getShape(BlockGetter w,BlockPos p,CollisionContext c){d.query("outline "+id+" "+pos(p));return shapes[1];}
         @Override public VoxelShape getVisualShape(BlockGetter w,BlockPos p,CollisionContext c){d.query("visual "+id+" "+pos(p));return shapes[2];}
+        @Override public VoxelShape getEntityInsideCollisionShape(BlockGetter w,BlockPos p,Entity e){d.query("inside "+id+" "+pos(p));return shapes[3];}
+        @Override public FluidState getFluidState(){return d.fluids[id];}
         @Override public VoxelShape getInteractionShape(BlockGetter w,BlockPos p){d.query("interaction "+id+" "+pos(p));return shapes[3];}
     }
-    static final class Fluid extends WaterFluid.Source {
+    static final class Fluid extends WaterFluid {Fluid(){super(net.minecraft.world.level.material.Fluid.Properties.of());}
         Data d;int id;VoxelShape shape;
         boolean flag(String n){return d.f.getAsJsonArray("states").get(id).getAsJsonObject().get(n).getAsBoolean();}
         @Override public boolean isSource(FluidState state){d.query("source "+id);return flag("source");}
         @Override protected boolean isEmpty(){d.query("empty "+id);return flag("empty");}
         @Override public Holder.Reference<net.minecraft.world.level.material.Fluid> builtInRegistryHolder(){d.query("water "+id);return (flag("water")?Fluids.WATER:Fluids.LAVA).builtInRegistryHolder();}
+        @Override public float getHeight(FluidState state,BlockGetter w,BlockPos p){d.query("height "+id+" "+pos(p));return shape.isEmpty()?0:(float)shape.max(Direction.Axis.Y);}
         @Override public VoxelShape getShape(FluidState state,BlockGetter w,BlockPos p){d.query("fluid-shape "+id+" "+pos(p));return shape;}
     }
     static final class Rules extends GameRules {
@@ -54,10 +57,28 @@ public final class VanillaWorldRayOracle {
         @SuppressWarnings("unchecked") @Override public <T>T get(GameRule<T> rule){if(rule!=GameRules.PLAYERS_NETHER_PORTAL_DEFAULT_DELAY)throw new AssertionError();d.query("portal-delay");return (T)Integer.valueOf(d.f.get("delay").getAsInt());}
     }
     static final class ServerWorld extends net.minecraft.server.level.ServerLevel {
-        Data d;ServerWorld(){super(null,null,null,null,null,null,false,0L,List.of(),false);}
+        Data d;ServerWorld(){super(null,null,null,null,null,null,List.of(),false);}
         @Override public BlockState getBlockState(BlockPos p){return d.block(p);}
         @Override public FluidState getFluidState(BlockPos p){return d.fluid(p);}
         @Override public GameRules getGameRules(){d.query("rules");return d.rules;}
+    }
+    static final class Interaction extends EntityFluidInteraction {
+        Data d;
+        @Override public void visitedFluidDuringMovement(net.minecraft.world.level.material.Fluid type){d.query("visited "+((Fluid)type).id);}
+    }
+    static final class Faller extends net.minecraft.server.level.ServerPlayer {
+        Data d;ServerWorld world;Faller(){super(null,null,null,null);}
+        @Override public net.minecraft.server.level.ServerLevel level(){return world;}
+        @Override public GameType gameMode(){return GameType.SURVIVAL;}
+        @Override public void resetFallDistance(){d.query("reset");}
+        @Override public boolean isDescending(){return false;}
+        @Override public net.minecraft.world.item.ItemStack getItemBySlot(EquipmentSlot slot){return net.minecraft.world.item.ItemStack.EMPTY;}
+        static Field field(String name)throws Exception{var f=Entity.class.getDeclaredField(name);f.setAccessible(true);return f;}
+        static void run(Data d,ServerWorld world,Vec3 from,Vec3 to)throws Exception{
+            var player=make(Faller.class);player.d=d;player.world=world;field("type").set(player,net.minecraft.world.entity.EntityTypes.PLAYER);var fluids=make(Interaction.class);fluids.d=d;
+            var size=EntityDimensions.scalable(0.6F,1.8F);field("dimensions").set(player,size);field("position").set(player,to);field("fluidInteraction").set(player,fluids);player.setBoundingBox(size.makeBoundingBox(to));
+            player.fallDamageResettingHack(from);
+        }
     }
     static final class Actor extends Marker {
         Data d;Actor(){super(null,null);}
@@ -71,6 +92,7 @@ public final class VanillaWorldRayOracle {
             var f=JsonParser.parseString(line).getAsJsonObject();var d=new Data();d.f=f;d.out=out;var entries=f.getAsJsonArray("states");d.states=new State[entries.size()];d.fluids=new FluidState[entries.size()];for(int i=0;i<entries.size();i++){var data=entries.get(i).getAsJsonObject();var s=make(State.class);s.d=d;s.id=i;s.shapes=new VoxelShape[]{shape(data.get("collider")),shape(data.get("outline")),shape(data.get("visual")),shape(data.get("interaction"))};d.states[i]=s;var fluid=make(Fluid.class);fluid.d=d;fluid.id=i;fluid.shape=shape(data.get("fluid_shape"));d.fluids[i]=new FluidState(fluid,new net.minecraft.world.level.block.state.properties.Property<?>[0],new Comparable<?>[0]);}
             d.rules=make(Rules.class);d.rules.d=d;BlockGetter world;if(f.get("server").getAsBoolean()){var w=make(ServerWorld.class);w.d=d;world=w;}else{world=(BlockGetter)Proxy.newProxyInstance(BlockGetter.class.getClassLoader(),new Class<?>[]{BlockGetter.class},(proxy,method,values)->{if(method.getName().equals("getBlockState"))return d.block((BlockPos)values[0]);if(method.getName().equals("getFluidState"))return d.fluid((BlockPos)values[0]);if(method.isDefault())return InvocationHandler.invokeDefault(proxy,method,values);throw new AssertionError(method);});}
             CollisionContext context=CollisionContext.empty();if(f.get("entity").getAsBoolean()){var actor=make(Actor.class);actor.d=d;position.set(actor,Vec3.ZERO);context=CollisionContext.of(actor);}
+            if(f.get("block_mode").getAsInt()==3){var w=make(ServerWorld.class);w.d=d;try{Faller.run(d,w,vector(f.get("from")),vector(f.get("to")));out.println("fall ok");}catch(Stop e){out.println("error");}out.println("queries "+d.calls);continue;}
             var c=new ClipContext(vector(f.get("from")),vector(f.get("to")),ClipContext.Block.values()[f.get("block_mode").getAsInt()],ClipContext.Fluid.values()[f.get("fluid_mode").getAsInt()],context);
             try{var hit=world.clip(c);var v=hit.getLocation();out.printf("hit %s %016x %016x %016x %s %s %s%n",hit.getType()==HitResult.Type.MISS,Double.doubleToLongBits(v.x),Double.doubleToLongBits(v.y),Double.doubleToLongBits(v.z),hit.getDirection().getSerializedName(),pos(hit.getBlockPos()),hit.isInside());}catch(Stop e){out.println("error");}out.println("queries "+d.calls);
         }}

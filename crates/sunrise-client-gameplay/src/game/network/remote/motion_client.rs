@@ -28,6 +28,17 @@ pub(super) fn clamp_pitch(pitch: f32) -> f32 {
     (pitch % 360.0).clamp(-90.0, 90.0) // fallback: Entity.setXRot clamps a pitch, it is not a wire id
 }
 
+/// The `SteppedInterpolationHandler` a living entity type creates: its update interval, which a player shows over three ticks (`Player.createInterpolationHandler`).
+#[cfg(feature = "client")]
+fn stepped_handler(kind: mod_api::EntityTypeKey) -> SteppedInterpolation {
+    let interval = settings_for_kind(kind).1 as i32;
+    if kind == mod_api::__private::entity_types::PLAYER {
+        SteppedInterpolation::with_steps(3, interval)
+    } else {
+        SteppedInterpolation::new(interval)
+    }
+}
+
 /// What one packet or interpolation step changes on a replica's base row.
 #[cfg(feature = "client")]
 #[derive(Default)]
@@ -228,11 +239,10 @@ impl crate::game::ClientGame<'_> {
             yaw: base.yaw,
             pitch: base.pitch,
         };
-        let interval = settings_for_kind(base.kind).1;
         self.client.replicas.live_pose_mut(key).and_then(|pose| {
             let handler = pose
                 .stepped
-                .get_or_insert_with(|| SteppedInterpolation::new(interval as i32));
+                .get_or_insert_with(|| stepped_handler(base.kind));
             stepped_move(handler, packet, entity, position, path, rotation)
         })
     }
@@ -389,10 +399,7 @@ impl crate::game::ClientGame<'_> {
         let Some(pose) = self.client.replicas.live_pose_mut(key) else {
             return;
         };
-        let interval = settings_for_kind(kind).1;
-        let handler = pose
-            .stepped
-            .get_or_insert_with(|| SteppedInterpolation::new(interval as i32));
+        let handler = pose.stepped.get_or_insert_with(|| stepped_handler(kind));
         if let Start::Snap(to) = handler.interpolate_to(
             entity,
             Some(Path::Linear(at.position)),

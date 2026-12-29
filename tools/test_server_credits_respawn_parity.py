@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the ordered End credits respawn packets against a vanilla 26.3 server."""
+"""Compare the ordered End credits respawn packets against a vanilla 26.4 server."""
 
 import json
 import sys

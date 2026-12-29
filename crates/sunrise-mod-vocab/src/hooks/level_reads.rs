@@ -10,14 +10,14 @@ before reading or writing a far position, rather than learning it from a failed 
     #[notes = r#"## Biomes, sky and floor height
 
 `LevelRef::biome_at(host, pos)` reads an active or parked server level's biome;
-`client_biome(host, pos)` reads the client's current copy. Both use the level's biome zoom,
-including its hashed seed, and return `None` when the selected noise column is not loaded.
-They do not generate or load chunks. A biome read may select a neighbouring column.
+`client_biome(host, pos)` reads the client's current copy. Both read the biome stored for that
+block, Y clamped to the level's height, and return `None` when the block's column is not loaded.
+They do not generate or load chunks.
 
 `find_closest_biome(host, biome, BiomeSearch::new(origin, radius, horizontal_step, vertical_step))`
 uses the server generator's sampled search, as `/locate biome` does. `biome` is an id or `#tag`.
 The result names the biome and its sample position. This searches generated biomes, not later
-edits to resident biome cells, and does not load resident chunks. A negative radius or
+edits to resident biomes, and does not load resident chunks. A negative radius or
 nonpositive sampling step returns `None`.
 
 `get_sky_darken(host)` shares gameplay's dimension, time and weather calculation.

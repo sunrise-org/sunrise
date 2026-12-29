@@ -33,7 +33,7 @@ refusal; on a client, the next server update overwrites remote bodies.
 
 ## Server players: in-place writes, `teleport_to`, and `sync_velocity`
 
-Server movement writes follow vanilla 26.3:
+Server movement writes follow vanilla 26.4:
 
 - `set_pos` and `move_by` move only the server's copy in place and send **no packet**. On the player's
   next movement packet (`ServerGamePacketListenerImpl.handlePlayerPositionChange`), a survival player

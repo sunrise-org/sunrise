@@ -8,7 +8,7 @@ use super::dynamic::{
 use super::schema::flat::entity_tree_known;
 use super::schema::{Key, Ty, block_entity_known, key};
 use super::tables as t;
-use super::{Cx, FixFn, drop_typed, items, mark_read, reread, reread_as};
+use super::{Cx, FixFn, drop_typed, id_is, items, mark_read, reread, reread_as};
 use sunrise_core::nbt::{JavaString, Tag};
 
 pub(super) fn register(out: &mut Vec<(Key, FixFn)>) {
@@ -329,7 +329,7 @@ fn horse_saddle(cx: &mut Cx) {
     cx.entity("EntityHorse", |e| {
         if !matches!(e.get("SaddleItem"), Some(Tag::Compound(_))) && as_bool(e.get("Saddle"), false)
         {
-            // `Saddle` stays: `Dynamic.remove` was not kept by the fix.
+            remove(e, "Saddle");
             set(
                 e,
                 "SaddleItem",
@@ -529,14 +529,14 @@ fn zombie_villager_type(cx: &mut Cx) {
             return;
         }
         if e.get("ZombieType").is_none() {
-            let profession = as_int(e.get("VillagerProfession"), -1);
-            // Vanilla picks a random profession for an invalid one: nothing to match there.
-            let profession = if (0..6).contains(&profession) {
-                profession
+            let profession = as_int(e.get("VillagerProfession"), 0);
+            // An invalid profession leaves a plain zombie (type 0).
+            let zombie_type = if (0..=4).contains(&profession) {
+                profession + 1
             } else {
                 0
             };
-            set(e, "ZombieType", Tag::Int(profession));
+            set(e, "ZombieType", Tag::Int(zombie_type));
         }
         remove(e, "IsVillager");
     });
@@ -720,21 +720,18 @@ const SHULKER_BOX_COLORS: [&str; 16] = [
 
 /// `ItemShulkerBoxColorFix`: the colour of a shulker box item is in its name.
 fn item_shulker_box_color(cx: &mut Cx) {
-    let input = cx.k - 1;
     cx.item(
         |id| id == "minecraft:shulker_box",
         |s| {
-            let Some(be) = s.get("tag").and_then(|tag| tag.get("BlockEntityTag")) else {
-                return Ok(());
-            };
-            if !block_entity_known(be, input)? {
-                return Ok(());
+            let color = s
+                .get_mut("tag")
+                .and_then(|tag| tag.get_mut("BlockEntityTag"))
+                .filter(|be| id_is(be, "minecraft:shulker_box") && be.get("Color").is_some())
+                .and_then(|be| remove(be, "Color"));
+            if let Some(color) = color {
+                let index = as_int(Some(&color), 0).rem_euclid(16);
+                set(s, "id", string(SHULKER_BOX_COLORS[index as usize]));
             }
-            // `Color` stays in the block entity: the fix does not keep `Dynamic.remove`.
-            let color = as_int(be.get("Color"), 0);
-            let name = SHULKER_BOX_COLORS[color.rem_euclid(16) as usize];
-            set(s, "id", string(name));
-            Ok(())
         },
     );
 }

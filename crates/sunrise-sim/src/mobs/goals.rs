@@ -1609,19 +1609,18 @@ impl Goal for TryFindWater {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        if !cx.base.flags.contains(BaseFlags::ON_GROUND)
-            || cx.base.flags.contains(BaseFlags::IN_WATER)
-        {
+        let at = block_of(cx.base);
+        if !cx.base.flags.contains(BaseFlags::ON_GROUND) || cx.w.water_source(at) {
             return false;
         }
-        let [bx, by, bz] = block_of(cx.base);
+        let [bx, by, bz] = at;
         for _ in 0..10 {
             let p = [
                 bx + m.random.next_int_bound(20).unwrap_or(0) - 10,
                 by + 2 - m.random.next_int_bound(8).unwrap_or(0),
                 bz + m.random.next_int_bound(20).unwrap_or(0) - 10,
             ];
-            if cx.w.fluid(p[0], p[1], p[2]) == crate::blocks::Fluid::Water {
+            if cx.w.water_source(p) {
                 self.wanted = [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])];
                 return true;
             }

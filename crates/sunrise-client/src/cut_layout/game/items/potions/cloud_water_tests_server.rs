@@ -45,7 +45,10 @@ fn entity_key(
 pub(crate) fn run_a_cloud_in_water_resets_its_fall_distance_and_a_dry_one_keeps_it() {
     let witness = read_witness();
     let witness: Value = serde_json::from_str(&witness).unwrap();
-    assert_eq!(witness["minecraft"].as_str(), Some("26.3"));
+    assert_eq!(
+        witness["minecraft"].as_str(),
+        Some(sunrise_core::VANILLA_VERSION)
+    );
     let blocks = witness["blocks"].as_array().unwrap();
     let cases = witness["cases"].as_array().unwrap();
     assert!(!blocks.is_empty());

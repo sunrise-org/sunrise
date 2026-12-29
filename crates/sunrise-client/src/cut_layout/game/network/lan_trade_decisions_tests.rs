@@ -915,7 +915,8 @@ fn an_invalid_offer_restores_another_merchants_effects_and_modifiers() {
                 );
                 let key = entity_key(lp, 41);
                 game.with_mob_turn(lp, key, |t| {
-                    t.mob.add_effect(t.synced, "minecraft:slowness", 300, 0)
+                    t.mob
+                        .add_effect(t.synced, None, "minecraft:slowness", 300, 0)
                 })
                 .unwrap();
                 mob_at_mut(lp, 41).effects_dirty = false;
@@ -991,7 +992,7 @@ fn a_refused_trade_restores_modifier_order_after_reapplying_the_same_effect() {
                 );
                 let key = entity_key(lp, 41);
                 game.with_mob_turn(lp, key, |t| {
-                    t.mob.add_effect(t.synced, "minecraft:speed", 300, 0)
+                    t.mob.add_effect(t.synced, None, "minecraft:speed", 300, 0)
                 })
                 .unwrap();
                 let mob = mob_at_mut(lp, 41);
@@ -1058,11 +1059,12 @@ fn a_refused_trade_restores_modifier_order_after_a_nested_effect_clear() {
                 );
                 let key = entity_key(lp, 41);
                 game.with_mob_turn(lp, key, |t| {
-                    t.mob.add_effect(t.synced, "minecraft:speed", 300, 0)
+                    t.mob.add_effect(t.synced, None, "minecraft:speed", 300, 0)
                 })
                 .unwrap();
                 game.with_mob_turn(lp, key, |t| {
-                    t.mob.add_effect(t.synced, "minecraft:slowness", 400, 0)
+                    t.mob
+                        .add_effect(t.synced, None, "minecraft:slowness", 400, 0)
                 })
                 .unwrap();
                 let mob = mob_at_mut(lp, 41);

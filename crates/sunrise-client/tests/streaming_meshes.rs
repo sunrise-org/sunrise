@@ -25,7 +25,7 @@ use sunrise_client::{
     },
     world::World,
 };
-use sunrise_core::{biome::BiomeZoom, prepared_test_support::STREAMING_INPUTS};
+use sunrise_core::prepared_test_support::STREAMING_INPUTS;
 use sunrise_world::registry::BlockStateId;
 #[path = "../../sunrise-core/src/prepared_test_root.rs"]
 mod prepared_test_root;
@@ -260,7 +260,6 @@ fn relit_columns_keep_every_mesh_current() {
             shader_pack_lighting: false,
             separate_ao: false,
             shader_pack: false,
-            zoom: BiomeZoom::new(0),
             blend_radius: 2,
             smooth_lighting: true,
             cutout_leaves: true,

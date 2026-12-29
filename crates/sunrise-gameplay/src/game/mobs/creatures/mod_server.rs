@@ -925,14 +925,9 @@ impl crate::game::ServerGame<'_> {
         } else {
             false
         };
-        let rabbit_variant = self.common.bred_rabbit_variant(
-            &mut lp.common,
-            lp.lv.streaming.biome_zoom,
-            p_key,
-            &p,
-            &p_base,
-            q.as_ref(),
-        );
+        let rabbit_variant =
+            self.common
+                .bred_rabbit_variant(&mut lp.common, p_key, &p, &p_base, q.as_ref());
         let axolotl = if p.species() == Species::Axolotl {
             let other = q.as_ref().map_or(p.extra.variant, |q| q.extra.variant);
             lp.common.lv.bodies.mobs.get_mut(p_key).map(|m| {
@@ -1451,6 +1446,7 @@ impl crate::game::ServerGame<'_> {
             &mut new.base,
             &mut new.synced,
             params,
+            Some(&self.items().entity_type_tags),
         );
         self.transfer_conversion_identity(lp, from_id, id, new.base.uuid);
         if matches!(from.species(), Species::Zombie | Species::Husk) {
@@ -7145,7 +7141,6 @@ impl crate::game::ServerGame<'_> {
                     thunder: inputs.thunder,
                     clocks: inputs.clocks.clone(),
                     dim: dimension_type,
-                    biome_zoom: Some(inputs.biome_zoom),
                 }),
             },
             game_time: inputs.game_time,
@@ -7250,7 +7245,6 @@ impl crate::game::ServerGame<'_> {
             level: sunrise_core::LevelKey::builtin_or_overworld(lp.common.lv.dim().id()),
             sea_level: lp.common.lv.dim().sea_level(),
             world_seed: self.common.level.seed,
-            biome_zoom: lp.lv.streaming.biome_zoom,
             mob_griefing: rules.bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING),
             universal_anger: rules.bool_at(sunrise_game_data::gamerules::vanilla::UNIVERSAL_ANGER),
             mob_drops: rules.bool_at(sunrise_game_data::gamerules::vanilla::MOB_DROPS),
@@ -7350,8 +7344,14 @@ impl crate::game::ServerGame<'_> {
         }
         Ok(())
     }
-    /// `stack.getItem() instanceof SpawnEggItem`: only eggs carry a default `minecraft:entity_data`.
+    /// `stack.getItem() instanceof SpawnEggItem`: in 26.4 boats and minecarts also carry default
+    /// `minecraft:entity_data`, so exclude them here.
     pub(in crate::game) fn is_spawn_egg(&self, stack: &ItemStack) -> bool {
+        if sunrise_gameplay_common::game::boats_common::any_boat_wood(&stack.item).is_some()
+            || super::minecarts::CartKind::from_id(&stack.item).is_some()
+        {
+            return false;
+        }
         self.common
             .res
             .items()

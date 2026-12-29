@@ -5,6 +5,9 @@ use super::{
 };
 use sunrise_core::nbt::Tag;
 
+pub(super) mod dispense_behavior;
+pub use dispense_behavior::references as dispense_behavior_references;
+
 type Result<T, E = String> = std::result::Result<T, E>;
 /// `Identifier.CODEC`: default the namespace, never substitute a registry entry.
 pub fn identifier(s: &str) -> Result<String> {
@@ -1115,7 +1118,7 @@ fn effect_component(t: &Tag, consumable: bool, source: Source<'_>) -> Result<Val
         let key = if consumable {
             r.f("consume_seconds", 1.6)?;
             r.id("animation", "eat", string_value)?;
-            r.id("sound", "minecraft:entity.generic.eat", sound)?;
+            r.optional("sound", sound)?;
             r.b("has_consume_particles", true)?;
             "on_consume_effects"
         } else {
@@ -1365,6 +1368,7 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
             r.required("seconds", float)?;
             r.optional("cooldown_group", ident)
         })?,
+        "dispense_behavior" => dispense_behavior::decode(t)?,
         "damage_resistant" => record(t, |r| r.required("types", holder_set))?,
         "repairable" => record(t, |r| r.required("items", holder_set))?,
         "enchantable" => record(t, |r| r.required("value", int))?,
@@ -1402,7 +1406,7 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
         })?,
         "equippable" => record(t, |r| {
             r.required("slot", string_value)?;
-            r.id("equip_sound", "minecraft:item.armor.equip_generic", sound)?;
+            r.optional("equip_sound", sound)?;
             r.optional("asset_id", ident)?;
             r.optional("camera_overlay", ident)?;
             r.optional("allowed_entities", holder_set)?;
@@ -1415,7 +1419,7 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
             ] {
                 r.b(k, v)?;
             }
-            r.id("shearing_sound", "minecraft:item.shears.snip", sound)
+            r.optional("shearing_sound", sound)
         })?,
         "death_protection" => effect_component(t, false, source)?,
         "piercing_weapon" => record(t, |r| {
@@ -1469,6 +1473,7 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
             r.list("colors", rgb)
         })?,
         "tooltip_display" => record(t, |r| {
+            r.b("split_lines", true)?;
             r.b("hide_tooltip", false)?;
             if let Some(v) = t.get("hidden_components") {
                 let Tag::List(v) = v else {

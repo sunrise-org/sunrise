@@ -114,8 +114,8 @@ pub trait LevelChunksBackend {
         ) -> core::ops::ControlFlow<()>,
     ) -> Result<core::ops::ControlFlow<()>, LevelReadError>;
     /// Side: both.
-    /// Captures an immutable, thread-safe snapshot of this loaded chunk's sections (blocks, 3D
-    /// quart biomes, sky/block light) and heightmaps, usable off-thread without holding a `Host`.
+    /// Captures an immutable, thread-safe snapshot of this loaded chunk's sections (blocks,
+    /// one biome per block, sky/block light) and heightmaps, usable off-thread without holding a `Host`.
     ///
     /// Block entities and entities are not included in the snapshot. Capture shares the chunk's
     /// copy-on-write section allocations with no array copies and no count cap; holding a snapshot

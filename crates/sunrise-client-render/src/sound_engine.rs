@@ -9,7 +9,7 @@
 //! The executor is modelled as running every channel task immediately (the
 //! sound thread keeps up between ticks); a channel's own end is reported by the
 //! backend through `stopped`.
-use crate::sound_events::{INTENTIONALLY_EMPTY, Sentinel, Sound, SoundRegistry};
+use crate::sound_events::{Sound, SoundRegistry};
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, RwLock},
@@ -254,14 +254,14 @@ pub struct SoundInstance {
     pub bound_entity: Option<SoundEntity>,
     /// `AbstractTickableSoundInstance.stopped`.
     pub stopped: bool,
-    /// `sound` after `getOrResolve`, or the sound a caller chose for the
+    /// `sound` after `resolveAndSelectSound`, or the sound a caller chose for the
     /// instance (`chosen`).
     pub sound: Option<Sound>,
-    /// `soundEvent != null` after `getOrResolve`, and its subtitle.
+    /// `soundEvent != null` after `resolveAndSelectSound`, and its subtitle.
     pub event: Option<Option<String>>,
     /// The caller picked `sound` itself (the Music page leaves its off tracks
     /// out), so `resolve` keeps it. Every other instance resolves again at each
-    /// play, as vanilla's `getOrResolve` does.
+    /// play, as vanilla's `resolveAndSelectSound` does.
     pub chosen: bool,
 }
 impl SoundInstance {
@@ -693,7 +693,7 @@ impl SoundInstance {
     pub fn tickable(&self) -> bool {
         self.ticking != Ticking::No
     }
-    /// `AbstractSoundInstance.getVolume` (after `getOrResolve`).
+    /// `AbstractSoundInstance.getVolume` (after `resolveAndSelectSound`).
     pub fn get_volume(&mut self) -> f32 {
         self.volume_with(self.volume)
     }
@@ -1514,33 +1514,28 @@ impl SoundEngine {
             range: Self::range(i.relative, i.attenuation, distance),
         });
     }
-    /// `getOrResolve`.
-    pub fn resolve(&mut self, id: InstanceId) {
+    /// `resolveAndSelectSound`: whether the instance has a sound to play.
+    pub fn resolve(&mut self, id: InstanceId) -> bool {
         let Some(instance) = self.instances.get_mut(&id) else {
-            return;
+            return false;
         };
-        if instance.identifier == INTENTIONALLY_EMPTY {
-            instance.sound = Some(Sound::intentionally_empty());
-            instance.event = Some(None);
-            return;
-        }
         // A caller that chose the exact sound (the Music page) resolved it
         // itself, with `sound_except`.
         if instance.chosen && instance.sound.is_some() {
-            return;
+            return true;
         }
-        match self.registry.get(&instance.identifier) {
-            None => {
-                instance.event = None;
-                instance.sound = Some(Sound::empty());
-            }
-            Some(event) => {
-                instance.event = Some(event.subtitle.clone());
-                instance.sound = self
-                    .registry
-                    .sound(&instance.identifier, &mut instance.random);
-            }
-        }
+        let Some(event) = self.registry.get(&instance.identifier) else {
+            return false;
+        };
+        let Some(sound) = self
+            .registry
+            .sound(&instance.identifier, &mut instance.random)
+        else {
+            return false;
+        };
+        instance.event = Some(event.subtitle.clone());
+        instance.sound = Some(sound);
+        true
     }
     /// `play(SoundInstance)`.
     pub fn play(&mut self, id: InstanceId, backend: &mut impl Backend) -> PlayResult {
@@ -1575,15 +1570,13 @@ impl SoundEngine {
         if !self.instances[&id].can_play_sound() {
             return PlayResult::NotStarted;
         }
-        self.resolve(id);
-        let instance = &self.instances[&id];
-        let Some(subtitle) = instance.event.clone() else {
-            return PlayResult::NotStarted;
-        };
-        let sound = instance.sound.clone().unwrap_or_else(Sound::empty);
-        if sound.sentinel != Sentinel::None {
+        if !self.resolve(id) {
             return PlayResult::NotStarted;
         }
+        let instance = &self.instances[&id];
+        let (Some(subtitle), Some(sound)) = (instance.event.clone(), instance.sound.clone()) else {
+            return PlayResult::NotStarted;
+        };
         let Some((base_volume, base_pitch, effects)) = self.playback_parameters(id, true) else {
             return PlayResult::NotStarted;
         };
@@ -2150,7 +2143,7 @@ mod tests {
         assert_eq!(s.volume, 0.0);
         assert!(!s.stopped);
     }
-    /// `AbstractSoundInstance.getOrResolve` picks the sound again each time an
+    /// `AbstractSoundInstance.resolveAndSelectSound` picks the sound again each time an
     /// instance plays (a replayed instance can land on another variant, with
     /// its own volume); only a sound the caller chose stays.
     #[test]

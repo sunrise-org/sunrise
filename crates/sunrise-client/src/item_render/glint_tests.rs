@@ -2328,7 +2328,9 @@ fn glint_witness_26_3() -> Value {
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/witness/26.3/glint/witness.json")
+                .join("../../.local/witness")
+                .join(sunrise_core::VANILLA_VERSION)
+                .join("glint/witness.json")
         });
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
@@ -2343,7 +2345,9 @@ fn prepared_resources_26_3() -> PathBuf {
     std::env::var_os("SUNRISE_TEST_RESOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3")
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         })
 }
 
@@ -2353,7 +2357,7 @@ fn full_renderer_26_3() -> ItemRenderer {
         &root,
         sunrise_world::native_load_context::DataLoadOrigin::ClientPreload,
     )
-    .expect("26.3 prepared item data");
+    .expect("26.4 prepared item data");
     let renderer = ItemRenderer::load(&ResourceRoot::directory(root), &data).unwrap();
     renderer.prepare_glint_atlas(16384, (0, 2)).unwrap();
     renderer
@@ -4719,7 +4723,7 @@ fn glint_atlases_match_vanilla_26_3_mip_and_aniso() {
         &root,
         sunrise_world::native_load_context::DataLoadOrigin::ClientPreload,
     )
-    .expect("26.3 prepared item data");
+    .expect("26.4 prepared item data");
     let renderer = ItemRenderer::load(&ResourceRoot::directory(root), &data).unwrap();
 
     let check = |atlas: &glint_atlas::GlintAtlas, key: &str| {

@@ -665,9 +665,9 @@ impl ServerGame<'_> {
     }
 
     /// `LivingEntity.canFreeze`: the decision the freeze tick itself runs — a
-    /// mob's (`ai::can_freeze`: not `#freeze_immune_entity_types`, no
+    /// mob's (`ai::can_freeze`: not on fire or `#immune_to_freezing`, no
     /// `#freeze_immune_wearables` worn), a player's (`PlayerMotion::can_freeze`:
-    /// not a spectator, no immune armor). None for a stale handle, an armor
+    /// not on fire or a spectator, no immune armor). None for a stale handle, an armor
     /// stand or the dragon.
     pub(in crate::game) fn living_can_freeze(
         &self,
@@ -676,10 +676,12 @@ impl ServerGame<'_> {
     ) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
             Target::Mob(id) => {
-                let m = live_mob(lp, id)?;
-                let mob_at = crate::game::server_side::ServerAtRef { g: self, lp };
-                let w = mob_at.mob_world_base(&[]);
-                Some(sunrise_sim::mobs::ai::can_freeze(m, &w))
+                let MobRead { mob, base, .. } = live_mob_read(lp, id)?;
+                Some(sunrise_sim::mobs::ai::can_freeze(
+                    mob,
+                    base,
+                    Some(self.items()),
+                ))
             }
             t => Some(self.native_player_body(lp, t)?.can_freeze()),
         }
@@ -1420,9 +1422,7 @@ impl ServerGame<'_> {
             if changed && !mob.first_tick {
                 let sound = equippable.as_ref().and_then(|(equip_slot, sound)| {
                     (!silent && *equip_slot as usize == slot as usize)
-                        .then(|| {
-                            super::dispenser::equip_sound(mob, *equip_slot, Some(sound.clone()))
-                        })
+                        .then(|| Self::resolve_mob_equip_sound(mob, *equip_slot, sound.clone()))
                         .flatten()
                 });
                 if defer {
@@ -1493,7 +1493,9 @@ impl ServerGame<'_> {
         };
         if let (true, Some(at)) = (written, equip_event_at) {
             let sound = equippable.as_ref().and_then(|(equip_slot, sound)| {
-                (*equip_slot as usize == slot as usize).then(|| sound.clone())
+                (*equip_slot as usize == slot as usize)
+                    .then(|| sound.clone())
+                    .flatten()
             });
             let (Target::Stand(id) | Target::Dragon(id)) = t else {
                 unreachable!("only a stand or the dragon gets here")
@@ -1517,26 +1519,37 @@ impl ServerGame<'_> {
         written
     }
 
-    /// The slot and sound `stack`'s `equippable` component names
+    /// The slot and optional sound `stack`'s `equippable` component names
     /// (`Equippable.slot`, `equipSound`).
     pub(in crate::game::server_side) fn equippable_slot_sound(
         &self,
         stack: &ItemStack,
-    ) -> Option<(super::dispenser::Slot, String)> {
+    ) -> Option<(super::dispenser::Slot, Option<String>)> {
         let name = sunrise_sim::item_sync::equippable_slot(stack, self.items())?;
         let equip_slot = super::dispenser::Slot::from_name(&name)?;
-        let sound = match stack.data().and_then(|d| d.other("minecraft:equippable")) {
-            Some(component) => match component.get("equip_sound") {
-                Some(sunrise_core::nbt::Tag::String(sound)) => Some(sound.to_string_lossy()),
-                _ => None,
-            },
-            None => self
-                .items()
-                .get(&stack.item)
-                .and_then(|i| i.equip_sound.clone()),
-        }
-        .unwrap_or_else(|| "minecraft:item.armor.equip_generic".into());
+        let sound = self.items().equip_sound(stack);
         Some((equip_slot, sound))
+    }
+
+    /// `LivingEntity.getEquipSound`: absent `equip_sound` stays silent; a saddle
+    /// slot with `Saddleable.DEFAULT_EQUIP_SOUND` (`minecraft:entity.horse.saddle`)
+    /// resolves to the mob's own saddle equip sound; any other explicit sound plays
+    /// as configured.
+    pub(in crate::game) fn resolve_mob_equip_sound(
+        m: &sunrise_sim::mobs::Mob,
+        slot: super::dispenser::Slot,
+        equip_sound: Option<String>,
+    ) -> Option<String> {
+        let sound = equip_sound?;
+        if slot == super::dispenser::Slot::Saddle
+            && matches!(
+                sound.as_str(),
+                "minecraft:entity.horse.saddle" | "entity.horse.saddle"
+            )
+        {
+            return super::dispenser::equip_sound(m, slot, Some(sound));
+        }
+        Some(sound)
     }
 
     /// Throws `stack`, which the mod holds, from the eyes (`LivingEntity.drop`,

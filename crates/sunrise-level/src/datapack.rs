@@ -1897,15 +1897,15 @@ mod tests {
         }
         fs::write(
             low.join("pack.mcmeta"),
-            br#"{"pack":{"description":"low","min_format":[121,0],"max_format":[121,0]}}"#,
+            br#"{"pack":{"description":"low","min_format":[129,0],"max_format":[129,0]}}"#,
         )
         .unwrap();
         fs::write(
             high.join("pack.mcmeta"),
             br#"{
-                "pack": {"description": "high", "min_format": [121, 0], "max_format": [121, 0]},
+                "pack": {"description": "high", "min_format": [129, 0], "max_format": [129, 0]},
                 "overlays": {"entries": [
-                    {"directory": "fmt", "min_format": [121, 0], "max_format": [121, 0]}
+                    {"directory": "fmt", "min_format": [129, 0], "max_format": [129, 0]}
                 ]},
                 "filter": {"block": [{"namespace": "^test$", "path": "^function/gone[.]mcfunction$"}]}
             }"#,
@@ -3259,7 +3259,7 @@ mod tests {
             (
                 "pack.mcmeta",
                 br#"{"pack":{"description":"o"},"overlays":{"entries":[
-                    {"directory":"now","min_format":121,"max_format":121},
+                    {"directory":"now","min_format":129,"max_format":129},
                     {"directory":"later","min_format":999,"max_format":999}]}}"#
                     .as_slice(),
             ),

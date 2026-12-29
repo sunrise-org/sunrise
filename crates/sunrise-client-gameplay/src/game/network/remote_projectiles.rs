@@ -2566,10 +2566,8 @@ mod tnt_block_state_sync_tests {
                     &play::SpawnInfo {
                         dimension_type: 0,
                         dimension: "minecraft:the_nether".into(),
-                        seed: 1,
                         game_type: 0,
                         previous_game_type: None,
-                        debug: false,
                         flat: false,
                         last_death: None,
                         portal_cooldown: 0,
@@ -2821,7 +2819,10 @@ mod mod_thrown_replica_tests {
         std::fs::create_dir_all(mod_root.join("data/ruby/sunrise/entity_type")).unwrap();
         std::fs::write(
             mod_root.join("sunrise-mod.toml"),
-            "id = \"ruby\"\nname = \"Ruby\"\nversion = \"1.0.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
+            format!(
+                "game='{}'\nid = \"ruby\"\nname = \"Ruby\"\nversion = \"1.0.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
+                sunrise_core::VANILLA_VERSION
+            ),
         )
         .unwrap();
         std::fs::write(

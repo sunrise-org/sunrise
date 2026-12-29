@@ -332,9 +332,8 @@ pub trait BlockStatesBackend {
         state: BlockState,
     ) -> Result<Option<FluidState>, LevelReadError>;
     /// Side: both.
-    /// Whether `fluid` and `other` are the same fluid (`Fluid.isSame`): a source and its
-    /// flowing form are, so `minecraft:water` and `minecraft:flowing_water` are the same, water
-    /// and lava not. False when either key has no world fluid.
+    /// Whether `fluid` and `other` are the same fluid (`Fluid.isSame`): a mod fluid's
+    /// source and flowing entries are, water and lava not. False when either key has no world fluid.
     fn fluid_is_same(&self, fluid: FluidKey, other: FluidKey) -> Result<bool, LevelReadError>;
     /// Side: both.
     /// The bucket item that picks `fluid` up (`Fluid.getBucket`), `minecraft:water_bucket` for

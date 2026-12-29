@@ -174,7 +174,7 @@ mod tests {
             non_empty: 4096,
             fluids: 0,
             states: Paletted::from_values(states, Strategy::Blocks, 16),
-            biomes: Paletted::from_values(&[1; 64], Strategy::Biomes, 2),
+            biomes: Paletted::from_values(&[1; 4096], Strategy::Biomes, 2),
         };
         let mut sections = vec![section(&[STONE.0 as i32; 4096]); 24];
         // Section 8 holds y 64 to 79; (3, 6, 5) in it is index 6 * 256 + 5 * 16 + 3.

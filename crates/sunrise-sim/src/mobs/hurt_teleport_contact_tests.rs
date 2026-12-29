@@ -1076,12 +1076,12 @@ fn powder_snow_from_last_tick_does_not_carry_over() {
 }
 
 /// For every mob, not only an enderman: `isInPowderSnow` follows the tick's
-/// path, as the block walk's FREEZE effect sets it. A zombie whose move this
+/// path, as the block walk's FREEZE effect sets it. A pig whose move this
 /// tick starts in powder snow and ends on stone is in powder snow this tick,
 /// so it freezes by one, where reading where it ended would thaw it.
 #[test]
 #[ignore = "daily"]
-fn a_move_through_powder_snow_freezes_a_zombie_that_ends_outside_it() {
+fn a_move_through_powder_snow_freezes_a_pig_that_ends_outside_it() {
     let world = |world: &mut crate::world::World, registry: &BlockRegistry| {
         build("minecraft:stone", "minecraft:air")(world, registry);
         let snow = registry.default_state("minecraft:powder_snow").unwrap();
@@ -1089,7 +1089,7 @@ fn a_move_through_powder_snow_freezes_a_zombie_that_ends_outside_it() {
     };
     assert!(
         with_built_test_world(&[], world, |w, types| {
-            let kind = Arc::new(types.types["minecraft:zombie"].clone());
+            let kind = Arc::new(types.types["minecraft:pig"].clone());
             let mut m = TestMob::new(5, kind, Vec3::new(3.5, 64.0, 0.5), 0.0);
             m.previous = Vec3::new(1.5, 64.0, 0.5);
             m.synced.set_no_gravity(true);

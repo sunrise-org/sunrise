@@ -21,7 +21,10 @@ pub fn main() {
         let num = |i: usize| f[i].parse::<f64>().expect("number");
         let what = match f[0] {
             "case" => {
-                handler = SteppedInterpolation::new(f[1].parse().expect("steps"));
+                handler = SteppedInterpolation::with_steps(
+                    f[1].parse().expect("steps"),
+                    f[7].parse().expect("interval"),
+                );
                 entity = PosRot {
                     position: [num(2), num(3), num(4)],
                     yaw: f[5].parse().expect("yaw"),
@@ -37,8 +40,9 @@ pub fn main() {
                         Some(Path::Linear([num(2), num(3), num(4)]))
                     }
                     "S" => {
-                        let n: usize = f[2].parse().expect("count");
-                        i = 3;
+                        let start_immediately = f[2] == "1";
+                        let n: usize = f[3].parse().expect("count");
+                        i = 4;
                         let mut steps = Vec::new();
                         for _ in 0..n {
                             steps.push((
@@ -47,7 +51,7 @@ pub fn main() {
                             ));
                             i += 4;
                         }
-                        Some(Path::Stepped(steps))
+                        Some(Path::Stepped(steps, start_immediately))
                     }
                     _ => None,
                 };

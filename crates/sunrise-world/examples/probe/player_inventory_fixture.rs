@@ -1,3 +1,4 @@
+use crate::support::ranges::{catch_range, check_range};
 use serde_json::Value;
 use std::{
     fs,
@@ -21,15 +22,13 @@ impl InventoryRules<u8, usize, i32> for Rules {
     }
     fn is_damaged(&self, s: &Stack) -> bool {
         let s = s.read();
-        s.component(&2).is_some()
-            && s.component(&3).is_none()
-            && s.component(&1).is_some()
-            && s.component(&1)
-                .copied()
-                .unwrap_or(0)
-                .max(0)
-                .min(s.component(&2).copied().unwrap_or(0))
-                > 0
+        let (Some(&maximum), None, Some(&damage)) =
+            (s.component(&2), s.component(&3), s.component(&1))
+        else {
+            return false;
+        };
+        check_range(0.0, maximum.into());
+        damage.clamp(0, maximum) > 0
     }
     fn has_custom_name(&self, s: &Stack) -> bool {
         s.read().component(&5).is_some()
@@ -40,6 +39,9 @@ fn n(v: &Value, k: &str) -> i32 {
 }
 fn opt(v: Option<i32>) -> String {
     v.map_or("none".into(), |n| n.to_string())
+}
+fn range_text<T: ToString>(read: impl FnOnce() -> T) -> String {
+    catch_range(read).map_or("range".into(), |v| v.to_string())
 }
 struct Output {
     out: io::BufWriter<fs::File>,
@@ -55,7 +57,7 @@ impl Output {
                 self.ids.push(s.clone());
                 self.ids.len() - 1
             });
-        let damaged = Rules.is_damaged(s);
+        let damaged = range_text(|| Rules.is_damaged(s));
         let enchanted = Rules.is_enchanted(s);
         let s = s.read();
         format!(
@@ -136,7 +138,7 @@ impl Output {
                     j,
                     c.contains(s),
                     c.find_matching(s),
-                    c.find_crafting(1, s, &Rules)
+                    range_text(|| c.find_crafting(1, s, &Rules))
                 )
                 .unwrap();
             }

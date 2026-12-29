@@ -58,7 +58,7 @@ public final class VanillaEntityDrawOrderOracle {
     private static final class HeadlessLevel extends ClientLevel {
         // Not called: the real constructor initializes chunks and the connected client's services.
         private HeadlessLevel() {
-            super(null, null, null, null, 0, 0, null, false, 0, 63);
+            super(null, null, null, null, 0, 0, null, 63);
         }
 
         @Override public int getMinY() { return -64; }

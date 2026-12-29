@@ -29,8 +29,11 @@ fn discard_eye(
 pub(crate) fn run_a_summoned_eye_saves_its_normalised_item_live_and_after_a_reload() {
     let witness = load_witness();
     assert!(
-        witness.contains("# minecraft_version\t26.3"),
-        "witness must be tagged with 26.3"
+        witness.contains(&format!(
+            "# minecraft_version\t{}",
+            sunrise_core::VANILLA_VERSION
+        )),
+        "witness must be tagged with 26.4"
     );
     with_game(|game| {
         game.with_turn(|game, lp| {

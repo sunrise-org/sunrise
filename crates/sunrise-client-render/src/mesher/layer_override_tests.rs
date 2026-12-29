@@ -41,7 +41,6 @@ fn mesh(
         tables: &f.tables,
         biomes: &f.biomes,
         visibility: f.visibility.clone(),
-        zoom: BiomeZoom::new(0),
         blend_radius: 0,
         smooth_lighting: true,
         cutout_leaves,

@@ -5,6 +5,9 @@
 #[path = "chat/submit_order_tests.rs"]
 mod submit_order_tests;
 
+#[path = "chat/post_effect_names.rs"]
+mod post_effect_names;
+
 use super::Screen;
 use std::path::Path;
 use sunrise_client::{
@@ -291,6 +294,12 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game) fn client_sound_event_names(&self) -> Vec<String> {
         self.client.audio.0.event_names()
+    }
+    /// The post effects `posteffect` completes, from the packs as they now are; for a world opened
+    /// or left, and a resource reload.
+    pub(in crate::game) fn refresh_post_effect_names(&mut self) {
+        self.common.ui.registries.post_effects =
+            post_effect_names::available(&self.common.pack.source);
     }
     pub(in crate::game) fn client_sync_pack_tag_ids(&mut self) {}
     pub(in crate::game) fn client_sync_hub_clocks(&mut self) {}

@@ -1,6 +1,6 @@
 # Sunrise: a map for agents
 
-Minecraft: Java Edition 26.3 rewritten in Rust (wgpu). Vanilla is the specification wherever it has the
+Minecraft: Java Edition 26.4 rewritten in Rust (wgpu). Vanilla is the specification wherever it has the
 feature: Sunrise behaves and looks bit-exactly like it on the same machine, while its code is free to differ
 ([CONTRIBUTING.md](CONTRIBUTING.md#vanilla-first)). Read [CONTRIBUTING.md](CONTRIBUTING.md) once;
 this page tells you where things are.
@@ -200,10 +200,10 @@ python3 tools/lang_coverage.py --summary --show-keys   # the same, then the keys
   with `cargo test -p sunrise-client-render --lib -- gfx::`; no global serial-test flag.
 - For a player-facing change, drive the game once with `sunrise-ctl` (launch, the action, a `state` or `screenshot`)
   and report the result in the PR's "Tried in game" line; never claim it when it was not run.
-- Harnesses and the game need `.local/` (`minecraft/`, `sunrise-client/26.3`, `datagen/`, `tools/`): see [docs/parity-workflow.md](docs/parity-workflow.md). Fresh git worktrees start without `.local/`; symlink `.local/{minecraft,sunrise-client,datagen}` read-only from an existing prepared checkout instead of re-running `sunrise-prepare`. Without local vanilla data, `pr_ready.py --quick` lists affected harnesses for CI instead of running them.
+- Harnesses and the game need `.local/` (`minecraft/`, `sunrise-client/26.4`, `datagen/`, `tools/`): see [docs/parity-workflow.md](docs/parity-workflow.md). Fresh git worktrees start without `.local/`; symlink `.local/{minecraft,sunrise-client,datagen}` read-only from an existing prepared checkout instead of re-running `sunrise-prepare`. Without local vanilla data, `pr_ready.py --quick` lists affected harnesses for CI instead of running them.
 - Checking PRs: keep one warm worktree and move it between heads with `git checkout --detach <sha>`. Never share one `CARGO_TARGET_DIR` between worktrees (build-script outputs like `sunrise-mod-api-gen`'s can collide), and preserve the warm `target/` when cleaning (don't `git clean -x` or `-X` it away).
 - Run `python3 tools/ci/format_scan.py` for Cargo formatting and per-file checks on included Rust sources.
-- Drive the game: `target/fast/sunrise-ctl --socket $PWD/ctl.sock launch --world W --creative --offscreen --wait --resources $PWD/.local/sunrise-client/26.3` (looks for `sunrise-client` beside `sunrise-ctl` before falling back to a launcher install and forwards extra game arguments), then `sunrise-ctl --socket … state|keys|turn|command|screenshot|quit` ([docs/sunrise-ctl-commands.md](docs/sunrise-ctl-commands.md)).
+- Drive the game: `target/fast/sunrise-ctl --socket $PWD/ctl.sock launch --world W --creative --offscreen --wait --resources $PWD/.local/sunrise-client/26.4` (looks for `sunrise-client` beside `sunrise-ctl` before falling back to a launcher install and forwards extra game arguments), then `sunrise-ctl --socket … state|keys|turn|command|screenshot|quit` ([docs/sunrise-ctl-commands.md](docs/sunrise-ctl-commands.md)).
 - Full local CI static-check list, `--pull-request-merge`, `surface_report.py`, `changes/*.toml`, fixture/probe details, and build-profile rules: [docs/agent-checks.md](docs/agent-checks.md).
 
 ## Vanilla reference
@@ -211,10 +211,10 @@ python3 tools/lang_coverage.py --summary --show-keys   # the same, then the keys
 - Start parity work from the port ledger, not grep: `python3 tools/port_ledger.py issue N` (or `where
   Class.method`, `what file:line`), and `check --base origin/main` before the PR. How:
   [.claude/skills/vanilla-parity/SKILL.md](.claude/skills/vanilla-parity/SKILL.md), [docs/port-ledger.md](docs/port-ledger.md).
-- Decompiled sources: `.local/minecraft/26.3/sources/{client,server}/` (`python3 tools/lab.py decompile`).
+- Decompiled sources: `.local/minecraft/26.4/sources/{client,server}/` (`python3 tools/lab.py decompile`).
 - Bytecode queries (callers through lambdas, every overload):
   `python3 tools/rea_vanilla.py method net.minecraft.world.level.block.DispenserBlock dispenseFrom`.
-- A harness runs the oracle against the real 26.3 jars and the Rust probe on the same inputs, then compares
+- A harness runs the oracle against the real 26.4 jars and the Rust probe on the same inputs, then compares
   their JSON. Oracle runs are cached by `tools/parity_shim.py`; `--fresh` reruns them.
 - Match vanilla's `Math` results with `sunrise_core::jmath`, and vanilla's RNG with `sunrise_core::random`:
   random draws must happen in vanilla's order, in performance work too ([CONTRIBUTING.md](CONTRIBUTING.md#vanilla-first)).

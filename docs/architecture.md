@@ -86,7 +86,7 @@ Block-entity writers construct superclass/subclass fields before adding metadata
 than repairing a completed compound and changing its traversal.
 
 Portal arrival regressions run with `python3 tools/test_sulfur_portal_blast_parity.py`
-and prepared 26.3 resources in `SUNRISE_TEST_RESOURCES`. The harness supplies private
+and prepared 26.4 resources in `SUNRISE_TEST_RESOURCES`. The harness supplies private
 game/XDG/launcher homes and serializes the gameplay tests. To use the shell's
 lib test binary in an equivalently isolated directory, select
 `portal_arrival_effects_ --include-ignored --test-threads 1`.

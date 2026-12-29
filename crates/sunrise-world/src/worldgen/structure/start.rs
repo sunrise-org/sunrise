@@ -894,7 +894,7 @@ pub struct StructureStart {
     pub(crate) has_piece_beardifier: bool,
 }
 impl StructureStart {
-    /// `StructureStart.createTag` in its own chunk; None while one of its
+    /// `StructureStart.createTag` in its own chunk, saved under the structure's name; None while one of its
     /// pieces cannot be saved. `references` counts `addReference` calls,
     /// which only locating structures makes: 0 in a freshly made world.
     pub fn save(&self) -> Option<sunrise_core::nbt::Tag> {
@@ -905,7 +905,6 @@ impl StructureStart {
             .map(|p| p.save().map(Tag::Compound))
             .collect();
         Some(Tag::compound([
-            ("id", Tag::String(self.name.as_str().into())),
             ("ChunkX", Tag::Int(self.chunk.x)),
             ("ChunkZ", Tag::Int(self.chunk.z)),
             ("references", Tag::Int(self.references)),

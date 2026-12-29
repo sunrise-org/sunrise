@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the local player's ambient sounds with the vanilla 26.3 client.
+"""Compare the local player's ambient sounds with the vanilla 26.4 client.
 
 The oracle runs the real `LocalPlayer.updateIsUnderwater` (enter/exit sounds
 seeded from the level random, the `UnderLiquidAmbientSoundInstance`),

@@ -600,7 +600,7 @@ impl crate::game::ClientGame<'_> {
             self.send(
                 lp,
                 S::PlayerAction(play::PlayerAction {
-                    action: 0,
+                    action: play::PlayerActionKind::StartDestroyBlock,
                     pos: hit.pos,
                     direction: face,
                     sequence: seq,
@@ -649,7 +649,7 @@ impl crate::game::ClientGame<'_> {
                 self.send(
                     lp,
                     S::PlayerAction(play::PlayerAction {
-                        action: 2,
+                        action: play::PlayerActionKind::AbortDestroyBlock,
                         pos: old,
                         direction: face,
                         sequence: 0,
@@ -660,7 +660,7 @@ impl crate::game::ClientGame<'_> {
             self.send(
                 lp,
                 S::PlayerAction(play::PlayerAction {
-                    action: 0,
+                    action: play::PlayerActionKind::StartDestroyBlock,
                     pos: hit.pos,
                     direction: face,
                     sequence: seq,
@@ -718,7 +718,7 @@ impl crate::game::ClientGame<'_> {
             self.send(
                 lp,
                 S::PlayerAction(play::PlayerAction {
-                    action: 3,
+                    action: play::PlayerActionKind::StopDestroyBlock,
                     pos,
                     direction: face,
                     sequence: seq,
@@ -740,7 +740,7 @@ impl crate::game::ClientGame<'_> {
                 self.send(
                     lp,
                     S::PlayerAction(play::PlayerAction {
-                        action: 1,
+                        action: play::PlayerActionKind::ChangeDestroyDirection,
                         pos,
                         direction: face,
                         sequence: 0,

@@ -26,6 +26,8 @@ struct World<'a, R> {
     changed: bool,
     calls: i32,
     attempts: i32,
+    /// The last two minimum heights read.
+    minimums: [i32; 2],
 }
 impl<R: RandomSource> World<'_, R> {
     fn config(&self) -> &Value {
@@ -98,11 +100,17 @@ impl<R: RandomSource> TeleportConsumeWorld for World<'_, R> {
     }
     fn min_y(&mut self, l: i32) -> Result<i32, Self::Error> {
         self.event(format!("min {l}"))?;
-        Ok(n(self.config(), "min"))
+        self.minimums = [self.minimums[1], n(self.config(), "min")];
+        Ok(self.minimums[1])
     }
     fn logical_height(&mut self, l: i32) -> Result<i32, Self::Error> {
         self.event(format!("height {l}"))?;
-        Ok(n(self.config(), "height"))
+        let height = n(self.config(), "height");
+        let [low, min] = self.minimums;
+        if low > min.wrapping_add(height).wrapping_sub(1) {
+            return Err("range");
+        }
+        Ok(height)
     }
     fn is_passenger(&mut self) -> Result<bool, Self::Error> {
         self.event("passenger".into())?;
@@ -199,6 +207,7 @@ fn run<R: RandomSource>(f: Value, out: &mut dyn Write, make: fn(i64) -> R) {
         changed: false,
         calls: 0,
         attempts: 0,
+        minimums: [0; 2],
     };
     w.reset();
     w.all();

@@ -328,9 +328,7 @@ mod tests {
                     }
                 };
                 assert_eq!(read("minecraft:water"), water);
-                assert_eq!(read("minecraft:flowing_water"), water);
                 assert_eq!(read("minecraft:lava"), lava);
-                assert_eq!(read("minecraft:flowing_lava"), lava);
                 assert_eq!(
                     read("minecraft:empty"),
                     inert("block.minecraft.air", [0; 3])
@@ -364,7 +362,10 @@ mod tests {
         std::fs::create_dir_all(&fluids).unwrap();
         std::fs::write(
             dir.path().join("sunrise-mod.toml"),
-            "id = \"measured\"\nname = \"Measured\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+            format!(
+                "game='{}'\nid = \"measured\"\nname = \"Measured\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+                sunrise_core::VANILLA_VERSION
+            ),
         )
         .unwrap();
         std::fs::write(
@@ -515,15 +516,15 @@ mod tests {
                     Some(("minecraft:water", Some("0")))
                 );
                 assert_eq!(
-                    block(state("minecraft:flowing_water", 3, false, false)),
+                    block(state("minecraft:water", 3, false, false)),
                     Some(("minecraft:water", Some("5")))
                 );
                 assert_eq!(
-                    block(state("minecraft:flowing_lava", 3, true, false)),
-                    Some(("minecraft:lava", Some("13")))
+                    block(state("minecraft:lava", 8, true, false)),
+                    Some(("minecraft:lava", Some("8")))
                 );
                 assert_eq!(
-                    block(state("minecraft:flowing_water", 1, false, false)),
+                    block(state("minecraft:water", 1, false, false)),
                     Some(("minecraft:water", Some("7")))
                 );
                 assert_eq!(
@@ -531,12 +532,13 @@ mod tests {
                     Some(("minecraft:air", None))
                 );
                 for refused in [
-                    state("minecraft:flowing_water", 9, false, false),
-                    state("minecraft:flowing_water", 0, false, false),
+                    state("minecraft:water", 9, false, false),
+                    state("minecraft:water", 0, false, false),
+                    state("minecraft:water", 3, true, false),
                     state("minecraft:water", 3, false, true),
                     state("minecraft:empty", 8, false, false),
                     state("sunrise:definition_test", 8, false, true),
-                    state("minecraft:flowing_water", u8::MAX, true, false),
+                    state("minecraft:water", u8::MAX, true, false),
                 ] {
                     assert_eq!(service.legacy_block(refused), None, "{refused:?}");
                 }
@@ -587,7 +589,7 @@ mod tests {
                     lp: &*lp,
                 };
                 let water = host.fluid_key("minecraft:water").unwrap();
-                let flowing = host.fluid_key("minecraft:flowing_water").unwrap();
+                assert_eq!(host.fluid_key("minecraft:flowing_water"), None);
                 let service = host.fluid_states();
                 let tank = host.fluid_key("sunrise:definition_test").unwrap();
                 assert_eq!(service.definition(tank), Some(FluidDefinition::TankOnly));
@@ -595,16 +597,13 @@ mod tests {
                     service.validate(tank, &[]),
                     Err(FluidStateError::NoWorldState)
                 );
-                const SOURCE: &[(&str, &[&str])] = &[("falling", &["true", "false"])];
-                const FLOWING: &[(&str, &[&str])] = &[
-                    ("falling", &["true", "false"]),
+                const STATES: &[(&str, &[&str])] = &[
                     ("level", &["1", "2", "3", "4", "5", "6", "7", "8"]),
+                    ("source", &["true", "false"]),
                 ];
                 for (id, amount, source, expected) in [
-                    ("minecraft:water", 8, true, SOURCE),
-                    ("minecraft:flowing_water", 1, false, FLOWING),
-                    ("minecraft:lava", 8, true, SOURCE),
-                    ("minecraft:flowing_lava", 1, false, FLOWING),
+                    ("minecraft:water", 8, true, STATES),
+                    ("minecraft:lava", 8, true, STATES),
                     ("minecraft:empty", 0, false, &[]),
                 ] {
                     let key = host.fluid_key(id).unwrap();
@@ -622,7 +621,7 @@ mod tests {
                             default.source,
                             default.falling
                         ),
-                        (key, amount, source, amount != 0)
+                        (key, amount, source, false)
                     );
                     assert_eq!(properties.is_empty(), id == "minecraft:empty");
                     assert_eq!(properties.len(), expected.len());
@@ -634,7 +633,7 @@ mod tests {
                 }
                 assert_eq!(
                     service.validate(
-                        flowing,
+                        water,
                         &[
                             StateConstraint::new("unknown", "true"),
                             StateConstraint::new("level", "1"),
@@ -649,16 +648,16 @@ mod tests {
                 };
                 assert!(default.is_source());
                 assert_eq!(
-                    service.validate(water, &[StateConstraint::new("level", "8")]),
+                    service.validate(water, &[StateConstraint::new("falling", "true")]),
                     Err(FluidStateError::UnknownProperty(0))
                 );
                 assert_eq!(
-                    service.validate(flowing, &[StateConstraint::new("level", "9")]),
+                    service.validate(water, &[StateConstraint::new("level", "9")]),
                     Err(FluidStateError::InvalidValue(0))
                 );
                 assert_eq!(
                     service.validate(
-                        flowing,
+                        water,
                         &[
                             StateConstraint::new("level", "8"),
                             StateConstraint::new("level", "8")
@@ -666,17 +665,11 @@ mod tests {
                     ),
                     Err(FluidStateError::Duplicate(1))
                 );
-                assert!(default.matches(&[StateConstraint::new("falling", "true")]));
+                assert!(default.matches(&[
+                    StateConstraint::new("level", "8"),
+                    StateConstraint::new("source", "true")
+                ]));
                 assert!(!default.matches(&[StateConstraint::new("unknown", "true")]));
-                let FluidDefinition::World {
-                    default: flowing_default,
-                    ..
-                } = service.definition(flowing).unwrap()
-                else {
-                    panic!("flowing fluid")
-                };
-                assert!(flowing_default.matches(&[StateConstraint::new("level", "1")]));
-                assert!(!flowing_default.matches(&[StateConstraint::new("level", "8")]));
             });
         });
     }

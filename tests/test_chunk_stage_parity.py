@@ -8,7 +8,7 @@ class ChunkStageCorpusTests(unittest.TestCase):
         facts = {'states': names, 'defaults': {'minecraft:' + name: i for i, name in enumerate(names)}}
         fixtures = list(stages.corpus(facts))
         self.assertEqual(fixtures, list(stages.corpus(facts)))
-        expected = {'empty', 'structure_starts', 'structure_references', 'biomes', 'terrain', 'features'}
+        expected = {'empty', 'structure_starts', 'structure_references', 'noise_biomes', 'biomes', 'terrain', 'features'}
         self.assertEqual({op[1] for f in fixtures for op in f['ops'] if op[0] == 'stage'}, expected)
         for f in fixtures[:2]:
             self.assertEqual({op[4] for op in f['ops'] if op[0] == 'set'}, set(range(len(names))))

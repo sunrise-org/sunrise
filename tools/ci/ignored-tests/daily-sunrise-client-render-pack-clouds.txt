@@ -4,3 +4,4 @@ sunrise-client-render gfx::core_clouds::tests::a_clouds_shader_that_reads_no_fac
 sunrise-client-render gfx::core_clouds::tests::a_pack_clouds_shader_reads_the_faces_and_cloud_info lib daily slow
 sunrise-client-render gfx::core_clouds::tests::faces_past_the_devices_storage_limit_are_refused lib daily slow
 sunrise-client-render gfx::core_clouds::tests::vanillas_clouds_shaders_draw_a_cell_above_the_camera lib daily resources
+sunrise-client-render hud::pack_text::clouds_tests::a_pack_over_vanillas_cloud_shaders_changes_those_that_use_its_include lib daily resources

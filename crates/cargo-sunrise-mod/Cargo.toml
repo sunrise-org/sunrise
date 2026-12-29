@@ -52,6 +52,7 @@ lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "e
 libc = "0.2"
 
 [dev-dependencies]
+sunrise-core = { path = "../sunrise-core" }
 sunrise-mod-api-gen = { path = "../sunrise-mod-api-gen" }
 base64 = "0.22"
 ring = "0.17"

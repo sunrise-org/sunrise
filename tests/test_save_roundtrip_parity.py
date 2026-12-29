@@ -80,10 +80,10 @@ def terrain_sections():
 class SaveRoundtripChunkTests(unittest.TestCase):
     key = ('r.0.0.mca', 0, 0)
 
-    def compare(self, a, b, observations=None):
+    def compare(self, a, b, observations=None, statuses=('minecraft:full', 'minecraft:full')):
         report = []
-        roundtrip.compare_chunks({self.key: {'Status': 'minecraft:full', 'sections': a}},
-                                 {self.key: {'Status': 'minecraft:full', 'sections': b}}, report,
+        roundtrip.compare_chunks({self.key: {'DataVersion': 5136, 'status': statuses[0], 'sections': a}},
+                                 {self.key: {'DataVersion': 5136, 'status': statuses[1], 'sections': b}}, report,
                                  lower_sky_observations=observations)
         return report
 
@@ -119,6 +119,30 @@ class SaveRoundtripChunkTests(unittest.TestCase):
         incomplete = list(rows.values())[1:]
         self.assertEqual(self.compare(incomplete, incomplete), [
             (f'chunk.sections.{tag}[-4] @{self.key}', 'missing', 'missing') for tag in ('block_states', 'biomes')])
+
+    def test_biomes_compare_every_block(self):
+        a, b = terrain_sections(), terrain_sections()
+        for rows, last in ((a, 1), (b, 0)):
+            rows[3]['biomes'] = {'palette': ['minecraft:desert', 'minecraft:plains'],
+                                 'data': ('L', [0] * 63 + [last << 63])}
+        self.assertEqual(self.compare(list(a.values()), list(b.values())),
+                         [(f'chunk.sections.biomes[3] @{self.key}', 'differ', '')])
+
+    def test_noise_biomes_stay_until_the_features_step(self):
+        full, terrain = 'minecraft:full', 'minecraft:terrain'
+        noise = terrain_sections()
+        noise[3]['noise_biomes'] = {'palette': ['minecraft:desert']}
+        noise, plain = list(noise.values()), list(terrain_sections().values())
+        differs = [f'chunk.sections.noise_biomes[3] @{self.key}']
+        promoted = [f'chunk.promoted.status @{self.key}']
+        for a, b, statuses, expected in (
+            (noise, noise, (terrain, terrain), []),
+            (noise, plain, (terrain, terrain), differs),
+            (noise, plain, (terrain, full), promoted),
+            (noise, noise, (terrain, full), promoted + differs),
+        ):
+            with self.subTest(statuses=statuses, expected=expected):
+                self.assertEqual([p for p, _, _ in self.compare(a, b, statuses=statuses)], expected)
 
     def test_only_observed_dark_lower_sky_accepts_packed_zero_in_place_of_empty(self):
         zero = ('B', [0] * 2048)
@@ -171,7 +195,7 @@ class SaveRoundtripModeTests(unittest.TestCase):
             if packed:
                 rows.insert(0, compound(tag(1, 'Y', struct.pack('>b', -5)),
                                         tag(7, 'SkyLight', struct.pack('>i', 2048) + bytes(2048))))
-            nbt = tag(10, '', compound(tag(8, 'Status', utf('minecraft:full')),
+            nbt = tag(10, '', compound(integer('DataVersion', 5136), tag(8, 'status', utf('minecraft:full')),
                       tag(9, 'sections', struct.pack('>Bi', 10, len(rows)) + b''.join(rows))))
             chunk = struct.pack('>iB', len(nbt) + 1, 3) + nbt
             sectors = (len(chunk) + 4095) // 4096

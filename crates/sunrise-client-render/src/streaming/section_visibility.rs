@@ -14,8 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use sunrise_level::chunk_streamer::dirty_visibility_columns;
 
-// The registry belongs to the already shared worker context. Capture allocates only these
-// three arrays and retains a reference to the existing keys, with no palette scratch.
+// Capture allocates at most these three arrays: one biome over the input takes no biome array.
 const SNAPSHOT_BYTES: usize = size_of::<SectionVisibilityInput>()
     + SECTION_INPUT_CELLS * (size_of::<SectionCell>() + size_of::<u8>() + size_of::<Option<u16>>());
 const WORKER_BYTES: usize = PLAN_BYTES + size_of::<Region>() + size_of::<FrozenPlan>();

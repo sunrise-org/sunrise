@@ -31,13 +31,22 @@ GENERATORS = [
     ("crates/sunrise-core/src/version.rs", "python3 tools/gen_version_consts.py", lambda d: bool(d["facts"])),
     ("crates/sunrise-protocol/src/ids.rs", "python3 tools/generate_packet_ids.py",
      lambda d: bool(d["packets"])),
-    ("crates/sunrise-world/src/component_value/component.rs", "python3 tools/generate_component_ids.py",
+    ("crates/sunrise-protocol/data/command_argument_types.txt", "python3 tools/generate_command_argument_types.py",
+     lambda d: "minecraft:command_argument_type" in d["registries"]["changed"]),
+    ("crates/sunrise-core/src/component_types.rs", "python3 tools/generate_component_ids.py",
      lambda d: "minecraft:data_component_type" in d["registries"]["changed"]),
-    ("crates/sunrise-sim/src/lan/tracking.rs", "python3 tools/generate_entity_tracking.py",
+    ("crates/sunrise-mod-runtime/src/vanilla_entity_types.rs", "python3 tools/generate_entity_registry.py",
      lambda d: "minecraft:entity_type" in d["registries"]["changed"]
-     or "net/minecraft/world/entity/EntityType" in d["classes"]["changed"]),
-    ("crates/sunrise-sim/src/lan/command_suggestions.rs", "python3 tools/generate_command_suggestions.py",
-     lambda d: bool(d["commands"]["added"] or d["commands"]["removed"] or d["commands"]["changed"])),
+     or "net/minecraft/world/entity/EntityTypeIds" in d["classes"]["changed"]
+     or "net/minecraft/world/entity/EntityTypes" in d["classes"]["changed"]),
+    ("crates/sunrise-mod-vocab/src/entity/vanilla_types.rs", "python3 tools/generate_entity_registry.py",
+     lambda d: "minecraft:entity_type" in d["registries"]["changed"]
+     or "net/minecraft/world/entity/EntityTypeIds" in d["classes"]["changed"]
+     or "net/minecraft/world/entity/EntityTypes" in d["classes"]["changed"]),
+    ("crates/sunrise-sim/src/store/classes_generated.rs", "python3 tools/generate_entity_classes.py",
+     lambda d: "minecraft:entity_type" in d["registries"]["changed"]
+     or any(name.startswith("net/minecraft/world/entity/") for change in d["classes"].values()
+            if isinstance(change, list) for name in change)),
     ("crates/sunrise-sim/src/lan/command_order.rs", "python3 tools/generate_lan_command_order.py",
      lambda d: bool(d["commands"]["added"] or d["commands"]["removed"])),
     ("crates/sunrise-command/src/vanilla_order.rs", "python3 tools/generate_command_order.py",

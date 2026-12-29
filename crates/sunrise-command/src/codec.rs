@@ -159,69 +159,65 @@ fn predicate_fields(id: &str, map: &Compound, t: &Tag, reg: &Registries) -> Resu
 /// the whole map.
 fn check_feature(tag: &Tag, reg: &Registries) -> Result<(), String> {
     const KNOWN_FEATURE_TYPES: &[&str] = &[
-        "minecraft:no_op",
-        "minecraft:tree",
-        "minecraft:fallen_tree",
-        "minecraft:flower",
-        "minecraft:no_bonemeal_flower",
-        "minecraft:random_patch",
+        "minecraft:bamboo",
+        "minecraft:block_blob",
+        "minecraft:block_column",
         "minecraft:block_pile",
-        "minecraft:spring_feature",
+        "minecraft:blue_ice",
+        "minecraft:bonus_chest",
         "minecraft:chorus_plant",
-        "minecraft:replace_single_block",
-        "minecraft:void_start_platform",
-        "minecraft:desert_well",
+        "minecraft:coral_claw",
+        "minecraft:coral_tree",
+        "minecraft:crevasse",
+        "minecraft:delta_feature",
+        "minecraft:disk",
+        "minecraft:end_gateway",
+        "minecraft:end_island",
+        "minecraft:end_platform",
+        "minecraft:end_podium",
+        "minecraft:end_spike",
+        "minecraft:fallen_tree",
+        "minecraft:fill_layer",
         "minecraft:fossil",
-        "minecraft:huge_red_mushroom",
+        "minecraft:freeze_top_layer",
+        "minecraft:geode",
         "minecraft:huge_brown_mushroom",
         "minecraft:huge_fungus",
-        "minecraft:ice_spike",
-        "minecraft:glowstone_blob",
-        "minecraft:freeze_top_layer",
-        "minecraft:vines",
-        "minecraft:block_column",
-        "minecraft:vegetation_patch",
-        "minecraft:waterlogged_vegetation_patch",
-        "minecraft:root_system",
-        "minecraft:multiface_growth",
-        "minecraft:underwater_magma",
-        "minecraft:monster_room",
-        "minecraft:blue_ice",
+        "minecraft:huge_red_mushroom",
         "minecraft:iceberg",
-        "minecraft:forest_rock",
-        "minecraft:disk",
         "minecraft:lake",
-        "minecraft:ore",
-        "minecraft:scattered_ore",
-        "minecraft:end_platform",
-        "minecraft:end_spike",
-        "minecraft:end_island",
-        "minecraft:end_gateway",
-        "minecraft:seagrass",
-        "minecraft:kelp",
-        "minecraft:coral_tree",
-        "minecraft:coral_mushroom",
-        "minecraft:coral_claw",
-        "minecraft:sea_pickle",
-        "minecraft:simple_block",
-        "minecraft:bamboo",
-        "minecraft:geode",
-        "minecraft:dripstone_cluster",
-        "minecraft:large_dripstone",
-        "minecraft:pointed_dripstone",
-        "minecraft:sculk_patch",
-        "minecraft:twisting_vines",
-        "minecraft:weeping_vines",
-        "minecraft:nether_forest_vegetation",
-        "minecraft:basalt_columns",
-        "minecraft:delta_feature",
+        "minecraft:large_speleothem",
+        "minecraft:monster_room",
+        "minecraft:multiface_growth",
         "minecraft:netherrack_replace_blobs",
-        "minecraft:fill_layer",
-        "minecraft:bonus_chest",
-        "minecraft:basalt_pillar",
-        "minecraft:random_selector",
-        "minecraft:simple_random_selector",
+        "minecraft:no_op",
+        "minecraft:ore",
+        "minecraft:overlay",
+        "minecraft:projected_random_patchy_square",
         "minecraft:random_boolean_selector",
+        "minecraft:random_neighbor_spread",
+        "minecraft:random_selector",
+        "minecraft:replace_single_block",
+        "minecraft:root_system",
+        "minecraft:scattered_ore",
+        "minecraft:sculk_patch",
+        "minecraft:sequence",
+        "minecraft:simple_block",
+        "minecraft:simple_random_selector",
+        "minecraft:single_block_pillar",
+        "minecraft:speleothem",
+        "minecraft:speleothem_cluster",
+        "minecraft:spike",
+        "minecraft:spring_feature",
+        "minecraft:stepped_column_cluster",
+        "minecraft:template",
+        "minecraft:tree",
+        "minecraft:underwater_magma",
+        "minecraft:vegetation_patch",
+        "minecraft:vines",
+        "minecraft:void_start_platform",
+        "minecraft:waterlogged_vegetation_patch",
+        "minecraft:weighted_random_selector",
     ];
     let Tag::Compound(c) = tag else {
         return Err(not_map(tag));
@@ -521,6 +517,20 @@ mod feature_tests {
             decode_text(r#"{type:"minecraft:simple_block",to_place:{id:"minecraft:stone"}}"#)
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn the_static_check_knows_the_26_4_feature_types() {
+        let known = |name: &str| {
+            let tag = Tag::compound([("type", Tag::String(name.into()))]);
+            decode("minecraft:worldgen/feature", &tag, &Registries::default()).is_ok()
+        };
+        for name in ["large_speleothem", "speleothem_cluster", "crevasse"] {
+            assert!(known(name), "{name}");
+        }
+        for name in ["large_dripstone", "dripstone_cluster", "random_patch"] {
+            assert!(!known(name), "{name}");
+        }
     }
 }
 

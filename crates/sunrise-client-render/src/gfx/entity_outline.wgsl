@@ -8,7 +8,7 @@ struct PostOut {
     @location(0) uv: vec2<f32>,
 };
 
-// screenquad.vsh, with v running down the rows as wgpu's textures do.
+// screentriangle.vsh, with v running down the rows as wgpu's textures do.
 @vertex fn vs_quad(@builtin(vertex_index) i: u32) -> PostOut {
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     var out: PostOut;

@@ -36,7 +36,10 @@ fn a_horizon_chunk_and_its_block_entities_keep_their_attachments() {
             ),
         ]),
     };
-    upgrade_record(Folder::Region, &mut record, || None).unwrap();
+    upgrade_record(Folder::Region, &mut record, || {
+        Err("a current record".into())
+    })
+    .unwrap();
     assert_eq!(record.tag.get(ATTACHMENTS_KEY), Some(&saved(1)));
     assert_eq!(record.tag.get("horizon:attachments"), None);
     let Some(Tag::List(block_entities)) = record.tag.get("block_entities") else {
@@ -83,7 +86,7 @@ fn horizon_entities_and_their_passengers_keep_their_attachments() {
             ("Entities", Tag::List(vec![horse])),
         ]),
     };
-    upgrade_record(Folder::Entities, &mut record, || None).unwrap();
+    upgrade_record(Folder::Entities, &mut record, || Err("not a chunk".into())).unwrap();
     let Some(Tag::List(entities)) = record.tag.get("Entities") else {
         panic!("no entities");
     };

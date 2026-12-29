@@ -39,7 +39,8 @@ fn package(
     files: &[(String, Vec<u8>)],
 ) -> PathBuf {
     let mut manifest = format!(
-        "id='{id}'\nname='{id}'\nversion='1'\napi='0.2'\nside='both'\ncapabilities=['registries']\n"
+        "game='{}'\nid='{id}'\nname='{id}'\nversion='1'\napi='0.2'\nside='both'\ncapabilities=['registries']\n",
+        sunrise_core::VANILLA_VERSION
     );
     if id == "alpha" {
         manifest.push_str("[dependencies]\nzbase='^1'\n");

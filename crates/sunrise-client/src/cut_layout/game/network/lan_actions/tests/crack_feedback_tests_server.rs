@@ -5,7 +5,7 @@ use sunrise_gameplay_common::game::Hit;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::packets::play;
-use sunrise_protocol::packets::play::Serverbound as S;
+use sunrise_protocol::packets::play::{PlayerActionKind, Serverbound as S};
 use sunrise_sim::lan::{NetConfig, hub::HubConfig};
 use sunrise_world::registry::BlockStateId;
 use {
@@ -140,7 +140,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             })
         };
         game.server.lan.as_mut().unwrap().hub.ticks = 100;
-        game.lan_guest_packet(lp, 1, action(0));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::StartDestroyBlock));
         let mut trace = cracks(&receivers[1]);
         assert_eq!(trace, [(1, pos, 0)], "START sends stage zero immediately");
         for tick in 101..=103 {
@@ -166,7 +166,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         let ticks = cracks(&receivers[1]);
         assert_eq!(ticks, [(1, pos, 3), (1, pos, 0), (1, pos, 7)]);
         trace.extend(ticks);
-        game.lan_guest_packet(lp, 1, action(3));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::StopDestroyBlock));
         let stop = cracks(&receivers[1]);
         assert_eq!(stop, [(1, pos, 255)], "accepted STOP clears the crack");
         trace.extend(stop);
@@ -177,8 +177,8 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             .unwrap();
         let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
         game.server.players.get_mut(key).unwrap().common.inventory[0] = None;
-        game.lan_guest_packet(lp, 1, action(0));
-        game.lan_guest_packet(lp, 1, action(2));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::StartDestroyBlock));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::AbortDestroyBlock));
         let abort = cracks(&receivers[1]);
         assert_eq!(
             abort,
@@ -188,7 +188,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
         trace.extend(abort);
         // A restricted START must not publish the previous dig's mining state for
         // a different target, nor replace its START clock.
-        game.lan_guest_packet(lp, 1, action(0));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::StartDestroyBlock));
         assert_eq!(cracks(&receivers[1]), [(1, pos, 0)]);
         let start = game
             .server
@@ -213,7 +213,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             lp,
             1,
             S::PlayerAction(play::PlayerAction {
-                action: 0,
+                action: play::PlayerActionKind::StartDestroyBlock,
                 pos: other,
                 direction: 1,
                 sequence: 2,
@@ -239,9 +239,9 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
                 .dig_start,
             start
         );
-        game.lan_guest_packet(lp, 1, action(2));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::AbortDestroyBlock));
         assert_eq!(cracks(&receivers[1]), [(1, pos, 255)]);
-        game.lan_guest_packet(lp, 1, action(0));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::StartDestroyBlock));
         assert!(cracks(&receivers[1]).is_empty(), "fresh restricted START");
         {
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
@@ -249,7 +249,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             mode.set_mode(sunrise_core::game_mode::GameMode::Creative);
             mode.abilities.update_for_mode(1);
         }
-        game.lan_guest_packet(lp, 1, action(0));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::StartDestroyBlock));
         assert!(cracks(&receivers[1]).is_empty(), "creative START");
         {
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
@@ -270,7 +270,7 @@ pub(crate) fn run_crack_packets_follow_start_clock_and_strict_observer_radius() 
             .world
             .set(pos[0], pos[1], pos[2], torch)
             .unwrap();
-        game.lan_guest_packet(lp, 1, action(0));
+        game.lan_guest_packet(lp, 1, action(PlayerActionKind::StartDestroyBlock));
         assert!(cracks(&receivers[1]).is_empty(), "instant START");
         for (index, rx) in receivers.iter().enumerate() {
             assert!(

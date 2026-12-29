@@ -5,7 +5,6 @@ CloudRenderer.isEastEmpty	inline	crates/sunrise-client-render/src/clouds.rs::Mes
 CloudRenderer.isSouthEmpty	inline	crates/sunrise-client-render/src/clouds.rs::Mesh::prepare	neighbour-empty flags passed to face_mask in N,E,S,W order
 CloudRenderer.isWestEmpty	inline	crates/sunrise-client-render/src/clouds.rs::Mesh::prepare	neighbour-empty flags passed to face_mask in N,E,S,W order
 CloudRenderer.render	port	crates/sunrise-client-render/src/gfx/draw_frame.rs::Renderer::draw_frame	gap: minor: one cloud pipeline; fancy vs flat is chosen by the mesh fast flag, not by pipeline
-CloudRenderer.renderOit	port	crates/sunrise-client-render/src/gfx/oit.rs::Oit::render_clouds	the clouds draw through the OIT pipeline there, with their own depth beside the world's; a pack's core/clouds draws there with its OIT_CLOUDS programs (gfx/core_clouds.rs::CoreClouds::draw_oit)
 CloudRenderer.buildMesh	port	crates/sunrise-client-render/src/clouds.rs::Mesh::prepare	cell ring walk via cells(radius), nearest first
 CloudRenderer.tryBuildCell	inline	crates/sunrise-client-render/src/clouds.rs::Mesh::prepare	skip empty cells, then build the cell's faces
 CloudRenderer.encodeFace	inline	crates/sunrise-client-render/src/clouds.rs::Mesh::prepare	3-byte face records replaced by vertex quads
@@ -82,6 +81,8 @@ LevelRenderer.addMainPass	port	crates/sunrise-client-render/src/gfx/draw_frame.r
 LevelRenderer.executeAlwaysOnTop	port	crates/sunrise-client-gameplay/src/game/game_client.rs::Game::render	always-on-top debug lines and crosshair drawn over the world
 LevelRenderer.executeSolid	port	crates/sunrise-client-render/src/gfx/section_upload.rs::Renderer::draw_sections	solid section draws in arena page order
 LevelRenderer.prepareTranslucents	port	crates/sunrise-client-render/src/gfx/translucency.rs::Sorter::sort	translucent quads sorted from the camera each frame
+LevelRenderer.addCloudsPass	port	crates/sunrise-client-render/src/gfx/oit.rs::Oit::clouds_pass	draw_frame draws the clouds in it with the classic pipelines (Renderer::draw_clouds)
+LevelRenderer.blitClouds	port	crates/sunrise-client-render/src/gfx/oit.rs::Oit::blit_clouds	a pack's core/blit_clouds draws there instead (gfx/core_clouds/blit.rs::CoreBlit::draw)
 LevelRenderer.executeOit	port	crates/sunrise-client-render/src/gfx/oit.rs::Oit::run	translucent geometry is marked and resolved by the OIT pass
 LevelRenderer.executeDepthBoundsCull	inline	crates/sunrise-client-render/src/gfx/oit.rs::Oit::execute_depth_bounds_cull	part of the same pass
 LevelRenderer.executeOitWaterMask	port	crates/sunrise-client-render/src/gfx/oit.rs::Oit::execute_water_mask	the water mask overlay of the same pass

@@ -61,13 +61,13 @@ bytes following the root remain unread. `Tag::End` encodes as `[0]` and represen
 vanilla's null marker. Errors have the exported `mod_api::NbtError` type.
 
 The default read quota is `mod_api::NETWORK_NBT_QUOTA` (2,097,152 bytes), matching
-vanilla 26.3 `ByteBufCodecs.TAG` and `NbtAccounter.defaultQuota`. It counts heap
+vanilla 26.4 `ByteBufCodecs.TAG` and `NbtAccounter.defaultQuota`. It counts heap
 charges, not wire bytes: primitive tag overhead, array contents, UTF-16 strings
 and compound keys, list references, and distinct compound entries. Pass
 `Some(larger_quota)` for trusted data. Both methods allow 512 container levels;
 the writer refuses strings over 65,535 modified UTF-8 bytes. Vanilla applies
 heap quotas on reads, so writing does not impose a heap quota.
 
-The implementation follows vanilla 26.3 `NbtIo.readAnyTag`/`writeAnyTag`,
+The implementation follows vanilla 26.4 `NbtIo.readAnyTag`/`writeAnyTag`,
 `FriendlyByteBuf.readNbt`/`writeNbt`, `NbtAccounter`, and each `TagType.load`.
 Codec calls take time proportional to the encoded data.

@@ -50,9 +50,10 @@ mkdir -p "$out"
 for name in facts.json block-tags.json commands.json registries.json; do
     printf '{}\n' > "$out/$name"
 done
-printf '%s\n' '{"schema":SCHEMA,"minecraft":"26.3","profile":"server","server_files":["facts.json","block-tags.json","commands.json","registries.json"]}' > "$out/sunrise-resources.json"
+printf '%s\n' '{"schema":SCHEMA,"minecraft":"MINECRAFT","profile":"server","server_files":["facts.json","block-tags.json","commands.json","registries.json"]}' > "$out/sunrise-resources.json"
 printf '%s\n' '{"output_version":OUTPUT_VERSION}' > "$out/sunrise-prepare.json"
 "#
+        .replace("MINECRAFT", sunrise_platform::version::VANILLA_VERSION)
         .replace("SCHEMA", &prepared_profile::SCHEMA.to_string())
         .replace(
             "OUTPUT_VERSION",
@@ -93,7 +94,10 @@ printf '%s\n' '{"output_version":OUTPUT_VERSION}' > "$out/sunrise-prepare.json"
     let path = probe(true);
     assert_eq!(
         Path::new(&path),
-        install.join("game-files/sunrise-client/26.3-server")
+        install.join(format!(
+            "game-files/sunrise-client/{}-server",
+            sunrise_platform::version::VANILLA_VERSION
+        ))
     );
     assert!(!install.join("game-files").exists());
     assert_eq!(fs::read_dir(&server).unwrap().count(), 1);

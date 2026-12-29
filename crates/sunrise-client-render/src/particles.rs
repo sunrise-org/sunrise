@@ -32,7 +32,7 @@ pub use sunrise_level::potent_sulfur_level::SulfurLevel;
 use sunrise_world::block_collision::BlockCollisionRegistry;
 
 pub use sunrise_game_data::particle_type::ParticleType;
-use sunrise_game_data::sound_source::AMBIENT;
+use sunrise_game_data::sound_source::{AMBIENT, BLOCKS};
 pub use sunrise_items::firework::{DYE_FIREWORK_COLORS, FireworkExplosion, FireworkShape};
 mod collide;
 mod explosions;
@@ -99,6 +99,11 @@ enum Behaviour {
     },
     /// BaseAshSmokeParticle / Explode / Dust / Snowflake / EmissiveRising: base tick, sprite from age.
     Animated,
+    /// `FreezingParticle`: a falling, spinning flake that lasts 20 ticks once it lands.
+    Freezing {
+        rot_speed: f32,
+        landed: bool,
+    },
     Lava,
     Drip {
         fluid: Fluid,
@@ -140,9 +145,12 @@ enum Behaviour {
         done: bool,
     },
     BubblePop,
-    BubbleColumnUp,
+    BubbleColumnUp {
+        pop_chance: f32,
+    },
     CurrentDown {
         angle: f32,
+        radius: f32,
     },
     SuspendedTown,
     Portal {
@@ -1038,8 +1046,8 @@ pub struct ParticleEngine {
     pub sounds: Vec<(&'static str, [f64; 3], f32, f32, bool, Option<usize>)>,
     /// How many of each type were made, for `sunrise-ctl status`.
     made: std::collections::BTreeMap<&'static str, u64>,
-    /// The item particles' sprites (`BreakingItemParticle`'s slime ball, snowball
-    /// and cobweb models, resolved for the ground), one per model layer.
+    /// The item particles' sprites (`BreakingItemParticle`'s slime ball and
+    /// cobweb models, resolved for the ground), one per model layer.
     pub item_sprites: HashMap<ParticleType, Vec<String>>,
 }
 /// `ElderGuardianParticle.lifetime`.
@@ -2577,7 +2585,9 @@ impl ParticleEngine {
                     q.gravity = -0.125;
                     q.friction = 0.85;
                     q.lifetime = (40.0 / (f64::from(r.next_float()) * 0.8 + 0.2)) as i32;
-                    q.behaviour = Behaviour::BubbleColumnUp;
+                    q.behaviour = Behaviour::BubbleColumnUp {
+                        pop_chance: o.scale,
+                    };
                 }
                 q
             }
@@ -2619,7 +2629,10 @@ impl ParticleEngine {
                 q.set_size(0.02, 0.02);
                 q.size *= r.next_float() * 0.6 + 0.2;
                 q.gravity = 0.002;
-                q.behaviour = Behaviour::CurrentDown { angle: 0.0 };
+                q.behaviour = Behaviour::CurrentDown {
+                    angle: 0.0,
+                    radius: o.scale,
+                };
                 q
             }
             T::Underwater | T::CrimsonSpore | T::WarpedSpore | T::SporeBlossomAir => {
@@ -2825,6 +2838,28 @@ impl ParticleEngine {
                     q.set_color(0.923, 0.964, 0.999);
                 }
                 q.set = set;
+                q
+            }
+            // Drawn by its model renderer (`elder_guardians`), never as a quad.
+            T::ElderGuardian => return None,
+            T::Freezing => {
+                let mut q = Particle::moving(r, ty, p, v);
+                q.velocity = [
+                    f64::from((r.next_float() * 2.0 - 1.0) * 0.01),
+                    f64::from((r.next_float() * 2.0 - 1.0) * 0.01 * 0.25),
+                    f64::from((r.next_float() * 2.0 - 1.0) * 0.01),
+                ];
+                q.gravity = 0.125;
+                q.friction = 1.0;
+                q.size *= 0.809_999_94;
+                let base = (32.0 / (f64::from(r.next_float()) * 0.8 + 0.2)) as i32;
+                q.lifetime = (base as f32 * 0.9).max(10.0) as i32;
+                let rot_speed = (r.next_float() - 0.5) * 0.1;
+                q.roll = rot_speed * 5.0;
+                q.behaviour = Behaviour::Freezing {
+                    rot_speed,
+                    landed: false,
+                };
                 q
             }
             T::Explosion | T::SonicBoom => {
@@ -3287,7 +3322,7 @@ impl ParticleEngine {
                 q
             }
             // BreakingItemParticle: a crumb of the item's sprite.
-            T::Item | T::ItemSlime | T::ItemSnowball | T::ItemCobweb | T::SulfurCubeGoo => {
+            T::Item | T::ItemSlime | T::ItemCobweb | T::SulfurCubeGoo => {
                 let sprite = if ty == T::SulfurCubeGoo {
                     self.first(ty)
                 } else {
@@ -3815,6 +3850,7 @@ impl ParticleEngine {
             | Behaviour::Mod { .. }
             | Behaviour::Animated
             | Behaviour::Snowflake
+            | Behaviour::Freezing { .. }
             | Behaviour::Crit
             | Behaviour::Spark { .. } => {
                 let simple = tick_simple(&self.set_sprites, p, level);
@@ -4083,11 +4119,27 @@ impl ParticleEngine {
                     done,
                 };
             }
-            Behaviour::BubbleColumnUp => {
+            Behaviour::BubbleColumnUp { pop_chance } => {
                 p.base_tick(level);
                 if !p.removed && level.fluid(ParticleLevel::block_at(p.position)).0 != Fluid::Water
                 {
                     p.removed = true;
+                    if self.level_random.get_mut().next_float() < pop_chance {
+                        self.add_always_visible_with_level(
+                            level,
+                            &ParticleOptions::simple(ParticleType::BubblePop),
+                            p.position,
+                            [0.0; 3],
+                        );
+                        self.sounds.push((
+                            "minecraft:block.bubble_column.bubble_pop",
+                            p.position,
+                            1.0,
+                            1.0,
+                            false,
+                            Some(BLOCKS),
+                        ));
+                    }
                 }
             }
             Behaviour::BubblePop => {
@@ -4102,7 +4154,7 @@ impl ParticleEngine {
                 p.move_by(level, p.velocity);
                 self.sprite_from_age(p);
             }
-            Behaviour::CurrentDown { angle } => {
+            Behaviour::CurrentDown { angle, radius } => {
                 p.previous = p.position;
                 let age = p.age;
                 p.age += 1;
@@ -4110,8 +4162,8 @@ impl ParticleEngine {
                     p.removed = true;
                     return;
                 }
-                p.velocity[0] += f64::from(0.6 * angle.cos());
-                p.velocity[2] += f64::from(0.6 * angle.sin());
+                p.velocity[0] += f64::from(radius * trig::cos(f64::from(angle)));
+                p.velocity[2] += f64::from(radius * trig::sin(f64::from(angle)));
                 p.velocity[0] *= 0.07;
                 p.velocity[2] *= 0.07;
                 p.move_by(level, p.velocity);
@@ -4121,6 +4173,7 @@ impl ParticleEngine {
                 }
                 p.behaviour = Behaviour::CurrentDown {
                     angle: angle + 0.08,
+                    radius,
                 };
             }
             Behaviour::SuspendedTown => {
@@ -5187,6 +5240,59 @@ mod tick_bench;
 mod tests {
     use super::*;
 
+    fn air_facts() -> crate::blocks::StateFacts {
+        use crate::blocks::{RenderShape, StateFacts};
+        use mod_api::{BlockSoundType, BlockSoundTypeIdentity, SoundEventKey};
+        let air: Arc<str> = "minecraft:air".into();
+        let sound = SoundEventKey::parse("").unwrap();
+        StateFacts {
+            name: air.clone(),
+            emission: 0,
+            dynamic_light: false,
+            dampening: 0,
+            skylight_down: true,
+            shape_occlusion: false,
+            can_occlude: false,
+            solid_render: false,
+            hardness: 0.0,
+            requires_tool: false,
+            replaceable: true,
+            random_ticks: false,
+            block_entity: false,
+            render_shape: RenderShape::Model,
+            destroy_overlay: false,
+            spawn_terrain_particles: false,
+            full_collision: false,
+            friction: 0.6,
+            explosion_resistance: 0.0,
+            item: air.clone(),
+            class_bits: Default::default(),
+            pick_item: air,
+            sounds: BlockSoundType {
+                identity: BlockSoundTypeIdentity::Other,
+                volume: 1.0,
+                pitch: 1.0,
+                break_sound: sound.clone(),
+                step: sound.clone(),
+                place: sound.clone(),
+                hit: sound.clone(),
+                fall: sound,
+            },
+            fluid: Fluid::None,
+            fluid_level: 0,
+            fluid_falling: false,
+            waterlogged: false,
+            random_offset: false,
+            offset_limits: None,
+            outline_offset: false,
+            legacy_solid: false,
+            sturdy_full: 0,
+            classes: Arc::from([]),
+            outline: Arc::from([]),
+            outline_edges: Arc::from([]),
+            map_color: 0,
+        }
+    }
     fn with_empty_particle_level(test: impl FnOnce(&ParticleLevel<'_>)) {
         use {
             sunrise_core::nbt::Tag,
@@ -5215,7 +5321,7 @@ mod tests {
         .unwrap();
         let collision = BlockCollisionRegistry::new(std::sync::Arc::new(cached)).unwrap();
         let facts = BlockFacts {
-            states: vec![],
+            states: vec![air_facts()],
             air: BlockStateId(0),
             woods: Default::default(),
             sign_texts: Default::default(),
@@ -6614,6 +6720,88 @@ mod tests {
             );
         }
         assert_eq!(ParticleType::from_name("minecraft:not_a_particle"), None);
+    }
+    fn bare_engine() -> ParticleEngine {
+        ParticleEngine::new(
+            &ResourceSource::indexed(Default::default()),
+            &HashMap::new(),
+            &HashSet::new(),
+        )
+    }
+    /// `BubbleColumnUpParticle` pops with its option's chance when it leaves the water: at 1
+    /// always, at 0 never, one level draw either way.
+    #[test]
+    fn a_rising_bubble_pops_with_its_options_chance() {
+        with_empty_particle_level(|level| {
+            for (pop_chance, pops) in [(1.0, 1), (0.0, 0)] {
+                let mut engine = bare_engine();
+                engine.requested = Some(Vec::new());
+                let mut drawn = engine.level_random.get_mut().clone();
+                drawn.next_float();
+                let options = ParticleOptions::bubble_column_up(pop_chance);
+                let mut p = engine.make(&options, [0.5; 3], [0.0; 3], 1).unwrap();
+                engine.tick_particle(&mut p, level);
+                assert!(p.removed);
+                let popped = engine.requested.take().unwrap();
+                assert_eq!(popped.len(), pops);
+                assert!(popped.iter().all(|(o, at, v)| {
+                    o.ty == ParticleType::BubblePop && *at == p.position && *v == [0.0; 3]
+                }));
+                assert_eq!(engine.sounds.len(), pops);
+                assert!(engine.sounds.iter().all(|s| {
+                    s.0 == "minecraft:block.bubble_column.bubble_pop" && s.5 == Some(BLOCKS)
+                }));
+                assert_eq!(engine.level_random.get_mut().state(), drawn.state());
+            }
+        });
+    }
+    #[test]
+    fn a_sinking_bubble_circles_at_its_options_radius() {
+        with_empty_particle_level(|level| {
+            for radius in [0.5f32, 2.0] {
+                let mut engine = bare_engine();
+                let options = ParticleOptions::current_down(radius);
+                let mut p = engine.make(&options, [0.5; 3], [0.0; 3], 1).unwrap();
+                engine.tick_particle(&mut p, level);
+                assert_eq!(p.velocity[0], f64::from(radius) * 0.07);
+            }
+        });
+    }
+    /// `FreezingParticle.tick`: it moves by its speed, then falls 0.003 faster up to 0.14, and
+    /// landing leaves it 20 more ticks, once.
+    #[test]
+    fn a_freezing_flake_falls_spins_and_lingers_after_landing() {
+        with_empty_particle_level(|level| {
+            let mut engine = bare_engine();
+            let options = ParticleOptions::simple(ParticleType::Freezing);
+            let mut p = engine.make(&options, [0.5; 3], [0.0; 3], 37).unwrap();
+            assert!(p.lifetime >= 10);
+            let (start, velocity, roll) = (p.position, p.velocity, p.roll);
+            engine.tick_particle(&mut p, level);
+            assert_eq!((p.age, p.previous, p.o_roll), (1, start, roll));
+            assert_ne!(p.roll, roll);
+            assert_ne!(p.position, start);
+            assert_eq!(p.velocity[1], velocity[1] - f64::from(0.003f32));
+            p.velocity[1] = -1.0;
+            p.on_ground = true;
+            engine.tick_particle(&mut p, level);
+            assert_eq!(p.velocity[1], f64::from(-0.14f32));
+            assert_eq!(p.lifetime, 22);
+            p.on_ground = true;
+            engine.tick_particle(&mut p, level);
+            assert_eq!(p.lifetime, 22, "only the first landing counts");
+        });
+    }
+    #[test]
+    fn an_elder_guardian_option_queues_the_apparition() {
+        with_empty_particle_level(|level| {
+            let mut engine = bare_engine();
+            let options = ParticleOptions::simple(ParticleType::ElderGuardian);
+            engine.add(&options, [0.0; 3], [0.0; 3]);
+            engine.tick(level);
+            assert_eq!(engine.elder_guardians(), [ELDER_GUARDIAN_LIFETIME]);
+            assert!(engine.is_empty());
+        });
     }
     #[test]
     fn terrain_crumb_samples_a_mirrored_quarter() {

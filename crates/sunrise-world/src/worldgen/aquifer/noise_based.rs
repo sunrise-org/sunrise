@@ -9,7 +9,7 @@ use sunrise_core::{
     random::{PositionalRandom, RandomSource},
 };
 
-const WAY_BELOW_MIN_Y: i32 = -32512;
+pub(in crate::worldgen) const WAY_BELOW_MIN_Y: i32 = -32512;
 const FLOWING_UPDATE_SIMILARITY: f64 = 1.0 - 44.0 / 25.0;
 const SURFACE_OFFSETS: [[i32; 2]; 13] = [
     [0, 0],
@@ -1549,7 +1549,7 @@ mod tests {
             &sunrise_core::density::ConstantSampler(-1.0),
             &mut context,
             &mut aquifer,
-            stone,
+            Some(stone),
         )
         .unwrap();
         // Local x 8 is world x 104, in the raised columns; local x 0 is world x 96.

@@ -86,11 +86,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut out = io::BufWriter::new(fs::File::create(&args[2])?);
     for line in fs::read_to_string(&args[1])?.lines() {
         let t: Vec<&str> = line.split_whitespace().collect();
-        let strategy = if t[1] == "blocks" {
-            Strategy::blocks(16)
-        } else {
-            Strategy::biomes(7)
+        // Global widths are `ceillog2` of the oracle's registry sizes; recreated widths stop at the widest listed palette.
+        let (strategy, listed_bits) = match t[1] {
+            "blocks" => (Strategy::blocks(16), 8),
+            "biomes" => (Strategy::biomes(10), 8),
+            "noise_biomes" => (Strategy::noise_biomes(7), 3),
+            kind => return Err(format!("unknown container kind {kind}").into()),
         };
+        let recreated: Vec<_> = (0..=listed_bits)
+            .map(|bits| {
+                let value = t[2].parse()?;
+                Ok(wire(&PalettedContainer::with_bits(strategy, value, bits)))
+            })
+            .collect::<Result<_, std::num::ParseIntError>>()?;
         let mut c = PalettedContainer::new(strategy, t[2].parse()?);
         let every: usize = t[3].parse()?;
         let (mut olds, mut n) = (BASIS, 0usize);
@@ -106,7 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         let reread = read(strategy, &write(&c));
-        let packed = c.pack();
+        let packed = c.pack()?;
         let storage = packed.data.as_ref().map_or(BASIS, |data| {
             data.iter().flat_map(|w| w.to_le_bytes()).fold(BASIS, fnv)
         });
@@ -118,7 +126,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?;
         writeln!(
             out,
-            "{} {} cp={} bits={} final={} values={} read={}/{} packed={}/{}/{} loaded={}/{}",
+            "{} {} cp={} bits={} final={} values={} read={}/{} packed={}/{}/{} loaded={}/{} recreated={}",
             t[0],
             olds as i64,
             checkpoints.join(","),
@@ -132,6 +140,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             palette.join(","),
             values(&loaded),
             wire(&loaded),
+            recreated.join(","),
         )?;
     }
     Ok(())

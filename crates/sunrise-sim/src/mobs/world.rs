@@ -5,7 +5,6 @@ use super::{MobWorld, Seen, Who, data};
 use crate::blocks::{BlockFacts, Fluid, VisualShape};
 use std::sync::LazyLock;
 use sunrise_core::{
-    biome::BiomeZoom,
     geometry::{Aabb, ShapeOp, Vec3, VoxelShape, block_floor_height, traverse_blocks},
     position::BlockPos,
 };
@@ -39,7 +38,6 @@ pub struct EnvInputs<'a> {
     pub thunder: f32,
     pub clocks: ClockValues,
     pub dim: &'a DimensionFacts,
-    pub biome_zoom: Option<BiomeZoom>,
 }
 
 impl std::fmt::Debug for EnvInputs<'_> {
@@ -49,7 +47,6 @@ impl std::fmt::Debug for EnvInputs<'_> {
             .field("thunder", &self.thunder)
             .field("clocks", &self.clocks)
             .field("dim", &self.dim.id)
-            .field("biome_zoom", &self.biome_zoom)
             .finish_non_exhaustive()
     }
 }
@@ -339,10 +336,10 @@ impl sunrise_world::level::weather::PrecipitationReads for MobWorld<'_> {
     /// precipitation, else snow below 0.15.
     fn biome_precipitation(&self, pos: BlockPos) -> sunrise_world::level::PrecipitationKind {
         use sunrise_world::level::PrecipitationKind;
-        let Some(chunk) = self.chunk_at(pos.x >> 4, pos.z >> 4) else {
+        let Some(biome) = self.biome_at(pos.x, pos.y, pos.z) else {
             return PrecipitationKind::None;
         };
-        let biome = self.biomes.get(chunk.biome(pos.x, pos.y, pos.z));
+        let biome = self.biomes.get(biome);
         if !biome.precipitation {
             PrecipitationKind::None
         } else if biome.temperature_at(pos, self.sea_level) >= 0.15 {
@@ -397,20 +394,12 @@ impl<'a> MobWorld<'a> {
             None => self.world.light(x, y, z),
         }
     }
-    /// `getNoiseBiome` at a block: `None` where the chunk isn't loaded.
+    /// The biome stored for a block: `None` where the chunk isn't loaded.
     #[inline]
-    pub fn noise_biome_at(&self, x: i32, y: i32, z: i32) -> Option<u16> {
+    pub fn biome_at(&self, x: i32, y: i32, z: i32) -> Option<u16> {
         match self.bound_cursor() {
-            Some(cursor) => cursor.noise_biome(x, y, z),
-            None => self.world.noise_biome(x, y, z),
-        }
-    }
-    /// `getBiome` through `zoom`: `None` where the picked cell's chunk isn't loaded.
-    #[inline]
-    pub fn biome_at(&self, zoom: BiomeZoom, x: i32, y: i32, z: i32) -> Option<u16> {
-        match self.bound_cursor() {
-            Some(cursor) => cursor.biome_at(zoom, x, y, z),
-            None => self.world.biome_at(zoom, x, y, z),
+            Some(cursor) => cursor.biome_at(x, y, z),
+            None => self.world.biome_at(x, y, z),
         }
     }
     /// Whether a block of the box `lo..=hi` may match, from the section palettes it reaches.
@@ -492,8 +481,8 @@ impl MobWorld<'_> {
     }
     /// The biome's base temperature at a position.
     pub fn temperature(&self, x: i32, y: i32, z: i32) -> f32 {
-        self.chunk_at(x >> 4, z >> 4)
-            .map_or(0.8, |c| self.biomes.get(c.biome(x, y, z)).temperature)
+        self.biome_at(x, y, z)
+            .map_or(0.8, |biome| self.biomes.get(biome).temperature)
     }
     /// `Heightmap.Types.MOTION_BLOCKING`: above the highest blocking block.
     pub fn motion_blocking_height(&self, x: i32, z: i32) -> i32 {
@@ -527,6 +516,11 @@ impl MobWorld<'_> {
     }
     pub fn fluid(&self, x: i32, y: i32, z: i32) -> Fluid {
         self.facts.get(self.block_at(x, y, z)).fluid
+    }
+    /// Whether a water source is there: what the liquid tags mobs look for hold.
+    pub fn water_source(&self, [x, y, z]: [i32; 3]) -> bool {
+        self.fluid_tables.fluid(self.block_at(x, y, z)).kind()
+            == sunrise_world::fluid::FluidKind::Water
     }
     pub fn block_name(&self, x: i32, y: i32, z: i32) -> &str {
         &self.facts.get(self.block_at(x, y, z)).name
@@ -578,6 +572,10 @@ impl MobWorld<'_> {
                 .entity_type_tags
                 .has_bit(kind.flags.entity_tag_slot, bit)
         })
+    }
+    /// The level's live entity type tags; `None` when this view carries no item tables.
+    pub fn entity_type_tags(&self) -> Option<&crate::items::EntityTypeTags> {
+        self.items.map(|items| items.entity_type_tags.as_ref())
     }
     /// The state's [`crate::items::BlockTagFlags`]: 0 when this view carries
     /// no table.
@@ -863,15 +861,7 @@ impl MobWorld<'_> {
             at.y.floor() as i32,
             at.z.floor() as i32,
         );
-        let biome_id = if attr.full_resolution_biomes() {
-            inputs
-                .biome_zoom
-                .and_then(|zoom| self.biome_at(zoom, x, y, z))
-                .or_else(|| self.noise_biome_at(x, y, z))
-        } else {
-            self.noise_biome_at(x, y, z)
-        };
-        let (biome, post_biome) = match biome_id {
+        let (biome, post_biome) = match self.biome_at(x, y, z) {
             Some(id) => {
                 let info = self.biomes.get(id);
                 let map = inputs
@@ -1657,6 +1647,10 @@ mod scaffolding_sight_tests {
 }
 
 #[cfg(test)]
+#[path = "stored_biome_tests.rs"]
+mod stored_biome_tests;
+
+#[cfg(test)]
 mod cursor_identity_tests {
     #[test]
     #[should_panic(expected = "ChunkCursor bound to a different World")]
@@ -1738,7 +1732,7 @@ mod env_witness_tests {
     use sunrise_assets::resource_source::{Resource, ResourceSource};
     use sunrise_world::clock_layout::ClockLayout;
 
-    fn overworld_env() -> &'static Environment {
+    pub(super) fn overworld_env() -> &'static Environment {
         static ENV: std::sync::OnceLock<Environment> = std::sync::OnceLock::new();
         ENV.get_or_init(|| {
             let files = ResourceSource::indexed(BTreeMap::from([
@@ -1781,7 +1775,7 @@ mod env_witness_tests {
         })
     }
 
-    fn clocks_at(overworld_ticks: i64) -> ClockValues {
+    pub(super) fn clocks_at(overworld_ticks: i64) -> ClockValues {
         ClockValues::new(ClockLayout::builtin(), Arc::from([overworld_ticks, 0_i64])).unwrap()
     }
 
@@ -1796,7 +1790,6 @@ mod env_witness_tests {
             thunder: 0.0,
             clocks: clocks_at(6000),
             dim: overworld,
-            biome_zoom: None,
         });
         assert!(!clear_day.bees_stay_in_hive);
         assert!(clear_day.sky_darken < 4);
@@ -1807,7 +1800,6 @@ mod env_witness_tests {
             thunder: 0.0,
             clocks: clocks_at(6000),
             dim: overworld,
-            biome_zoom: None,
         });
         assert!(light_rain.bees_stay_in_hive);
 
@@ -1817,7 +1809,6 @@ mod env_witness_tests {
             thunder: 0.0,
             clocks: clocks_at(18000),
             dim: overworld,
-            biome_zoom: None,
         });
         assert!(clear_night.bees_stay_in_hive);
         assert_eq!(clear_night.sky_darken, 11);
@@ -1920,7 +1911,6 @@ mod env_witness_tests {
                     thunder: 0.0,
                     clocks: clocks_at(6000),
                     dim: DimensionFacts::overworld(),
-                    biome_zoom: None,
                 });
                 assert_eq!(
                     clear_day.env(&BEES_STAY_IN_HIVE, pos),
@@ -1936,7 +1926,6 @@ mod env_witness_tests {
                     thunder: 0.0,
                     clocks: clocks_at(6000),
                     dim: DimensionFacts::overworld(),
-                    biome_zoom: None,
                 });
                 assert_eq!(
                     light_rain.env(&BEES_STAY_IN_HIVE, pos),
@@ -1951,7 +1940,6 @@ mod env_witness_tests {
                     thunder: 0.0,
                     clocks: clocks_at(18000),
                     dim: DimensionFacts::overworld(),
-                    biome_zoom: None,
                 });
                 assert_eq!(
                     clear_night.env(&BEES_STAY_IN_HIVE, pos),

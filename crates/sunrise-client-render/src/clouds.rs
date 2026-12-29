@@ -973,14 +973,14 @@ pub mod pack {
     const WEST: i32 = 4;
     const EAST: i32 = 5;
 
-    /// A pack's `core/clouds` as vanilla compiles it: for `RenderPipelines.CLOUDS` and
-    /// `FLAT_CLOUDS`, and for `OIT_CLOUDS` and `OIT_FLAT_CLOUDS`, one program a stage
-    /// (`OitStage`'s order). Vanilla requires them all: a pack whose shader can't make one
-    /// fails the load (`hud::RequiredShaderRefused`).
+    /// The packs' cloud shaders as vanilla compiles them, each none where no pack changes it:
+    /// `core/clouds` for `RenderPipelines.clouds`, and `core/blit_clouds` for
+    /// `RenderPipelines.blitClouds`, one program a stage (`OitStage`'s order). A pack whose
+    /// shader can't make one fails the load (`hud::RequiredShaderRefused`).
     #[derive(Debug)]
     pub struct Programs {
-        pub classic: sunrise_glsl::Translated,
-        pub oit: Box<[sunrise_glsl::Translated; 3]>,
+        pub clouds: Option<sunrise_glsl::Translated>,
+        pub blit: Option<Box<[sunrise_glsl::Translated; 3]>>,
     }
 
     /// What [`faces`] depends on: the camera's cell and side of the layer, the range and the

@@ -29,9 +29,9 @@ Game workspace (root `Cargo.toml`); `crates/sunrise-telemetry-server` is a separ
 | `sunrise-world` | Vanilla world data with no gameplay loop: NBT, regions, chunks, `datafix/`, `worldgen/`, `level/` (server-side block behaviour, ticks, redstone), entity physics, items, effects, food, damage. Depends on `sunrise-mod-vocab`. Runtime `World` and `Chunk` live in `sunrise-level`. |
 | `sunrise-border` | Engine crate for world-border math, with only `sunrise-core` as a dependency (not listed in `portable.crates`). |
 | `sunrise-core` | Simulation primitives: Java `Random`s, `jmath` (HotSpot-exact `Math`), positions, noise, density, paletted storage, `version.rs` (the pinned version) |
-| `sunrise-protocol` | Network protocol 777: codecs, framing, encryption, `packets/{handshake,status,login,configuration,play}.rs`, `entity_data.rs` |
+| `sunrise-protocol` | Network protocol 778: codecs, framing, encryption, `packets/{handshake,status,login,configuration,play}.rs`, `entity_data.rs` |
 | `sunrise-assets` | Resource decoding: block-state and item models, baking, atlases |
-| `sunrise-prepare` | Builds `.local/sunrise-client/26.3` from the player's own Minecraft install (runs the Java exporters) |
+| `sunrise-prepare` | Builds `.local/sunrise-client/26.4` from the player's own Minecraft install (runs the Java exporters) |
 | `sunrise-server` | `sunrise-server`: `server.toml`, CLI, supervisor of the headless game ([hosting.md](hosting.md)) |
 | `sunrise-server-files` | `server.properties`, eula, ops/whitelist/bans, usercache |
 | `sunrise-java-properties` | `java.util.Properties` load/store and the JDK date text, standard library only; used by `sunrise-server-files` |
@@ -122,7 +122,7 @@ Single player, LAN guests and dedicated players all use server gameplay. For cha
 guest turns or thread startup, exercise the affected connection with its harness:
 
 ```sh
-cargo run --profile fast -p sunrise-game -- --resources .local/sunrise-client/26.3 --world T
+cargo run --profile fast -p sunrise-game -- --resources .local/sunrise-client/26.4 --world T
 python3 tools/lan_e2e.py --check <name>
 python3 tools/parity.py dedicated_server server_entities server_player_damage
 ```

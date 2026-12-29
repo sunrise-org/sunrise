@@ -88,16 +88,8 @@ impl ClientGame<'_> {
         if y < lp.common.lv.world.bottom_y() || y >= lp.common.lv.world.top_y() {
             return;
         }
-        if let Some(biome) = lp.common.lv.world.biome_name_at_loaded_or(
-            self.client.streaming.biome_zoom,
-            sunrise_gameplay_common::world_biomes!(self.common),
-            x,
-            y,
-            z,
-            true,
-        ) {
-            d.line(format!("Biome: {biome}"));
-        }
+        let biome = self.block_biome(lp, [x, y, z]);
+        d.line(format!("Biome: {biome}"));
     }
     /// `Entity.pick(20, 0, false)` from the camera: the block outline hit.
     pub(in crate::game::client_side) fn debug_block_hit(
@@ -501,48 +493,22 @@ impl ClientGame<'_> {
             overlay::state_lines(
                 "Targeted Fluid",
                 pos,
-                &name,
-                properties.iter().map(|(k, v)| (*k, v.as_str())),
+                name,
+                properties.iter().flatten().map(|(k, v)| (*k, v.as_str())),
             )
         } else {
-            overlay::tag_lines(&self.items().fluid_tags, &name)
+            overlay::tag_lines(&self.items().fluid_tags, name)
         }
     }
-    /// `FluidState`'s registered name and properties at `pos`: a source is
-    /// `water`/`lava` with `falling`, a flowing one `flowing_*` with `level`.
+    /// The registered name of the fluid state at `pos` and its properties in name order.
     pub(in crate::game) fn fluid_state(
         &self,
         lp: &crate::game::ClientTurn,
         pos: [i32; 3],
-    ) -> (String, Vec<(&'static str, String)>) {
-        use sunrise_items::blocks::Fluid;
-        let f = self
-            .common
-            .res
-            .facts()
-            .get(lp.common.lv.world.block(pos[0], pos[1], pos[2]));
-        let kind = match f.fluid {
-            Fluid::None => return ("minecraft:empty".into(), Vec::new()),
-            Fluid::Water => "water",
-            Fluid::Lava => "lava",
-            Fluid::Modded => {
-                let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-                let name = self.common.res.behaviours().fluid(state).kind().name();
-                return (
-                    name.to_owned(),
-                    vec![("falling", f.fluid_falling.to_string())],
-                );
-            }
-        };
-        let falling = ("falling", f.fluid_falling.to_string());
-        if f.fluid_level == 8 && !f.fluid_falling {
-            (format!("minecraft:{kind}"), vec![falling])
-        } else {
-            (
-                format!("minecraft:flowing_{kind}"),
-                vec![falling, ("level", f.fluid_level.to_string())],
-            )
-        }
+    ) -> (&'static str, Option<[(&'static str, String); 2]>) {
+        let block = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let fluid = self.common.res.behaviours().fluid(block);
+        (fluid.kind().name(), fluid.properties())
     }
     /// The integrated server's lines when an entry wants them; the request
     /// (the dimension and the feet) goes with it, for the next server tick.

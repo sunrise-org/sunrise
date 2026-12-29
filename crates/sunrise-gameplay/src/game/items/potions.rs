@@ -22,9 +22,7 @@ pub(crate) mod tests {
         CloudSettings, PotionCloud, area_effect_cloud_to_nbt,
     };
 
-    use crate::game::server_side::potions_server::{
-        collect_dragon_breath, mob_can_be_affected, potion_cloud_from_nbt,
-    };
+    use crate::game::server_side::potions_server::{collect_dragon_breath, potion_cloud_from_nbt};
 
     /// `AreaEffectCloud.updateParticle` with a `custom_particle`: the codec's
     /// type and payload win over the potion colour; none falls back to the
@@ -378,24 +376,24 @@ pub(crate) mod tests {
             Some("minecraft:area_effect_cloud")
         );
     }
-    /// `WitherBoss.canBeAffected` refuses only the wither effect: its `addEffect`
+    /// `#immune_to_wither` refuses the boss only the wither effect: its `addEffect`
     /// refuses the rest, but a cloud of strength or healing still counts the boss
     /// as a victim (`AreaEffectCloud.serverTick` asks `canBeAffected`).
     #[test]
     fn a_cloud_still_counts_the_wither_as_a_victim() {
-        let tags = sunrise_items::items::EntityTypeTags::default();
+        let tags = sunrise_items::items::EntityTypeTags::from_ordered(
+            [(
+                "minecraft:immune_to_wither".to_owned(),
+                vec!["minecraft:wither".to_owned()],
+            )]
+            .into(),
+            ["minecraft:wither".to_owned()].into(),
+        );
+        let wither = tags.slot("minecraft:wither");
         for effect in ["strength", "instant_health"] {
-            assert!(
-                mob_can_be_affected(&tags, "minecraft:wither", None, effect),
-                "{effect}"
-            );
+            assert!(tags.can_be_affected(wither, effect), "{effect}");
         }
-        assert!(!mob_can_be_affected(
-            &tags,
-            "minecraft:wither",
-            None,
-            "wither"
-        ));
+        assert!(!tags.can_be_affected(wither, "wither"));
     }
     /// Mod recording every `(entity, effect)` asked by `mob_effect_applicable` and denying `deny`.
     struct EffectGate {

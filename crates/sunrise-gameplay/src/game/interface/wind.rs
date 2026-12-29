@@ -17,6 +17,7 @@ use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::LevelShape;
+use sunrise_protocol::packets::play::AddEntityMotion;
 use sunrise_sim::advancements::EntityView;
 use sunrise_sim::{
     mobs::{Damage, DamageKind, Species, Who},
@@ -629,8 +630,8 @@ impl ServerGame<'_> {
     }
     /// `ServerExplosion.hurtEntities` for a calculator that damages nothing:
     /// knockback scaled by distance, exposure and the multiplier. Returns the
-    /// guests it pushed and by how much (`hitPlayers`), which their clients
-    /// apply from the burst's packet.
+    /// connections whose clients move a pushed entity themselves, and the
+    /// motion each is sent.
     pub(in crate::game::server_side) fn wind_knockback(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -639,7 +640,7 @@ impl ServerGame<'_> {
         multiplier: f32,
         src: Source,
         blocks: &[[i32; 3]],
-    ) -> Vec<(u32, [f64; 3])> {
+    ) -> Vec<(u32, AddEntityMotion)> {
         // ServerExplosion.shouldAffectBlocklikeEntities
         let blocklike = !src.breeze
             && !src.wind_charge
@@ -683,7 +684,12 @@ impl ServerGame<'_> {
             .server
             .players
             .actor_conn()
+            .zip(self.server.players.actor_entity())
             .zip(own)
+            .map(|((conn, id), impulse)| {
+                let id = id as i32;
+                (conn, AddEntityMotion { id, impulse })
+            })
             .into_iter()
             .collect();
         if let Some(host) = self.server.lan.as_ref() {
@@ -694,21 +700,21 @@ impl ServerGame<'_> {
                 &lp.pl,
             );
             let level = lp.lv.hub_level();
-            let guests: Vec<u32> = host
+            let guests: Vec<(u32, i32)> = host
                 .hub
                 .guests
                 .iter()
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
                 .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead)
                 .filter(|g| u32::try_from(g.entity_id).map_or(true, |id| combat.visits(id)))
-                .map(|g| g.conn)
+                .map(|g| (g.conn, g.entity_id))
                 .collect();
-            for conn in guests {
+            for (conn, id) in guests {
                 let push = self.as_player(lp, conn, |g, lp| {
                     g.wind_push_player(lp, center, radius, multiplier, src, blocks)
                 });
-                if let Some(Some(push)) = push {
-                    pushed.push((conn, push));
+                if let Some(Some(impulse)) = push {
+                    pushed.push((conn, AddEntityMotion { id, impulse }));
                 }
             }
         }
@@ -777,6 +783,9 @@ impl ServerGame<'_> {
             if target.is_some_and(|target| self.target_removed(lp, &target)) {
                 continue;
             }
+            if !super::explosion::takes_blast_push(lp, ServerOccupant::Entity(key)) {
+                continue;
+            }
             let feet = [feet.x, feet.y, feet.z];
             let dist = distance(feet) / diameter;
             let Some(b) = lp.common.lv.store.bounds(key).filter(|_| dist <= 1.0) else {
@@ -795,13 +804,15 @@ impl ServerGame<'_> {
                 Some(entity),
                 &mut push,
             );
-            self.push_stored(lp, key, Vec3::new(push[0], push[1], push[2]));
+            if self.route_blast_push(lp, key, push, &mut pushed) {
+                self.push_stored(lp, key, Vec3::new(push[0], push[1], push[2]));
+            }
         }
         pushed
     }
     /// `ServerExplosion.hurtEntities` for the player: the push, less
     /// explosion knockback resistance, and `ServerPlayer.onExplosionHit`.
-    /// Returns the push for players eligible for the explosion packet.
+    /// Returns the push their client is sent as an added motion.
     pub(in crate::game::server_side) fn wind_push_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -821,7 +832,6 @@ impl ServerGame<'_> {
             .as_mut()
             .and_then(|p| p.attribute("minecraft:explosion_knockback_resistance").ok())
             .unwrap_or(0.0);
-        let creative = lp.common.pl.creative;
         let p = lp.common.pl.player.as_ref()?;
         let feet = [p.position.x, p.position.y, p.position.z];
         let dist = ((feet[0] - center[0]).powi(2)
@@ -829,7 +839,6 @@ impl ServerGame<'_> {
             + (feet[2] - center[2]).powi(2))
         .sqrt()
             / f64::from(radius * 2.0);
-        let flying = creative && p.flying;
         if dist > 1.0 {
             return None;
         }
@@ -853,20 +862,25 @@ impl ServerGame<'_> {
         } else {
             eye.map(|d| d / l * power)
         };
-        self.native_explosion_knockback(
-            lp,
-            lp.common.lv.dim().id(),
-            center,
-            blocks,
-            None,
-            &mut push,
-        );
+        let takes_push = self.acting_player_takes_blast_push(lp);
+        if takes_push {
+            self.native_explosion_knockback(
+                lp,
+                lp.common.lv.dim().id(),
+                center,
+                blocks,
+                None,
+                &mut push,
+            );
+        }
         let p = lp.common.pl.player.as_mut()?;
-        p.velocity = Vec3::new(
-            p.velocity.x + push[0],
-            p.velocity.y + push[1],
-            p.velocity.z + push[2],
-        );
+        if takes_push {
+            p.velocity = Vec3::new(
+                p.velocity.x + push[0],
+                p.velocity.y + push[1],
+                p.velocity.z + push[2],
+            );
+        }
         // ServerPlayer.onExplosionHit: a wind charge's burst cancels the
         // fall; any other burst ends the grace of the last impulse.
         let at = p.position;
@@ -886,7 +900,7 @@ impl ServerGame<'_> {
             ..EntityView::default()
         });
         lp.pl.adv_marks.blast = Some(([at.x, at.y, at.z], cause));
-        (!flying).then_some(push)
+        takes_push.then_some(push)
     }
     /// The burst: knockback, the blocks that react, the gust and the sound.
     pub fn wind_burst(

@@ -1,0 +1,66 @@
+FreezingParticle.tick	port	crates/sunrise-client-render/src/particles/simple.rs::tick_simple	Freezing arm: the roll eases out, 20 ticks are left after landing, the fall speeds up by 0.003 to 0.14
+FreezingParticle.getLayer	skip:data		the layer follows the type's translucent_layer
+FreezingParticle.Provider.createParticle	port	crates/sunrise-client-render/src/particles.rs::ParticleEngine::make	Freezing arm, with the constructor's draws in order
+CachedChunkBiomeResolver.fill	port	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::new	the noise biomes are read once; the fiddle of a quart only when a mixed cell needs it
+CachedChunkBiomeResolver.getFiddleIndex	skip:java		array index arithmetic
+CachedChunkBiomeResolver.getIndex	port	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::at
+CachedChunkBiomeResolver.getNoiseBiome	skip:java		array read
+CachedChunkBiomeResolver.fillSection	port	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::section
+CachedChunkBiomeResolver.countPossibleBiomesInSection	port	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::distinct_biomes
+CachedChunkBiomeResolver.fillUpscaledBiomes	inline	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::section	the loop over the interpolation cells
+CachedChunkBiomeResolver.isUniformCell	inline	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::fill_cell	a cell whose eight corners agree is filled whole
+CachedChunkBiomeResolver.fillWithQuery	port	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::fill_cell
+CachedChunkBiomeResolver.getBiome	port	crates/sunrise-core/src/biome/upscale.rs::nearest_corner	the first of the eight corners none is nearer than
+CachedChunkBiomeResolver.getFiddledDistance	port	crates/sunrise-core/src/biome/upscale.rs::ChunkBiomeUpscaler::corner_squares	the squared distances per axis, summed x, y, z
+ModListPayload.type	skip:java		the channel name is a constant
+RetroGen.replaceOldBedrock	port	crates/sunrise-world/src/retrogen.rs::RetroGen::replace_old_bedrock
+RetroGen.applyBedrockMask	port	crates/sunrise-world/src/retrogen.rs::RetroGen::apply_bedrock_mask
+RetroGen.targetStatus	port	crates/sunrise-world/src/retrogen.rs::RetroGen::target_status
+RetroGen.getNextStatus	port	crates/sunrise-world/src/retrogen.rs::RetroGen::next_status
+RetroGen.getStatusesToRerun	port	crates/sunrise-world/src/retrogen.rs::RetroGen::statuses_to_rerun
+RetroGen.hasBedrockHoles	port	crates/sunrise-world/src/retrogen.rs::RetroGen::has_bedrock_holes
+RetroGen.hasBedrockHole	port	crates/sunrise-world/src/retrogen.rs::RetroGen::has_bedrock_hole
+RetroGen.keepsLight	port	crates/sunrise-world/src/retrogen.rs::RetroGen::keeps_light
+RetroGen.hasBelowZeroRetroGen	port	crates/sunrise-world/src/retrogen.rs::RetroGen::has_below_zero_retrogen
+RetroGen.toString	skip:debug
+QueryProperties.isEmpty	port	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::is_empty
+QueryProperties.fromMap	port	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::from_pairs
+QueryProperties.fromString	port	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::from_string	parsed at once; vanilla parses at the first read
+QueryProperties.forceParse	inline	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::from_string	nothing is left to parse later
+QueryProperties.readProperty	inline	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::from_string
+QueryProperties.get	port	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::get
+QueryProperties.with	port	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::with
+QueryProperties.asString	port	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::as_string
+QueryProperties.asMap	port	crates/sunrise-protocol/src/connection_properties.rs::QueryProperties::entries	the pairs in order
+QueryProperties.escape	port	crates/sunrise-protocol/src/connection_properties.rs::url_encode
+QueryProperties.unescape	port	crates/sunrise-protocol/src/connection_properties.rs::url_decode
+ServerConnectionDetails.plain	port	crates/sunrise-protocol/src/connection_properties.rs::ServerConnectionDetails::plain
+ServerConnectionDetails.remoteConnection	port	crates/sunrise-protocol/src/connection_properties.rs::ServerConnectionDetails::remote_connection
+ServerConnectionDetails.hostForIntentPacket	port	crates/sunrise-protocol/src/connection_properties.rs::ServerConnectionDetails::host_for_intent_packet
+ServerConnectionDetails.fromIntentPacket	port	crates/sunrise-protocol/src/connection_properties.rs::ServerConnectionDetails::from_intent_packet
+ServerAddress.parseString	port	crates/sunrise-protocol/src/connection_properties.rs::ServerAddress::parse
+ServerAddress.withHostAndPort	port	crates/sunrise-protocol/src/connection_properties.rs::ServerAddress::with_host_and_port
+ServerAddress.createConnectionDetails	port	crates/sunrise-protocol/src/connection_properties.rs::ServerAddress::connection_details
+ServerAddress.toString	port	crates/sunrise-protocol/src/connection_properties.rs::ServerAddress::format_address
+SessionKeyExchange.createKeyPair	port	crates/sunrise-protocol/src/x25519.rs::X25519KeyPair::generate
+SessionKeyExchange.createSessionKeys	port	crates/sunrise-protocol/src/x25519.rs::SessionKeys::derive	the agreement itself is X25519KeyPair::agree
+SessionKeyExchange.publicKey	port	crates/sunrise-protocol/src/x25519.rs::X25519KeyPair::public_der
+SessionKeyExchange.ServerSideFactory.rekeyIfNeeded	skip:other		a new key pair is made for every login, so none is kept to rotate
+SessionKeyExchange.ServerSideFactory.createServerSide	inline	crates/sunrise-sim/src/lan/conn.rs::authenticate	a key pair and salt for each login
+SessionKeys.computeIntegrityDigest	port	crates/sunrise-protocol/src/x25519.rs::SessionKeys::integrity_digest
+SessionKeys.computeKeysAuthenticationDigest	port	crates/sunrise-protocol/src/x25519.rs::SessionKeys::auth_digest
+SessionKeys.inboundStreamKey	inline	crates/sunrise-protocol/src/x25519.rs::SessionKeys::cipher_pair	the keys are named by direction
+SessionKeys.outboundStreamKey	inline	crates/sunrise-protocol/src/x25519.rs::SessionKeys::cipher_pair	the keys are named by direction
+StreamCryptoUtils.getCipher	port	crates/sunrise-protocol/src/crypto.rs::Cfb8::new	AES CFB8
+StreamCryptoUtils.IVGenerator.generatePair	port	crates/sunrise-protocol/src/x25519.rs::iv_pair
+ClientHandshakePacketListenerImpl.handleKey	port	crates/sunrise-client/src/net.rs::run	the key exchange; joining the session is in auth.rs
+ClientHandshakePacketListenerImpl.handleEnableOptions	port	crates/sunrise-client/src/net.rs::run	the ApplyOptions arm
+ClientHandshakePacketListenerImpl.applyConnectionOptions	port	crates/sunrise-protocol/src/connection/login_options.rs::ClientLoginOptions::apply
+ServerLoginPacketListenerImpl.applyConnectionEncryption	inline	crates/sunrise-sim/src/lan/conn.rs::authenticate
+MoveNoiseBiomesFix.moveBiomes	port	crates/sunrise-world/src/datafix/fixes_26_4.rs::move_biomes
+MoveNoiseBiomesFix.updateChunkStatusAndRetrogen	port	crates/sunrise-world/src/datafix/fixes_26_4.rs::update_status_and_retrogen
+MoveNoiseBiomesFix.renameBiomesToNoiseBiomes	inline	crates/sunrise-world/src/datafix/fixes_26_4.rs::update_status_and_retrogen
+MoveNoiseBiomesFix.collectStatusesToRerun	port	crates/sunrise-world/src/datafix/fixes_26_4.rs::statuses_to_rerun
+FluidRenameFix.create	inline	crates/sunrise-world/src/datafix/fixes_26_4.rs::register	flowing water and lava become the one fluid
+DefaultComponentSoundRemainderFix.makeRule	port	crates/sunrise-world/src/datafix/fixes_26_4.rs::default_component_sounds
+DefaultComponentSoundRemainderFix.setFieldIfNotPresent	inline	crates/sunrise-world/src/datafix/fixes_26_4.rs::default_component_sounds

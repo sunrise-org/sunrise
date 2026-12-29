@@ -2,13 +2,16 @@ use super::*;
 use mod_api::{NbtDataType, NbtUpgradeError};
 use sunrise_core::nbt::{Compound, parse_snbt};
 
-fn snbt(s: &str) -> Tag {
+pub(super) fn snbt(s: &str) -> Tag {
     parse_snbt(s).unwrap().0
 }
 
 #[test]
 fn current_data_is_left_alone() {
-    let mut tag = snbt("{DataVersion: 5023, Status: \"minecraft:full\"}");
+    let mut tag = snbt(
+        "{DataVersion: 5136, status: \"minecraft:full\", blending_data: {a: 1}, \
+         fluid_ticks: [{i: \"minecraft:flowing_water\"}], sections: [{biomes: {palette: [\"plains\"]}}]}",
+    );
     let before = tag.clone();
     update_chunk(&mut tag, "minecraft:overworld", Some("minecraft:noise"));
     assert_eq!(tag, before);
@@ -370,4 +373,33 @@ fn mid_uuid_fix_accepts_signed_group_on_wolf_owner_uuid() {
     let mut wolf = snbt(r#"{id: "minecraft:wolf", OwnerUUID: "00000000-0000-0000-0000-+1"}"#);
     update(Ty::Entity, &mut wolf, 2500, 2550);
     assert_eq!(wolf.get("Owner"), Some(&Tag::IntArray(vec![0, 0, 0, 1])));
+}
+
+#[test]
+fn cat_split_preserves_owned_ocelot_trust_and_old_cat_conversion() {
+    let mut owned = snbt(
+        r#"{id:"minecraft:ocelot",CatType:0,OwnerUUID:"123e4567-e89b-12d3-a456-426614174000"}"#,
+    );
+    update(Ty::Entity, &mut owned, 1903, 1905);
+    assert_eq!(
+        owned.get("id"),
+        Some(&Tag::String("minecraft:ocelot".into()))
+    );
+    assert_eq!(owned.get("Trusting"), Some(&Tag::Byte(1)));
+
+    let mut ownerless = snbt(r#"{id:"minecraft:ocelot",CatType:0}"#);
+    update(Ty::Entity, &mut ownerless, 1903, 1905);
+    assert_eq!(ownerless.get("Trusting"), None);
+
+    let mut old_cat = snbt(r#"{id:"minecraft:ocelot",CatType:2,OwnerUUID:"legacy-owner"}"#);
+    update(Ty::Entity, &mut old_cat, 1903, 1905);
+    assert_eq!(
+        old_cat.get("id"),
+        Some(&Tag::String("minecraft:cat".into()))
+    );
+    assert_eq!(old_cat.get("CatType"), Some(&Tag::Int(2)));
+    assert_eq!(
+        old_cat.get("OwnerUUID"),
+        Some(&Tag::String("legacy-owner".into()))
+    );
 }

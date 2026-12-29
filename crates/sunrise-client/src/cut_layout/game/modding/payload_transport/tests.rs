@@ -518,7 +518,7 @@ fn integrated_memory_delivers_registered_raw_payload_and_reply() {
 pub(super) fn require_resources() {
     let root =
         std::path::PathBuf::from(std::env::var_os("SUNRISE_TEST_RESOURCES").expect(
-            "missing SUNRISE_TEST_RESOURCES: set it to a private prepared 26.3 resource root",
+            "missing SUNRISE_TEST_RESOURCES: set it to a private prepared 26.4 resource root",
         ));
     assert!(
         root.is_dir(),

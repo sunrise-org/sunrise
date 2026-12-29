@@ -1,0 +1,6 @@
+ids = [
+    "handle:SectionSnapshot::biome_quart",
+    "handle:SectionSnapshot::biome",
+]
+why = "Vanilla 26.4 stores one biome per block (4096 in a section) and LevelReader.getBiome reads that stored value, with no zoom over 4x4x4 cells. SectionSnapshot::biome(lx, ly, lz) replaces biome_quart(qx, qy, qz), and ChunkSnapshot::biome, LevelRef::biome_at, client_biome and FeatureContext::biome answer the stored biome of the block itself. LevelRef::set_biome writes that one block, as 26.4's /fillbiome does, not the 4x4x4 cell around it. ChunkGenerator::create_biomes still answers one biome per 4x4x4 cell, which the level smooths to one per block from the chunk's cells and those of the eight chunks around, so it also runs for chunks whose terrain is not being built, and a failure there fails the chunk that needed them."
+migrate = "Replace section.biome_quart(qx, qy, qz) with section.biome(lx, ly, lz) in block coordinates 0..16; the first block of the old cell is (qx * 4, qy * 4, qz * 4). To paint a 4x4x4 volume with LevelRef::set_biome, call it for each block."

@@ -161,18 +161,14 @@ impl CollisionQuery {
     }
 
     /// `CollisionContext.canStandOnFluid(above, fluid)`: whether the living entity can stand on
-    /// `fluid` (a fluid id; a flowing fluid counts as its source, as `FluidTags` do) under
+    /// `fluid` (a fluid id) under
     /// `above`, which is not the same fluid. False for an entity that is not a living one.
     pub fn can_stand_on_fluid(&self, above: &str, fluid: &str) -> bool {
-        // The id with its namespace and `flowing_` prefix removed, so a flowing fluid and its
-        // source compare equal; another namespace keeps its whole id.
-        fn family(id: &str) -> &str {
-            id.strip_prefix("minecraft:flowing_")
-                .or_else(|| id.strip_prefix("minecraft:"))
-                .unwrap_or(id)
+        fn path(id: &str) -> &str {
+            id.strip_prefix("minecraft:").unwrap_or(id)
         }
-        let fluid = family(fluid);
-        self.standable_fluids.iter().any(|f| family(f) == fluid) && family(above) != fluid
+        let fluid = path(fluid);
+        self.standable_fluids.iter().any(|f| path(f) == fluid) && path(above) != fluid
     }
 }
 
@@ -181,13 +177,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_strider_stands_on_flowing_lava_but_not_under_it() {
+    fn a_strider_stands_on_lava_but_not_under_it() {
         let query = CollisionQuery::default()
             .with_standable_fluids(Arc::from([Arc::<str>::from("minecraft:lava")]));
         assert!(query.can_stand_on_fluid("minecraft:water", "minecraft:lava"));
-        assert!(query.can_stand_on_fluid("minecraft:water", "minecraft:flowing_lava"));
-        assert!(!query.can_stand_on_fluid("minecraft:flowing_lava", "minecraft:lava"));
-        assert!(!query.can_stand_on_fluid("minecraft:lava", "minecraft:flowing_lava"));
+        assert!(query.can_stand_on_fluid("water", "lava"));
+        assert!(!query.can_stand_on_fluid("minecraft:lava", "minecraft:lava"));
+        assert!(!query.can_stand_on_fluid("minecraft:water", "minecraft:flowing_lava"));
         assert!(!query.can_stand_on_fluid("minecraft:lava", "minecraft:water"));
     }
 

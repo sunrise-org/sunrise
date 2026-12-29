@@ -19,7 +19,6 @@ use sunrise_core::{identifier::Identifier, json_nbt, nbt::Tag};
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParticleOptions {
     Simple(ParticleType),
-    ElderGuardian,
     Block(ParticleType, BlockState),
     Item(Tag),
     Dust(i32, f32),
@@ -29,6 +28,8 @@ pub enum ParticleOptions {
     Power(f32),
     Charge(f32),
     Shriek(i32),
+    CurrentDown(f32),
+    BubbleColumnUp(f32),
     Geyser(ParticleType, i32, Option<f32>),
     Trail([f64; 3], i32, i32),
     Vibration([i32; 3], i32),
@@ -83,9 +84,6 @@ impl ParticleOptions {
     pub(crate) fn parse(value: &Value) -> Option<Self> {
         use ParticleType as T;
         let name = id(value.get("type")?.as_str()?)?;
-        if name == "minecraft:elder_guardian" {
-            return Some(Self::ElderGuardian);
-        }
         let ty = T::from_name(&name)?;
         let optional_power = || value.get("power").map_or(Some(1.0), number);
         let scale = || number(value.get("scale")?).filter(|n| (0.01..=4.0).contains(n));
@@ -142,6 +140,15 @@ impl ParticleOptions {
             T::DragonBreath => Self::Power(optional_power()?),
             T::SculkCharge => Self::Charge(number(value.get("roll")?)?),
             T::Shriek => Self::Shriek(integer(value.get("delay")?)?),
+            T::CurrentDown => Self::CurrentDown(
+                number(value.get("radius")?).filter(|n| n.is_sign_positive() && n.is_finite())?,
+            ),
+            T::BubbleColumnUp => Self::BubbleColumnUp(
+                value
+                    .get("pop_chance")
+                    .map_or(Some(0.0), number)
+                    .filter(|n| n.is_sign_positive() && (0.0..=1.0).contains(n))?,
+            ),
             T::Geyser | T::GeyserPlume => Self::Geyser(ty, positive("water_blocks")?, None),
             T::GeyserBase | T::GeyserPoof => Self::Geyser(
                 ty,
@@ -173,9 +180,6 @@ impl ParticleOptions {
         let float = |n: f32| Tag::Float(n.to_bits());
         let ty = match self {
             Self::Simple(ty) => *ty,
-            Self::ElderGuardian => {
-                return Tag::compound([("type", Tag::String("minecraft:elder_guardian".into()))]);
-            }
             Self::Block(ty, state) => {
                 let mut block = vec![("id", Tag::String(state.name.as_str().into()))];
                 if !state.properties.is_empty() {
@@ -227,6 +231,17 @@ impl ParticleOptions {
             Self::Shriek(value) => {
                 fields.push(("delay", Tag::Int(*value)));
                 T::Shriek
+            }
+            Self::CurrentDown(radius) => {
+                fields.push(("radius", float(*radius)));
+                T::CurrentDown
+            }
+            Self::BubbleColumnUp(pop_chance) => {
+                // `optionalFieldOf` leaves its default out.
+                if *pop_chance != 0.0 {
+                    fields.push(("pop_chance", float(*pop_chance)));
+                }
+                T::BubbleColumnUp
             }
             Self::Geyser(ty, blocks, base) => {
                 fields.push(("water_blocks", Tag::Int(*blocks)));

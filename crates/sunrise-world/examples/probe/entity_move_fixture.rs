@@ -197,7 +197,14 @@ impl EntityMoveWorld for World<'_> {
         _: BlockStateId,
         p: BlockPos,
     ) -> io::Result<()> {
-        self.query(format!("fall {:016x} {ground} {}", f64_bits(dy), pos(p)))?;
+        if dy < 0.0 {
+            self.fall -= dy;
+        }
+        self.query(format!(
+            "fall {:016x} {ground} {}",
+            f64_bits(self.fall),
+            pos(p)
+        ))?;
         if self.flag("fall_mutates") {
             self.fall = 3.0;
             self.velocity = Vec3::new(17.0, 18.0, 19.0);

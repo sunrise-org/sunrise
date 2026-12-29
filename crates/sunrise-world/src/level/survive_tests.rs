@@ -876,3 +876,96 @@ fn a_sea_pickle_asks_only_its_own_may_place_on() {
     assert!(b.can_survive(&mut level, &mut ticks, BlockPos::new(1, 2, 1), pickle));
     assert!(level.asked.borrow().is_empty());
 }
+
+#[test]
+#[ignore = "daily"]
+fn lily_pads_and_frogspawn_need_a_water_source() {
+    let f = fixture();
+    let b = &f.behaviours;
+    let state = |name: &str| f.registry.default_state(name).unwrap();
+    let source = state("minecraft:water");
+    let mut flowing = f.registry.state(source).unwrap().clone();
+    flowing.properties.insert("level".into(), "1".into());
+    let flowing = f.registry.resolve(&flowing).unwrap();
+    let (mut level, mut ticks) = soils(f);
+    for plant in [state("minecraft:lily_pad"), state("minecraft:frogspawn")] {
+        for (water, survives) in [(source, true), (flowing, false)] {
+            level.set_raw(BlockPos::new(1, 1, 1), water);
+            assert_eq!(
+                b.can_survive(&mut level, &mut ticks, BlockPos::new(1, 2, 1), plant),
+                survives
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_landed_block_is_waterlogged_by_a_water_source_only() {
+    let f = fixture();
+    let b = &f.behaviours;
+    let state = |name: &str| f.registry.default_state(name).unwrap();
+    let with = |name: &str, key: &str, value: &str| {
+        let mut changed = f.registry.state(state(name)).unwrap().clone();
+        changed.properties.insert(key.into(), value.into());
+        f.registry.resolve(&changed).unwrap()
+    };
+    let dripstone = "minecraft:pointed_dripstone";
+    for (level_value, waterlogged) in [("0", "true"), ("1", "false")] {
+        let (mut level, mut ticks) = soils(f);
+        let pos = BlockPos::new(1, 2, 1);
+        level.set_raw(BlockPos::new(1, 1, 1), state("minecraft:stone"));
+        level.set_raw(pos, with("minecraft:water", "level", level_value));
+        assert_eq!(
+            b.falling_block_landed(&mut level, &mut ticks, pos, state(dripstone), false),
+            super::falling::Landing::Placed(with(dripstone, "waterlogged", waterlogged))
+        );
+    }
+}
+
+/// `isSourceOfType(Fluids.WATER)` names the fluid: a pack's `#water` changes neither rule.
+#[test]
+#[ignore = "daily"]
+fn a_water_source_is_the_fluid_whatever_the_water_tag_holds() {
+    let mut retagged = super::tests::isolated_fixture();
+    retagged.behaviours.fluid_tags.water = crate::fluid::FluidKind::Lava.mask();
+    let f: &'static super::tests::Fixture = Box::leak(Box::new(retagged));
+    let b = &f.behaviours;
+    let with = |name: &str, properties: &[(&str, &str)]| {
+        let default = f.registry.default_state(name).unwrap();
+        let mut changed = f.registry.state(default).unwrap().clone();
+        for &(key, value) in properties {
+            changed.properties.insert(key.into(), value.into());
+        }
+        f.registry.resolve(&changed).unwrap()
+    };
+    let (stone, water) = (with("minecraft:stone", &[]), with("minecraft:water", &[]));
+    let pos = BlockPos::new(1, 2, 1);
+    let dripstone = |waterlogged| {
+        with(
+            "minecraft:pointed_dripstone",
+            &[("waterlogged", waterlogged)],
+        )
+    };
+    let (mut level, mut ticks) = soils(f);
+    level.set_raw(BlockPos::new(1, 1, 1), stone);
+    level.set_raw(pos, water);
+    assert_eq!(
+        b.falling_block_landed(&mut level, &mut ticks, pos, dripstone("false"), false),
+        super::falling::Landing::Placed(dripstone("true"))
+    );
+
+    let half = |half, waterlogged| {
+        with(
+            "minecraft:small_dripleaf",
+            &[("half", half), ("waterlogged", waterlogged)],
+        )
+    };
+    let (mut level, mut ticks) = soils(f);
+    level.set_raw(BlockPos::new(1, 1, 1), stone);
+    level.set_raw(pos, half("lower", "true"));
+    let top = BlockPos::new(1, 3, 1);
+    level.set_raw(top, half("upper", "false"));
+    b.player_destroy_block(&mut level, &mut ticks, top, true, true, None);
+    assert_eq!(level.block_state(pos), water);
+}

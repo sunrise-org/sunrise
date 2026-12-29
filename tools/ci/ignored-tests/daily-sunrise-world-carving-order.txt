@@ -1,0 +1,2 @@
+# The terrain step's order of surface rule, carvers and icebergs, through the generator; reads the prepared worldgen resources.
+sunrise-world worldgen::generator::carving_order_tests::icebergs_are_drawn_after_the_carvers_and_the_carvers_run_after_the_surface lib daily resources

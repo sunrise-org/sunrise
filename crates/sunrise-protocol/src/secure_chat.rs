@@ -397,7 +397,7 @@ impl MessageValidator {
 }
 
 /// Arrays.hashCode(byte[]).
-fn java_hash(bytes: &[u8]) -> i32 {
+pub(crate) fn java_hash(bytes: &[u8]) -> i32 {
     bytes.iter().fold(1i32, |h, &b| {
         h.wrapping_mul(31).wrapping_add(i32::from(b as i8))
     })

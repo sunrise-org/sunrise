@@ -233,11 +233,7 @@ pub(super) fn tick_effects_until_hurt(
             let mut expired = false;
             let mut changes = Vec::new();
             match effect {
-                "minecraft:poison"
-                    if count % interval(25) == 0
-                        && !m.kind.flags.undead
-                        && synced.health() > 1.0 =>
-                {
+                "minecraft:poison" if count % interval(25) == 0 && synced.health() > 1.0 => {
                     m.damage(base, synced, level, 1.0, Damage::of(DamageKind::Magic));
                 }
                 "minecraft:wither" if count % interval(40) == 0 => {
@@ -257,9 +253,7 @@ pub(super) fn tick_effects_until_hurt(
                         1.0,
                     );
                 }
-                "minecraft:regeneration"
-                    if count % interval(50) == 0 && !m.kind.flags.undead && synced.alive() =>
-                {
+                "minecraft:regeneration" if count % interval(50) == 0 && synced.alive() => {
                     m.heal(base, synced, context, &|| level.reads(), 1.0);
                 }
                 // AbsorptionMobEffect.applyEffectTick (asked on every tick): false once the absorption is used up, so tickServer drops the effect before it counts down.

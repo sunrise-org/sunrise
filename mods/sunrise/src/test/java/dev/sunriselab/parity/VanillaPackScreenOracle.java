@@ -1,7 +1,7 @@
 package dev.sunriselab.parity;
 
 import com.google.gson.*;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import com.mojang.serialization.JsonOps;
 import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;
@@ -120,6 +120,18 @@ public final class VanillaPackScreenOracle {
         Matrix3x2fStack stack;
         int width, height;
         private Capture() { super(null, null, 0, 0); }
+        /** The frame's mouse position and time, which screens read from the extractor. */
+        int mouseX = -1, mouseY = -1;
+        @Override public int mouseX() { return mouseSuppressed ? -1 : mouseX; }
+        @Override public int mouseY() { return mouseSuppressed ? -1 : mouseY; }
+        boolean mouseSuppressed;
+        @Override public void extractWithoutMouse(Runnable extraction) {
+            boolean before = mouseSuppressed;
+            mouseSuppressed = true;
+            try { extraction.run(); } finally { mouseSuppressed = before; }
+        }
+        @Override public float partialTicks() { return 1.0F; }
+        @Override public net.minecraft.client.DeltaTracker deltaTracker() { return net.minecraft.client.DeltaTracker.ONE; }
         @Override public int guiWidth() { return width; }
         @Override public int guiHeight() { return height; }
         @Override public Matrix3x2fStack pose() { return stack; }
@@ -142,7 +154,7 @@ public final class VanillaPackScreenOracle {
             o.addProperty("x0", x0); o.addProperty("y0", y0); o.addProperty("x1", x1); o.addProperty("y1", y1);
         }
         @Override public void disableScissor() { add("noscissor"); }
-        @Override public void fill(RenderPipeline p, int x0, int y0, int x1, int y1, int color) {
+        @Override public void fill(GuiPipeline p, int x0, int y0, int x1, int y1, int color) {
             var o = add("fill");
             o.addProperty("x0", Math.min(x0, x1)); o.addProperty("y0", Math.min(y0, y1));
             o.addProperty("x1", Math.max(x0, x1)); o.addProperty("y1", Math.max(y0, y1));
@@ -152,13 +164,13 @@ public final class VanillaPackScreenOracle {
             var o = add("highlight");
             o.addProperty("x0", x0); o.addProperty("y0", y0); o.addProperty("x1", x1); o.addProperty("y1", y1);
         }
-        @Override public void blitSprite(RenderPipeline p, Identifier id, int x, int y, int w, int h, int color) {
+        @Override public void blitSprite(GuiPipeline p, Identifier id, int x, int y, int w, int h, int color) {
             var o = add("sprite");
             o.addProperty("sprite", id.getPath());
             o.addProperty("x", x); o.addProperty("y", y); o.addProperty("w", w); o.addProperty("h", h);
             o.addProperty("color", color);
         }
-        @Override public void blit(RenderPipeline p, Identifier texture, int x, int y, float u, float v, int w, int h, int srcW, int srcH, int texW, int texH, int color) {
+        @Override public void blit(GuiPipeline p, Identifier texture, int x, int y, float u, float v, int w, int h, int srcW, int srcH, int texW, int texH, int color) {
             var o = add("blit");
             o.addProperty("texture", texture.getPath());
             o.addProperty("x", x); o.addProperty("y", y); o.addProperty("w", w); o.addProperty("h", h);
@@ -201,7 +213,7 @@ public final class VanillaPackScreenOracle {
             return collector(1.0F);
         }
         @Override public void setTooltipForNextFrame(Font font, List<FormattedCharSequence> lines, Optional<TooltipComponent> image,
-                                                     ClientTooltipPositioner positioner, int x, int y, boolean replace, Identifier style) {
+                                                     ClientTooltipPositioner positioner, int x, int y, boolean replace, Identifier style, int linesBeforeExtraSpace) {
             var o = add("tooltip");
             var a = new JsonArray();
             for (var l : lines) a.add(runs(l));
@@ -348,14 +360,16 @@ public final class VanillaPackScreenOracle {
         var screen = new PackSelectionScreen(repository, r -> { }, Path.of(c.get("dir").getAsString()), Component.translatable(c.get("title").getAsString()));
         gui.setScreen(screen);
         // PackSelectionScreen.loadPackIcon: a pack with a pack.png gets its own texture.
+        var iconType = Class.forName(PackSelectionScreen.class.getName() + "$PackIcon").getDeclaredConstructors()[0];
+        iconType.setAccessible(true);
         @SuppressWarnings("unchecked")
-        var iconMap = (Map<String, Identifier>) field(PackSelectionScreen.class, "packIcons").get(screen);
+        var iconMap = (Map<String, Object>) field(PackSelectionScreen.class, "packIcons").get(screen);
         iconMap.clear();
         for (var e : icons.entrySet()) {
             String id = e.getKey();
-            iconMap.put(id, e.getValue()
+            iconMap.put(id, iconType.newInstance(null, e.getValue()
                 ? Identifier.withDefaultNamespace("pack/" + Util.sanitizeName(id, Identifier::validPathChar) + "/" + com.google.common.hash.Hashing.sha1().hashUnencodedChars(id) + "/icon")
-                : Identifier.withDefaultNamespace("textures/misc/unknown_pack.png"));
+                : Identifier.withDefaultNamespace("textures/misc/unknown_pack.png")));
         }
         var search = (EditBox) field(PackSelectionScreen.class, "search").get(screen);
         var info = new MouseButtonInfo(1, 0);
@@ -398,7 +412,9 @@ public final class VanillaPackScreenOracle {
         g.stack = new Matrix3x2fStack(16);
         g.width = width;
         g.height = height;
-        shown.extractRenderState(g, c.getAsJsonArray("mouse").get(0).getAsInt(), c.getAsJsonArray("mouse").get(1).getAsInt(), 1.0F);
+        g.mouseX = c.getAsJsonArray("mouse").get(0).getAsInt();
+        g.mouseY = c.getAsJsonArray("mouse").get(1).getAsInt();
+        shown.extractRenderState(g);
         var result = new JsonObject();
         result.addProperty("screen", shown == screen ? "packs" : shown instanceof ConfirmScreen ? "confirm" : shown.getClass().getSimpleName());
         result.add("draws", g.draws);

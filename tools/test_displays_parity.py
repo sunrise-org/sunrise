@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare display entity lifecycle, billboards, sorting, culling, missing glyphs, and atlas padding with vanilla 26.3.
 
-Compiles and runs VanillaDisplayParityOracle against the pinned 26.3 client jar on JDK 25,
+Compiles and runs VanillaDisplayParityOracle against the pinned 26.4 client jar on JDK 25,
 writing witness.json and meta.json into .local/witness/<version>/displays/, then runs the
 17 Rust parity tests across sunrise-client-render, sunrise-client-lib, and sunrise-client (its fixtures) against it
 via SUNRISE_DISPLAY_PARITY_WITNESS."""

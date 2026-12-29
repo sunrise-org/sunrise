@@ -1,5 +1,5 @@
-//! `minecraft:speleothem_cluster` and `minecraft:large_dripstone`
-//! (SpeleothemClusterFeature, LargeDripstoneFeature and SpeleothemUtils).
+//! `minecraft:speleothem_cluster` and `minecraft:large_speleothem`
+//! (SpeleothemClusterFeature, LargeSpeleothemFeature and SpeleothemUtils).
 use super::{
     DecodeError, Object,
     block_feature::FeatureBlockBindings,
@@ -38,7 +38,8 @@ impl Column {
 #[derive(Clone, Debug)]
 struct Speleothem {
     base: BlockStateId,
-    pointed: BlockStateId,
+    /// The block of the tips, for the features that grow them.
+    pointed: Option<BlockStateId>,
     replaceable: Arc<BTreeSet<BlockStateId>>, // LOOKUP
     lava: BlockStateId,
     blocks: Arc<TreeBlocks>,
@@ -47,7 +48,7 @@ impl Speleothem {
     fn new(
         bindings: &FeatureBlockBindings<'_>,
         base: BlockStateId,
-        pointed: BlockStateId,
+        pointed: Option<BlockStateId>,
         replaceable: Arc<BTreeSet<BlockStateId>>, // LOOKUP
     ) -> Result<Self, DecodeError> {
         let registry = bindings.registry();
@@ -58,7 +59,7 @@ impl Speleothem {
         };
         Ok(Self {
             base: default(base)?,
-            pointed: default(pointed)?,
+            pointed: pointed.map(default).transpose()?,
             replaceable,
             lava: registry
                 .default_state("minecraft:lava")
@@ -113,7 +114,7 @@ impl Speleothem {
     }
     fn pointed_state(&self, up: bool, thickness: &str) -> Option<BlockStateId> {
         let state = self.blocks.with(
-            self.pointed,
+            self.pointed?,
             "vertical_direction",
             if up { "up" } else { "down" },
         )?;
@@ -239,6 +240,21 @@ pub struct SpeleothemClusterFeature {
     max_distance_from_center: i32,
 }
 impl SpeleothemClusterFeature {
+    /// Refuses the options `place` does not follow, such as the ceiling-only icicles of the Ice Caves.
+    fn require_default_placement(raw: &serde_json::value::RawValue) -> Result<(), DecodeError> {
+        let options: Object = serde_json::from_str(raw.get())?;
+        let text = |name| -> Result<String, DecodeError> {
+            Ok(serde_json::from_str(required(&options, name)?.get())?)
+        };
+        let water: bool = serde_json::from_str(required(&options, "allow_water_placement")?.get())?;
+        if !water
+            || text("placement_mode")? != "floor_and_ceiling"
+            || text("base_block_transformer")? != "none"
+        {
+            return Err(DecodeError::Field("speleothem cluster placement_options"));
+        }
+        Ok(())
+    }
     pub(crate) fn decode(
         json: &str,
         bindings: &FeatureBlockBindings<'_>,
@@ -248,6 +264,9 @@ impl SpeleothemClusterFeature {
         let object: Object = serde_json::from_str(json)?;
         if kind(&object)? != "minecraft:speleothem_cluster" {
             return Err(DecodeError::Field("speleothem cluster type"));
+        }
+        if let Some(options) = optional(&object, "placement_options") {
+            Self::require_default_placement(options)?;
         }
         let mut decoder = TreeDecoder {
             bindings,
@@ -261,7 +280,7 @@ impl SpeleothemClusterFeature {
             speleothem: Speleothem::new(
                 bindings,
                 block_state(bindings, required(&object, "base_block")?)?,
-                block_state(bindings, required(&object, "pointed_block")?)?,
+                Some(block_state(bindings, required(&object, "pointed_block")?)?),
                 decoder.block_set(required(&object, "replaceable_blocks")?)?,
             )?,
             search_range: int("floor_to_ceiling_search_range", 1, 512)?,
@@ -465,7 +484,7 @@ impl SpeleothemClusterFeature {
         let state = read(world, p)?;
         if s.blocks.has(state, tb::WATER_BLOCK)
             || s.blocks.same_block(state, s.base)
-            || s.blocks.same_block(state, s.pointed)
+            || s.pointed.is_some_and(|tip| s.blocks.same_block(state, tip))
         {
             return Ok(false);
         }
@@ -509,7 +528,7 @@ impl SpeleothemClusterFeature {
 }
 
 #[derive(Clone, Debug)]
-pub struct LargeDripstoneFeature {
+pub struct LargeSpeleothemFeature {
     speleothem: Speleothem,
     search_range: i32,
     column_radius: IntProvider,
@@ -521,7 +540,7 @@ pub struct LargeDripstoneFeature {
     min_radius_for_wind: i32,
     min_bluntness_for_wind: f32,
 }
-struct LargeDripstone {
+struct LargeSpeleothem {
     root: [i32; 3],
     up: bool,
     radius: i32,
@@ -564,7 +583,7 @@ fn speleothem_height(distance: f64, radius: f64, scale: f64, bluntness: f64) -> 
     let height = (scale * (part1 - part2 - part3)).max(0.0);
     height / 0.384 * radius
 }
-impl LargeDripstone {
+impl LargeSpeleothem {
     fn height_at(&self, radius: f32) -> i32 {
         speleothem_height(
             f64::from(radius),
@@ -574,7 +593,7 @@ impl LargeDripstone {
         ) as i32
     }
 }
-impl LargeDripstoneFeature {
+impl LargeSpeleothemFeature {
     pub(crate) fn decode(
         json: &str,
         bindings: &FeatureBlockBindings<'_>,
@@ -582,16 +601,10 @@ impl LargeDripstoneFeature {
         remaining: &mut usize,
     ) -> Result<Self, DecodeError> {
         let object: Object = serde_json::from_str(json)?;
-        if kind(&object)? != "minecraft:large_dripstone" {
-            return Err(DecodeError::Field("large dripstone type"));
+        if kind(&object)? != "minecraft:large_speleothem" {
+            return Err(DecodeError::Field("large speleothem type"));
         }
-        let registry = bindings.registry();
-        let dripstone = registry
-            .default_state("minecraft:dripstone_block")
-            .ok_or(DecodeError::Field("dripstone block"))?;
-        let pointed = registry
-            .default_state("minecraft:pointed_dripstone")
-            .ok_or(DecodeError::Field("pointed dripstone"))?;
+        let base = block_state(bindings, required(&object, "base_block")?)?;
         let mut decoder = TreeDecoder {
             bindings,
             depth,
@@ -600,8 +613,8 @@ impl LargeDripstoneFeature {
         Ok(Self {
             speleothem: Speleothem::new(
                 bindings,
-                dripstone,
-                pointed,
+                base,
+                None,
                 decoder.block_set(required(&object, "replaceable_blocks")?)?,
             )?,
             search_range: optional(&object, "floor_to_ceiling_search_range")
@@ -672,21 +685,21 @@ impl LargeDripstoneFeature {
             by_height.min(max_r)
         };
         let radius = random.next_int_bound(max_radius - min_r + 1)? + min_r;
-        let mut stalactite = LargeDripstone {
+        let mut stalactite = LargeSpeleothem {
             root: [origin[0], ceiling - 1, origin[2]],
             up: false,
             radius,
             bluntness: f64::from(self.stalactite_bluntness.sample(random)),
             scale: f64::from(self.height_scale.sample(random)),
         };
-        let mut stalagmite = LargeDripstone {
+        let mut stalagmite = LargeSpeleothem {
             root: [origin[0], floor + 1, origin[2]],
             up: true,
             radius,
             bluntness: f64::from(self.stalagmite_bluntness.sample(random)),
             scale: f64::from(self.height_scale.sample(random)),
         };
-        let suitable = |d: &LargeDripstone| {
+        let suitable = |d: &LargeSpeleothem| {
             d.radius >= self.min_radius_for_wind
                 && d.bluntness >= f64::from(self.min_bluntness_for_wind)
         };
@@ -722,7 +735,7 @@ impl LargeDripstoneFeature {
     fn move_back<W: FeatureWorld>(
         &self,
         world: &mut W,
-        d: &mut LargeDripstone,
+        d: &mut LargeSpeleothem,
         wind: Wind,
     ) -> TreeResult<bool, W::Error> {
         let s = &self.speleothem;
@@ -769,7 +782,7 @@ impl LargeDripstoneFeature {
         &self,
         world: &mut W,
         random: &mut R,
-        d: &LargeDripstone,
+        d: &LargeSpeleothem,
         wind: Wind,
     ) -> TreeResult<(), W::Error> {
         let s = &self.speleothem;

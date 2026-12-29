@@ -8,9 +8,12 @@
 //! the custom providers are the same code on both sides); any other node
 //! (another server's or a mod's) gets the type its parser and properties
 //! describe.
-use super::{ArgType, Dispatcher, Node, NodeKind, RegistryId, Suggests};
+use super::{ArgType, Dispatcher, Node, NodeKind, RegistryId, Suggests, Text};
 use std::collections::VecDeque;
-use sunrise_protocol::packets::play::{ARGUMENT_TYPES, ArgumentProperties, Commands};
+use sunrise_core::java_regex::Reports;
+use sunrise_protocol::packets::play::{
+    ARGUMENT_TYPES, ArgumentProperties, Commands, CustomSuggestion,
+};
 
 /// The command id of every executable node of a server's tree: the chat
 /// sends the command, the server runs it.
@@ -68,18 +71,25 @@ pub fn from_packet(packet: &Commands, local: &Dispatcher) -> Dispatcher {
         }
     }
     let mut nodes = vec![None; count];
+    let reports = Reports::default();
     for (i, node) in packet.nodes.iter().enumerate() {
         let local_node = matched[i].map(|l| &local.nodes[l]);
         let kind = match node.kind {
             1 => NodeKind::Literal(node.name.clone()),
             2 => {
-                let ty = match local_node.map(|l| &l.kind) {
+                let mut ty = match local_node.map(|l| &l.kind) {
                     Some(NodeKind::Argument { ty, .. }) => ty.clone(),
+                    // `Commands::read` refused every parser this could fail on.
                     _ => node
                         .parser
                         .as_ref()
-                        .map_or(ArgType::Word, |(id, props)| argument_type(*id, props)),
+                        .ok_or_else(|| sunrise_protocol::Error::new("no parser"))
+                        .and_then(|(id, props)| argument_type(*id, props))
+                        .unwrap_or_else(|e| panic!("command argument `{}`: {e}", node.name)),
                 };
+                if let ArgType::Pattern { pattern, .. } = &mut ty {
+                    *pattern = pattern.clone().reporting_to(&reports);
+                }
                 NodeKind::Argument {
                     name: node.name.clone(),
                     ty,
@@ -87,9 +97,8 @@ pub fn from_packet(packet: &Commands, local: &Dispatcher) -> Dispatcher {
             }
             _ => NodeKind::Root,
         };
-        // The server's providers, as the client knows them
-        // (ArgumentNodeStub.build): its own custom ones arrive as `ask_server`.
-        let suggests = node.suggestions.as_deref().and_then(provider);
+        // The server's own providers arrive as `ask_server` (`CustomSuggestion.serializable`).
+        let suggests = node.suggestions.as_ref().map(Suggests::from);
         nodes[index(i)] = Some(Node {
             kind: if i == root { NodeKind::Root } else { kind },
             children: node.children.iter().filter_map(valid).map(index).collect(),
@@ -107,185 +116,184 @@ pub fn from_packet(packet: &Commands, local: &Dispatcher) -> Dispatcher {
     d
 }
 
-/// SuggestionProviders by id (`SuggestionProviders.getProvider`).
-fn provider(id: &str) -> Option<Suggests> {
-    match id {
-        "minecraft:ask_server" => Some(Suggests::AskServer),
-        "minecraft:summonable_entities" => Some(Suggests::SummonableEntities),
-        _ => None,
+impl From<&CustomSuggestion> for Suggests {
+    fn from(suggestion: &CustomSuggestion) -> Self {
+        match suggestion {
+            CustomSuggestion::AskServer => Self::AskServer,
+            CustomSuggestion::AvailableSounds => Self::AvailableSounds,
+            CustomSuggestion::SummonableEntities => Self::SummonableEntities,
+            CustomSuggestion::PostEffects => Self::PostEffects,
+            CustomSuggestion::Literal(values) => Self::Literal(values.clone()),
+        }
     }
 }
 
-/// The argument type a parser and its properties describe
-/// (ArgumentTypeInfo.Template.instantiate).
-pub fn argument_type(id: i32, props: &[u8]) -> ArgType {
-    let Some(name) = usize::try_from(id).ok().and_then(|i| ARGUMENT_TYPES.get(i)) else {
-        return ArgType::Word;
-    };
-    let p = ArgumentProperties::decode(id, props).unwrap_or(ArgumentProperties::None);
-    // The property decoder reads the name in vanilla's STRING_UTF8 frame. An invalid name
-    // resolves no registry entries, just like a missing registry property.
-    let registry = || {
-        let parsed = match &p {
-            ArgumentProperties::Registry(name) => RegistryId::parse(name),
-            _ => None,
-        };
-        parsed.unwrap_or_else(|| RegistryId::from_static(""))
-    };
-    match *name {
-        "brigadier:bool" => ArgType::Bool,
-        "brigadier:integer" => match p {
-            ArgumentProperties::Integer { min, max } => ArgType::Integer {
-                min: min.unwrap_or(i32::MIN),
-                max: max.unwrap_or(i32::MAX),
-            },
-            _ => ArgType::Integer {
-                min: i32::MIN,
-                max: i32::MAX,
-            },
+/// The argument type a parser and its properties describe (`SerializableArgument.toBrigadier`).
+/// Another parser's properties, and an unknown parser, are refused.
+pub fn argument_type(
+    id: i32,
+    properties: &ArgumentProperties,
+) -> Result<ArgType, sunrise_protocol::Error> {
+    let name = usize::try_from(id)
+        .ok()
+        .and_then(|i| ARGUMENT_TYPES.get(i))
+        .copied()
+        .ok_or_else(|| sunrise_protocol::Error::new(format!("unknown argument type {id}")))?;
+    let resource = |id| ArgType::ResourceOrId(RegistryId::from_static(id));
+    Ok(match (name, properties) {
+        ("minecraft:integer", ArgumentProperties::Integer { min, max }) => ArgType::Integer {
+            min: min.unwrap_or(i32::MIN),
+            max: max.unwrap_or(i32::MAX),
         },
-        "brigadier:long" => match p {
-            ArgumentProperties::Long { min, max } => ArgType::Long {
-                min: min.unwrap_or(i64::MIN),
-                max: max.unwrap_or(i64::MAX),
-            },
-            _ => ArgType::Long {
-                min: i64::MIN,
-                max: i64::MAX,
-            },
+        ("minecraft:long", ArgumentProperties::Long { min, max }) => ArgType::Long {
+            min: min.unwrap_or(i64::MIN),
+            max: max.unwrap_or(i64::MAX),
         },
-        "brigadier:float" => match p {
-            ArgumentProperties::Float { min, max } => ArgType::Float {
-                min: min.unwrap_or(f32::MIN),
-                max: max.unwrap_or(f32::MAX),
-            },
-            _ => ArgType::Float {
-                min: f32::MIN,
-                max: f32::MAX,
-            },
+        ("minecraft:float", ArgumentProperties::Float { min, max }) => ArgType::Float {
+            min: min.unwrap_or(f32::MIN),
+            max: max.unwrap_or(f32::MAX),
         },
-        "brigadier:double" => match p {
-            ArgumentProperties::Double { min, max } => ArgType::Double {
-                min: min.unwrap_or(f64::MIN),
-                max: max.unwrap_or(f64::MAX),
-            },
-            _ => ArgType::Double {
-                min: f64::MIN,
-                max: f64::MAX,
-            },
+        ("minecraft:double", ArgumentProperties::Double { min, max }) => ArgType::Double {
+            min: min.unwrap_or(f64::MIN),
+            max: max.unwrap_or(f64::MAX),
         },
-        "brigadier:string" => match p {
-            ArgumentProperties::String(1) => ArgType::Str,
-            ArgumentProperties::String(2) => ArgType::Greedy,
-            _ => ArgType::Word,
+        ("minecraft:time", ArgumentProperties::Time { min, max }) => ArgType::Time {
+            min: min.unwrap_or(i32::MIN),
+            max: max.unwrap_or(i32::MAX),
         },
-        "minecraft:entity" => match p {
+        (
+            "minecraft:entity",
             ArgumentProperties::Entity {
                 single,
                 players_only,
-            } => ArgType::Entity {
-                single,
-                players: players_only,
             },
-            _ => ArgType::Entity {
-                single: false,
-                players: false,
+        ) => ArgType::Entity {
+            single: *single,
+            players: *players_only,
+        },
+        ("minecraft:vec2", ArgumentProperties::Vec2 { center }) => {
+            ArgType::Vec2 { center: *center }
+        }
+        ("minecraft:vec3", ArgumentProperties::Vec3 { center }) => {
+            ArgType::Vec3 { center: *center }
+        }
+        ("minecraft:score_holder", ArgumentProperties::ScoreHolder { multiple }) => {
+            ArgType::ScoreHolder {
+                multiple: *multiple,
+            }
+        }
+        ("minecraft:resource", ArgumentProperties::Registry(registry)) => {
+            ArgType::Res(RegistryId::from_identifier(registry.clone()))
+        }
+        ("minecraft:resource_or_tag", ArgumentProperties::Registry(registry)) => {
+            ArgType::ResOrTag(RegistryId::from_identifier(registry.clone()))
+        }
+        ("minecraft:resource_selector", ArgumentProperties::Registry(registry)) => {
+            ArgType::ResourceSelector(RegistryId::from_identifier(registry.clone()))
+        }
+        (
+            "minecraft:pattern",
+            ArgumentProperties::Pattern {
+                pattern,
+                error_message,
             },
+        ) => ArgType::Pattern {
+            pattern: pattern.clone(),
+            error_message: error_message
+                .as_deref()
+                .map(|tag| Text::from(sunrise_game_data::scoreboard::tag_to_json(tag))),
         },
-        "minecraft:game_profile" => ArgType::GameProfile,
-        "minecraft:block_pos" => ArgType::BlockPos,
-        "minecraft:column_pos" => ArgType::ColumnPos,
-        "minecraft:vec3" => ArgType::Vec3 { center: true },
-        "minecraft:vec2" => ArgType::Vec2 { center: true },
-        "minecraft:block_state" => ArgType::BlockState,
-        "minecraft:block_predicate" => ArgType::BlockPredicate,
-        "minecraft:item_stack" => ArgType::Item,
-        "minecraft:item_predicate" => ArgType::ItemPredicate,
-        "minecraft:team_color" => ArgType::TeamColor,
-        "minecraft:hex_color" => ArgType::HexColor,
-        "minecraft:component" => ArgType::Component,
-        "minecraft:style" => ArgType::Style,
-        "minecraft:message" => ArgType::Message,
-        "minecraft:nbt_compound_tag" => ArgType::Nbt,
-        "minecraft:nbt_tag" => ArgType::NbtTag,
-        "minecraft:nbt_path" => ArgType::NbtPath,
-        "minecraft:objective" => ArgType::Objective,
-        "minecraft:objective_criteria" => ArgType::Criteria,
-        "minecraft:operation" => ArgType::Operation,
-        "minecraft:particle" => ArgType::Particle,
-        "minecraft:angle" => ArgType::Angle,
-        "minecraft:rotation" => ArgType::Rotation,
-        "minecraft:scoreboard_slot" => ArgType::ScoreboardSlot,
-        "minecraft:score_holder" => ArgType::ScoreHolder {
-            multiple: matches!(p, ArgumentProperties::ScoreHolder { multiple: true }),
-        },
-        "minecraft:swizzle" => ArgType::Swizzle,
-        "minecraft:team" => ArgType::Team,
-        "minecraft:item_slot" => ArgType::Slot,
-        "minecraft:item_slots" => ArgType::Slots,
-        "minecraft:resource_location" => ArgType::Id("none"),
-        "minecraft:function" => ArgType::Function,
-        "minecraft:entity_anchor" => ArgType::Anchor,
-        "minecraft:int_range" => ArgType::IntRange,
-        "minecraft:float_range" => ArgType::FloatRange,
-        "minecraft:dimension" => ArgType::Dimension,
-        "minecraft:gamemode" => ArgType::GameMode,
-        "minecraft:time" => ArgType::Time {
-            min: match p {
-                ArgumentProperties::Time { min } => min,
-                _ => 0,
-            },
-        },
-        "minecraft:resource_or_tag" => ArgType::ResOrTag(registry()),
-        "minecraft:resource_or_tag_key" => ArgType::ResOrTagKey(registry()),
-        "minecraft:resource" => ArgType::Res(registry()),
-        "minecraft:resource_key" => ArgType::ResKey(registry()),
-        "minecraft:resource_selector" => ArgType::ResourceSelector(registry()),
-        "minecraft:template_mirror" => ArgType::Enum(&["none", "front_back", "left_right"]),
-        "minecraft:template_rotation" => {
+        ("minecraft:loot_table", ArgumentProperties::ContextKeySet(_)) => {
+            resource("minecraft:loot_table")
+        }
+        ("minecraft:loot_predicate", ArgumentProperties::ContextKeySet(_)) => {
+            resource("minecraft:predicate")
+        }
+        ("minecraft:loot_modifier", ArgumentProperties::ContextKeySet(_)) => {
+            resource("minecraft:item_modifier")
+        }
+        ("minecraft:context_float_provider", ArgumentProperties::ContextKeySet(_)) => {
+            resource("minecraft:context_float_provider")
+        }
+        ("minecraft:context_int_provider", ArgumentProperties::ContextKeySet(_)) => {
+            resource("minecraft:context_int_provider")
+        }
+        ("minecraft:slot_source", ArgumentProperties::ContextKeySet(_)) => ArgType::SlotSource,
+        ("minecraft:bool", _) => ArgType::Bool,
+        ("minecraft:word", _) => ArgType::Word,
+        ("minecraft:quoted_string", _) => ArgType::Str,
+        ("minecraft:greedy_string", _) => ArgType::Greedy,
+        ("minecraft:game_profile", _) => ArgType::GameProfile,
+        ("minecraft:block_pos", _) => ArgType::BlockPos,
+        ("minecraft:column_pos", _) => ArgType::ColumnPos,
+        ("minecraft:block_state", _) => ArgType::BlockState,
+        ("minecraft:block_predicate", _) => ArgType::BlockPredicate,
+        ("minecraft:item_stack", _) => ArgType::Item,
+        ("minecraft:item_predicate", _) => ArgType::ItemPredicate,
+        ("minecraft:team_color", _) => ArgType::TeamColor,
+        ("minecraft:hex_color", _) => ArgType::HexColor,
+        ("minecraft:component", _) => ArgType::Component,
+        ("minecraft:style", _) => ArgType::Style,
+        ("minecraft:message", _) => ArgType::Message,
+        ("minecraft:nbt_compound_tag", _) => ArgType::Nbt,
+        ("minecraft:nbt_tag", _) => ArgType::NbtTag,
+        ("minecraft:nbt_path", _) => ArgType::NbtPath,
+        ("minecraft:objective", _) => ArgType::Objective,
+        ("minecraft:objective_criteria", _) => ArgType::Criteria,
+        ("minecraft:operation", _) => ArgType::Operation,
+        ("minecraft:particle", _) => ArgType::Particle,
+        ("minecraft:angle", _) => ArgType::Angle,
+        ("minecraft:rotation", _) => ArgType::Rotation,
+        ("minecraft:scoreboard_slot", _) => ArgType::ScoreboardSlot,
+        ("minecraft:swizzle", _) => ArgType::Swizzle,
+        ("minecraft:team", _) => ArgType::Team,
+        ("minecraft:item_slot", _) => ArgType::Slot,
+        ("minecraft:item_slots", _) => ArgType::Slots,
+        ("minecraft:resource_location", _) => ArgType::Id("none"),
+        ("minecraft:function", _) => ArgType::Function,
+        ("minecraft:entity_anchor", _) => ArgType::Anchor,
+        ("minecraft:int_range", _) => ArgType::IntRange,
+        ("minecraft:float_range", _) => ArgType::FloatRange,
+        ("minecraft:dimension", _) => ArgType::Dimension,
+        ("minecraft:gamemode", _) => ArgType::GameMode,
+        ("minecraft:uuid", _) => ArgType::Uuid,
+        ("minecraft:dialog", _) => resource("minecraft:dialog"),
+        ("minecraft:feature", _) => resource("minecraft:worldgen/feature"),
+        ("minecraft:template_mirror", _) => ArgType::Enum(&["none", "front_back", "left_right"]),
+        ("minecraft:template_rotation", _) => {
             ArgType::Enum(&["none", "clockwise_90", "180", "counterclockwise_90"])
         }
-        "minecraft:heightmap" => ArgType::Enum(&[
+        ("minecraft:heightmap", _) => ArgType::Enum(&[
             "world_surface",
             "motion_blocking",
             "motion_blocking_no_leaves",
             "ocean_floor",
         ]),
-        "minecraft:swing_animation" => ArgType::Enum(&["none", "whack", "stab"]),
-        "minecraft:loot_table" => {
-            ArgType::ResourceOrId(RegistryId::from_static("minecraft:loot_table"))
+        ("minecraft:swing_animation", _) => ArgType::Enum(&["none", "whack", "stab"]),
+        (name, properties) => {
+            return Err(sunrise_protocol::Error::new(format!(
+                "command argument type {name} has no parser for {properties:?}"
+            )));
         }
-        "minecraft:loot_predicate" => {
-            ArgType::ResourceOrId(RegistryId::from_static("minecraft:predicate"))
-        }
-        "minecraft:loot_modifier" => {
-            ArgType::ResourceOrId(RegistryId::from_static("minecraft:item_modifier"))
-        }
-        "minecraft:context_float_provider" => {
-            ArgType::ResourceOrId(RegistryId::from_static("minecraft:context_float_provider"))
-        }
-        "minecraft:context_int_provider" => {
-            ArgType::ResourceOrId(RegistryId::from_static("minecraft:context_int_provider"))
-        }
-        "minecraft:slot_source" => ArgType::SlotSource,
-        "minecraft:dialog" => ArgType::ResourceOrId(RegistryId::from_static("minecraft:dialog")),
-        "minecraft:feature" => {
-            ArgType::ResourceOrId(RegistryId::from_static("minecraft:worldgen/feature"))
-        }
-        "minecraft:uuid" => ArgType::Uuid,
-        _ => ArgType::Word,
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    use sunrise_core::vanilla_bytes::Writer;
+    use sunrise_core::{
+        java_regex::{MAX_REPORTS, Pattern, Report},
+        vanilla_bytes::Writer,
+    };
     use sunrise_protocol::{
         buf::{Codec, Reader},
         packets::play::CommandNode,
     };
+
+    fn decoded_type(id: i32, props: &[u8]) -> Result<ArgType, sunrise_protocol::Error> {
+        argument_type(id, &ArgumentProperties::decode(id, props)?)
+    }
 
     #[test]
     fn registry_properties_are_owned_and_use_the_vanilla_string_frame() {
@@ -296,7 +304,7 @@ mod tests {
         let decode = |name: &str| {
             let mut props = Writer::new();
             props.string(name);
-            let ArgType::Res(registry) = argument_type(id, &props.data) else {
+            let Ok(ArgType::Res(registry)) = decoded_type(id, &props.data) else {
                 panic!("expected a resource argument");
             };
             registry
@@ -315,20 +323,18 @@ mod tests {
         assert_eq!(second.as_str(), long);
         assert_ne!(first.as_ptr(), second.as_ptr(), "no shared global interner");
         long.push('r');
-        assert!(decode(&long).is_empty());
+        let refused = |name: &str| {
+            let mut props = Writer::new();
+            props.string(name);
+            decoded_type(id, &props.data).is_err()
+        };
+        assert!(refused(&long));
+        // `Identifier.STREAM_CODEC` gives a bare path the default namespace.
+        assert_eq!(decode("item").as_str(), "minecraft:item");
+        assert_eq!(decode(":item").as_str(), "minecraft:item");
 
-        for invalid in [
-            "",
-            "item",
-            "test:",
-            ":item",
-            "test:a:b",
-            "te/st:item",
-            "Test:item",
-            "..:item",
-            "test:é",
-        ] {
-            assert!(decode(invalid).is_empty(), "{invalid:?}");
+        for invalid in ["test:a:b", "te/st:item", "Test:item", "..:item", "test:é"] {
+            assert!(refused(invalid), "{invalid:?}");
         }
     }
 
@@ -354,8 +360,8 @@ mod tests {
             children: Vec::new(),
             redirect: None,
             name: name.into(),
-            parser: Some((id, props)),
-            suggestions: Some("minecraft:ask_server".into()),
+            parser: Some((id, ArgumentProperties::decode(id, &props).unwrap())),
+            suggestions: Some(CustomSuggestion::AskServer),
         }
     }
 
@@ -371,7 +377,7 @@ mod tests {
                 literal("give", vec![2], false),
                 literal("warp", vec![3], false),
                 argument("targets", "minecraft:entity", vec![2], false),
-                argument("count", "brigadier:integer", range.data, true),
+                argument("count", "minecraft:integer", range.data, true),
                 CommandNode {
                     kind: 0,
                     executable: false,
@@ -583,7 +589,7 @@ mod tests {
                     parser: None,
                     suggestions: None,
                 },
-                argument("total", "brigadier:long", bounds.data, true),
+                argument("total", "minecraft:long", bounds.data, true),
             ],
             root: 1,
         };
@@ -647,21 +653,245 @@ mod tests {
         for (id, name) in ARGUMENT_TYPES.iter().enumerate() {
             let mut w = Writer::new();
             match *name {
-                "brigadier:integer" | "brigadier:long" | "brigadier:float" | "brigadier:double" => {
-                    w.u8(0)
+                "minecraft:integer" => {
+                    w.u8(3);
+                    w.i32(-4);
+                    w.i32(17);
                 }
-                "brigadier:string" => w.varint(2),
-                "minecraft:entity" | "minecraft:score_holder" => w.u8(1),
-                "minecraft:time" => w.i32(0),
-                n if n.starts_with("minecraft:resource") && n != "minecraft:resource_location" => {
-                    w.string("minecraft:item")
+                "minecraft:long" => {
+                    w.u8(3);
+                    w.i64(-4);
+                    w.i64(17);
+                }
+                "minecraft:float" => {
+                    w.u8(3);
+                    w.f32(-4.0);
+                    w.f32(17.0);
+                }
+                "minecraft:double" => {
+                    w.u8(3);
+                    w.f64(-4.0);
+                    w.f64(17.0);
+                }
+                "minecraft:time" => {
+                    w.u8(3);
+                    w.i32(0);
+                    w.i32(20);
+                }
+                "minecraft:vec2" | "minecraft:vec3" => w.bool(true),
+                "minecraft:context_float_provider"
+                | "minecraft:context_int_provider"
+                | "minecraft:loot_modifier"
+                | "minecraft:loot_predicate"
+                | "minecraft:loot_table"
+                | "minecraft:slot_source" => w.varint(0),
+                "minecraft:pattern" => {
+                    w.string(".*");
+                    w.bool(false);
+                }
+                "minecraft:entity" => w.u8(3),
+                "minecraft:score_holder" => w.bool(true),
+                "minecraft:resource"
+                | "minecraft:resource_or_tag"
+                | "minecraft:resource_selector" => {
+                    w.string("minecraft:item");
                 }
                 _ => {}
             }
             let mut r = Reader::new(&w.data);
             ArgumentProperties::read(&mut r, id as i32).unwrap();
             assert_eq!(r.remaining(), 0, "{name}");
-            let _ = argument_type(id as i32, &w.data);
+            decoded_type(id as i32, &w.data).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+
+    #[test]
+    fn pattern_argument_round_trips_and_validates_regex() {
+        let id = ARGUMENT_TYPES
+            .iter()
+            .position(|&name| name == "minecraft:pattern")
+            .unwrap() as i32;
+
+        // Valid pattern with custom error message.
+        let mut props = Writer::new();
+        props.string("[a-z]+");
+        props.bool(true);
+        props.nbt(&sunrise_core::nbt::Tag::String("lowercase only".into()));
+        let ty = decoded_type(id, &props.data).unwrap();
+        let ArgType::Pattern {
+            ref pattern,
+            ref error_message,
+        } = ty
+        else {
+            panic!("expected ArgType::Pattern, got {ty:?}");
+        };
+        assert_eq!(pattern.as_str(), "[a-z]+");
+        assert_eq!(
+            error_message.as_ref().map(|t| t.plain()),
+            Some("lowercase only".to_owned())
+        );
+
+        // Parse matching prefix and reject non-matching input with custom message.
+        let reg = crate::Registries::default();
+        let mut ok_reader = crate::Reader::new("hello world");
+        let parsed = ty.parse(&mut ok_reader, &reg).unwrap();
+        assert!(matches!(parsed, crate::Arg::Str(ref s) if s == "hello"));
+        assert_eq!(ok_reader.cursor, 5);
+
+        let mut bad_reader = crate::Reader::new("123");
+        let err = ty.parse(&mut bad_reader, &reg).unwrap_err();
+        assert_eq!(err.message.plain(), "lowercase only");
+        assert_eq!(bad_reader.cursor, 0);
+
+        // `Matcher.lookingAt`: a match further on does not count.
+        let mut later = crate::Reader::new("12 abc");
+        assert!(ty.parse(&mut later, &reg).is_err());
+        assert_eq!(later.cursor, 0);
+
+        // Default error message uses argument.pattern.not_matched.
+        let default_ty = ArgType::Pattern {
+            pattern: Pattern::new("[0-9]+").unwrap(),
+            error_message: None,
+        };
+        let mut bad_default = crate::Reader::new("abc");
+        let default_err = default_ty.parse(&mut bad_default, &reg).unwrap_err();
+        assert_eq!(
+            default_err.message.translation_key(),
+            Some("argument.pattern.not_matched")
+        );
+
+        // A malformed regex is rejected when the packet is decoded.
+        let mut malformed = Writer::new();
+        malformed.string("[unclosed");
+        malformed.bool(false);
+        assert!(ArgumentProperties::decode(id, &malformed.data).is_err());
+    }
+
+    /// Java's own constructs decode; one without support here fails to parse instead of dropping the packet.
+    #[test]
+    fn patterns_only_java_accepts_decode_and_parse() {
+        let id = ARGUMENT_TYPES
+            .iter()
+            .position(|&name| name == "minecraft:pattern")
+            .unwrap() as i32;
+        let parse = |pattern: &str, input: &str| {
+            let mut props = Writer::new();
+            props.string(pattern);
+            props.bool(false);
+            let ty = decoded_type(id, &props.data).unwrap();
+            let mut reader = crate::Reader::new(input);
+            reader.cursor = 4;
+            let parsed = ty.parse(&mut reader, &crate::Registries::default());
+            parsed.is_ok().then_some(reader.cursor)
+        };
+        assert_eq!(parse(r"(?!no)(\w)\w*\1", "cmd abca x"), Some(8));
+        assert_eq!(parse(r"(?!no)(\w)\w*\1", "cmd non"), None);
+        assert_eq!(parse(r"\d+", "cmd 1\u{662}"), Some(5));
+        assert_eq!(parse(r"(?U)\d+", "cmd 1\u{662}"), Some(7));
+        assert_eq!(parse(r"\X", "cmd a"), None);
+        assert_eq!(parse("(?:a{2147483647}){2147483647}", "cmd aaa"), None);
+        assert_eq!(
+            parse(r"(a*)*\1b", &format!("cmd {}", "a".repeat(200))),
+            None
+        );
+    }
+
+    /// The patterns of one tree share a log, and those of the next tree get their own.
+    #[test]
+    fn failing_patterns_are_logged_per_tree() {
+        let mut props = Writer::new();
+        props.string(r"\X");
+        props.bool(false);
+        let mut root = literal("", (1..=20).collect(), false);
+        root.kind = 0;
+        let mut nodes = vec![root];
+        for i in 1..=20 {
+            let data = props.data.clone();
+            nodes.push(argument(&format!("p{i}"), "minecraft:pattern", data, true));
+        }
+        let packet = Commands { nodes, root: 0 };
+        let mut w = Writer::new();
+        Commands::write(&packet, &mut w);
+        for _ in 0..2 {
+            let received = Commands::read(&mut Reader::new(&w.data)).unwrap();
+            let tree = from_packet(&received, &Dispatcher::new());
+            let whole = tree.nodes.iter().filter(|node| match &node.kind {
+                NodeKind::Argument {
+                    ty: ArgType::Pattern { pattern, .. },
+                    ..
+                } => pattern.report() == Some(Report::Pattern),
+                _ => false,
+            });
+            assert_eq!(whole.count(), MAX_REPORTS as usize);
+        }
+    }
+
+    /// The whole component a pattern's error carries, and none that is not a component.
+    #[test]
+    fn a_patterns_error_message_is_a_checked_component() {
+        let id = ARGUMENT_TYPES
+            .iter()
+            .position(|&name| name == "minecraft:pattern")
+            .unwrap() as i32;
+        let tree = |message: &sunrise_core::nbt::Tag| {
+            let mut props = Writer::new();
+            props.string("[0-9]+");
+            props.bool(true);
+            props.nbt(message);
+            let mut node = argument("code", "minecraft:pattern", props.data, true);
+            node.suggestions = None;
+            Commands {
+                nodes: vec![
+                    CommandNode {
+                        kind: 0,
+                        executable: false,
+                        restricted: false,
+                        children: vec![1],
+                        redirect: None,
+                        name: String::new(),
+                        parser: None,
+                        suggestions: None,
+                    },
+                    node,
+                ],
+                root: 0,
+            }
+        };
+        let text = |s: &str| sunrise_core::nbt::Tag::String(s.into());
+        let read = |tree: &Commands| {
+            let mut w = Writer::new();
+            Commands::write(tree, &mut w);
+            Commands::read(&mut Reader::new(&w.data))
+        };
+        let styled = tree(&sunrise_core::nbt::Tag::compound([
+            ("translate", text("test.digits")),
+            ("color", text("red")),
+        ]));
+        let received = read(&styled).unwrap();
+        assert_eq!(received, styled);
+        let (_, props) = received.nodes[1].parser.as_ref().unwrap();
+        let ty = argument_type(id, props).unwrap();
+        let error = ty
+            .parse(&mut crate::Reader::new("x"), &crate::Registries::default())
+            .unwrap_err();
+        assert_eq!(error.message.translation_key(), Some("test.digits"));
+        assert_eq!(error.message.component()["color"], "red");
+
+        assert!(read(&tree(&sunrise_core::nbt::Tag::Int(5))).is_err());
+    }
+
+    #[test]
+    fn unknown_parsers_and_truncated_properties_are_refused() {
+        let position = |name: &str| ARGUMENT_TYPES.iter().position(|p| *p == name).unwrap() as i32;
+        for id in [-1, ARGUMENT_TYPES.len() as i32] {
+            assert!(decoded_type(id, &[]).is_err(), "{id}");
+        }
+        for (name, props) in [
+            ("minecraft:time", vec![2, 0, 0]),
+            ("minecraft:entity", vec![]),
+            ("minecraft:loot_table", vec![32]),
+        ] {
+            assert!(decoded_type(position(name), &props).is_err(), "{name}");
         }
     }
 }

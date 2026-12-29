@@ -126,6 +126,7 @@ fn components_with<O: Ops>(map: &Compound, names: &dyn Names) -> Option<O::Value
                         | "sulfur_cube_content"
                         | "pot_decorations"
                         | "tooltip_display"
+                        | "dispense_behavior"
                         | "custom_name"
                         | "item_name"
                         | "lore",

@@ -93,10 +93,8 @@ fn overworld() -> SpawnInfo {
     SpawnInfo {
         dimension_type: 0,
         dimension: "minecraft:overworld".into(),
-        seed: 0,
         game_type: 1,
         previous_game_type: None,
-        debug: false,
         flat: true,
         last_death: None,
         portal_cooldown: 0,
@@ -129,7 +127,7 @@ fn stone_column(
                 non_empty: i16::from(i == 8),
                 fluids: 0,
                 states: Paletted::from_values(&states, Strategy::Blocks, 16),
-                biomes: Paletted::from_values(&[0; 64], Strategy::Biomes, 2),
+                biomes: Paletted::from_values(&[0; 4096], Strategy::Biomes, 2),
             }
         })
         .collect();

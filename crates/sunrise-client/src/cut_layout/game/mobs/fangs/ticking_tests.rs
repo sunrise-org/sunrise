@@ -106,7 +106,7 @@ fn fangs_and_an_ominous_item_spawner_outside_the_ticking_chunks_do_not_tick() {
 
 pub(crate) fn run_fangs_and_an_ominous_item_spawner_outside_the_ticking_chunks_do_not_tick() {
     let witness = load_witness();
-    assert_eq!(witness.game_version, "26.3");
+    assert_eq!(witness.game_version, sunrise_core::VANILLA_VERSION);
     assert!(!witness.cases.is_empty());
 
     with_game(|game| {
@@ -227,7 +227,7 @@ fn fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_removal_and_resum
 pub(crate) fn run_fangs_and_an_ominous_item_spawner_pause_on_scheduled_ticket_removal_and_resume_26_3()
  {
     let witness = load_witness();
-    assert_eq!(witness.game_version, "26.3");
+    assert_eq!(witness.game_version, sunrise_core::VANILLA_VERSION);
     let pause = &witness.scheduled_ticket_pause;
     assert!(!pause.stages.is_empty());
 

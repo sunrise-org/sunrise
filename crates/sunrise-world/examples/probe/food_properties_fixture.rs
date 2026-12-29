@@ -10,7 +10,7 @@ use sunrise_core::{
 };
 use sunrise_world::{
     food::FoodData,
-    food_properties::{ConsumptionSound, FoodConsumptionWorld, FoodProperties, SoundCategory},
+    food_properties::{FoodConsumptionWorld, FoodProperties},
 };
 fn n(v: &Value, k: &str) -> i32 {
     v[k].as_i64().unwrap() as i32
@@ -96,7 +96,6 @@ impl<R: RandomSource> World<'_, R> {
 }
 impl<R: RandomSource> FoodConsumptionWorld for World<'_, R> {
     type Error = &'static str;
-    type Level = ();
     type Sound = u8;
     type Random = usize;
     type Source = R;
@@ -107,9 +106,6 @@ impl<R: RandomSource> FoodConsumptionWorld for World<'_, R> {
     fn random_source(&mut self, r: usize) -> &mut R {
         &mut self.random[r]
     }
-    fn position(&self) -> Vec3 {
-        self.position
-    }
     fn is_player(&self) -> bool {
         self.f["player"].as_bool().unwrap()
     }
@@ -118,20 +114,19 @@ impl<R: RandomSource> FoodConsumptionWorld for World<'_, R> {
         let i = n(self.config(), "food") as usize;
         Ok(&mut self.foods[i])
     }
-    fn play_sound(&mut self, s: ConsumptionSound<(), u8>) -> Result<(), Self::Error> {
-        let category = match s.category {
-            SoundCategory::Neutral => 6,
-            SoundCategory::Players => 7,
+    fn play_sound(&mut self, sound: u8, volume: f32, pitch: f32) -> Result<(), Self::Error> {
+        let heard = if self.is_player() {
+            "others 7"
+        } else {
+            "all 6"
         };
         self.event(format!(
-            "sound {} {} {} {} {} {} {}",
-            s.sound,
-            category,
-            s.position.x.to_bits(),
-            s.position.y.to_bits(),
-            s.position.z.to_bits(),
-            bits(s.volume),
-            bits(s.pitch)
+            "sound {sound} {heard} {} {} {} {} {}",
+            self.position.x.to_bits(),
+            self.position.y.to_bits(),
+            self.position.z.to_bits(),
+            bits(volume),
+            bits(pitch)
         ))
     }
 }
@@ -153,7 +148,7 @@ fn run<R: RandomSource>(f: Value, out: &mut dyn Write, make: fn(i64) -> R) {
     };
     w.reset();
     w.all();
-    let result = properties.on_consume(&mut w, (), 0, 1);
+    let result = properties.on_consume(&mut w, Some(0), 1);
     writeln!(w.out, "result {}", result.err().unwrap_or("ok")).unwrap();
     w.all();
     for (i, r) in w.random.iter_mut().enumerate() {

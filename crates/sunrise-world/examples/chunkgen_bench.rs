@@ -642,7 +642,7 @@ fn snapshot(chunks: &[Option<ProtoChunk>], path: &Path, phase: &str) -> Result<(
             terrain.generation_stage(),
             chunk.is_decorated(),
             chunk.structures(),
-            terrain.below_zero_retrogen().map(|v| v.to_nbt())
+            terrain.retrogen().map(|v| v.to_nbt())
         )?;
         for section in 0..terrain.height() as usize / 16 {
             let data = terrain.section(section).unwrap();
@@ -659,18 +659,18 @@ fn snapshot(chunks: &[Option<ProtoChunk>], path: &Path, phase: &str) -> Result<(
                 }
             }
         }
-        for y in (terrain.min_y() >> 2)..((terrain.min_y() + terrain.height()) >> 2) {
+        let quarts = (terrain.min_y() >> 2)..((terrain.min_y() + terrain.height()) >> 2);
+        for y in quarts {
             for z in 0..4 {
                 for x in 0..4 {
-                    writeln!(
-                        out,
-                        "biome {}",
-                        chunk.biome_at(
-                            chunk.position().x * 16 + x * 4,
-                            y * 4,
-                            chunk.position().z * 16 + z * 4
-                        )
-                    )?;
+                    writeln!(out, "noise {}", chunk.biomes().noise_biome([x, y, z]).0)?;
+                }
+            }
+        }
+        for y in terrain.min_y()..terrain.min_y() + terrain.height() {
+            for z in 0..16 {
+                for x in 0..16 {
+                    out.write_all(&chunk.biome_id_at(x, y, z).0.to_le_bytes())?;
                 }
             }
         }

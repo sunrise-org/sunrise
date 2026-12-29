@@ -70,7 +70,7 @@ pub fn start_converting(
     villager::ext_mut(m).cure = Some(Cure { time, starter });
     m.retain_effects(synced, |e| e.id != "minecraft:weakness");
     // Strength amplifier: min(difficulty id - 1, 0), always 0 with monsters.
-    m.add_effect(synced, "minecraft:strength", time, 0);
+    m.add_effect(synced, None, "minecraft:strength", time, 0);
     let p = base.position();
     events.push(MobEvent::EntityEvent {
         mob: base.id.get(),
@@ -296,7 +296,7 @@ mod tests {
     fn loading_a_cure_starts_converting() {
         let mut m = zombie_villager();
         m.mob
-            .add_effect(&mut m.synced, "minecraft:weakness", 400, 0);
+            .add_effect(&mut m.synced, None, "minecraft:weakness", 400, 0);
         let mut map = sunrise_core::nbt::Compound::new();
         map.insert("ConversionTime".into(), Tag::Int(7));
         read_nbt(&mut m.mob, &m.base, &mut m.synced, &Tag::Compound(map));

@@ -2357,6 +2357,7 @@ sunrise-client cut_layout::game::server_side::use_same_item_tests::clearing_the_
 sunrise-client cut_layout::game::server_side::use_same_item_tests::releasing_right_after_a_bow_replaced_the_apple_fires_nothing lib daily resources
 sunrise-client cut_layout::game::server_side::use_same_item_tests::replacing_the_apple_with_air_stops_the_use lib daily resources
 sunrise-client cut_layout::game::server_side::use_stop_tests::axe_disabled_shield_posts_finish lib daily resources
+sunrise-client cut_layout::game::server_side::use_stop_tests::guest_cancel_stops_the_use_and_swaps_nothing lib daily resources
 sunrise-client cut_layout::game::server_side::use_stop_tests::guest_death_clear_posts_no_finish lib daily resources
 sunrise-client cut_layout::game::server_side::use_stop_tests::guest_hotbar_change_stops_at_guest_feet lib daily resources
 sunrise-client cut_layout::game::server_side::use_stop_tests::guest_swap_stops_at_guest_feet lib daily resources
