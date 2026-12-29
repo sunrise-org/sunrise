@@ -3428,8 +3428,12 @@ impl crate::game::ClientGame<'_> {
             fields.insert(key.into(), sunrise_core::nbt::Tag::Int(0));
         }
         let saved = sunrise_core::nbt::Tag::Compound(fields);
-        let decoded = sunrise_sim::save::decode_block_entity_for_block(&saved, block)
-            .map(|(_, entity)| entity);
+        let decoded = sunrise_sim::save::decode_block_entity_for_block(
+            &saved,
+            block,
+            self.common.res.items(),
+        )
+        .map(|(_, entity)| entity);
         let anim = sunrise_client::block_entity_render::BlockAnim {
             sherds: if block == "minecraft:decorated_pot" {
                 sunrise_gameplay_common::game::block_entity_anims_common::pot_sherds(Some(&saved))

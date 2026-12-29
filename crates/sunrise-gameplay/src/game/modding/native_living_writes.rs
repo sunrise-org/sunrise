@@ -367,10 +367,14 @@ impl crate::game::ServerGame<'_> {
             let Some(p) = lp.common.pl.player.as_mut() else {
                 return false;
             };
+            let was_spinning = p.auto_spin_attack_ticks > 0;
             let spinning = ticks > 0;
             p.auto_spin_attack_ticks = ticks.max(0);
             p.auto_spin_attack_dmg = if spinning { damage } else { 0.0 };
             p.auto_spin_attack_item = stack.filter(|_| spinning).cloned();
+            if was_spinning != spinning {
+                lp.pl.presence.living_flags_dirty = true;
+            }
             true
         })
         .unwrap_or(false)

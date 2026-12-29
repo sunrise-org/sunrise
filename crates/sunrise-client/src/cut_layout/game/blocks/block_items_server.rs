@@ -761,7 +761,7 @@ pub(crate) mod styled_name_model_tests {
             let source = parse(&format!(
                 "{{id:\"minecraft:chest\",count:1,components:{{\"minecraft:custom_name\":{styled},\"minecraft:container\":[{{slot:0,item:{{id:\"minecraft:diamond\",count:3,components:{{\"minecraft:custom_data\":{{h210:1}}}}}}}},{{slot:26,item:{{id:\"minecraft:apple\",count:5}}}}]}}}}"
             ));
-            let stack = save::item_from_nbt(&source).expect("real item codec source");
+            let stack = save::item_from_nbt_as_written(&source).expect("real item codec source");
             assert_eq!(stack.count, 1);
             assert_eq!(
                 stack.data().unwrap().custom_name.as_ref(),

@@ -272,7 +272,9 @@ impl crate::game::ServerGame<'_> {
                 if !lp.common.pl.creative
                     && let Some(tag) = spill_common::saved_entity(&lp.common.lv.world, pos)
                 {
-                    self.common.pending.record_saved(pos, &tag, state);
+                    self.common
+                        .pending
+                        .record_saved(pos, &tag, state, self.common.res.items());
                     // Pots and other saved-only entities have no resident object, but
                     // this is still the original entity the break is about to remove.
                     if self.native_authoritative()
@@ -333,6 +335,7 @@ impl crate::game::ServerGame<'_> {
                     self.common.pending.record_source(
                         pos,
                         spill_common::source_snapshot(saved, name, lock.as_ref(), broken),
+                        self.common.res.items(),
                     );
                 }
                 let silk = held
@@ -735,7 +738,8 @@ impl crate::game::ServerGame<'_> {
             .map(|w| w.preset);
         lp.common.lv.world_flat = preset == Some(sunrise_sim::save::WorldPreset::Flat);
         self.server.world_debug = preset == Some(sunrise_sim::save::WorldPreset::Debug);
-        lp.common.lv.block_ticks = Ticks::new(self.common.level.seed as i32);
+        lp.common.lv.block_ticks =
+            Ticks::new(sunrise_level::random_source::create_thread_local_instance().next_int());
         lp.lv.tick_chunks.clear();
         self.clear_entities(lp);
         lp.common.pl.player.clear();
@@ -897,7 +901,7 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.mining = None;
         self.server_set_acting_attack(lp, false);
         self.server_set_acting_use(lp, false);
-        lp.common.pl.using = None;
+        self.clear_using_item(lp);
         lp.common.pl.sleeping = Some(head);
         lp.common.pl.sleep_timer = 0;
         lp.pl.woke_from = None;
@@ -935,13 +939,18 @@ impl crate::game::ServerGame<'_> {
         } else {
             vec![None; 27]
         };
+        let items = self.common.res.items();
+        for stack in lp.pl.ender_items.iter_mut().flatten() {
+            stack.settle(items);
+        }
         for (slot, id, count, damage) in &level.inventory {
-            let stack = ItemStack {
+            let mut stack = ItemStack {
                 item: Arc::from(id.as_str()),
                 count: *count,
                 damage: *damage,
                 extra: level.inventory_components.get(slot).cloned(),
             };
+            stack.settle(items);
             if (100..104).contains(slot) {
                 lp.common.pl.armor[usize::from(103 - slot)] = Some(stack);
             } else if *slot == 150 {

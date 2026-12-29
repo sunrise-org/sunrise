@@ -343,6 +343,8 @@ pub trait InsideWalk {
     ) -> bool {
         false
     }
+    /// The last block of the box the next contact lies in ([`SweepCursor::box_end`]).
+    fn box_end(&mut self, _end: BlockPos) {}
     /// `advanceStep` → `state.entityInside`, then `onInsideBlock`: the kind's own
     /// per-block effects and the Part's contact, queueing into `effects`.
     fn entity_inside(
@@ -485,6 +487,9 @@ impl SweepSegment {
             }
             if contact.block {
                 let precise = self.moved_far || self.deflated.intersects(Aabb::block(p));
+                if let Some(cells) = &self.cells {
+                    walk.box_end(cells.box_end());
+                }
                 effects.advance_step(step);
                 walk.entity_inside(p, state, step, precise, effects)?;
             }

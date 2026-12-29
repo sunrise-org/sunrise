@@ -1583,6 +1583,7 @@ mod tests {
                 .collect();
             ids.extend(
                 crate::datapack::discover_folder_with(&packs, validator)
+                    .unwrap_or_else(crate::datapack::IncompleteDiscovery::warn_and_take_packs)
                     .into_iter()
                     .map(|p| p.id),
             );

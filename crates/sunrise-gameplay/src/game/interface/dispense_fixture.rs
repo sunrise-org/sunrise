@@ -1032,7 +1032,7 @@ impl crate::game::ServerGame<'_> {
         // Reload the stack just as a player inventory does between sessions.
         let saved = sunrise_items::item_nbt::item_to_nbt(&stack, self.common.res.items());
         lp.common.pl.inventory[lp.common.pl.selected] =
-            sunrise_items::item_nbt::item_from_nbt(&saved);
+            sunrise_items::item_nbt::item_from_nbt_as_written(&saved);
         let (creative, mode) = (lp.common.pl.creative, lp.common.pl.mode);
         lp.common.pl.creative = op["creative"].as_bool().unwrap_or(false);
         lp.common.pl.mode = if lp.common.pl.creative {
@@ -1334,7 +1334,6 @@ impl crate::game::ServerGame<'_> {
                         items: [stack],
                         ticks: 0,
                         playing: false,
-                        loaded_clock: false,
                     }),
                 );
             }

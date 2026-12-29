@@ -27,7 +27,7 @@ impl crate::game::ClientGame<'_> {
         if left.count > 0 {
             return Some(left);
         }
-        sunrise_sim::item_sync::use_remainder(stack, Some(info))
+        Some(sunrise_sim::item_sync::use_remainder(stack, Some(info))?.created(self.res.items()))
     }
     /// `LivingEntityUseItemEvent.Finish` on a server's client, whose
     /// `completeUsingItem` (`handleEntityEvent(9)`) ran for `stack` in `slot`.

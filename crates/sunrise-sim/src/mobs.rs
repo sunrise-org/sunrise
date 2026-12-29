@@ -19,6 +19,7 @@ pub mod brain;
 pub mod breeze;
 pub mod camel;
 pub mod caravan;
+pub mod carrier;
 pub mod combat;
 pub mod control;
 pub mod conversion;
@@ -647,8 +648,8 @@ pub struct Extra {
     pub on_sleeper: bool,
     /// The chest contents of a donkey or mule (15 slots).
     pub items: Vec<Option<crate::items::ItemStack>>,
-    /// Occupied InventoryCarrier stacks: Piglin/trader (8 slots), Pillager (5).
-    pub inventory: Vec<crate::items::ItemStack>,
+    /// The piglin's, pillager's or wandering trader's `InventoryCarrier` slots.
+    pub inventory: carrier::CarrierInventory,
     /// `AbstractHorse.temper` of every equine (horses, llamas, camels).
     /// Loaded signed values are independent of the gameplay modification cap.
     pub equine_temper: i32,

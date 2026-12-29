@@ -35,6 +35,7 @@ impl crate::game::ServerGame<'_> {
             block_count,
         );
         lp.common.lv.world.golem_heads = Some(golem_heads.clone());
+        lp.common.lv.world.item_catalog = self.res.shared_items();
         lp.common.lv.world.infiniburn = Some(active_infiniburn);
         if active_changed {
             lp.common
@@ -65,6 +66,7 @@ impl crate::game::ServerGame<'_> {
                 );
             common.world.infiniburn = Some(set);
             common.world.golem_heads = Some(golem_heads.clone());
+            common.world.item_catalog = self.common.res.shared_items();
             if changed {
                 common
                     .store

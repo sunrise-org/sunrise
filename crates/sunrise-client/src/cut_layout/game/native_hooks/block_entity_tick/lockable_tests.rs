@@ -322,7 +322,7 @@ fn a_type_that_is_not_lockable_opens_without_a_key() {
                 ))
                 .unwrap()
                 .0;
-                let (_, entity) = save::decode_block_entity(&row).unwrap();
+                let (_, entity) = save::decode_block_entity(&row, &Default::default()).unwrap();
                 lp.common.lv.world.block_entities.insert(POS, entity);
                 lp.common.lv.world.set_block_lock(POS, &row);
                 assert_eq!(

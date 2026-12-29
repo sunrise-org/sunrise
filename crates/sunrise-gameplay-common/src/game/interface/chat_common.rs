@@ -551,6 +551,14 @@ pub trait ChatCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 reg.persistent_components.push(name.to_owned());
             }
         }
+        // `BuiltInRegistries.DATA_COMPONENT_TYPE` lists them too, kept sorted like the export.
+        if let Some(types) = reg.by_registry.get_mut("minecraft:data_component_type") {
+            types
+                .ids
+                .extend(sunrise_protocol::item::custom::entries().map(|(_, name)| name.to_owned()));
+            types.ids.sort_unstable();
+            types.ids.dedup();
+        }
         self.sync_timeline_registries();
         self.sync_enchantment_registries();
         // After the export, which keys the registry with vanilla's tags.

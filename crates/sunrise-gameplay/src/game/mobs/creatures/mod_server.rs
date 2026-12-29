@@ -1870,6 +1870,7 @@ impl crate::game::ServerGame<'_> {
                 break;
             }
             let end = step_end.unwrap();
+            let step_from = pos;
             let mob_shot = !matches!(arrow.owner, Some(Who::Player));
             let pvp = !mob_shot && super::lan_pvp::meets_players(&arrow.kind);
             let shooter = arrow.guest.filter(|_| !mob_shot).and_then(|c| {
@@ -1913,6 +1914,15 @@ impl crate::game::ServerGame<'_> {
                 arrow.owner = Some(Who::Player);
             }
             self.commit_projectile_flight(lp, arrow_key, pos, vel, &random, &arrow);
+            let reached = match next_hit {
+                Hit::Entity { at, .. } | Hit::Block { at, .. } => at,
+                Hit::None => pos,
+            };
+            let way = (step_from, reached);
+            let Some(pressed) = self.press_projectile_blocks(lp, arrow_key, arrow, way)? else {
+                return Ok(());
+            };
+            arrow = pressed;
             self.flush_arrow_events(lp, arrow_key, &mut arrow);
             if hears && next_hit != Hit::None {
                 let saved = ProjectileSnapshot {
@@ -3133,9 +3143,9 @@ impl crate::game::ServerGame<'_> {
                 MobEvent::DropInventory { mob, at } => {
                     let stacks = self
                         .mob_object_mut(lp, mob)
-                        .map(|m| std::mem::take(&mut m.extra.inventory))
+                        .map(|m| m.extra.inventory.take_all())
                         .unwrap_or_default();
-                    for stack in stacks.into_iter().filter(|stack| stack.count > 0) {
+                    for stack in stacks {
                         self.native_entity_drop_item(lp, mob, &stack.item, stack.count as i32, at);
                         self.spawn_item_own(lp, stack, at, 10);
                     }
@@ -3176,6 +3186,8 @@ impl crate::game::ServerGame<'_> {
                         "minecraft:instrument",
                         Some(sunrise_core::nbt::Tag::String(instrument.into())),
                     );
+                    // The horn's own instrument is no patch.
+                    horn.settle(self.common.res.items());
                     // Goat.dropHorn's ItemEntity constructor leaves pickupDelay at
                     // 0 (no setDefaultPickUpDelay).
                     self.spawn_item(lp, horn, at, motion, 0);
@@ -9155,9 +9167,26 @@ impl crate::game::ServerGame<'_> {
             p.owner = Some(Who::Player);
         }
         self.commit_projectile_flight(lp, key, pos, vel, &random, &p);
+        // AbstractArrow.stepMoveAndHit applies block effects up to the hit, then hits.
+        let reached = match hit {
+            Hit::Entity { at, .. } | Hit::Block { at, .. } => at,
+            Hit::None => pos,
+        };
+        if p.arrow.is_some() {
+            let way = (p.previous, reached);
+            let Some(pressed) = self.press_projectile_blocks(lp, key, p, way)? else {
+                return Ok(());
+            };
+            p = pressed;
+        }
         let mut swept = false;
         // ShulkerBullet.tick applies block effects before hitTargetOrDeflectSelf.
         if hit != Hit::None && before.is_some() && p.arrow.is_none() {
+            let way = (p.previous, pos);
+            let Some(pressed) = self.press_projectile_blocks(lp, key, p, way)? else {
+                return Ok(());
+            };
+            p = pressed;
             self.sweep_projectile_inside(
                 lp,
                 &mut p,
@@ -9218,6 +9247,16 @@ impl crate::game::ServerGame<'_> {
                 if lp.common.lv.bodies.projectiles.contains(key) {
                     if flies {
                         self.store_back_projectile(lp, &flown);
+                        // The rest of an arrow's way, beyond what it pressed up to the canceled hit.
+                        if flown.body.arrow.is_some()
+                            && let Some(p) = lp.common.lv.bodies.projectiles.remove(key)
+                        {
+                            let way = (reached, to);
+                            let Some(p) = self.press_projectile_blocks(lp, key, p, way)? else {
+                                return Ok(());
+                            };
+                            lp.common.lv.bodies.projectiles.insert(key, p);
+                        }
                     } else {
                         self.remove_projectile_row(lp, key);
                     }
@@ -9309,6 +9348,13 @@ impl crate::game::ServerGame<'_> {
             return self.apply_projectile_hit(lp, key, &p, ceiling);
         }
         if (keep || hit != Hit::None && p.arrow.is_none()) && !swept {
+            if p.arrow.is_none() {
+                let way = (p.previous, pos);
+                let Some(pressed) = self.press_projectile_blocks(lp, key, p, way)? else {
+                    return Ok(());
+                };
+                p = pressed;
+            }
             self.sweep_projectile_inside(
                 lp,
                 &mut p,
@@ -9387,6 +9433,39 @@ impl crate::game::ServerGame<'_> {
             self.projectile_shoot_event(lp, p.owner, p.guest, pos.components());
         }
         result
+    }
+
+    /// The plates, tripwires and rails in the way between two places, pressed before the projectile's block effects and its hit. The body is in its column and at the end of the way meanwhile, where the blocks count it; None when a hook took it out or moved it, and what the hook left stands.
+    fn press_projectile_blocks(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        p: Projectile,
+        (from, to): (Vec3, Vec3),
+    ) -> Result<Option<Projectile>> {
+        let affected = match p.arrow.as_deref() {
+            // An arrow that despawns in the ground is gone before its block effects.
+            Some(arrow) => !arrow.no_physics && !(arrow.removed && p.stuck),
+            None => p.applies_block_effects(),
+        };
+        if !affected {
+            return Ok(Some(p));
+        }
+        let movement = sunrise_sim::entities::Movement {
+            from,
+            to,
+            wanted: None,
+        };
+        let cells = self.awaiting_blocks_along(lp, &[movement], |at| p.bounds_at(at));
+        if cells.is_empty() {
+            return Ok(Some(p));
+        }
+        lp.common.lv.bodies.projectiles.insert(key, p);
+        // `AbstractArrow.onHitBlock` backs off the face only after the blocks were pressed.
+        if !self.press_blocks_from(lp, key, to, cells)? {
+            return Ok(None);
+        }
+        Ok(lp.common.lv.bodies.projectiles.remove(key))
     }
 
     /// Writes a projectile turn's flight back to the store: position, motion and the body's `(yaw, pitch)`.

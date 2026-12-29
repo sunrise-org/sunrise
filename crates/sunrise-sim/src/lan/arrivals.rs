@@ -2702,6 +2702,7 @@ mod hub_tests {
         let done = crate::lan::import::import_player(
             &mut hub.hub,
             &attributes,
+            &crate::items::Items::default(),
             uuid,
             request,
             level,
@@ -2773,6 +2774,7 @@ mod hub_tests {
             let done = crate::lan::import::import_player(
                 &mut hub.hub,
                 motion.attributes(),
+                &crate::items::Items::default(),
                 UUID_N,
                 &serde_json::json!({ "record": record, "place": false, "parts": ["effects"] }),
                 None,
@@ -2848,6 +2850,7 @@ mod hub_tests {
         let done = crate::lan::import::import_player(
             &mut hub.hub,
             motion.attributes(),
+            &crate::items::Items::default(),
             UUID_N,
             &serde_json::json!({ "record": record, "place": false }),
             None,

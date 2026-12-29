@@ -5331,7 +5331,14 @@ pub(in crate::game) mod tests {
         // An old save has no `equipment` key: the dragon loads empty and saves none.
         let old = d.to_nbt([0; 4], None, &Default::default());
         assert!(old.get("equipment").is_none());
-        let load = |tag| Dragon::from_nbt(tag, random_source::fresh_entity_random()).unwrap();
+        let load = |tag| {
+            Dragon::from_nbt(
+                tag,
+                random_source::fresh_entity_random(),
+                &Default::default(),
+            )
+            .unwrap()
+        };
         assert!(load(&old).equipment.is_empty());
         // Body and saddle round-trip with their name and damage.
         let mut body = ItemStack::new("minecraft:diamond_horse_armor", 1);
@@ -5498,14 +5505,24 @@ pub(in crate::game) mod tests {
         let mut d = dragon(Phase::Flaming { ticks: 0 });
         d.sitting_damage = 12.5;
         let tag = d.to_nbt([1, 2, 3, 4], None, &Default::default());
-        let back = Dragon::from_nbt(&tag, random_source::fresh_entity_random()).unwrap();
+        let back = Dragon::from_nbt(
+            &tag,
+            random_source::fresh_entity_random(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(back.sitting_damage, 12.5);
         // No key at all reads as no damage accumulated.
         let mut bare = tag.clone();
         if let sunrise_core::nbt::Tag::Compound(fields) = &mut bare {
             fields.remove(&"sitting_damage_received".into());
         }
-        let bare = Dragon::from_nbt(&bare, random_source::fresh_entity_random()).unwrap();
+        let bare = Dragon::from_nbt(
+            &bare,
+            random_source::fresh_entity_random(),
+            &Default::default(),
+        )
+        .unwrap();
         assert_eq!(bare.sitting_damage, 0.0);
     }
 

@@ -105,7 +105,7 @@ harnesses = [
   "dripleaf_projectiles", "geyser_*", "sulfur_bucket", "nether_portal", "portal_*", "gateway_*", "level_place",
   "level_shape", "flat_place", "geometry", "chest_*", "anvil_turtle_egg", "hive_default_patch", "lodestone_default",
   "structure_blocks", "sign_literal", "skull_profile", "cuboid_model", "tick_order", "tick", "tick_step_network",
-  "frozen_first_tick_water",
+  "frozen_first_tick_water", "entity_press_tick",
 ]
 lan = [
   "machines", "piston-*", "plates", "plate-projectiles", "doors", "sculk_*", "cauldron", "farmland", "growth",
@@ -290,6 +290,7 @@ paths = [
   "crates/sunrise-world/src/swimming.rs", "crates/sunrise-world/src/climbing.rs",
   "crates/sunrise-gameplay/src/game/entities/lava_cauldron_contact_tests.rs",
   "crates/sunrise-gameplay/src/game/entities/cart_block_hurt_tests.rs",
+  "crates/sunrise-gameplay/src/game/entities/minecart_improvements_tests.rs",
   "crates/sunrise-client-gameplay/src/game/interface/pointer_capture.rs",
   "crates/sunrise-client-gameplay/src/game/interface/fov_camera_tests.rs",
   "crates/sunrise-gameplay/src/game/entities/minecart_slope_collision_tests.rs",
@@ -304,6 +305,7 @@ cargo = [
   { package = "sunrise-client", target = "lib", filter = "game::client_side::remote_vehicles::tests::" },
   { package = "sunrise-gameplay", target = "lib", filter = "game::lava_cauldron_contact_tests::" },
   { package = "sunrise-gameplay", target = "lib", filter = "game::cart_block_hurt_tests::" },
+  { package = "sunrise-gameplay", target = "lib", filter = "game::minecart_improvements_tests::" },
   { package = "sunrise-sim", target = "lib", filter = "entities::orb_lava_tests::" },
 ]
 harnesses = [

@@ -282,6 +282,9 @@ impl ServerGame<'_> {
             let ServerOccupant::Entity(key) = rider else {
                 continue;
             };
+            if self.attach_to_block(lp, key, at).is_some() {
+                continue;
+            }
             let bodies = &mut lp.common.lv.bodies;
             if let Some(other) = bodies.others.get_mut(key) {
                 other.position = at;

@@ -843,6 +843,13 @@ fn bound_enchantments(predicate: &EnchantmentPredicate, reg: &Registries) -> Res
         }),
     }
 }
+/// `ItemPredicateArgument.createComponentExistencePredicate`: `Unit.CODEC` takes any map.
+fn existence_predicate(t: &Tag) -> Result<(), String> {
+    match t {
+        Tag::Compound(_) => Ok(()),
+        _ => Err(not_map(t)),
+    }
+}
 /// DataComponentPredicate type codecs.
 pub fn decode_predicate(id: &str, t: &Tag, reg: &Registries) -> Result<(), String> {
     sunrise_world::item_defaults::validate_partial_predicate_tag(id, t)?;
@@ -1280,8 +1287,13 @@ fn predicate_grammar() -> Grammar<IV> {
             };
             let reader = s.reader();
             let result = if let Some(IV::Pred(p)) = s.scope.get("predicate_type") {
-                decode_predicate(&p, value.as_ref().unwrap_or(&Tag::End), reg(s)).map_err(|m| {
-                    CommandError::tr_at("arguments.item.predicate.malformed", &[&p, &m], &reader)
+                let value = value.as_ref().unwrap_or(&Tag::End);
+                let (id, decoded) = match p.strip_prefix("exists:") {
+                    Some(id) => (id, existence_predicate(value)),
+                    None => (p.as_str(), decode_predicate(&p, value, reg(s))),
+                };
+                decoded.map_err(|m| {
+                    CommandError::tr_at("arguments.item.predicate.malformed", &[&id, &m], &reader)
                 })
             } else if let (Some(IV::Comp(c)), Some(v)) = (s.scope.get("component_type"), value) {
                 decode_component(&c, &v, reg(s)).map_err(|m| {

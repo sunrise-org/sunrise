@@ -4070,6 +4070,7 @@ impl Hub {
                 glowing: flags.glowing,
                 pose: g.pose(view, mode),
                 living_flags: view.presence.living_flags,
+                living_flags_dirty: view.presence.living_flags_dirty,
                 effect_particles: particles.unwrap_or(&no_particles),
                 ambient,
                 stuck: view.presence.stuck,
@@ -4082,6 +4083,7 @@ impl Hub {
         };
         if let Some(entity) = body.body.entity_mut() {
             entity.sync_live_metadata(&input);
+            body.presence.living_flags_dirty = false;
         }
     }
 

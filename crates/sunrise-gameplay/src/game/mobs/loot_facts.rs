@@ -72,6 +72,7 @@ struct LoadedRegistries {
     snapshot: Arc<Registries>,
     enchantments: Arc<Enchantments>,
     instruments: FxHashSet<String>,      // LOOKUP
+    songs: FxHashSet<String>,            // LOOKUP
     instrument_tags: FxHashSet<String>,  // LOOKUP
     structure_tags: FxHashSet<String>,   // LOOKUP
     potion_tags: FxHashSet<String>,      // LOOKUP
@@ -84,6 +85,7 @@ impl LoadedRegistries {
             snapshot: Arc::clone(&items.component_registry),
             enchantments: Arc::clone(&items.enchantments),
             instruments: items.instruments.keys().cloned().collect(), // ORDER-FREE: membership set only
+            songs: items.songs.keys().cloned().collect(), // ORDER-FREE: membership set only
             instrument_tags: items.instrument_tag_order.keys().cloned().collect(),
             structure_tags: items.structure_tag_order.keys().cloned().collect(),
             potion_tags: items.potion_tag_order.keys().cloned().collect(),
@@ -104,6 +106,10 @@ impl LoadedRegistries {
             RegistryKind::Potion => sunrise_game_data::potions::potion(id).is_some(),
             RegistryKind::Enchantment => self.enchantments.get(id).is_some(),
             RegistryKind::Instrument => self.instruments.contains(id),
+            RegistryKind::JukeboxSong => self.songs.contains(id),
+            RegistryKind::TrimMaterial | RegistryKind::TrimPattern | RegistryKind::VillagerType => {
+                prepared() || is_pack_name(id)
+            }
             // The prepared report holds vanilla's types; a mod's register at startup.
             RegistryKind::DataComponentType => {
                 prepared() || sunrise_protocol::item::custom::id(id).is_some()
@@ -120,6 +126,10 @@ impl LoadedRegistries {
             RegistryKind::Structure => self.structure_tags.contains(tag),
             RegistryKind::Potion => self.potion_tags.contains(tag),
             RegistryKind::WorldClock => self.world_clock_tags.contains(tag),
+            RegistryKind::JukeboxSong
+            | RegistryKind::TrimMaterial
+            | RegistryKind::TrimPattern
+            | RegistryKind::VillagerType => is_pack_name(tag),
             _ => self
                 .snapshot
                 .tags(registry_name(registry))
@@ -127,6 +137,12 @@ impl LoadedRegistries {
                 .any(|name| name == tag),
         }
     }
+}
+
+/// Whether `id` can come from a pack or a mod. For some registries the prepared report, which lists
+/// vanilla's names alone, is all there is: a table that names another one still loads.
+fn is_pack_name(id: &str) -> bool {
+    !id.starts_with("minecraft:")
 }
 
 fn registry_name(registry: RegistryKind) -> &'static str {
@@ -137,10 +153,14 @@ fn registry_name(registry: RegistryKind) -> &'static str {
         RegistryKind::EnvironmentAttribute => "minecraft:environment_attribute",
         RegistryKind::Instrument => "minecraft:instrument",
         RegistryKind::Item => "minecraft:item",
+        RegistryKind::JukeboxSong => "minecraft:jukebox_song",
         RegistryKind::MapDecorationType => "minecraft:map_decoration_type",
         RegistryKind::MobEffect => "minecraft:mob_effect",
         RegistryKind::Potion => "minecraft:potion",
         RegistryKind::Structure => "minecraft:worldgen/structure",
+        RegistryKind::TrimMaterial => "minecraft:trim_material",
+        RegistryKind::TrimPattern => "minecraft:trim_pattern",
+        RegistryKind::VillagerType => "minecraft:villager_type",
         RegistryKind::WorldClock => "minecraft:world_clock",
     }
 }
@@ -250,6 +270,10 @@ impl GenerationSources for ServerGenerationSources<'_> {
             .get_or_init(loot_types::optional_registry)
             .as_deref()
     }
+
+    fn lists_every_registry(&self) -> bool {
+        true
+    }
 }
 
 /// Owned `GenerationSources` over an `Arc<TagGeneration>` and the loaded registries, for background sync-data loaders.
@@ -295,6 +319,10 @@ impl GenerationSources for OwnedGenerationSources {
         self.registry
             .get_or_init(loot_types::optional_registry)
             .as_deref()
+    }
+
+    fn lists_every_registry(&self) -> bool {
+        true
     }
 }
 
@@ -1774,7 +1802,10 @@ impl LootShares {
 }
 
 /// The items a server roll reads: a native mod's set when one is installed, else the world's.
-fn server_items<'a>(common: &'a CommonGame<'_>, tables: &'a WorldTables) -> &'a Arc<Items> {
+pub(in crate::game) fn server_items<'a>(
+    common: &'a CommonGame<'_>,
+    tables: &'a WorldTables,
+) -> &'a Arc<Items> {
     common.server_items.as_ref().unwrap_or(&tables.items)
 }
 

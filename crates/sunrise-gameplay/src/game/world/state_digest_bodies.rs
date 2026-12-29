@@ -110,10 +110,7 @@ impl BodyDigest for MobRead<'_> {
             .hash(h);
         equipment(h, &e.equipment, items);
         slots(h, e.items.iter(), items);
-        e.inventory.len().hash(h);
-        for item in &e.inventory {
-            stack(h, Some(item), items);
-        }
+        slots(h, e.inventory.slots().iter(), items);
         let a = m.attrs;
         (
             [

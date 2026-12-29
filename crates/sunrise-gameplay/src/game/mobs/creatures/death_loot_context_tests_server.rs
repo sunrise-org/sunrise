@@ -219,6 +219,41 @@ fn death_drops_start_at_the_feet() {
     });
 }
 
+/// The horn's own instrument is no patch, so that horn is a plain one.
+#[test]
+#[ignore = "daily"]
+fn a_goats_horn_keeps_no_instrument_its_item_already_has() {
+    use crate::game::native_guest_turn_tests::with_guests;
+    use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
+    with_guests(|game| {
+        game.with_turn(|game, lp| {
+            game.server.next_entity = 1000;
+            let ty = game.res.mob_types().get("minecraft:goat").unwrap().clone();
+            let mut seen = [0; 2];
+            for id in (80..40_000).step_by(3001) {
+                admit(game, lp, id, &ty, Mob::new(ty.clone(), 0.0));
+                let own = sunrise_sim::mobs::goat::create_horn([0, 0, 0, id as i32], false)
+                    == "minecraft:ponder_goat_horn";
+                seen[usize::from(own)] += 1;
+                let before: Vec<_> = lp.common.lv.bodies.items.iter().map(|(k, _)| k).collect();
+                let horn = MobEvent::DropGoatHorn {
+                    mob: id,
+                    screaming: false,
+                    at: [0.0; 3],
+                    motion: [0.0; 3],
+                };
+                game.handle_mob_events(lp, vec![horn]).unwrap();
+                let (_, item) = (lp.common.lv.bodies.items.iter())
+                    .find(|(key, _)| !before.contains(key))
+                    .unwrap();
+                let plain = ItemStack::new("minecraft:goat_horn", 1);
+                assert_eq!(item.stack.same_item_same_components(&plain), own, "{id}");
+            }
+            assert!(seen[0] > 0 && seen[1] > 0, "both kinds were dropped");
+        })
+    });
+}
+
 #[test]
 #[ignore = "daily"]
 fn death_loot_killer_is_not_the_acting_guest() {

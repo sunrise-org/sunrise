@@ -344,7 +344,8 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let cost = |g: &Self, c: &play::NetCost| {
-            g.to_stack(&Some(c.clone().into()))
+            let cost: Option<Stack> = Some(c.clone().into());
+            g.decode_remote_stack_as_written(&cost?)
                 .map(|stack| sunrise_sim::merchant::ItemCost { stack })
         };
         let offers: Vec<_> = p

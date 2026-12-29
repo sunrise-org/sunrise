@@ -616,6 +616,129 @@ fn copy_custom_data_respects_removed_prototype_data() {
 }
 
 #[test]
+fn set_components_keeps_the_old_components_when_the_stack_cannot_be() {
+    let root = scratch("set-components-whole");
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::fs::write(
+        root.join("items.json"),
+        r#"{"minecraft:stick":{"minecraft:max_stack_size":64},
+            "minecraft:sword":{"minecraft:max_stack_size":1,"minecraft:max_damage":250,"minecraft:damage":0}}"#,
+    )
+    .unwrap();
+    let items = catalog(&root);
+    let sticks =
+        |size: i32| json!({"id":"minecraft:stick","components":{"minecraft:max_stack_size":size}});
+    let heavy: Vec<_> = [97, 89, 83, 79, 73, 71].map(sticks).to_vec();
+    let swords = json!({"id":"minecraft:sword","count":2});
+    let name = "minecraft:custom_name";
+    for (label, item, count, components, stays) in [
+        ("plain", "stick", 1, json!({}), true),
+        (
+            "stackable sword",
+            "sword",
+            1,
+            json!({"minecraft:max_stack_size":16}),
+            false,
+        ),
+        (
+            "lasting sword",
+            "sword",
+            1,
+            json!({"!minecraft:max_damage":{},"minecraft:max_stack_size":16}),
+            true,
+        ),
+        (
+            "wearing stick",
+            "stick",
+            1,
+            json!({"minecraft:max_damage":10}),
+            false,
+        ),
+        (
+            "wearing stick alone",
+            "stick",
+            1,
+            json!({"minecraft:max_damage":10,"minecraft:max_stack_size":1}),
+            true,
+        ),
+        (
+            "container",
+            "stick",
+            1,
+            json!({"minecraft:container":[{"slot":0,"item":swords}]}),
+            false,
+        ),
+        (
+            "bundle",
+            "stick",
+            1,
+            json!({"minecraft:bundle_contents":[swords]}),
+            false,
+        ),
+        (
+            "bundle weight",
+            "stick",
+            1,
+            json!({"minecraft:bundle_contents":heavy}),
+            false,
+        ),
+        (
+            "projectiles",
+            "stick",
+            1,
+            json!({"minecraft:charged_projectiles":[swords]}),
+            false,
+        ),
+        (
+            "count",
+            "stick",
+            17,
+            json!({"minecraft:max_stack_size":16}),
+            false,
+        ),
+        (
+            "count at the maximum",
+            "stick",
+            16,
+            json!({"minecraft:max_stack_size":16}),
+            true,
+        ),
+    ] {
+        let mut components = components;
+        components[name] = json!("new");
+        let table = json!({"type":"minecraft:empty","pools":[{"rolls":1,"entries":[{
+            "type":"minecraft:item","name":format!("minecraft:{item}"),
+            "modifier":{"type":"minecraft:sequence","functions":[
+                {"type":"minecraft:set_count","count":count},
+                {"type":"minecraft:set_components","components":{name:"old"}},
+                {"type":"minecraft:set_components","components":components}
+            ]}
+        }]}]});
+        let mut output = roll_inline(
+            &items,
+            &Rows::of_items(&items),
+            &StubReads::new(),
+            &blank_facts(),
+            &table,
+            &mut LegacyRandom::new(1),
+        )
+        .unwrap();
+        assert_eq!(output.len(), 1, "{label}");
+        let stack = output.remove(0);
+        assert_eq!(stack.count, count, "{label}");
+        let expected = if stays { "new" } else { "old" };
+        let shown = stack.component(items.get(&stack.item), name);
+        assert_eq!(shown, Some(&Tag::String(expected.into())), "{label}");
+        let info = items.get(&stack.item);
+        if !stays {
+            let own = info.unwrap().max_stack as i64;
+            assert_eq!(stack.effective_max_stack_size(info), Some(own), "{label}");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn set_custom_data_preserves_nbt_types_and_nested_merges() {
     let root = scratch("set-custom-data");
     let folder = root.join("data/test/loot_table");

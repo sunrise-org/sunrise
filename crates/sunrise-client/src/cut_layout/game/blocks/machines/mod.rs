@@ -17,6 +17,8 @@ pub(crate) mod contents_changed_tests;
 #[cfg(test)]
 pub(crate) mod contents_watch_tests;
 #[cfg(test)]
+pub(crate) mod raised_stack_size_tests;
+#[cfg(test)]
 pub(crate) mod tank_reopen_tests;
 
 #[cfg(test)]
@@ -974,7 +976,8 @@ pub(crate) mod pot_hopper_insertion_tests {
         z: i32,
     ) -> (Tag, ItemStack) {
         let tag = spill::saved_entity(&lp.common.lv.world, [5, 200, z]).expect("actual saved pot");
-        let item = save::item_from_nbt(tag.get("item").expect("positive actual item")).unwrap();
+        let item =
+            save::item_from_nbt_as_written(tag.get("item").expect("positive actual item")).unwrap();
         (tag, item)
     }
 

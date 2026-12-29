@@ -138,7 +138,9 @@ impl crate::game::ServerGame<'_> {
             let pos = view.first.0;
             let at = [pos.0, pos.1, pos.2];
             let mut tag = saved_entity(&lp.common.lv.world, at)?;
-            let mut item = tag.get("item").and_then(save::item_from_nbt)?;
+            let mut item = tag
+                .get("item")
+                .and_then(|tag| save::item_from_nbt(tag, self.common.res.items()))?;
             let out = item.split_off(count);
             Self::set_pot_slot(
                 self.common.res.items(),

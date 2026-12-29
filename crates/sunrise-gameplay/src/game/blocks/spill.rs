@@ -119,7 +119,7 @@ pub(in crate::game::server_side) fn block_drops_of(
         let saved = live_full_metadata(level.world, key, block_entity, name, level.items, current);
         copied.record_from(level.world, at, saved, state);
     } else if let Some(tag) = saved_entity(level.world, at) {
-        copied.record_saved(at, &tag, state);
+        copied.record_saved(at, &tag, state, level.items);
     }
     let dynamic = copied.dynamic(at);
     let roll = sunrise_items::items::BlockLootRoll {

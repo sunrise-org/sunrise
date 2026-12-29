@@ -156,6 +156,8 @@ pub struct Minecart {
     pub explosion_speed_factor: f32,
     /// Hopper minecarts: an unpowered activator rail enables them.
     pub enabled: bool,
+    /// `MinecartHopper.consumedItemThisFrame`: the cart has sucked in its one item this tick.
+    pub consumed_item: bool,
     /// Chest minecarts: the loot table rolled into `items` on load, saved
     /// again while the items are still that roll.
     pub loot: Option<sunrise_sim::save::PendingContainerLoot>,
@@ -197,6 +199,14 @@ pub struct Minecart {
 /// `EntityType.MINECART`'s `sized(0.98F, 0.7F)`: float dimensions, widened.
 pub const WIDTH: f64 = 0.98_f32 as f64;
 pub const HEIGHT: f64 = 0.7_f32 as f64;
+/// The box `EntityType.MINECART`'s dimensions give a cart at `p`.
+fn vanilla_cart_bounds(p: Vec3) -> Aabb {
+    let w = WIDTH / 2.0;
+    Aabb::new(
+        Vec3::new(p.x - w, p.y, p.z - w),
+        Vec3::new(p.x + w, p.y + HEIGHT, p.z + w),
+    )
+}
 /// `EntityEvent.TNT_PRIME`. `MinecartTNT.primeFuse` broadcasts it;
 /// `MinecartTNT.handleEntityEvent` answers by calling `primeFuse`.
 pub const TNT_PRIME_EVENT: i8 = 70;
@@ -391,6 +401,58 @@ impl Shape {
             Self::NorthEast => (n, e),
         }
     }
+    /// `NewMinecartBehavior.isDecending`: the movement goes down the shape's rise.
+    pub fn is_descending(self, movement: Vec3) -> bool {
+        match self {
+            Self::AscendingEast => movement.x < 0.0,
+            Self::AscendingWest => movement.x > 0.0,
+            Self::AscendingNorth => movement.z > 0.0,
+            Self::AscendingSouth => movement.z < 0.0,
+            _ => false,
+        }
+    }
+    /// `NewMinecartBehavior.adjustToRails`: where the rail at `pos` puts a cart at `from` moving at `velocity`, and its yaw before `isFlipped`; curves project onto the segment between exits.
+    pub fn snap(self, pos: [i32; 3], from: Vec3, velocity: Vec3) -> (Vec3, f32) {
+        let (e0, e1) = self.exits();
+        let exit =
+            |e: [i32; 3]| Vec3::new(f64::from(e[0]), f64::from(e[1]), f64::from(e[2])).scale(0.5);
+        let mut position = from;
+        let (exit0, exit1) = (exit(e0), exit(e1));
+        let center = Vec3::new(
+            f64::from(pos[0]) + 0.5,
+            f64::from(pos[1]),
+            f64::from(pos[2]) + 0.5,
+        );
+        let mut out = Vec3::new(exit0.x, 0.0, exit0.z);
+        let mut into = Vec3::new(exit1.x, 0.0, exit1.z);
+        if velocity.length() > f64::from(1.0e-5_f32) && velocity.dot(out) < velocity.dot(into)
+            || self.is_descending(into)
+        {
+            std::mem::swap(&mut out, &mut into);
+        }
+        let mut yaw = 180.0 - java_degrees(out.z, out.x) as f32;
+        if exit0.x != exit1.x && exit0.z != exit1.z {
+            let along = exit1.subtract(exit0);
+            let from = position.subtract(center).subtract(exit0);
+            let projected = along.scale(along.dot(from) / along.dot(along));
+            position = center.add_vector(exit0).add_vector(projected);
+            yaw = 180.0 - java_degrees(projected.z, projected.x) as f32;
+        } else {
+            if exit0.z != exit1.z {
+                position.x = center.x;
+            }
+            if exit0.x != exit1.x {
+                position.z = center.z;
+            }
+            position.y = center.y;
+        }
+        position.y += if self.is_slope() {
+            center.add_vector(into).distance(position) + 0.1
+        } else {
+            0.1
+        };
+        (position, yaw)
+    }
 }
 pub struct Rail {
     pub name: Arc<str>,
@@ -402,12 +464,11 @@ impl Minecart {
     pub fn container_signal(slots: &[Option<ItemStack>], items: &Items) -> i32 {
         let mut total = 0.0f32;
         for s in slots.iter().flatten() {
-            let max = items.get(&s.item).map_or(64, |i| i.max_stack).min(64);
-            total += s.count as f32 / max as f32;
+            total += s.count as f32 / s.max_stack_size(items.get(&s.item)) as f32;
         }
         total /= slots.len().max(1) as f32;
-        // Mth.lerpDiscrete(total, 0, 15)
-        (total * 14.0).floor() as i32 + i32::from(total > 0.0)
+        // Mth.lerpDiscrete(total, 0, 15), which an over-full stack takes past 15.
+        ((total * 14.0).floor() as i32).wrapping_add(i32::from(total > 0.0))
     }
 
     /// Snapshot the component codec used for saved output and failure-text admission checks.
@@ -455,6 +516,7 @@ impl Minecart {
             explosion_power: DEFAULT_EXPLOSION_POWER,
             explosion_speed_factor: DEFAULT_EXPLOSION_SPEED_FACTOR,
             enabled: true,
+            consumed_item: false,
             loot: None,
             first_tick: true,
             in_water: false,
@@ -474,12 +536,12 @@ impl Minecart {
     pub(in crate::game) const DIMENSIONS: [f32; 3] = [0.98, 0.7, 0.595];
     /// The box of this cart were its position `p`.
     pub fn bounds_at(&self, p: Vec3) -> Aabb {
-        let w = WIDTH / 2.0;
-        let vanilla = Aabb::new(
-            Vec3::new(p.x - w, p.y, p.z - w),
-            Vec3::new(p.x + w, p.y + HEIGHT, p.z + w),
-        );
-        sunrise_sim::pose::SizeAnswer::sized_box(self.size_answer, Self::DIMENSIONS, p, vanilla)
+        sunrise_sim::pose::SizeAnswer::sized_box(
+            self.size_answer,
+            Self::DIMENSIONS,
+            p,
+            vanilla_cart_bounds(p),
+        )
     }
     /// `Entity::applyEffectsFromBlocks`: resets unlit fire to 0 unless it grew during the pass.
     pub fn settle_fire(&mut self, before: i32) {
@@ -495,7 +557,7 @@ impl Minecart {
 pub fn container_keep(signal: i32, loot_pending: bool, in_water: bool) -> f64 {
     let mut keep = 0.98_f32;
     if !loot_pending {
-        keep += (15 - signal) as f32 * 0.001_f32;
+        keep += 15_i32.wrapping_sub(signal) as f32 * 0.001_f32;
     }
     if in_water {
         keep *= 0.95_f32;
@@ -700,14 +762,22 @@ impl Minecart {
         tag
     }
     /// A cart read from `tag`, with the saved position and velocity for its base.
-    pub fn from_nbt(tag: &sunrise_core::nbt::Tag, kind: CartKind) -> Option<(Self, Vec3, Vec3)> {
+    pub fn from_nbt(
+        tag: &sunrise_core::nbt::Tag,
+        kind: CartKind,
+        items: &sunrise_items::items::Items,
+    ) -> Option<(Self, Vec3, Vec3)> {
         let (position, _, _) = sunrise_sim::entity_nbt::boat_from_nbt(tag)?;
         let mut c = Self::new(kind, position);
-        let (position, velocity) = c.load(tag)?;
+        let (position, velocity) = c.load(tag, items)?;
         Some((c, position, velocity))
     }
     /// `Entity.load` on this cart; returns the saved position and velocity for its base, `None` without a position.
-    pub fn load(&mut self, tag: &sunrise_core::nbt::Tag) -> Option<(Vec3, Vec3)> {
+    pub fn load(
+        &mut self,
+        tag: &sunrise_core::nbt::Tag,
+        items: &sunrise_items::items::Items,
+    ) -> Option<(Vec3, Vec3)> {
         use sunrise_core::nbt::Tag;
         let (position, velocity, yaw) = sunrise_sim::entity_nbt::boat_from_nbt(tag)?;
         let kind = self.kind;
@@ -744,7 +814,7 @@ impl Minecart {
             c.items = if c.loot.is_some() {
                 vec![None; kind.slots()]
             } else {
-                sunrise_sim::save::decode_items(tag.get("Items"), kind.slots())
+                sunrise_sim::save::decode_items(tag.get("Items"), kind.slots(), items)
             };
         }
         c.enabled = flag("Enabled", true);
@@ -833,7 +903,8 @@ pub(in crate::game) mod tnt_cart_power_tests {
         let raw = parse_snbt("{Pos:[1d,200d,1d],explosion_power:200f,explosion_speed_factor:-2d}")
             .unwrap()
             .0;
-        let (mut cart, position, velocity) = Minecart::from_nbt(&raw, CartKind::Tnt).unwrap();
+        let (mut cart, position, velocity) =
+            Minecart::from_nbt(&raw, CartKind::Tnt, &Default::default()).unwrap();
         assert_eq!(cart.explosion_power, 128.0);
         assert_eq!(cart.explosion_speed_factor, 0.0);
         let saved = cart.to_nbt(
@@ -860,7 +931,8 @@ pub(in crate::game) mod tnt_cart_power_tests {
         );
         assert!(saved.get("explosion_power").is_none());
         assert!(saved.get("explosion_speed_factor").is_none());
-        let (restored, _, _) = Minecart::from_nbt(&saved, CartKind::Tnt).unwrap();
+        let (restored, _, _) =
+            Minecart::from_nbt(&saved, CartKind::Tnt, &Default::default()).unwrap();
         assert_eq!(restored.explosion_power, DEFAULT_EXPLOSION_POWER);
         assert_eq!(
             restored.explosion_speed_factor,
@@ -894,6 +966,45 @@ mod tests {
 }
 
 #[cfg(test)]
+mod cart_signal_tests {
+    use super::*;
+    use sunrise_core::nbt::Tag;
+
+    /// `AbstractContainerMenu.getRedstoneSignalFromContainer` has no upper bound.
+    #[test]
+    fn an_over_full_cart_signals_past_fifteen() {
+        let stack = |count| {
+            let mut stack = ItemStack::new("minecraft:egg", count);
+            stack
+                .data_mut()
+                .set_other("minecraft:max_stack_size", Some(Tag::Int(16)));
+            Some(stack)
+        };
+        let items = Items::empty();
+        let signal = |count| {
+            let slots: [_; 5] = std::array::from_fn(|_| stack(count));
+            Minecart::container_signal(&slots, &items)
+        };
+        assert_eq!(signal(16), 15);
+        assert_eq!(signal(32), 29);
+        assert_eq!(signal(99), 87);
+    }
+
+    /// `Mth.lerpDiscrete` and `applyNaturalSlowdown` wrap: a saturated fill gives the lowest signal.
+    #[test]
+    fn a_saturated_cart_wraps_its_signal_and_slowdown() {
+        let mut stack = ItemStack::new("minecraft:egg", i32::MAX as u32);
+        stack
+            .data_mut()
+            .set_other("minecraft:max_stack_size", Some(Tag::Int(1)));
+        let slots = [Some(stack), None, None, None, None];
+        let signal = Minecart::container_signal(&slots, &Items::empty());
+        assert_eq!(signal, i32::MIN);
+        assert_eq!(container_keep(signal, false, false), -2_147_482.75);
+    }
+}
+
+#[cfg(test)]
 pub(in crate::game) mod cart_fire_tests {
     use super::*;
 
@@ -901,8 +1012,14 @@ pub(in crate::game) mod cart_fire_tests {
     fn a_cart_saves_the_fire_it_loaded() {
         use sunrise_core::nbt::{Tag, parse_snbt};
         let at = Vec3::new(7.5, 0.0, 7.5);
-        let cart =
-            |snbt: &str| Minecart::from_nbt(&parse_snbt(snbt).unwrap().0, CartKind::Tnt).unwrap();
+        let cart = |snbt: &str| {
+            Minecart::from_nbt(
+                &parse_snbt(snbt).unwrap().0,
+                CartKind::Tnt,
+                &Default::default(),
+            )
+            .unwrap()
+        };
         // The #7488 summon: `Fire:32767s` reads back as it was given.
         assert_eq!(cart("{Pos:[7.5d,0d,7.5d],Fire:32767s}").0.fire_ticks, 32767);
         // `getShortOr`'s default, a negative cooldown, and its short narrowing.
@@ -916,7 +1033,7 @@ pub(in crate::game) mod cart_fire_tests {
             let tag = minecart.to_nbt((at, Vec3::ZERO), [0; 4], None, &Default::default());
             assert_eq!(tag.get("Fire"), Some(&Tag::Short(saved)), "saved {ticks}");
             assert_eq!(
-                Minecart::from_nbt(&tag, CartKind::Tnt)
+                Minecart::from_nbt(&tag, CartKind::Tnt, &Default::default())
                     .unwrap()
                     .0
                     .fire_ticks,
@@ -1026,6 +1143,50 @@ pub trait MinecartRailGameExt<'g>: crate::game::SideGame<'g> {
         self.enabled_feature_ids()
             .iter()
             .any(|f| f == "minecraft:minecart_improvements")
+    }
+
+    /// Where `MinecartItem.useOn` puts a cart on the rail at `pos`; none without a rail.
+    fn minecart_item_position(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        pos: [i32; 3],
+    ) -> Option<Vec3> {
+        let rail = self.rail(lp, None, pos[0], pos[1], pos[2])?;
+        let offset = if rail.shape.is_slope() { 0.5 } else { 0.0 };
+        Some(Vec3::new(
+            f64::from(pos[0]) + 0.5,
+            f64::from(pos[1]) + 0.0625 + offset,
+            f64::from(pos[2]) + 0.5,
+        ))
+    }
+
+    /// The box of a new cart with no data of its own at `at`, once `AbstractMinecart.createMinecart` has snapped it to its rail under `minecart_improvements`.
+    fn plain_new_cart_bounds(&self, lp: &crate::game::Turn<Self::TurnSide>, at: Vec3) -> Aabb {
+        if !self.minecart_improvements() {
+            return vanilla_cart_bounds(at);
+        }
+        let pos = self.rail_block(lp, at, true);
+        let snapped = self
+            .rail(lp, None, pos[0], pos[1], pos[2])
+            .map_or(at, |rail| rail.shape.snap(pos, at, Vec3::ZERO).0);
+        vanilla_cart_bounds(snapped)
+    }
+
+    /// `MinecartItem.useOn` under `minecart_improvements`: a cart is in the new cart's box `bounds`. `cart_bounds` reads a cart's box from this side's store, none for a cart that doesn't count.
+    fn minecart_box_blocked(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        bounds: Aabb,
+        cart_bounds: impl Fn(EntityKey) -> Option<Aabb>,
+    ) -> bool {
+        self.minecart_improvements()
+            && lp
+                .common
+                .lv
+                .bodies
+                .carts
+                .iter()
+                .any(|(key, _)| cart_bounds(key).is_some_and(|cart| cart.intersects(bounds)))
     }
 }
 impl<'g, G: crate::game::SideGame<'g>> MinecartRailGameExt<'g> for G {}

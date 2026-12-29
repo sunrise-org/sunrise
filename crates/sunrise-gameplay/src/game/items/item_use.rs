@@ -48,7 +48,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let Some(info) = self.items().get(&stack.item).cloned() else {
-            lp.common.pl.using = None;
+            self.clear_using_item(lp);
             return;
         };
         self.complete_using_item(lp, slot, stack, &info);
@@ -72,7 +72,7 @@ impl crate::game::ServerGame<'_> {
             self.stopped_using(lp, stack, Some(self.own_entity_id(lp)), hand, 0);
             return;
         }
-        lp.common.pl.using = None;
+        self.clear_using_item(lp);
         self.send_use_item_complete(lp);
         self.apply_use_cooldown(lp, stack);
         if let Some(consumable) = self.consumable(stack) {
@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         self.with_hand(lp, hand, |game, lp| {
-            let Some((slot, ticks)) = lp.common.pl.using.take() else {
+            let Some((slot, ticks)) = game.take_using_item(lp) else {
                 return false;
             };
             let Some(stack) = game.stack_in(&lp.common, slot).cloned() else {

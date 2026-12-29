@@ -2488,7 +2488,7 @@ mod tests {
                         panic!("{name}: expected item body")
                     };
                     // The exact stack reader the renderer uses. Status reads the same id.
-                    let stack = sunrise_items::item_nbt::item_from_nbt(item).unwrap();
+                    let stack = sunrise_items::item_nbt::item_from_nbt_as_written(item).unwrap();
                     let id = stack.item.as_ref().to_owned();
                     let count = stack.count;
                     assert_eq!(

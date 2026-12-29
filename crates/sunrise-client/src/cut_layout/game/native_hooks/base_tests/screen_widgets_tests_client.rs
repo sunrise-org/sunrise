@@ -41,6 +41,9 @@ use {
 #[path = "screen_widgets_input_tests_client.rs"]
 pub(crate) mod input_routing;
 
+#[path = "creative_page_arrows_tests_client.rs"]
+mod creative_page_arrows;
+
 /// Attach a hidden offscreen window and renderer to `game` so screen hooks, `mod_screen_open`,
 /// and real `WindowEvent` input paths execute end to end. Returns the `EventLoop` (kept alive
 /// for the test's duration) and `WindowId`.

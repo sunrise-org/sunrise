@@ -957,6 +957,21 @@ impl BlockEntity {
             other => other.slots_mut().get_mut(slot),
         }
     }
+    /// `ItemStack::settle` on every stack it holds, for one read without the item catalog.
+    pub fn settle_stacks(&mut self, items: &sunrise_items::items::Items) {
+        let settle = |stack: &mut Option<ItemStack>| {
+            if let Some(stack) = stack {
+                stack.settle(items);
+            }
+        };
+        match self {
+            Self::Lectern(lectern) => settle(&mut lectern.book),
+            Self::Campfire(campfire) => campfire.items.iter_mut().for_each(settle),
+            Self::Brushable(block) => settle(&mut block.item),
+            Self::Vault(vault) => vault.settle_stacks(items),
+            other => other.slots_mut().iter_mut().for_each(settle),
+        }
+    }
     /// Write back an inventory projection, claiming a mod's opaque rows only at changed slots.
     pub fn replace_slots(&mut self, slots: &[Option<ItemStack>]) {
         if let Self::Mod(m) = self {

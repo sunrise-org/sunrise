@@ -577,7 +577,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 lp,
                 base,
                 ColdBase::new(),
-                armor_stand_from_nbt(&saved).unwrap().0,
+                armor_stand_from_nbt(&saved, &Default::default()).unwrap().0,
             );
             let stand = game.entity(lp, 50).unwrap();
             assert_eq!(

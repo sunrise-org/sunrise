@@ -183,6 +183,8 @@ use std::{
     path::{Path, PathBuf},
 };
 use sunrise_core::java_string::java_trim;
+mod selection;
+pub use selection::{IncompleteDiscovery, PackSelectionError, SavedSelection};
 use {
     sunrise_core::nbt::Tag,
     sunrise_world::worldgen::{
@@ -518,80 +520,102 @@ pub fn discover(world: &Path) -> Vec<DataPack> {
     discover_folder(&world.join("datapacks"))
 }
 /// `FolderRepositorySource.loadPacks`: packs in Create World's temporary
-/// folder or a world's data-pack directory, with required folder metadata.
+/// folder or a world's data-pack directory, with required folder metadata. What cannot be read
+/// is logged: a caller that saves the selection needs [`discover_folder_with`].
 pub fn discover_folder(dir: &Path) -> Vec<DataPack> {
     discover_folder_with(dir, &crate::pack_meta::DirectoryValidator::game())
+        .unwrap_or_else(IncompleteDiscovery::warn_and_take_packs)
 }
 /// [`discover_folder`] under an explicit `allowed_symlinks.txt` validator.
 pub fn discover_folder_with(
     dir: &Path,
     validator: &crate::pack_meta::DirectoryValidator,
-) -> Vec<DataPack> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
+) -> Result<Vec<DataPack>, IncompleteDiscovery> {
+    let mut errors = Vec::new();
     let mut packs = Vec::new();
-    for e in entries.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        // `PackDetector.detectPackResources`: a link, or a pack holding one, is
-        // not a pack unless the validator allows the target; the id stays the
-        // entry's name while the contents come from the target.
-        let path = match crate::pack_meta::detected_pack_path(&e.path(), validator) {
-            Ok(Some(path)) => path,
-            Ok(None) => continue,
-            Err(err) => {
-                log::warn!(
-                    "Failed to read properties of '{}', ignoring: {err}",
-                    e.path().display()
-                );
-                continue;
-            }
-        };
-        if path.is_dir()
-            && let Some(meta) = folder_metadata(&path)
-        {
-            packs.push(
-                DataPack::from_source(format!("file/{name}"), ResourceSource::directory(path))
-                    .with_filter(filter_of(&meta)),
-            );
-        } else if path
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().ends_with(".zip"))
-            && let Ok(z) = Zip::open(&path)
-            && z.contains("pack.mcmeta")
-        {
-            let filter = match z.read("pack.mcmeta").and_then(|bytes| {
-                crate::pack_meta::first_json(&bytes).map_err(std::io::Error::other)
-            }) {
-                Ok(meta) => {
-                    if !has_description(&meta, &name) || !accepted_overlays(&meta, &name) {
-                        continue;
-                    }
-                    filter_of(&meta)
-                }
-                Err(error) => {
-                    log::error!("Failed to read the metadata of data pack {name}: {error}");
-                    continue;
-                }
-            };
-            packs.push(
-                DataPack::from_source(format!("file/{name}"), ResourceSource::opened_archive(z))
-                    .with_filter(filter),
-            );
+    for entry in selection::entries(dir, &mut errors) {
+        match folder_pack(&entry, validator) {
+            Ok(pack) => packs.extend(pack),
+            Err(error) => errors.push(error),
         }
     }
     packs.sort_by(|a, b| compare_ids(&a.id, &b.id));
-    packs
+    selection::discovered(packs, errors)
+}
+/// The pack at `entry` of a pack folder; `None` when it is not one vanilla loads.
+fn folder_pack(
+    entry: &Path,
+    validator: &crate::pack_meta::DirectoryValidator,
+) -> Result<Option<DataPack>, PackSelectionError> {
+    let failed = |error| PackSelectionError::discover(entry, error);
+    let name = entry
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    // `PackDetector.detectPackResources`: a link, or a pack holding one, is
+    // not a pack unless the validator allows the target; the id stays the
+    // entry's name while the contents come from the target.
+    let Some(path) = crate::pack_meta::detected_pack_path(entry, validator).map_err(failed)? else {
+        return Ok(None);
+    };
+    let is_dir = match std::fs::metadata(&path) {
+        Ok(meta) => meta.is_dir(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(failed(error)),
+    };
+    let (source, meta) = if is_dir {
+        let Some(meta) = folder_metadata(&path)? else {
+            return Ok(None);
+        };
+        (ResourceSource::directory(path), meta)
+    } else {
+        if !path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().ends_with(".zip"))
+        {
+            return Ok(None);
+        }
+        // Only the operating system's errors leave the pack unknown: vanilla drops a broken archive.
+        let unreadable = |error: io::Error| {
+            if error.raw_os_error().is_some() {
+                return Err(failed(error));
+            }
+            log::error!("Failed to read data pack {name}: {error}");
+            Ok(None)
+        };
+        let zip = match Zip::open(&path) {
+            Ok(zip) => zip,
+            Err(error) => return unreadable(error),
+        };
+        if !zip.contains("pack.mcmeta") {
+            return Ok(None);
+        }
+        let meta: serde_json::Value = match zip
+            .read("pack.mcmeta")
+            .and_then(|bytes| crate::pack_meta::first_json(&bytes).map_err(io::Error::other))
+        {
+            Ok(meta) => meta,
+            Err(error) => return unreadable(error),
+        };
+        if !has_description(&meta, &name) || !accepted_overlays(&meta, &name) {
+            return Ok(None);
+        }
+        (ResourceSource::opened_archive(zip), meta)
+    };
+    Ok(Some(
+        DataPack::from_source(format!("file/{name}"), source).with_filter(filter_of(&meta)),
+    ))
 }
 /// The `pack.mcmeta` of a folder pack that `Pack.readPackMetadata` accepts: a pack section with a description and valid overlays.
-fn folder_metadata(path: &Path) -> Option<serde_json::Value> {
-    let meta = std::fs::read(path.join("pack.mcmeta"))
-        .ok()
-        .and_then(|bytes| crate::pack_meta::parse_meta(&bytes))?;
-    if !has_description(&meta, &path.display().to_string()) {
-        return None;
-    }
-    accepted_overlays(&meta, &path.display().to_string()).then_some(meta)
+fn folder_metadata(path: &Path) -> Result<Option<serde_json::Value>, PackSelectionError> {
+    let Some(meta) =
+        selection::read_metadata(path)?.and_then(|bytes| crate::pack_meta::parse_meta(&bytes))
+    else {
+        return Ok(None);
+    };
+    let pack = path.display().to_string();
+    Ok((has_description(&meta, &pack) && accepted_overlays(&meta, &pack)).then_some(meta))
 }
 /// `PackMetadataSection` needs a `pack` section whose `description` decodes as a component; a pack without one is logged and not loaded.
 fn has_description(meta: &serde_json::Value, pack: &str) -> bool {
@@ -615,16 +639,28 @@ fn accepted_overlays(meta: &serde_json::Value, pack: &str) -> bool {
 /// `pack.mcmeta`, a feature pack (`PackSource.FEATURE`). Off until a world
 /// selects them.
 pub fn feature_packs(resources: &Path) -> Vec<DataPack> {
-    let Ok(entries) = std::fs::read_dir(resources.join("data").join("minecraft").join("datapacks"))
-    else {
-        return Vec::new();
-    };
+    discover_feature_packs(resources).unwrap_or_else(IncompleteDiscovery::warn_and_take_packs)
+}
+/// The folder of `resources` holding the feature packs.
+fn feature_folder(resources: &Path) -> PathBuf {
+    resources.join("data").join("minecraft").join("datapacks")
+}
+/// [`feature_packs`], with what could not be read.
+fn discover_feature_packs(resources: &Path) -> Result<Vec<DataPack>, IncompleteDiscovery> {
+    let folder = feature_folder(resources);
+    let mut errors = Vec::new();
     let mut packs = Vec::new();
-    for e in entries.flatten() {
-        let path = e.path();
-        if path.join("pack.mcmeta").exists() {
+    for path in selection::entries(&folder, &mut errors) {
+        let metadata = selection::read_metadata(&path).unwrap_or_else(|error| {
+            errors.push(error);
+            None
+        });
+        if metadata.is_some() {
             let mut pack = DataPack::from_source(
-                e.file_name().to_string_lossy().into_owned(),
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
                 ResourceSource::directory(path),
             );
             let meta = pack.mcmeta();
@@ -662,20 +698,38 @@ pub fn feature_packs(resources: &Path) -> Vec<DataPack> {
         }
     }
     packs.sort_by(|a, b| compare_ids(&a.id, &b.id));
-    packs
+    selection::discovered(packs, errors)
 }
 /// The packs of `<world>/datapacks` plus the resources root's feature packs:
 /// the world's whole repository, as `PackRepository.reload` sees it.
-pub fn discover_with_features(world_root: &Path, resources: &Path) -> Vec<DataPack> {
+pub fn discover_with_features(
+    world_root: &Path,
+    resources: &Path,
+) -> Result<Vec<DataPack>, IncompleteDiscovery> {
     discover_folder_with_features(&world_root.join("datapacks"), resources)
 }
 /// [`discover_with_features`] over a pack folder itself: Create World's `mcworld-` folder holds
 /// its packs directly, as its Data Packs screen lists them.
-pub fn discover_folder_with_features(dir: &Path, resources: &Path) -> Vec<DataPack> {
-    let mut packs = discover_folder(dir);
-    packs.extend(feature_packs(resources));
+pub fn discover_folder_with_features(
+    dir: &Path,
+    resources: &Path,
+) -> Result<Vec<DataPack>, IncompleteDiscovery> {
+    let mut packs = Vec::new();
+    let mut errors = Vec::new();
+    for found in [
+        discover_folder_with(dir, &crate::pack_meta::DirectoryValidator::game()),
+        discover_feature_packs(resources),
+    ] {
+        match found {
+            Ok(found) => packs.extend(found),
+            Err(incomplete) => {
+                packs.extend(incomplete.packs);
+                errors.extend(incomplete.errors);
+            }
+        }
+    }
     packs.sort_by(|a, b| compare_ids(&a.id, &b.id));
-    packs
+    selection::discovered(packs, errors)
 }
 
 /// Built-in and contributed feature packs offered as world experiments.
@@ -868,8 +922,9 @@ pub fn for_recreate(world: &Path) -> (Option<PathBuf>, Vec<String>) {
     // `enabled_features`, and the flag-aware load re-adds the feature packs
     // it asks for (`for_recreate`'s selection only seeds the new world's
     // `datapacks.json`).
-    let mut selected = enabled_ids(world, &packs, &[]);
-    if !vanilla_disabled(world) {
+    let saved = SavedSelection::read_or_warn(world);
+    let mut selected = select_enabled(&saved, &packs, &[]);
+    if !saved.vanilla_disabled() {
         selected.insert(0, "vanilla".into());
     }
     if packs.is_empty() {
@@ -884,15 +939,6 @@ pub fn for_recreate(world: &Path) -> (Option<PathBuf>, Vec<String>) {
         }
     });
     (dir, selected)
-}
-/// Whether the world's `datapacks.json` lists the built-in `vanilla` pack as
-/// disabled (`DataPackConfig` keeps it in `Disabled`).
-pub fn vanilla_disabled(world: &Path) -> bool {
-    std::fs::read(world.join("datapacks.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .and_then(|v| v["disabled"].as_array().cloned())
-        .is_some_and(|a| a.iter().any(|id| id.as_str() == Some("vanilla")))
 }
 /// A file, or a folder and everything in it.
 fn copy(from: &Path, to: &Path) -> Result<(), String> {
@@ -1589,31 +1635,34 @@ fn features_enabled(pack: &DataPack, enabled_features: &[String]) -> bool {
 /// (`MinecraftServer.configurePackRepository`), and a feature pack whose
 /// features the world enables is forced on however the world's selection
 /// feels about it (`MinecraftServer.enableForcedFeaturePacks`).
+///
+/// A selection that cannot be read is logged and counts as none: a caller that saves the
+/// selection reads it with [`SavedSelection::read`] and calls [`select_enabled`].
 pub fn enabled_ids(world: &Path, packs: &[DataPack], enabled_features: &[String]) -> Vec<String> {
-    let saved: Option<serde_json::Value> = std::fs::read(world.join("datapacks.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok());
-    let list = |key: &str| -> Vec<String> {
-        saved
-            .as_ref()
-            .and_then(|v| v[key].as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|s| s.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let disabled = list("disabled");
-    let mut enabled: Vec<String> = list("enabled")
-        .into_iter()
-        .filter(|id| packs.iter().any(|p| &p.id == id))
+    select_enabled(
+        &SavedSelection::read_or_warn(world),
+        packs,
+        enabled_features,
+    )
+}
+/// [`enabled_ids`] over the selection `saved`.
+pub fn select_enabled(
+    saved: &SavedSelection,
+    packs: &[DataPack],
+    enabled_features: &[String],
+) -> Vec<String> {
+    let disabled = &saved.disabled;
+    let mut enabled: Vec<String> = saved
+        .enabled
+        .iter()
+        .filter(|id| packs.iter().any(|p| &p.id == *id))
         .filter(|id| {
             packs
                 .iter()
-                .find(|p| &p.id == id)
+                .find(|p| &p.id == *id)
                 .is_none_or(|p| features_enabled(p, enabled_features))
         })
+        .cloned()
         .collect();
     for p in packs {
         // A pack nobody mentions comes on (`PackRepository.reload` selects
@@ -3082,6 +3131,40 @@ mod tests {
         );
         assert!(store.function_tags["demo:unknown"].is_empty());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_removed_pack_leaves_the_saved_disabled_list() {
+        let world = temp_folder().unwrap();
+        let add = |name: &str| {
+            let dir = world.join("datapacks").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("pack.mcmeta"),
+                r#"{"pack":{"description":"removed"}}"#,
+            )
+            .unwrap();
+        };
+        add("gone");
+        add("kept");
+        std::fs::write(
+            world.join("datapacks.json"),
+            r#"{"enabled":[],"disabled":["file/gone","file/kept"]}"#,
+        )
+        .unwrap();
+        std::fs::remove_dir_all(world.join("datapacks").join("gone")).unwrap();
+        let packs = discover(&world);
+        let enabled = enabled_ids(&world, &packs, &[]);
+        let mut saved = SavedSelection::read(&world).unwrap();
+        saved.prune_missing(&packs, &world, &world, &[]);
+        let saved = saved.merged(packs.iter().map(|p| p.id.as_str()), &enabled, false);
+        assert_eq!(saved.disabled, ["file/kept"]);
+        assert!(saved.enabled.is_empty());
+        std::fs::write(world.join("datapacks.json"), saved.to_json()).unwrap();
+        add("gone");
+        let selected = enabled_ids(&world, &discover(&world), &[]);
+        std::fs::remove_dir_all(world).unwrap();
+        assert_eq!(selected, ["file/gone"]);
     }
 
     #[test]

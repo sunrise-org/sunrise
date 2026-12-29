@@ -217,6 +217,9 @@ pub(in crate::game) mod infiniburn;
 pub(in crate::game) mod initial_spawn;
 #[path = "world/integrated.rs"]
 pub mod integrated;
+#[cfg(test)]
+#[path = "items/item_block_effects_tests.rs"]
+mod item_block_effects_tests;
 #[path = "items/item_durability.rs"]
 pub(in crate::game) mod item_durability;
 #[path = "items/item_entities.rs"]
@@ -400,6 +403,9 @@ pub mod native_goal_ticks;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "modding/native_guest_turn_tests.rs"]
 pub mod native_guest_turn_tests;
+#[cfg(test)]
+#[path = "modding/native_place_item_back_tests.rs"]
+mod native_place_item_back_tests;
 #[cfg(test)]
 #[path = "modding/native_player_inventory_tests.rs"]
 mod native_player_inventory_tests;

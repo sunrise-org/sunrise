@@ -430,6 +430,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<ItemStack> {
         let s = stack.as_ref()?;
         let mut out = self.server.lan.as_ref()?.hub.stack_from_network(s);
+        out.settle(self.common.res.items());
         out.count = out.count.max(1);
         Some(out)
     }
@@ -1112,7 +1113,7 @@ impl crate::game::ServerGame<'_> {
                         g.player_on_equip(lp, "mainhand", old_main, main.as_ref());
                         match used {
                             Some(stack) => g.stop_using_item(lp, &stack),
-                            None => lp.common.pl.using = None,
+                            None => g.clear_using_item(lp),
                         }
                     });
                     if mod_api::__private::listened(mod_api::HookId::PlayerSwapWithEquipmentSlot) {
@@ -1906,3 +1907,7 @@ pub(in crate::game) mod live_block_reach_tests;
 #[cfg(test)]
 #[path = "tests/held_and_unlit_click_tests.rs"]
 pub(in crate::game) mod held_and_unlit_click_tests;
+
+#[cfg(test)]
+#[path = "tests/creative_patch_tests.rs"]
+pub(in crate::game) mod creative_patch_tests;

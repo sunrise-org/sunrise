@@ -81,7 +81,10 @@ impl Rocket {
         let old = self.previous_rotation;
         self.rotation = [
             sunrise_sim::entities::arrows::lerp_rotation(old[0], atan2(v.x, v.z)),
-            sunrise_sim::entities::arrows::lerp_rotation(old[1], atan2(v.y, horizontal)),
+            // Entity.setXRot clamps what the easing gives.
+            crate::game::commands_common::entity_pitch(
+                sunrise_sim::entities::arrows::lerp_rotation(old[1], atan2(v.y, horizontal)),
+            ),
         ];
     }
 

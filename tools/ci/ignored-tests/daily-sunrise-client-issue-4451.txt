@@ -912,6 +912,7 @@ sunrise-client cut_layout::game::server_side::machines::pot_hopper_insertion_tes
 sunrise-client cut_layout::game::server_side::machines::pot_hopper_insertion_tests::actual_hopper_ticks_insert_into_the_saved_pot_slot lib daily resources
 sunrise-client cut_layout::game::server_side::machines::pot_signal_tests::a_hopper_inserted_item_updates_the_comparator_beside_the_pot lib daily resources
 sunrise-client cut_layout::game::server_side::machines::pot_signal_tests::a_pot_feeds_a_comparator_from_its_saved_slot_like_a_chest lib daily resources
+sunrise-client cut_layout::game::server_side::machines::raised_stack_size_tests::a_raised_stack_survives_containers_and_a_world_reopen lib daily resources
 sunrise-client cut_layout::game::server_side::machines::tank_reopen_tests::a_committed_mod_tank_survives_a_world_save_close_and_reopen lib daily resources
 sunrise-client cut_layout::game::server_side::machines::tests::a_container_writing_a_shelf_posts_block_activate lib daily resources
 sunrise-client cut_layout::game::mannequin_save_tests::a_mannequin_reads_and_saves_from_its_own_state lib daily resources

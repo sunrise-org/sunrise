@@ -1014,15 +1014,20 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         duration
     }
 
-    /// Whether `stack` is a mod's item that only a mod uses over time.
-    fn mod_use(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> bool {
+    /// Whether `stack` is a content item whose over-time use is owned by a mod
+    /// rather than a vanilla consumable, shield, or kinetic weapon.
+    fn mod_use_item(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> bool {
         let info = self.items().get(&stack.item);
         mod_api::__private::is_content_item(&stack.item)
             && info.is_some()
             && self.consumable(stack).is_none()
             && !self.stack_carries_blocks_attacks(lp, stack, info)
             && !stack.carries_component(info, "minecraft:kinetic_weapon")
-            && self.use_duration(lp, stack) > 0
+    }
+
+    /// Whether `stack` is a mod's item that only a mod uses over time.
+    fn mod_use(&self, lp: &crate::game::Turn<Self::TurnSide>, stack: &ItemStack) -> bool {
+        self.mod_use_item(lp, stack) && self.use_duration(lp, stack) > 0
     }
 
     /// A right click with a `mod_use` item: `startUsingItem` (CONSUME).
@@ -1065,10 +1070,12 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         );
         lp.common.pl.use_start.ticks_set = set;
         lp.common.pl.use_duration = super::item_use_common::duration_leaving(ticks, left);
-        left > 0
+        left > 0 || !set
     }
 
-    /// A mod's `Item.onUseTick` of `stack` used `ticks`, while ticks are left.
+    /// A mod's `Item.onUseTick` of `stack` used `ticks`. Runs even at or below
+    /// zero remaining ticks unless a mod's use event shortened or canceled the
+    /// countdown, matching vanilla `LivingEntity.updateUsingItem`.
     fn item_on_use_tick(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
@@ -1077,7 +1084,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> bool {
         let using = lp.common.pl.using;
         let remaining = super::item_use_common::ticks_left(lp.common.pl.use_duration, ticks);
-        if remaining > 0 {
+        if remaining > 0 || !lp.common.pl.use_start.ticks_set {
             let __own = self.own_entity_id(lp);
             self.native_on_use_tick(&mut *lp, stack, Some(__own), remaining);
         }

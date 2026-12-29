@@ -872,6 +872,15 @@ impl crate::game::ClientGame<'_> {
         })
     }
     pub(in crate::game) fn decode_remote_stack(&self, stack: &Stack) -> Option<ItemStack> {
+        let mut stack = self.decode_remote_stack_as_written(stack)?;
+        stack.settle(self.common.res.items());
+        Some(stack)
+    }
+    /// `decode_remote_stack` with every entry the packet has: a trade's cost asks for each of them.
+    pub(in crate::game) fn decode_remote_stack_as_written(
+        &self,
+        stack: &Stack,
+    ) -> Option<ItemStack> {
         let r = self.client.remote.as_ref()?;
         if !sunrise_protocol::item::custom::permitted_with_names(
             stack,

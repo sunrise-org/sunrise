@@ -1844,7 +1844,7 @@ pub(crate) mod tests {
                     original.get("minecraft:item_name").unwrap().clone(),
                 );
                 let saved = sunrise_items::item_nbt::item_to_nbt(&banner(game), game.items());
-                let loaded = sunrise_items::item_nbt::item_from_nbt(&saved).unwrap();
+                let loaded = sunrise_items::item_nbt::item_from_nbt_as_written(&saved).unwrap();
                 for stack in [banner(game), loaded] {
                     let components = encode_extra_components(&stack).unwrap();
                     assert_eq!(components.get("minecraft:rarity"), Some(&rare));

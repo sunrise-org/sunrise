@@ -20,7 +20,7 @@ use std::{
     },
 };
 use sunrise_core::fast_hash::FxHashMap;
-use sunrise_core::geometry::{Aabb, Axis, Direction, Vec3, VoxelShape};
+use sunrise_core::geometry::{Aabb, Axis, Direction, ShapeOp, Vec3, VoxelShape};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ShulkerCollisionState {
@@ -314,6 +314,26 @@ impl<'r> BlockCollisionRegistry<'r> {
             .ok_or(CollisionQueryError::Unsupported(state))?
             .collision_shape(world, position)
             .map_err(CollisionQueryError::Dynamic)
+    }
+
+    /// `BlockState.isCollisionShapeFullBlock` for a state without a cached shape (moving piston, shulker box); None for the others.
+    pub fn uncached_full_block<W: DynamicCollisionWorld>(
+        &self,
+        world: &mut W,
+        state: BlockStateId,
+        position: [i32; 3],
+    ) -> Result<Option<bool>, CollisionQueryError<W::Error>> {
+        if self
+            .static_shape(state)
+            .map_err(CollisionQueryError::Data)?
+            .is_some()
+        {
+            return Ok(None);
+        }
+        self.collision_shape(world, state, position)?
+            .join_is_not_empty(&VoxelShape::block(), ShapeOp::XOR)
+            .map(|different| Some(!different))
+            .map_err(|e| CollisionQueryError::Data(crate::compression::invalid(e.to_string())))
     }
 
     /// Ordinary entity/position/placement contexts. The remaining pinned block

@@ -374,7 +374,7 @@ pub(crate) mod add_blocks_tests {
                     &Default::default(),
                 );
                 let (_, restored) =
-                    sunrise_sim::save::decode_block_entity_for_block(&tag, BLOCK).unwrap();
+                    sunrise_sim::save::decode_block_entity_for_block(&tag, BLOCK, &Default::default()).unwrap();
                 assert_eq!(
                     sunrise_sim::save::block_entity_encode::encode(
                         (1, 64, 1),
@@ -389,7 +389,7 @@ pub(crate) mod add_blocks_tests {
                 };
                 assert_eq!(restored.state_updating_resumes_at, 120);
                 assert!(matches!(
-                    sunrise_sim::save::decode_block_entity_for_block(&tag, DECLARED),
+                    sunrise_sim::save::decode_block_entity_for_block(&tag, DECLARED, &Default::default()),
                     Some((_, BlockEntity::Vault(_)))
                 ));
                 let own_state = registry.default_state(DECLARED).unwrap();

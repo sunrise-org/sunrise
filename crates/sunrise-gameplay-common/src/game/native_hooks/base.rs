@@ -1177,7 +1177,7 @@ pub trait BaseGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         } else if let Some(id) = json["id"].as_str() {
             json["id"] = qualified(id).into();
         }
-        Ok(recipe_result(&json).filter(|s| self.items().get(&s.item).is_some()))
+        Ok(recipe_result(&json, self.items()).filter(|s| self.items().get(&s.item).is_some()))
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> BaseGameExt1<'__sg> for G {}

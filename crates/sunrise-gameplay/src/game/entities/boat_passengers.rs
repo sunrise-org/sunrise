@@ -6,11 +6,13 @@ use sunrise_game_data::scoreboard::pushable_by;
 use sunrise_gameplay_common::game::{
     boats_common::{boat_pushes, push_impulse},
     commands_common::Target,
+    passengers_common::{boat_seat_facing, turn_mob_in_boat},
 };
 use sunrise_sim::{
     lan::player_record::PlayerBody,
     mobs::{
-        BoxReach, Mob, MobRides, MobSyncedRef, Species, Who, mob_synced_ref, seen_grid::SeenGrid,
+        BoxReach, Mob, MobRides, MobSyncedRef, Species, Who, drops::is_animal, mob_synced_ref,
+        seen_grid::SeenGrid,
     },
     pose::Dimensions,
     store::{
@@ -354,6 +356,39 @@ impl crate::game::ServerGame<'_> {
         lp.common.pl.yaw =
             sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, boat_yaw).0;
         self.player_boat_seat(lp, key)
+    }
+    /// The turn `AbstractBoat.positionRider` gives a mob it seats: unless its type is in `can_turn_in_boats`, it faces as the boat does, an animal a quarter to the side once every seat is taken.
+    pub(in crate::game) fn turn_boat_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        vehicle: ServerOccupant,
+        rider: ServerOccupant,
+    ) {
+        let (Some(boat_key), Some(key)) = (vehicle.entity_key(), rider.entity_key()) else {
+            return;
+        };
+        let lv = &mut lp.common.lv;
+        let count = lv.store.riding().seat_count(vehicle);
+        let (Some(boat), Some(m), Some(base)) = (
+            lv.bodies.boats.get(boat_key),
+            lv.bodies.mobs.get_mut(key),
+            lv.store.base(key),
+        ) else {
+            return;
+        };
+        if self.common.res.items().entity_type_tags.has_bit(
+            m.kind.flags.entity_tag_slot,
+            sunrise_items::items::EntityTypeTags::CAN_TURN_IN_BOATS,
+        ) {
+            return;
+        }
+        let (animal, pitch) = (is_animal(m.species()), base.pitch);
+        let full = count == boat.max_passengers();
+        let (body, _) = boat_seat_facing(boat.yaw, boat.yaw, animal, full, base.id.get());
+        turn_mob_in_boat(m, Some(boat.delta_rotation), body);
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            actor.set_rotation(body, pitch);
+        }
     }
     /// `getRootVehicle` of mob `key`: what it rides at the bottom, None when it rides nothing.
     pub(in crate::game) fn mob_root_vehicle(
@@ -748,8 +783,8 @@ impl crate::game::ServerGame<'_> {
             let Some((m, rbase, _)) = live_mob(lp, rider) else {
                 continue;
             };
-            let (wire, width, yaw) = (rbase.id.get(), f64::from(m.width()), rbase.yaw);
-            let at = self.boat_dismount_target(lp, key, width, yaw);
+            let wire = rbase.id.get();
+            let at = self.boat_mob_dismount_target(lp, key, m, rbase.yaw);
             let Some(actor) = self.mint_wire_actor(lp, wire) else {
                 continue;
             };

@@ -15,39 +15,19 @@ pub(in crate::game) fn id(raw: &str) -> String {
 /// so a pack's `2.5` and a command's `2.5d` both select two slots.
 pub(in crate::game) fn limit(source: &Value) -> usize {
     let limit = &source["limit"];
-    let value = match limit.as_i64() {
-        Some(whole) => whole as i32,
+    let value = match (limit.as_i64(), limit) {
+        (Some(whole), _) => whole as i32,
+        // A typed `0b` or `1b`.
+        (None, Value::Bool(on)) => i32::from(*on),
         // Java's (int) cast saturates, and NaN becomes 0, as `as` does.
-        None => limit.as_f64().unwrap_or(0.0) as i32,
+        (None, _) => limit.as_f64().unwrap_or(0.0) as i32,
     };
     usize::try_from(value).unwrap_or(0)
 }
-/// A typed source as the consumers read it. `tag_to_json` reads a byte as a
-/// boolean; a limit keeps its number (`limit:1b`).
+/// A typed source as the consumers read it: its filters keep the number types of the NBT they test.
 pub(in crate::game) fn typed_source(tag: &Tag) -> Value {
-    fn keep_byte_limits(tag: &Tag, value: &mut Value) {
-        match tag {
-            Tag::List(terms) => {
-                for (term, value) in terms.iter().zip(value.as_array_mut().into_iter().flatten()) {
-                    keep_byte_limits(term, value);
-                }
-            }
-            Tag::Compound(_) => {
-                if let Some(Tag::Byte(limit)) = tag.get("limit") {
-                    value["limit"] = Value::from(*limit);
-                }
-                for child in ["slot_source", "terms"] {
-                    if let Some(tag) = tag.get(child) {
-                        keep_byte_limits(tag, &mut value[child]);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut value = sunrise_game_data::scoreboard::tag_to_json(tag);
-    keep_byte_limits(tag, &mut value);
-    value
+    let value = sunrise_game_data::scoreboard::codec_tag_to_json(tag);
+    sunrise_world::loot::with_nbt_text(&value, tag)
 }
 /// Resolve holders into the existing structured-source representation, preserving
 /// ordered terms, duplicate collection visits and each transform's nesting.

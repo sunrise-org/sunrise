@@ -1542,31 +1542,15 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let at = Vec3::new(x, base_y + y_offset, z);
-        let id = self.take_entity_id();
-        let base = EntityBase::new(
-            EntityId::new(id).expect("take_entity_id mints non-zero ids"),
-            sunrise_gameplay_common::game::minecarts::cart_key(kind),
-            sunrise_sim::save::random_uuid(),
-            at,
-            DEFAULT_MAX_AIR,
-        );
-        let cold = ColdBase::with_random(sunrise_core::random::EntityRandom::own(
-            sunrise_level::random_source::entity(),
-        ));
+        let id = EntityId::new(self.take_entity_id()).expect("take_entity_id mints non-zero ids");
+        let new = self.create_minecart(lp, id, kind, at, &stack, false);
+        let at = new.position();
         lp.common
             .lv
             .world
             .modified
             .insert((front.0 >> 4, front.2 >> 4));
-        let key = self.admit_new_cart(lp, base, cold, super::minecarts::Minecart::new(kind, at));
-        // AbstractMinecart.createMinecart: createDefaultStackConfig with no user.
-        self.apply_item_stack_config(
-            lp,
-            super::commands::Target::Cart(id),
-            kind.id(),
-            &stack,
-            false,
-        );
+        let key = self.admit_created_cart(lp, new);
         self.lan_add_joined(lp, key);
         if self.server.serving.is_some() || self.common.options.dedicated.is_some() {
             self.native_vehicle_create(lp, kind.id(), [at.x, at.y, at.z]);
@@ -2400,7 +2384,7 @@ pub mod tests {
         };
         let saved = save(&shot);
         let loaded = entity_nbt::throwable_from_nbt(&saved, None)
-            .or_else(|| entity_nbt::fireball_from_nbt(&saved, None))
+            .or_else(|| entity_nbt::fireball_from_nbt(&saved, None, &items))
             .unwrap();
         assert_eq!(save(&loaded).get("Item"), saved.get("Item"));
         saved.get("Item").unwrap().clone()
@@ -2423,12 +2407,13 @@ pub mod tests {
                     Tag::compound([("mark", Tag::Int(7))]),
                 ),
             ]);
-            let stack = sunrise_items::item_nbt::item_from_nbt(&Tag::compound([
+            let saved = Tag::compound([
                 ("id", Tag::String(id.into())),
                 ("count", Tag::Int(5)),
                 ("components", components.clone()),
-            ]))
-            .unwrap();
+            ]);
+            let stack =
+                sunrise_items::item_nbt::item_from_nbt(&saved, &Default::default()).unwrap();
             let item = dispensed_item_tag(kind.clone(), &stack);
             assert_eq!(item.get("id"), Some(&Tag::String(id.into())));
             assert_eq!(item.get("count"), Some(&Tag::Int(1)), "{id}");

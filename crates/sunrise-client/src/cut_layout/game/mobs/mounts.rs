@@ -664,6 +664,10 @@ pub(crate) mod strider_lava_boarding_tests;
 pub(crate) mod steerable_boarding_tests;
 
 #[cfg(test)]
+#[path = "tests/boat_animal_facing_tests.rs"]
+pub(crate) mod boat_animal_facing_tests;
+
+#[cfg(test)]
 #[path = "tests/ride_dismount_tests.rs"]
 pub(crate) mod ride_dismount_tests;
 

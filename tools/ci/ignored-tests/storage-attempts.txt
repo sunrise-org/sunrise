@@ -1,6 +1,8 @@
 # Transactional storage attempts (hoppers, droppers, bookshelves): resource-backed daily tests. Rows sorted LC_ALL=C.
 sunrise-client cut_layout::game::server_side::machines::contents_changed_tests::bookshelf_abort_restores_items_flags_and_last_slot_but_keeps_issued_effects lib daily resources
 sunrise-client cut_layout::game::server_side::machines::native_items::storage_attempt_tests::a_blocked_pull_slot_aborts_before_the_next_slot_commits lib daily resources
+sunrise-client cut_layout::game::server_side::machines::native_items::storage_attempt_tests::a_hopper_pulls_an_over_limit_stack_from_a_mod_container_one_by_one lib daily resources
+sunrise-client cut_layout::game::server_side::machines::native_items::storage_attempt_tests::a_hopper_pulls_an_over_limit_stack_from_mod_storage_one_by_one lib daily resources
 sunrise-client cut_layout::game::server_side::machines::native_items::storage_attempt_tests::blocked_pull_ticks_extract_abort_restore_without_hopper_mark_or_cooldown lib daily resources
 sunrise-client cut_layout::game::server_side::machines::native_items::storage_attempt_tests::blocked_push_ticks_share_one_abort_and_restore_refused_source_slots lib daily resources
 sunrise-client cut_layout::game::server_side::machines::native_items::storage_attempt_tests::dropper_commits_refused_insertion_and_its_storage_notifications lib daily resources

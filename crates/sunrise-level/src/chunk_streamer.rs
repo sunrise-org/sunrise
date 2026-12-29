@@ -1363,8 +1363,9 @@ impl ChunkState {
             crate::spans::raw_flight_guard("load_block_entities")
         };
         let mut inserted = 0;
-        for (pos, entity) in writes.block_entities {
+        for (pos, mut entity) in writes.block_entities {
             if world.chunks.contains_key(&(pos.0 >> 4, pos.2 >> 4)) {
+                entity.settle_stacks(&world.item_catalog);
                 world.block_entities.insert(pos, entity);
                 inserted += usize::from(load.is_some());
             }

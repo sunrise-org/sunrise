@@ -443,7 +443,7 @@ impl crate::game::ServerGame<'_> {
         let mut tag = Tag::Compound(tag);
         // The placement callback applies to the whole passenger tree.
         super::commands::place_summoned(&mut tag, position);
-        if !self.retain_feature_eligible_entity_tree(&mut tag) {
+        if !self.retain_spawnable_entity_tree(&mut tag) {
             return None;
         }
         let mut tree = SpawnTree::decode(self, tag)?;
@@ -634,7 +634,6 @@ impl crate::game::ServerGame<'_> {
     /// until its first tick (#7448).
     pub(in crate::game::server_side) fn load_spawner_entity_tree(
         &self,
-        lp: &crate::game::server_side::ServerTurn,
         entity: &sunrise_core::nbt::Compound,
         id: &str,
         position: [f64; 3],
@@ -645,10 +644,6 @@ impl crate::game::ServerGame<'_> {
         let mut tag = Tag::Compound(entity.clone());
         // Only structure placement can request deferred vanilla finalization, for any member.
         crate::game::commands::data::strip_finalize_tree(&mut tag);
-        // EntityType.loadEntityRecursive: a passenger that cannot exist in Peaceful is null.
-        if self.difficulty_id(lp) == 0 {
-            self.prune_peaceful_summon_passengers(&mut tag);
-        }
         // The placement callback applies to the whole passenger tree.
         super::commands::place_summoned(&mut tag, position);
         self.stage_entity_tree(tag)

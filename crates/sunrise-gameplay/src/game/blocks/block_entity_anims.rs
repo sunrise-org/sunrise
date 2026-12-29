@@ -23,7 +23,10 @@ use sunrise_level::{
     containers::BlockEntity,
     effects::EffectInstance,
 };
-use sunrise_sim::mobs::{Damage, DamageKind, mob_read, mob_synced_ref};
+use sunrise_sim::{
+    end_gateway::GatewayContact,
+    mobs::{Damage, DamageKind, mob_read, mob_synced_ref},
+};
 
 impl ServerGame<'_> {
     /// A player opened (`open`) or closed the container at `key`: the opener
@@ -751,7 +754,8 @@ impl ServerGame<'_> {
             lp.common.lv.world.modified.insert((pos.0 >> 4, pos.2 >> 4));
         }
         if triggered {
-            self.gateway_cooldown_event(lp, key);
+            // The block entity's own position, which nothing moves.
+            self.gateway_cooldown_event(lp, key, BlockPos::new(pos.0, pos.1, pos.2));
         }
     }
     /// Whether the gateway at `pos` can be entered (`!isCoolingDown`).
@@ -770,31 +774,43 @@ impl ServerGame<'_> {
             <= 0
     }
 
-    /// `EndGatewayBlock.entityInside` on the server: whether the gateway at
-    /// `pos` let the entity in (`triggerCooldown`, with its block event).
+    /// `EndGatewayBlock.entityInside` on the server: whether the gateway of
+    /// `contact` let the entity in (`triggerCooldown`, with its block event).
     pub fn gateway_enter(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        pos: [i32; 3],
+        contact: GatewayContact,
     ) -> bool {
+        let pos = [contact.gateway.x, contact.gateway.y, contact.gateway.z];
         let initial = self.common.gateway_loaded(&lp.common, pos);
         let entered = lp.lv.anims.ensure_gateway(pos, initial).enter();
         if entered {
-            // `TheEndGatewayBlockEntity.triggerCooldown`: event 1 here, and
-            // `Level.blockEvent` so the window's copy starts the beam.
-            self.gateway_cooldown_event(lp, pos);
+            self.gateway_cooldown_event(lp, pos, contact.event);
         }
         entered
     }
-    /// `triggerCooldown`'s block event 1, on this level and for the window
-    /// (`ClientboundBlockEventPacket` within 64 blocks).
+    /// `triggerCooldown`'s block event 1. The next `runBlockEvents`,
+    /// before the entities tick, starts the 40 ticks again and sends the
+    /// window its copy, so a gateway lets the next entity in 41 ticks later.
+    /// It runs at `event`: with no gateway there, the 40 ticks just run out.
     pub(in crate::game::server_side) fn gateway_cooldown_event(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         pos: [i32; 3],
+        event: BlockPos,
     ) {
-        self.block_entity_event(lp, pos, 1, 0);
-        self.lan_block_event(lp, pos, 1, 0);
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let block = self.common.res.behaviours().block(state);
+        lp.common
+            .lv
+            .block_ticks
+            .queue_block_event(sunrise_world::level::BlockEventData {
+                pos: event,
+                block,
+                param_a: 1,
+                param_b: 0,
+                note_override: None,
+            });
     }
 
     /// `BlockEntity.triggerEvent(a, b)` on the block entity at `pos`.
@@ -831,6 +847,10 @@ impl ServerGame<'_> {
                 if rung {
                     self.server_bell_heard(lp, pos, time);
                 }
+            }
+            Some(Ticker::Gateway) => {
+                let initial = self.common.gateway_loaded(&lp.common, pos);
+                lp.lv.anims.ensure_gateway(pos, initial).trigger_event(a, b);
             }
             _ => {}
         }

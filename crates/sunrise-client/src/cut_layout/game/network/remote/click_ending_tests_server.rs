@@ -89,6 +89,76 @@ fn an_end_crystal_click_on_a_block_ends_there() {
     });
 }
 
+/// A minecart item under `minecart_improvements` is FAIL on a rail another cart stands on: the
+/// click ends there without a swing, and neither UseItem nor the off hand's shield is tried.
+#[cfg(feature = "client")]
+#[test]
+#[ignore = "daily"]
+fn a_minecart_click_on_another_cart_ends_there() {
+    use crate::game::remote::tests::client_admission_tests::{add_entity, deliver};
+    use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay_common::game::Hit;
+    use sunrise_protocol::packets::play::Serverbound;
+    crate::game::native_entity_refs::tests::with_client_game(|game| {
+        game.with_here(|game, lp| {
+            let (mut peer, _writer) = connect_menu_test(game, lp);
+            peer.set_read_timeout(Some(std::time::Duration::from_millis(50)))
+                .unwrap();
+            game.client.remote.as_mut().unwrap().features = [
+                "minecraft:vanilla".to_owned(),
+                "minecraft:minecart_improvements".to_owned(),
+            ]
+            .into();
+            game.set_local_mode(lp, sunrise_command::args::GameMode::Creative);
+            lp.common
+                .pl
+                .player
+                .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(0.5, 64.0, 0.5),
+                ));
+            lp.common.lv.world.chunks.insert(
+                (0, 0),
+                std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+            );
+            let rail = game
+                .pack
+                .assets
+                .registry
+                .default_state("minecraft:rail")
+                .unwrap();
+            lp.common.lv.world.set(0, 64, 2, rail).unwrap();
+            let cart = add_entity(game, 90, 90, "minecraft:minecart", [0.5, 64.1, 2.5]);
+            deliver(game, lp, cart);
+            let carts = ItemStack::new("minecraft:minecart", 3);
+            lp.common.pl.inventory[0] = Some(carts.clone());
+            lp.common.pl.offhand = Some(ItemStack::new("minecraft:shield", 1));
+            lp.common.pl.selected = 0;
+            while peer.recv().is_ok() {}
+            game.set_test_forced_hit(Some(Hit {
+                pos: [0, 64, 2],
+                face: [0, 1, 0],
+                point: [0.5, 64.125, 2.5],
+                inside: false,
+            }));
+            let swings = lp.common.pl.swings_started;
+            game.remote_use(lp, mod_api::InteractionAttempt::Press);
+            let mut sent = Vec::new();
+            while let Ok((id, bytes)) = peer.recv() {
+                match Serverbound::decode(id, &bytes) {
+                    Ok(Serverbound::UseItemOn(_)) => sent.push("use_item_on"),
+                    Ok(Serverbound::UseItem(_)) => sent.push("use_item"),
+                    _ => {}
+                }
+            }
+            assert_eq!(sent, ["use_item_on"]);
+            assert_eq!(lp.common.pl.swings_started, swings);
+            assert!(lp.common.pl.using.is_none(), "the shield stays down");
+            assert_eq!(lp.common.pl.inventory[0], Some(carts));
+        });
+    });
+}
+
 /// #14773: Flint and steel and fire charge useOn on a client level ends the
 /// click (returning true), so when held with an unusable off-hand item, the
 /// click does not fall through to UseItem or try the off hand.

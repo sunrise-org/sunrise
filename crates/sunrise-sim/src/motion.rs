@@ -450,6 +450,9 @@ pub struct PlayerMotion {
     pub ground: GroundState,
     pub collision: CollisionFlags,
     pub history: MovementHistory,
+    /// The End gateways the server's walk over this tick's moves met, then
+    /// only the one that takes the player next tick; none before the first walk.
+    pub end_gateways: Option<Vec<crate::end_gateway::GatewayContact>>,
     pub fall_distance: f64,
     /// The packet phase needs the first reset of a tracked server-player fall.
     pub record_fall_reset: bool,
@@ -1780,6 +1783,7 @@ impl PlayerBlockWalk {
         let mut inside = PlayerInside {
             m: world,
             pass: self.pass,
+            box_end: BlockPos::new(0, 0, 0),
         };
         self.sweep.run(
             &mut inside,
@@ -1794,6 +1798,7 @@ impl PlayerBlockWalk {
 struct PlayerInside<'a, 'p, 'w, 'r> {
     m: &'a mut MotionWorld<'p, 'w, 'r>,
     pass: BlockPass,
+    box_end: BlockPos,
 }
 
 impl PlayerInside<'_, '_, '_, '_> {
@@ -2072,6 +2077,9 @@ impl crate::block_contact::InsideWalk for PlayerInside<'_, '_, '_, '_> {
             )
         })
     }
+    fn box_end(&mut self, end: BlockPos) {
+        self.box_end = end;
+    }
     /// `getEntityInsideCollisionShape` for the player: the whole block but for
     /// powder snow (its own collision shape), the filled cauldrons (their content
     /// column), the end portals and tripwires Sunrise doesn't follow it into, and
@@ -2194,6 +2202,14 @@ impl crate::block_contact::InsideWalk for PlayerInside<'_, '_, '_, '_> {
                 if lit {
                     self.m.environment_hurt("minecraft:campfire", damage)?;
                 }
+            }
+            "minecraft:end_gateway" if self.damage_only() => {
+                let contact = crate::end_gateway::GatewayContact {
+                    gateway: p,
+                    event: self.box_end,
+                };
+                let met = &mut self.m.player.end_gateways;
+                met.get_or_insert_default().push(contact);
             }
             "minecraft:sweet_berry_bush" if self.damage_only() => {
                 self.m.sweet_berry_bush_damage(state)?;

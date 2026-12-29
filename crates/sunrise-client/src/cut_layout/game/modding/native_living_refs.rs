@@ -2173,6 +2173,7 @@ pub(crate) mod tests {
                 let loaded = sunrise_gameplay_common::game::dragon_common::Dragon::from_nbt(
                     &saved,
                     sunrise_level::random_source::fresh_entity_random(),
+                    &Default::default(),
                 )
                 .unwrap();
                 assert_eq!(
@@ -2192,7 +2193,9 @@ pub(crate) mod tests {
                     None,
                     &Default::default(),
                 );
-                let (loaded, ..) = sunrise_sim::entity_nbt::armor_stand_from_nbt(&saved).unwrap();
+                let (loaded, ..) =
+                    sunrise_sim::entity_nbt::armor_stand_from_nbt(&saved, &Default::default())
+                        .unwrap();
                 assert_eq!(loaded.equipment, stored.equipment);
                 for living in [dragon, stand] {
                     assert!(game.living_set_equipment(lp, living, EquipmentSlot::Saddle, None));

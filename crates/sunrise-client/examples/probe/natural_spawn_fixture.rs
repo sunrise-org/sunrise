@@ -1476,7 +1476,7 @@ fn vault_case(
     let ominous = get("ominous", "0") == "1";
     let text = sunrise_client::skins::base64_decode(&get("snbt", "")).ok_or("bad snbt")?;
     let tag = sunrise_core::nbt::parse_snbt(&String::from_utf8(text)?)?.0;
-    let mut vault = Vault::load(&tag);
+    let mut vault = Vault::load(&tag, &Default::default());
     let schedule = |key: &str| -> Vec<Vec<String>> {
         get(key, "")
             .split(';')

@@ -314,10 +314,12 @@ impl crate::game::ClientGame<'_> {
             // old one, which must still read its existing chunks during Unload.
             let epoch = sunrise_gameplay_common::game::native_lifecycle_common::fresh_epoch();
             let handle = mod_api::LevelRef::new(epoch, level_key);
+            // `World.random` and `Particles::level_random` both stand for this level's one `Level.random`.
+            let random_seed = sunrise_level::random_source::unique_seed();
             let mut world =
                 sunrise_gameplay_common::game::native_hooks::block_entity_on_load::world_for_mods(
                     self.common.res.facts().air,
-                    spawn.seed,
+                    random_seed,
                 );
             world.shape = format.shape;
             r.constructing_level = Some(ConstructingClientLevel {
@@ -338,6 +340,11 @@ impl crate::game::ClientGame<'_> {
             self.unload_client_level(lp);
             self.apply_respawn_roles(lp, &spawn.dimension, roles.take());
             self.forget_all_remote_columns(lp);
+            // The old level's Unload has drawn its last from the old stream.
+            sunrise_core::random::RandomSource::set_seed(
+                self.client.particles.0.level_random(),
+                random_seed,
+            );
             Some(level)
         };
         // Keep the retiring level's metadata in place until its Unload has returned.

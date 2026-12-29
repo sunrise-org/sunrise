@@ -11,6 +11,7 @@ use sunrise_core::{
     geometry::{Aabb, Direction, Vec3},
     position::BlockPos,
 };
+use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{Damage, Species, Who};
 use sunrise_sim::store::{family::Family, occupant::ServerOccupant, query::FamilyTest};
@@ -24,11 +25,8 @@ impl ServerGame<'_> {
     pub(in crate::game::server_side) fn potion_in_tag(&self, stack: &ItemStack, tag: &str) -> bool {
         stack.custom_potion_effects().is_empty()
             && stack.potion().is_some_and(|potion| {
-                self.common
-                    .res
-                    .stations()
-                    .trades
-                    .potion_tags
+                self.items()
+                    .potion_tag_order
                     .get(tag)
                     .is_some_and(|members| members.iter().any(|m| m.as_str() == potion))
             })

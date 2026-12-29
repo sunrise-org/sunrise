@@ -1113,9 +1113,11 @@ impl crate::game::ClientGame<'_> {
                     self.block_provider_options(lp, *ty, state, at.map(|x| x.floor() as i32))
                 })
             }
-            PersistentOptions::Item(tag) => sunrise_items::item_nbt::item_from_nbt(tag)
-                .filter(|stack| self.items().get(&stack.item).is_some())
-                .map(|stack| self.item_particle(lp, &stack)),
+            PersistentOptions::Item(tag) => {
+                sunrise_items::item_nbt::item_from_nbt(tag, self.common.res.items())
+                    .filter(|stack| self.items().get(&stack.item).is_some())
+                    .map(|stack| self.item_particle(lp, &stack))
+            }
             PersistentOptions::ElderGuardian => {
                 self.client.particles.0.elder_guardian();
                 return;

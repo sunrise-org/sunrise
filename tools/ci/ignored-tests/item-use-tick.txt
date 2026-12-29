@@ -5,3 +5,4 @@ sunrise-gameplay game::server_side::native_living_writes::tests::a_zero_start_be
 sunrise-gameplay game::server_side::native_living_writes::tests::a_tick_replaces_the_remaining_counter_rather_than_the_original_duration lib daily resources
 sunrise-gameplay game::server_side::native_living_writes::tests::an_item_part_can_extend_the_last_tick_or_shorten_a_use lib daily resources
 sunrise-client cut_layout::game::remote::item_use_tick_tests::client_tick_cancellation_skips_one_tick_and_countdown_continues lib daily resources
+sunrise-client cut_layout::game::remote::item_use_tick_tests::zero_duration_item_ticks_on_use_tick_on_both_sides_and_ender_eye_stays_in_use lib daily resources

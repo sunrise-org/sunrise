@@ -96,7 +96,8 @@ fn put(
     ];
     row.extend_from_slice(fields);
     let row = Tag::compound(row);
-    let (_, entity) = save::decode_block_entity_for_block(&row, block).unwrap();
+    let (_, entity) =
+        save::decode_block_entity_for_block(&row, block, &Default::default()).unwrap();
     lp.common
         .lv
         .world

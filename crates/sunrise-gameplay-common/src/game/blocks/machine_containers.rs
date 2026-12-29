@@ -3,6 +3,7 @@ use crate::game::{
     api_values::{project_stack, stack_read_metadata},
     composter_data::is_composter,
     decorated_pot::DECORATED_POT,
+    jukebox_common::jukebox_playable,
     spill_common as spill,
 };
 use mod_api::{BlockCapabilitySite, BlockSide, ItemStackView, StorageSlot};
@@ -23,6 +24,7 @@ use sunrise_level::{
 };
 use sunrise_sim::save;
 use sunrise_world::{
+    item_defaults::VANILLA_STACK_CEILING,
     level::Behaviours,
     registry::{BlockRegistry, BlockStateId},
 };
@@ -104,10 +106,17 @@ impl View {
     /// `Container.getMaxStackSize`: what one slot holds of any item, 1 for a chiseled
     /// bookshelf's books and a jukebox's disc, else vanilla's default.
     pub fn slot_limit(&self) -> u32 {
-        match self.kind {
-            Kind::Bookshelf | Kind::Jukebox | Kind::Composter(_) => 1,
-            _ => 99,
+        if self.holds_one() {
+            1
+        } else {
+            VANILLA_STACK_CEILING as u32
         }
+    }
+    fn holds_one(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Bookshelf | Kind::Jukebox | Kind::Composter(_)
+        )
     }
     pub fn slots_to_add_iter(&self, face: Option<Direction>) -> Slots<'_> {
         if matches!(self.kind, Kind::Furnace | Kind::Brewing | Kind::Mod) && face.is_some() {
@@ -339,25 +348,21 @@ impl Containers<'_> {
     }
     /// `ItemInstance.getMaxStackSize`, using the effective component after patching.
     pub fn max_stack(&self, stack: &ItemStack) -> u32 {
-        let info = self.items.get(&stack.item);
-        match stack.effective_max_stack_size(info) {
-            Some(max) => max.clamp(1, 99) as u32,
-            // Only unchecked legacy stacks can have a malformed component here.
-            None => info.map_or(64, |i| i.max_stack).max(1),
-        }
+        stack.max_stack_size(self.items.get(&stack.item))
     }
     /// `Container.getMaxStackSize(stack)` of a container: the container's own
     /// limit, at most the item's. `ComposterBlock.InputContainer` (levels 0 to
     /// 6) and `OutputContainer` (level 8, `READY`), `JukeboxBlockEntity` and
     /// `ChiseledBookShelfBlockEntity` override `getMaxStackSize` to 1; every
-    /// other container keeps the `Container` default of 99. A composter's
-    /// level 7 is `EmptyContainer` (99), which takes nothing through a face.
+    /// other container keeps the `Container` default of 99, which no item
+    /// exceeds unless a native mod raised its size: then the item's own is the
+    /// limit. A composter's level 7 is `EmptyContainer` (99), which takes
+    /// nothing through a face.
     pub fn max_stack_in(&self, view: &View, stack: &ItemStack) -> u32 {
-        let container = match view.kind {
+        match view.kind {
             Kind::Composter(0..=6) | Kind::Composter(8) | Kind::Jukebox | Kind::Bookshelf => 1,
-            _ => 99,
-        };
-        container.min(self.max_stack(stack))
+            _ => self.max_stack(stack),
+        }
     }
     /// `HopperBlockEntity.getBlockContainer` (double chests combined, right half
     /// first). `blocked_chests`: `ChestBlock.getContainer(.., false)` returns
@@ -489,7 +494,7 @@ impl Containers<'_> {
             let tag = spill::saved_entity(self.world, [pos.0, pos.1, pos.2])?;
             return tag
                 .get("item")
-                .and_then(save::item_from_nbt)
+                .and_then(|tag| save::item_from_nbt(tag, &self.world.item_catalog))
                 .filter(|stack| stack.count > 0)
                 .map(Cow::Owned);
         }
@@ -535,11 +540,8 @@ impl Containers<'_> {
                 Some(BlockEntity::Crafter(c)) => slot < 9 && !c.disabled[slot],
                 _ => false,
             },
-            // JukeboxBlockEntity.canPlaceItem: a playable disc.
-            Kind::Jukebox => self
-                .items
-                .get(&stack.item)
-                .is_some_and(|i| i.jukebox_song.is_some()),
+            // JukeboxBlockEntity.canPlaceItem: the stack's `jukebox_playable`, whatever its item.
+            Kind::Jukebox => jukebox_playable(stack, self.items).is_some(),
             // ListBackedContainer.canPlaceItem: `acceptsItemType` (the books).
             Kind::Bookshelf => self
                 .items
@@ -646,9 +648,10 @@ impl Containers<'_> {
         self.slot_stack_limit(view, slot, Some(stack))
     }
     pub fn slot_stack_limit(&self, view: &View, slot: usize, stack: Option<&ItemStack>) -> u32 {
-        let capacity = stack.map_or(view.slot_limit(), |s| {
-            view.slot_limit().min(self.max_stack(s))
-        });
+        let capacity = match stack {
+            Some(stack) if !view.holds_one() => self.max_stack(stack),
+            _ => view.slot_limit(),
+        };
         view.locate(slot)
             .and_then(|(pos, _)| self.world.container_stack_limit(pos))
             .map_or(capacity, |limit| capacity.min(limit))

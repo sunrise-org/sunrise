@@ -48,7 +48,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                     }
                 }
                 Class::BasePressurePlate => {
-                    let signal = self.plate_signal_for_state(state);
+                    let signal = b.plate_signal_for_state(state);
                     if signal > 0 {
                         self.plate_check_pressed(pos, state, signal);
                     }

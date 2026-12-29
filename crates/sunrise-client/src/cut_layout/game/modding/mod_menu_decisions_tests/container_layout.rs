@@ -123,7 +123,12 @@ fn six_slot_menu_shift_click_uses_hotbar_zero_before_any_container_write() {
                                     ])]),
                                 ),
                             ]);
-                            let entity = save::decode_block_entity_for_block(&tag, BLOCK).unwrap();
+                            let entity = save::decode_block_entity_for_block(
+                                &tag,
+                                BLOCK,
+                                &Default::default(),
+                            )
+                            .unwrap();
                             lp.common
                                 .lv
                                 .world

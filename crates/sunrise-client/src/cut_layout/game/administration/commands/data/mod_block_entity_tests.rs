@@ -190,7 +190,7 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
         let initial = parse_snbt(
         r#"{id:"fixture:machine_entity",x:2,y:64,z:2,fuel:4,Opaque:{typed:[L;7L,-9L]},Items:[{Slot:0b,id:"minecraft:coal",count:2}]}"#,
     ).unwrap().0;
-        let (_, initial) = save::decode_block_entity(&initial).unwrap();
+        let (_, initial) = save::decode_block_entity(&initial, &Default::default()).unwrap();
         lp.common.lv.world.block_entities.insert(KEY, initial);
         let Some(BlockEntity::Mod(initial)) = lp.common.lv.world.block_entities.get_mut(&KEY) else {
             panic!()
@@ -298,7 +298,7 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
         // the identity nor runtime menu data is encoded in the normal saved tag.
         let saved = game.data_of(lp, &DataRef::Block(POS)).unwrap();
         let before = entity(game, lp).revision();
-        let (_, decoded) = save::decode_block_entity(&saved).unwrap();
+        let (_, decoded) = save::decode_block_entity(&saved, &Default::default()).unwrap();
         lp.common.lv
             .world
             .block_entities

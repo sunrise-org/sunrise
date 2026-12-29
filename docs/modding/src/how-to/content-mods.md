@@ -951,7 +951,8 @@ doesn't have are left out):
 ```
 
 They come after vanilla's tabs, ten to a page; the
-buttons above the inventory turn the pages. The title is a lang key or English
+arrows in the window's top right corner and Page Up and Page Down turn the pages. A resource
+pack with Fabric API's `fabric:textures/gui/creative_buttons.png` redraws the arrows. The title is a lang key or English
 text: `"title": "itemGroup.ruby"` uses that key from the mod's lang files, and a
 lang file's `itemGroup.<mod id>.<file name>` (`creative_tab/gems.json` →
 `itemGroup.ruby.gems`) translates any title. As in Java, the search tab holds only what

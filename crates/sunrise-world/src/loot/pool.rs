@@ -1,23 +1,23 @@
 //! Pools and entries: lazy expansion into weighted offers, luck and quality, and creating the chosen offer.
 #![deny(clippy::wildcard_enum_match_arm)]
-use super::LootStackAccess;
 use super::access::{
     HolderSetRef, LootError, LootFacts, LootItems, LootSession, LootSlotSource, SlotRange,
 };
 use super::bind::LootGeneration;
 use super::conditions::{target_facts, test_optional};
 use super::eval::{self, Out};
-use super::functions::{contains_tag, filter_holds, stored_components};
-use super::item_predicates::{self, ComponentStack};
+use super::functions::{filter_holds, stack_holds};
 use super::kinds::{ContextArg, EntityTarget};
 use super::luck::{entry_weight, pool_rolls, weight_draw};
 use super::providers::{eval_float_in, eval_int_in};
 use super::schema::{EntryBody, SlotSourceBody};
 use super::tree::{EntryId, EntryNode, FunctionId, PoolId, PoolNode, SlotSourceId, TableId};
 use super::visit::VisitStack;
+use super::{LootExplorationView, LootStackAccess, LootToolAccess};
 use crate::rows::{ItemRow, RowRegistry};
+use serde_json::Value;
 use std::borrow::Cow;
-use sunrise_core::{identifier::Identifier, nbt::Compound};
+use sunrise_core::{identifier::Identifier, nbt::Tag};
 
 const AIR: &str = "minecraft:air";
 
@@ -397,14 +397,7 @@ fn provide_slots<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
                     Some(mut candidate) => {
                         filter_holds(item_filter, &mut candidate, items)?.then_some(Some(candidate))
                     }
-                    None => item_predicates::matches(
-                        item_filter,
-                        &empty_stack(),
-                        &|s| items.stack_components(s),
-                        &|id, patch| stored_components(items, id, patch),
-                        |r, t, i| contains_tag(items, r, t, i),
-                    )?
-                    .then_some(None),
+                    None => stack_holds(item_filter, &empty_stack(), items)?.then_some(None),
                 };
                 kept.extend(held);
             }
@@ -524,12 +517,66 @@ pub(in crate::loot) fn empty_candidate<I: LootItems>(items: &I) -> Result<I::Can
 }
 
 /// `ItemStack.EMPTY` as an item predicate reads it.
-pub(super) fn empty_stack() -> ComponentStack {
-    ComponentStack::new(AIR, 0, &Compound::new())
+pub(super) fn empty_stack() -> impl LootStackAccess {
+    EmptyStack
+}
+
+struct EmptyStack;
+
+impl LootToolAccess for EmptyStack {
+    fn item_id(&self) -> &str {
+        AIR
+    }
+
+    fn enchantment_at(&self, _index: usize) -> Option<(&str, i32)> {
+        None
+    }
+}
+
+impl LootStackAccess for EmptyStack {
+    fn count(&self) -> i32 {
+        0
+    }
+
+    fn damage(&self) -> i32 {
+        0
+    }
+
+    fn map(&self) -> bool {
+        false
+    }
+
+    fn components(&self) -> &[(String, Option<Tag>)] {
+        &[]
+    }
+
+    fn enchantments(&self) -> &[(String, i32)] {
+        &[]
+    }
+
+    fn potion(&self) -> Option<&str> {
+        None
+    }
+
+    fn stew_effects(&self) -> &[(String, i32)] {
+        &[]
+    }
+
+    fn ominous_amplifier(&self) -> Option<i32> {
+        None
+    }
+
+    fn exploration(&self) -> Option<LootExplorationView<'_>> {
+        None
+    }
+
+    fn names(&self) -> &[(String, Value)] {
+        &[]
+    }
 }
 
 /// `SlotRanges.nameToIds`: the slot ids a range name stands for, in vanilla order.
-pub(super) fn slot_range_ids(name: &str) -> Option<Vec<i32>> {
+pub fn slot_range_ids(name: &str) -> Option<Vec<i32>> {
     const RANGES: [(&str, i32, i32); 7] = [
         ("container.", 0, 54),
         ("hotbar.", 0, 9),

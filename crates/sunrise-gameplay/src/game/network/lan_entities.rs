@@ -632,24 +632,12 @@ impl<'s> LiveWorld<'s> {
             }
             Family::ItemFrame => {
                 if let Some(frame) = bodies.item_frames.get(key) {
-                    f.pitch = match frame.facing {
-                        0 => 90.0,
-                        1 => -90.0,
-                        _ => 0.0,
-                    };
-                    f.yaw = match frame.facing {
-                        2 => 180.0,
-                        4 => 90.0,
-                        5 => 270.0,
-                        _ => 0.0,
-                    };
                     f.data = i32::from(frame.facing);
                 }
                 f.sync_hint = RowSyncHint::known(false, data_dirty, false);
             }
             Family::Painting => {
                 if let Some(p) = bodies.paintings.get(key) {
-                    f.yaw = f32::from(p.facing & 3) * 90.0;
                     f.data = [3, 4, 2, 5][usize::from(p.facing & 3)];
                 }
                 f.sync_hint = RowSyncHint::known(false, data_dirty, false);

@@ -11,6 +11,7 @@ use mod_api::{
     EntityLeaveLevelEvent, EntityRef, Flow, Hooks, HostSide, HostTransaction, RemovalReason,
     ServerHost,
 };
+use sunrise_command::args::Selector;
 use sunrise_core::nbt::{Tag, parse_snbt};
 use sunrise_gameplay_common::game::commands_common::{body_by_id, entity_key_of};
 use sunrise_items::items::ItemStack;
@@ -1055,7 +1056,14 @@ fn a_pending_boat_removal_is_hidden_from_selectors_until_it_commits() {
         let boat = summon(game, lp, "minecraft:oak_boat", "{}").unwrap();
         let handle = game.entity(lp, boat).unwrap();
         let target = Target::Boat(boat);
+        let every_entity = Selector {
+            kind: 'e',
+            include_entities: true,
+            limit: usize::MAX,
+            ..Default::default()
+        };
         assert!(game.level_candidates(lp, false).contains(&target));
+        assert!(game.select(lp, &every_entity).contains(&target));
 
         game.storage_scope(lp, |game, lp, _| {
             assert!(game.entity_discard(lp, handle));
@@ -1064,7 +1072,7 @@ fn a_pending_boat_removal_is_hidden_from_selectors_until_it_commits() {
                 !game.level_candidates(lp, false).contains(&target),
                 "selectors do not find it"
             );
-            assert!(!game.global_selector_candidates(lp, false).contains(&target));
+            assert!(!game.select(lp, &every_entity).contains(&target));
             ((), false)
         });
         assert_eq!(game.entity(lp, boat), Some(handle));

@@ -2230,6 +2230,17 @@ impl Behaviours {
     ) {
         self.sim(level, ticks).entity_inside_state(pos, state);
     }
+    /// Like [`Self::entity_inside`] for one entity whose move passes through
+    /// `pos` and that doesn't ignore block triggers: it presses a tripwire
+    /// (`TripWireBlock.entityInside`) even when it has already left.
+    pub fn entity_passes<L: LevelAccess + ?Sized>(
+        &self,
+        level: &mut L,
+        ticks: &mut Ticks,
+        pos: BlockPos,
+    ) {
+        self.sim(level, ticks).entity_passes(pos);
+    }
     /// Whether [`Self::entity_inside`] may do anything at a block of `state`:
     /// the entity-sensing blocks' classes it looks for. At any other block it
     /// only reads the state.

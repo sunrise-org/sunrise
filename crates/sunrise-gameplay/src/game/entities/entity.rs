@@ -129,7 +129,8 @@ pub(in crate::game::server_side) trait ServerEntity: Entity {
         None
     }
     /// Whether this tick's movement can have entered a portal block: a stuck
-    /// arrow or a trident in the ground that did not move enters none.
+    /// arrow or a trident in the ground that did not move enters none, nor does
+    /// an item with `noPhysics`.
     fn portal_sweeps(&self, _base: &EntityBase) -> bool {
         true
     }
@@ -1195,6 +1196,71 @@ pub(in crate::game) struct VehicleWalkBuffers {
     steps: Vec<InsideStep>,
 }
 
+/// The blocks awaiting an entity ([`sunrise_world::level::Behaviours::awaits_entities`]) that a walk meets, in its order.
+#[derive(Default)]
+struct AwaitingBlocks(Vec<BlockPos>);
+
+impl sunrise_sim::block_contact::StepCollector for AwaitingBlocks {
+    fn advance_step(&mut self, _step: i32) {}
+}
+
+/// The view of the shared inside walk that only collects [`AwaitingBlocks`].
+struct AwaitingInside<'a, 'g, B> {
+    game: &'a crate::game::ServerGame<'g>,
+    lp: &'a crate::game::server_side::ServerTurn,
+    bounds_at: B,
+}
+
+impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for AwaitingInside<'_, '_, B> {
+    type Effects = AwaitingBlocks;
+    type Error = std::convert::Infallible;
+    /// `makeBoundingBox(to).deflate(1.0E-5F)`.
+    const DEFLATE: f64 = 1.0e-5_f32 as f64;
+    fn bounds_at(&self, at: Vec3) -> Aabb {
+        (self.bounds_at)(at)
+    }
+    fn is_alive(&self) -> bool {
+        true
+    }
+    fn block(&self, at: BlockPos) -> sunrise_world::registry::BlockStateId {
+        self.lp.common.lv.world.block(at.x, at.y, at.z)
+    }
+    /// Every other block is passed over like air: it neither answers nor changes the step count.
+    fn is_air(&self, state: sunrise_world::registry::BlockStateId) -> bool {
+        !self.game.common.res.behaviours().awaits_entities(state)
+    }
+    /// `TripWireBlock` gives its outline; plates, buttons and detector rails keep the whole block.
+    fn inside_shape(
+        &mut self,
+        state: sunrise_world::registry::BlockStateId,
+        _at: BlockPos,
+    ) -> sunrise_sim::block_contact::InsideShape {
+        use sunrise_sim::block_contact::InsideShape;
+        match self.game.common.pack.assets.registry.state(state) {
+            Some(def) if def.name == "minecraft:tripwire" => {
+                let attached = def.properties.get("attached").is_some_and(|v| v == "true");
+                InsideShape::Fixed(column_shape(if attached {
+                    Column::AttachedTripwire
+                } else {
+                    Column::Tripwire
+                }))
+            }
+            _ => InsideShape::Full,
+        }
+    }
+    fn entity_inside(
+        &mut self,
+        at: BlockPos,
+        _state: sunrise_world::registry::BlockStateId,
+        _step: i32,
+        _precise: bool,
+        found: &mut AwaitingBlocks,
+    ) -> Result<(), Self::Error> {
+        found.0.push(at);
+        Ok(())
+    }
+}
+
 /// A boat's or minecart's view of the shared inside walk (`Entity.checkInsideBlocks`, [`sunrise_sim::block_contact::sweep_movements`]): the walk decides which cells the vehicle is inside and where its steps fall, as for every kind (a cell whose inside or fluid shape the move touches is visited and advances the step, whether or not the vehicle acts on it); this view collects the effects vehicles act on so far: lava when `with_lava`, fire blocks when `with_fire`, water and powder snow.
 struct VehicleInside<'a, 'g, B> {
     game: &'a crate::game::ServerGame<'g>,
@@ -1320,6 +1386,57 @@ impl<B: Fn(Vec3) -> Aabb> sunrise_sim::block_contact::InsideWalk for VehicleInsi
 }
 
 impl crate::game::ServerGame<'_> {
+    /// `Entity.checkInsideBlocks` over `moves` for the plates, tripwires, buttons and detector rails: those awaiting an entity that the moves pass through, in the walk's order.
+    pub(in crate::game) fn awaiting_blocks_along(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        moves: &[sunrise_sim::entities::Movement],
+        bounds_at: impl Fn(Vec3) -> Aabb,
+    ) -> Vec<BlockPos> {
+        let behaviours = self.common.res.behaviours();
+        let world = &lp.common.lv.world;
+        // Most moves meet none of these blocks, so the walk runs only when one is in reach.
+        let near = moves.iter().any(|m| {
+            let (a, b) = (bounds_at(m.from), bounds_at(m.to));
+            let (a0, a1, b0, b1) = (
+                a.min_position(),
+                a.max_position(),
+                b.min_position(),
+                b.max_position(),
+            );
+            let cells = |lo: f64, hi: f64| lo.floor() as i32..=hi.floor() as i32;
+            cells(a0.x.min(b0.x), a1.x.max(b1.x)).any(|x| {
+                cells(a0.z.min(b0.z), a1.z.max(b1.z)).any(|z| {
+                    cells(a0.y.min(b0.y), a1.y.max(b1.y))
+                        .any(|y| behaviours.awaits_entities(world.block(x, y, z)))
+                })
+            })
+        });
+        let mut found = AwaitingBlocks::default();
+        if near {
+            let movements: Vec<_> = moves
+                .iter()
+                .map(|m| sunrise_world::entity_move::MovementRecord {
+                    from: m.from,
+                    to: m.to,
+                    original: m.wanted,
+                })
+                .collect();
+            let mut walk = AwaitingInside {
+                game: self,
+                lp,
+                bounds_at,
+            };
+            let _ = sunrise_sim::block_contact::sweep_movements(
+                &mut walk,
+                &movements,
+                &mut Default::default(),
+                &mut found,
+            );
+        }
+        found.0
+    }
+
     /// The steps of one `applyEffectsFromBlocks` of a vehicle over `moves` (`Entity.checkInsideBlocks` through the shared walk, [`VehicleInside`]): lava when `with_lava`, fire blocks when `with_fire`, water and powder snow. `fall_distance` is the vehicle's.
     pub(in crate::game) fn vehicle_inside_steps(
         &self,
@@ -2747,6 +2864,9 @@ impl ServerEntity for ItemEntity {
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
         Some((0.25, 0.25))
+    }
+    fn portal_sweeps(&self, base: &EntityBase) -> bool {
+        self.is_affected_by_blocks(base)
     }
 }
 

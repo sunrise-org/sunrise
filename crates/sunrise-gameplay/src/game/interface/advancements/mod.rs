@@ -14,6 +14,7 @@ use sunrise_core::random::RandomSource;
 use sunrise_game_data::text::{self, Style, Text};
 use sunrise_gameplay_common::game::advancements_common::{TagSources, text_of};
 use sunrise_gameplay_common::game::commands_common::entity_uuid_of;
+use sunrise_gameplay_common::game::entity_type_rows::entity_type_rows;
 use sunrise_items::items::ItemStack;
 use sunrise_level::effects::PlayerEffects;
 use sunrise_protocol::packets::play::Clientbound as C;
@@ -84,6 +85,9 @@ impl adv::World for View<'_, '_> {
     }
     fn predicate(&self, id: &str) -> Option<&Value> {
         self.0.server.fns.0.store.predicates.get(id)
+    }
+    fn is_living(&self, kind: &str) -> bool {
+        entity_type_rows(&self.0.options.resources).is_living(kind)
     }
     fn item_components(&self, stack: &ItemStack) -> sunrise_core::nbt::Compound {
         sunrise_items::item_data::effective_components(stack, self.0.items())
@@ -235,7 +239,9 @@ impl crate::game::ServerGame<'_> {
         let Some(lock) = lp.common.lv.world.block_lock(key) else {
             return false;
         };
-        let lock = sunrise_sim::item_models::tag_json(lock);
+        // Its saved data as text keeps each number's type.
+        let lock =
+            sunrise_world::loot::with_nbt_text(&sunrise_sim::item_models::tag_json(lock), lock);
         let hand = hand.map(item_view);
         !adv::can_unlock(&lock, spectator, hand.as_ref(), &View(self, lp))
     }
@@ -258,14 +264,6 @@ pub(in crate::game) fn item_view(s: &ItemStack) -> ItemView {
     ItemView {
         id: s.item.to_string(),
         count: s.count,
-        damage: s.damage,
-        enchantments: s
-            .enchantments()
-            .iter()
-            .map(|(id, l)| (id.to_string(), *l))
-            .collect(),
-        potion: s.potion().map(str::to_owned),
-        custom_name: s.custom_name().is_some(),
         stack: Some(s.clone()),
     }
 }
@@ -1674,17 +1672,17 @@ impl crate::game::ServerGame<'_> {
             if !(range("occupied", occupied) && range("full", full) && range("empty", empty)) {
                 return false;
             }
-            let mut wanted: Vec<&Value> = c["items"]
+            let mut wanted: Vec<adv::ItemTest<'_>> = c["items"]
                 .as_array()
-                .map(|a| a.iter().collect())
+                .map(|a| a.iter().map(adv::ItemTest::new).collect())
                 .unwrap_or_default();
             let pl = &lp.common.pl;
             let held = pl.inventory.iter().chain(pl.armor.iter());
             for s in held.chain(std::iter::once(&pl.offhand)).flatten() {
                 let view = std::cell::OnceCell::new();
-                wanted.retain(|p| {
+                wanted.retain(|test| {
                     let view = || view.get_or_init(|| item_view(s));
-                    !adv::item_deferred(p, &s.item, s.count, view, w)
+                    !test.holds(&s.item, s.count, view, w)
                 });
             }
             // `InventoryChangeTrigger.TriggerInstance`'s `player`
@@ -2784,7 +2782,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let me = self.player_entity_for(lp, "minecraft:bee_nest_destroyed");
-        let tool = tool.map(item_view).unwrap_or_default();
+        let tool = tool.map_or_else(ItemView::empty, item_view);
         self.trigger(lp, "minecraft:bee_nest_destroyed", move |c, w| {
             let pctx = adv::Entities {
                 this: Some(&me),
@@ -2905,15 +2903,7 @@ impl crate::game::ServerGame<'_> {
         let me = self.player_entity_for(lp, "minecraft:recipe_crafted");
         let used: Vec<ItemView> = ingredients
             .iter()
-            .map(|s| {
-                s.as_ref().map_or_else(
-                    || ItemView {
-                        id: "minecraft:air".to_owned(),
-                        ..Default::default()
-                    },
-                    item_view,
-                )
-            })
+            .map(|s| s.as_ref().map_or_else(ItemView::empty, item_view))
             .collect();
         let recipe = recipe.to_owned();
         self.trigger(lp, "minecraft:recipe_crafted", move |c, w| {

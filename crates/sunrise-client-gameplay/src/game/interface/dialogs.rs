@@ -1069,7 +1069,9 @@ impl ClientGame<'_> {
                     else {
                         continue;
                     };
-                    let Some(stack) = sunrise_items::item_nbt::item_from_nbt(item) else {
+                    let Some(stack) =
+                        sunrise_items::item_nbt::item_from_nbt(item, self.common.res.items())
+                    else {
                         continue;
                     };
                     // ItemDisplayWidget: the item at its corner, then its decorations.

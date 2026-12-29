@@ -172,11 +172,12 @@ impl ClientGame<'_> {
             None => ParticleOptions::simple(ty),
             Some(ParticleData::Item(stack)) => {
                 let remote = self.client.remote.as_ref()?;
-                let stack = sunrise_sim::item_sync::from_network(
+                let mut stack = sunrise_sim::item_sync::from_network(
                     stack,
                     &remote.builtin,
                     &remote.registries,
                 );
+                stack.settle(self.common.res.items());
                 self.item_particle_options(lp, &stack)?
             }
             Some(ParticleData::State(s)) => self.block_provider_options(

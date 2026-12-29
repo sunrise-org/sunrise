@@ -6,7 +6,8 @@ use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 use {
     sunrise_items::items::ItemStack, sunrise_sim::first_person_sim::SwingAnimation,
-    sunrise_sim::mobs::Mob, sunrise_sim::mobs::Species, sunrise_sim::mobs::equip,
+    sunrise_sim::mobs::Mob, sunrise_sim::mobs::Species,
+    sunrise_sim::mobs::carrier::inventory_slots, sunrise_sim::mobs::equip,
     sunrise_sim::mobs::equip::Slot, sunrise_sim::mobs::finalize::OFFHAND,
     sunrise_sim::mobs::finalize::SLOT_NAMES, sunrise_sim::mobs::finalize::item_stack,
     sunrise_sim::mobs::finalize::set_drop_chance, sunrise_sim::mobs::finalize::set_item_stack,
@@ -123,10 +124,11 @@ impl ServerGame<'_> {
     }
     /// `SimpleContainer.canAddItem` on the piglin's eight slots.
     fn piglin_can_add(&self, m: &Mob, stack: &ItemStack) -> bool {
-        m.extra.inventory.len() < 8
-            || m.extra.inventory.iter().any(|s| {
-                s.same_item_same_components(stack) && s.count < self.piglin_max_stack(&s.item)
-            })
+        m.extra.inventory.can_add(
+            stack,
+            self.piglin_max_stack(&stack.item),
+            inventory_slots(Species::Piglin),
+        )
     }
     fn piglin_max_stack(&self, item: &str) -> u32 {
         self.items().get(item).map_or(64, |i| i.max_stack)
@@ -215,7 +217,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
-        mut stack: ItemStack,
+        stack: ItemStack,
     ) {
         let max = self.piglin_max_stack(&stack.item);
         let Some(at) = lp.common.lv.store.base(key).map(EntityBase::position) else {
@@ -224,24 +226,10 @@ impl ServerGame<'_> {
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return;
         };
-        for s in &mut m.extra.inventory {
-            if stack.count > 0 && s.same_item_same_components(&stack) && s.count < max {
-                let n = (max - s.count).min(stack.count);
-                s.count += n;
-                stack.count -= n;
-            }
-        }
-        while stack.count > 0 && m.extra.inventory.len() < 8 {
-            let n = stack.count.min(max);
-            m.extra.inventory.push(ItemStack {
-                count: n,
-                ..stack.clone()
-            });
-            stack.count -= n;
-        }
-        if stack.count == 0 {
+        let size = inventory_slots(Species::Piglin);
+        let Some(stack) = m.extra.inventory.add(stack, max, size) else {
             return;
-        }
+        };
         let r = lp.common.lv.world.random.get_mut();
         let to = [
             at.x + f64::from(r.next_float() * 8.0 - 4.0),

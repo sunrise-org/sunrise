@@ -569,6 +569,7 @@ impl MotionWorld<'_, '_, '_> {
             // Entity.baseTick
             self.player.was_in_powder_snow = self.player.in_powder_snow;
             self.player.in_powder_snow = false;
+            self.player.end_gateways = Some(Vec::new());
             let walk = self.start_block_walk(BlockPass::ServerDamage)?;
             if pause && self.hit_needs_owner() {
                 *cursor = walk;

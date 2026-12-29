@@ -4216,7 +4216,8 @@ mod tests {
                 fields.push(("LeftOwner", Tag::Byte(1)));
             }
             let tag = Tag::compound(fields);
-            let loaded = fireball_from_nbt(&tag, None).expect("fireball_from_nbt");
+            let loaded =
+                fireball_from_nbt(&tag, None, &Default::default()).expect("fireball_from_nbt");
             let start = Vec3::new(spec.start[0], spec.start[1], spec.start[2]);
             let motion = Vec3::new(spec.motion[0], spec.motion[1], spec.motion[2]);
             let mut p = Rig::from_parts(loaded, start, motion).seeded(row.seed);

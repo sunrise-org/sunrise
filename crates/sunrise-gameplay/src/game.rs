@@ -15,6 +15,9 @@ mod iconic_quirks_tests;
 #[cfg(test)]
 #[path = "game/entities/lava_cauldron_contact_tests.rs"]
 mod lava_cauldron_contact_tests;
+#[cfg(test)]
+#[path = "game/entities/minecart_improvements_tests.rs"]
+mod minecart_improvements_tests;
 #[path = "game/state_seam.rs"]
 mod state_seam;
 #[allow(unused_imports)]

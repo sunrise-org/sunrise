@@ -782,6 +782,11 @@ impl crate::game::ServerGame<'_> {
         let Some((events, marked)) = events else {
             return;
         };
+        if let Some(met) = self.swap_end_gateways(conn, Vec::new())
+            && let Some(entered) = self.meet_end_gateways(lp, conn, &met)
+        {
+            self.swap_end_gateways(conn, vec![entered]);
+        }
         self.as_player(lp, conn, |game, lp| {
             game.sculk_step_on_player(lp);
             game.tick_player_sculk_events(lp);

@@ -378,7 +378,7 @@ pub fn component(tag: &Tag) -> Option<Tag> {
     }
 }
 
-/// `ItemStack.CODEC`: `id`, `count` (1..=99, default 1) and a non-empty `components`
+/// `ItemStack.CODEC`: `id`, `count` (1..=99 or up to a mod's raised default, default 1) and a non-empty `components`
 /// patch kept as loaded. None for the empty stack and for invalid stacks.
 pub fn stack(tag: &Tag) -> Option<Tag> {
     let id = text(tag.get("id"))?;
@@ -386,7 +386,8 @@ pub fn stack(tag: &Tag) -> Option<Tag> {
         return None;
     }
     let count = int(tag.get("count")).unwrap_or(1);
-    if !(1..=99).contains(&count) {
+    let item = sunrise_world::datafix::dynamic::namespaced(&id);
+    if !sunrise_world::item_defaults::stack_count_in_range(&item, count.into()) {
         return None;
     }
     let mut out = vec![("id", string(&id)), ("count", Tag::Int(count))];

@@ -206,6 +206,7 @@ impl crate::game::ClientGame<'_> {
         let Some((slot, _)) = lp.common.pl.using.take() else {
             return;
         };
+        lp.common.pl.use_start = Default::default();
         let Some(stack) = self.common.stack_in(&lp.common, slot).cloned() else {
             return;
         };

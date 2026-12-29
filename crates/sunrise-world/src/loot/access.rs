@@ -323,6 +323,14 @@ pub trait LootItems {
     #[allow(clippy::wrong_self_convention)]
     fn from_stack(&self, stack: Self::Stack) -> Self::Candidate;
     fn edit<'c>(&self, c: &'c mut Self::Candidate) -> &'c mut dyn LootStackEditAccess;
+    /// `ItemStack.applyComponentsAndValidate`: an edit that leaves a stack no item may be is undone, and why is returned.
+    fn edit_whole(
+        &self,
+        c: &mut Self::Candidate,
+        edit: &mut dyn FnMut(&mut dyn LootStackEditAccess) -> Result<(), LootError>,
+    ) -> Result<Option<String>, LootError> {
+        edit(self.edit(c)).map(|()| None)
+    }
     fn max_stack(&self, c: &Self::Candidate) -> i32;
     fn split(&self, c: Self::Candidate, at: i32) -> (Self::Candidate, Self::Candidate);
     #[allow(clippy::wrong_self_convention)]
@@ -368,13 +376,25 @@ pub trait LootItems {
         _c: &Self::Candidate,
         _options: Option<&HolderSetNode>,
         _only_compatible: bool,
-    ) -> Result<Vec<(String, i32, i32)>, LootError> {
+    ) -> Result<Vec<(Arc<str>, i32, i32)>, LootError> {
         Err(LootError::Effect(
             "random_enchant_options is not supplied".into(),
         ))
     }
     fn stack_components(&self, _s: &dyn LootStackAccess) -> Result<Compound, LootError> {
         Err(LootError::Effect("stack_components is not supplied".into()))
+    }
+    /// `stack_components`, of which only `names` are read.
+    fn stack_components_named(
+        &self,
+        s: &dyn LootStackAccess,
+        _names: &[Box<str>],
+    ) -> Result<Compound, LootError> {
+        self.stack_components(s)
+    }
+    /// The effects of `potion`: each one with its duration and amplifier.
+    fn potion_effects(&self, _potion: &str) -> Vec<(String, i32, i32)> {
+        Vec::new()
     }
     /// The default components of `item`, where this source knows them.
     fn item_prototype(&self, _item: &str) -> Option<&Compound> {

@@ -4285,6 +4285,7 @@ server = [
     "PlayerInventoryBackend::player_ender_chest",
     "PlayerInventoryBackendMut::player_drop_stack",
     "PlayerInventoryBackendMut::player_give_stack",
+    "PlayerInventoryBackendMut::player_place_item_back",
     "PlayerInventoryBackendMut::player_set_ender_chest_slot",
     "PlayerInventoryBackendMut::player_set_inventory_slot",
     "PlayerInventoryBackendMut::player_set_selected_slot",

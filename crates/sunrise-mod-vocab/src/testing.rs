@@ -400,9 +400,18 @@ impl FakeHost {
         items.slots.get(slot)?.as_ref()
     }
     fn max_stack(&self, resource: &crate::ItemResource) -> u32 {
-        match resource.value_id(self, "minecraft:max_stack_size") {
-            Some(Tag::Int(size)) if (1..=99).contains(&size) => size as u32,
-            None => 1,
+        let Some(value) = resource.value_id(self, "minecraft:max_stack_size") else {
+            return 1;
+        };
+        // Vanilla's 99, or the item's default a mod raised past it.
+        let ceiling = crate::prelude::ItemsHost::max_stack_size(self, resource.item())
+            .unwrap_or(0)
+            .max(99);
+        match value {
+            Tag::Int(size) => u32::try_from(size)
+                .ok()
+                .filter(|size| (1..=ceiling).contains(size))
+                .unwrap_or(0),
             _ => 0,
         }
     }

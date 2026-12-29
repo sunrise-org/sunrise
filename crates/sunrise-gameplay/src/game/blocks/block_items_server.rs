@@ -52,6 +52,7 @@ impl ServerGame<'_> {
         let mut stack = ItemStack::new(&self.common.res.facts().get(state).item, 1);
         let patch = block_entity_item::collected_components(&saved);
         (stack.damage, stack.extra) = item_data::decode_components(Some(&Tag::Compound(patch)));
+        stack.settle(self.common.res.items());
         self.spawn_item_own(lp, stack, pos.map(|v| f64::from(v) + 0.5), 10);
     }
 

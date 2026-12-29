@@ -241,7 +241,8 @@ pub(super) fn parse_with(
     };
     let d = &v["display"];
     let display = d.is_object().then(|| Display {
-        icon: crate::crafting::recipe_result(&d["icon"])
+        // An `ItemStackTemplate`: the packet carries its patch as the file has it.
+        icon: crate::crafting::recipe_result(&d["icon"], &Default::default())
             .unwrap_or_else(|| crate::items::ItemStack::new("minecraft:air", 1)),
         title: d["title"].clone(),
         description: d["description"].clone(),

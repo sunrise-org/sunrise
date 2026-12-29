@@ -873,6 +873,8 @@ fn decode_column(
         last_update: number(tag.get("LastUpdate")).unwrap_or(0),
         ..ChunkExtras::default()
     };
+    // Loader threads have no item catalog: `World::install_chunk_block_entities` settles the stacks.
+    let unsettled = crate::items::Items::default();
     if let Some(Tag::List(entities)) = tag.get("block_entities") {
         for e in entities {
             if let Some(at) = block_entity_order::saved_at(e, [*x, *z]) {
@@ -883,7 +885,7 @@ fn decode_column(
                 let state = chunk.block(x & 15, y, z & 15);
                 registry
                     .state(state)
-                    .and_then(|block| decode_block_entity_for_block(e, &block.name))
+                    .and_then(|block| decode_block_entity_for_block(e, &block.name, &unsettled))
                     .map(|(_, be)| (block_entity_pos((x, y, z), [chunk.x, chunk.z]), be))
             } else {
                 None

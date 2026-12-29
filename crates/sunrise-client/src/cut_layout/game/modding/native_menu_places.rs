@@ -99,6 +99,19 @@ mod tests {
         open_pack(game, lp)
     }
 
+    /// Give the stack in slot `slot` of guest 1's held box `count` items, whatever its limit.
+    fn set_boxed_count(game: &mut sunrise_gameplay::game::ServerGame<'_>, slot: u8, count: u32) {
+        let player = game.server.lan.as_ref().unwrap().hub.guest(1).unwrap();
+        let record = game.server.players.get_mut(player.player).unwrap();
+        let held = record.common.inventory[0].as_mut().unwrap();
+        let stack = held
+            .data_mut()
+            .container
+            .iter_mut()
+            .find(|(n, _)| *n == slot);
+        stack.unwrap().1.count = count;
+    }
+
     fn held_slot(n: usize) -> ItemPlace {
         ItemPlace::Nested {
             parent: Box::new(ItemPlace::PlayerHand {
@@ -461,6 +474,14 @@ mod tests {
                     None,
                     "no fallback to the display mirror"
                 );
+
+                let host: &mut dyn ServerHost =
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+                let put = host.transaction(|host, tx| held_slot(4).insert(host, tx, &stone, 5));
+                assert_eq!(put, Ok(5));
+                set_boxed_count(game, 4, 99);
+                game.run_native_menu_events(lp);
+                assert_eq!(shown(game), Some(99), "an over-limit stack still shows");
             });
         });
     }
@@ -1187,6 +1208,13 @@ mod tests {
             host.transaction(|host, tx| hidden.extract(host, tx, &stone, 5)),
             Ok(0)
         );
+        // An over-limit stack is held to the same rules.
+        set_boxed_count(game, 0, 99);
+        assert_eq!(game.place_menu_click(lp, 123, window, 0, 0, 1), Some(true));
+        let host: &mut dyn ServerHost =
+            &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
+        assert_eq!(hidden.amount(host), 99);
+        set_boxed_count(game, 0, 5);
         // The probes answer what a click would: the handler permits both, the menu's rules veto.
         let stone_stack =
             mod_api::ItemStack::new(mod_api::__private::item_key("minecraft:stone").unwrap(), 1)

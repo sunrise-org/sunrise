@@ -301,7 +301,7 @@ fn add_default_block_entities(kinds: &[Option<&str>], out: &mut Chunk, raw: &mut
                 ("z", Tag::Int(pos[2])),
             ]);
             let tag = crate::block_entity_nbt::canonical(&tag).unwrap_or(tag);
-            match crate::save::decode_block_entity(&tag) {
+            match crate::save::decode_block_entity(&tag, &crate::items::Items::default()) {
                 Some(modelled) => out.block_entities.push(modelled),
                 None => raw.push(tag),
             }

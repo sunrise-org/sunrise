@@ -70,7 +70,7 @@ impl ServerGame<'_> {
         let tag = self.pot_tag(lp, pos)?;
         let item = tag
             .get("item")
-            .and_then(save::item_from_nbt)
+            .and_then(|item| save::item_from_nbt(item, self.common.res.items()))
             .filter(|stack| stack.count > 0);
         if pending {
             spill::put_saved_entity(&mut lp.common.lv.world, pos, tag);
@@ -78,7 +78,7 @@ impl ServerGame<'_> {
         item
     }
     /// `DecoratedPotBlockEntity.setTheItem`, after rolling pending loot. It
-    /// doesn't call `setChanged`, so a comparator keeps its reading.
+    /// doesn't call `setChanged`, so a comparator keeps its reading; the chunk is still saved.
     pub(in crate::game::server_side) fn pot_slot_set(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -89,7 +89,9 @@ impl ServerGame<'_> {
             return false;
         };
         Self::set_pot_slot(self.common.res.items(), &mut tag, item);
-        spill::put_saved_entity(&mut lp.common.lv.world, pos, tag);
+        let world = &mut lp.common.lv.world;
+        spill::put_saved_entity(world, pos, tag);
+        world.modified.insert((pos[0] >> 4, pos[2] >> 4));
         true
     }
     /// The pot's saved tag at `pos` with its loot unpacked (a new one for a
@@ -286,7 +288,9 @@ impl ServerGame<'_> {
         let Some(mut tag) = self.pot_tag(lp, pos) else {
             return Some(Answer::Pass);
         };
-        let mut pot_item = tag.get("item").and_then(save::item_from_nbt);
+        let mut pot_item = tag
+            .get("item")
+            .and_then(|tag| save::item_from_nbt(tag, self.common.res.items()));
         let insertable = held.filter(|stack| match &pot_item {
             None => true,
             Some(p) => p.same_item_same_components(stack) && p.count < self.common.max_stack(p),

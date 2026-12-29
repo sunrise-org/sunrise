@@ -761,7 +761,7 @@ fn a_committed_pot_write_in_another_level_survives_the_parent_abort() {
             game.set_root_dim(lp, Dim::Nether).unwrap();
             let tag = spill::saved_entity(&lp.common.lv.world, pos).unwrap();
             assert_eq!(
-                sunrise_sim::save::item_from_nbt(tag.get("item").unwrap()),
+                sunrise_sim::save::item_from_nbt_as_written(tag.get("item").unwrap()),
                 Some(ItemStack::new("minecraft:stone", 2))
             );
         });
@@ -1657,6 +1657,83 @@ fn pull_chooses_the_first_slot_after_extract_and_not_an_existing_stack() {
     );
 }
 
+/// `HopperBlockEntity.tryTakeInItemFromSlot` takes `removeItem(slot, 1)` whatever the slot holds.
+fn pull_six_cakes(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    hopper(game, lp, vec![None; 5]);
+    place(game, lp, BELOW, "minecraft:bedrock");
+    storage(
+        game,
+        lp,
+        ABOVE,
+        vec![Some(ItemStack::new("minecraft:cake", 6)), None],
+    );
+    let held = |game: &sunrise_gameplay::game::ServerGame<'_>,
+                lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+        (0..5)
+            .map(|slot| count(game, lp, HOPPER, slot))
+            .collect::<Vec<_>>()
+    };
+    for moved in 1..=5 {
+        lp.lv.hoppers.entry(HOPPER).or_default().cooldown = 0;
+        game.level_data.game_time += 1;
+        game.tick_hopper(lp, HOPPER);
+        assert_eq!(count(game, lp, ABOVE, 0), 6 - moved);
+        let filled: Vec<u32> = (0..5).map(|slot| u32::from(slot < moved)).collect();
+        assert_eq!(held(game, lp), filled);
+        assert_eq!(game.hopper_cooldown(lp, HOPPER), 8);
+    }
+    hopper(game, lp, vec![None; 5]);
+    lp.lv.hoppers.get_mut(&HOPPER).unwrap().cooldown = 0;
+    game.level_data.game_time += 1;
+    game.tick_hopper(lp, HOPPER);
+    assert_eq!(count(game, lp, ABOVE, 0), 0);
+    assert_eq!(held(game, lp), [1, 0, 0, 0, 0]);
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_hopper_pulls_an_over_limit_stack_from_mod_storage_one_by_one() {
+    fixture(
+        "cut_layout::game::server_side::machines::native_items::storage_attempt_tests::a_hopper_pulls_an_over_limit_stack_from_mod_storage_one_by_one",
+        |game, _, _| game.with_turn(pull_six_cakes),
+    );
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_hopper_pulls_an_over_limit_stack_from_a_mod_container_one_by_one() {
+    default_fixture(
+        "cut_layout::game::server_side::machines::native_items::storage_attempt_tests::a_hopper_pulls_an_over_limit_stack_from_a_mod_container_one_by_one",
+        |game| {
+            game.with_turn(|game, lp| {
+                place(game, lp, HOPPER, "minecraft:hopper");
+                let barrel = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:barrel")
+                    .unwrap();
+                let container = ModContainer {
+                    slots: 2,
+                    faces: std::array::from_fn(|_| vec![0, 1]),
+                    inputs: vec![0, 1],
+                    outputs: vec![0, 1],
+                    ..Default::default()
+                };
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .set_mod_containers([(barrel.0, Arc::new(container))].into_iter().collect());
+                pull_six_cakes(game, lp);
+            })
+        },
+    );
+}
+
 #[test]
 #[ignore = "daily"]
 fn full_storage_and_fully_stacked_hopper_are_the_only_capacity_shortcuts() {
@@ -2452,7 +2529,7 @@ fn dropper_routes_saved_pot_directly_even_with_a_storage_provider() {
                     .unwrap();
                 let saved = spill::saved_entity(&lp.common.lv.world, pot).unwrap();
                 assert_eq!(
-                    sunrise_sim::save::item_from_nbt(saved.get("item").unwrap())
+                    sunrise_sim::save::item_from_nbt_as_written(saved.get("item").unwrap())
                         .unwrap()
                         .count,
                     64

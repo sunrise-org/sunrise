@@ -321,6 +321,8 @@ pub struct World {
     pub infiniburn: Option<Arc<sunrise_world::level::data::BlockSet>>,
     /// `sunrise:golem_heads`, resolved with the mods' and data packs' members at entry and on every tag install.
     pub golem_heads: Option<Arc<sunrise_world::level::data::BlockSet>>,
+    /// The item catalog, set with `golem_heads`: it settles the stacks of a chunk's block entities as they arrive.
+    pub item_catalog: Arc<sunrise_items::items::Items>,
     /// Server-owned mod data attached to this dimension.
     pub attachments: sunrise_mod_runtime::attachments::Attachments,
     /// Mod-owned watered areas; never serialized with the world.
@@ -572,7 +574,11 @@ impl World {
     /// kept for them.
     pub fn install_chunk_block_entities(&mut self, chunk: &mut crate::chunk::Chunk) {
         let key = (chunk.x, chunk.z);
-        self.load_chunk_block_entities(key, std::mem::take(&mut chunk.block_entities));
+        let mut entities = std::mem::take(&mut chunk.block_entities);
+        for (_, entity) in &mut entities {
+            entity.settle_stacks(&self.item_catalog);
+        }
+        self.load_chunk_block_entities(key, entities);
         if let Some(extras) = &chunk.saved {
             for (pos, attachments) in &extras.block_entity_attachments {
                 self.block_entities
@@ -594,6 +600,7 @@ impl World {
             path_type_cache: OnceLock::new(),
             infiniburn: None,
             golem_heads: None,
+            item_catalog: Default::default(),
             shape: LevelShape::OVERWORLD,
             chunks: Default::default(),
             border: Default::default(),

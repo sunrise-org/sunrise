@@ -459,33 +459,51 @@ pub(super) fn apply<I: LootItems>(
     let facts = cx.ops.facts;
     match body {
         FunctionBody::SetComponents { components } => {
-            let edit = items.edit(&mut stack);
-            for (id, change) in components.iter() {
-                let id = id.as_str();
-                let tag = match change {
-                    ComponentEdit::Remove => {
-                        remove_component(edit, id);
-                        continue;
-                    }
-                    ComponentEdit::Mod(tag) => Some(tag.clone()),
-                    ComponentEdit::Vanilla(Value::Null) => None,
-                    ComponentEdit::Vanilla(value) => {
-                        let decoded = if id == CUSTOM_DATA && value.is_string() {
-                            nbt_predicate_tag(value).ok_or_else(|| {
-                                LootError::Effect("set_components: custom_data is not SNBT".into())
-                            })?
-                        } else {
-                            json_tag("set_components", value)?
-                        };
-                        if !edit.accepts_component(id, &decoded) {
-                            return Err(LootError::Effect(format!(
-                                "set_components: {id} refuses this value shape"
-                            )));
+            let refused = items.edit_whole(&mut stack, &mut |edit| {
+                for (id, change) in components.iter() {
+                    let id = id.as_str();
+                    let mut decoded = match change {
+                        ComponentEdit::Remove => {
+                            remove_component(edit, id);
+                            continue;
                         }
-                        Some(decoded)
+                        ComponentEdit::Mod(tag) => {
+                            put_component(edit, id, Some(tag.clone()));
+                            continue;
+                        }
+                        ComponentEdit::Vanilla(Value::Null) => {
+                            put_component(edit, id, None);
+                            continue;
+                        }
+                        ComponentEdit::Typed(tag) => tag.clone(),
+                        ComponentEdit::Vanilla(value) => json_tag("set_components", value)?,
+                    };
+                    if crate::custom_data::reads_text(id) {
+                        decoded = crate::custom_data::decode(decoded).map_err(|error| {
+                            LootError::Effect(format!("set_components: {id}: {error}"))
+                        })?;
                     }
-                };
-                put_component(edit, id, tag);
+                    if !edit.accepts_component(id, &decoded) {
+                        return Err(LootError::Effect(format!(
+                            "set_components: {id} refuses this value shape"
+                        )));
+                    }
+                    put_component(edit, id, Some(decoded));
+                }
+                Ok(())
+            })?;
+            if let Some(error) = refused {
+                let patch = components.iter().map(|(id, change)| match change {
+                    ComponentEdit::Remove => format!("!{}", id.as_str()),
+                    ComponentEdit::Mod(tag) | ComponentEdit::Typed(tag) => {
+                        format!("{}=>{tag:?}", id.as_str())
+                    }
+                    ComponentEdit::Vanilla(value) => format!("{}=>{value}", id.as_str()),
+                });
+                log::error!(
+                    "Failed to apply component patch '{{{}}}' to item: '{error}'",
+                    patch.collect::<Vec<_>>().join(", ")
+                );
             }
         }
         FunctionBody::SetCustomData { tag } => {

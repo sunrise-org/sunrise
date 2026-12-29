@@ -7,7 +7,7 @@ use mod_api::{
 use std::collections::HashMap;
 use sunrise_core::nbt::{Compound, JavaString, Tag};
 use sunrise_gameplay_common::game::{
-    api_values::{TryIntoApi, TryIntoEngine},
+    api_values::{TryIntoApi, slot_write},
     transactions::OpenTransactions,
 };
 use sunrise_gameplay_common::hoppers::HopperState;
@@ -219,14 +219,10 @@ impl ResidentBlockEntity for ServerBlockEntityData<'_> {
                 slots: slots as u32,
             });
         }
-        let stack = stack
-            .as_ref()
-            .map(|stack| stack.try_into_engine(self.items))
-            .transpose()?;
         let entity = self.entity();
-        if entity.items.get(index).and_then(Option::as_ref) == stack.as_ref()
-            && !entity.has_opaque_item_slot(index)
-        {
+        let held = entity.items.get(index).and_then(Option::as_ref);
+        let stack = slot_write(stack.as_ref(), held, self.items)?;
+        if held == stack.as_ref() && !entity.has_opaque_item_slot(index) {
             return Ok(false);
         }
         if let Some((_, changed)) = &mut self.menu {

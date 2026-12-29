@@ -513,9 +513,10 @@ impl crate::game::ServerGame<'_> {
                 _ => 0,
             }));
         }
-        let Ok(stack) = stack_value(stack) else {
+        let Ok(mut stack) = stack_value(stack) else {
             return Ok(None);
         };
+        stack.settle(server_world_items!(self));
         Ok(self.menu_slot_holds(lp, menu, slot, &stack))
     }
 

@@ -572,6 +572,12 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         self.release_after_block_move(lp, key);
+        let lv = &lp.common.lv;
+        if let (Some(item), Some(base)) = (lv.bodies.items.get(key), lv.store.base(key))
+            && !item.is_affected_by_blocks(base)
+        {
+            return;
+        }
         if let Some(record) = record {
             self.apply_move_effects(lp, key, &record, pricked);
         }
@@ -1118,6 +1124,17 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let movement = gate.resolved();
+        // `Entity.move` returns after `setPos` with `noPhysics`: no piston limit, no collision, the velocity kept.
+        if let MoveWho::Entity(key) = target
+            && self
+                .common
+                .pushed_no_physics(lp.common.lv.store.view(), target)
+        {
+            self.place_without_physics(
+                lp, selected, key, &mut gate, before, cause, movement, pricked,
+            );
+            return;
+        }
         let Some(limited) = self.limit_piston(lp, target, movement) else {
             return;
         };

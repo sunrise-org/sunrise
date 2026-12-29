@@ -59,7 +59,7 @@ pub fn overlay_block_entity_source(
         .then(|| number(original.get("TransferCooldown")).unwrap_or(-1) as i32);
     let items_are_payload =
         matches!(e, crate::containers::BlockEntity::Mod(_)) && block_mod_item_slots(block) == 0;
-    let loaded = decode_block_entity_with_history(original, None, Some(block)).map_or_else(
+    let loaded = decode_block_entity_with_history(original, None, Some(block), items).map_or_else(
         || current.clone(),
         |(q, e)| {
             // External name removal must win over the source overlay.
@@ -102,7 +102,7 @@ pub fn overlay_block_entity_source(
 pub fn admit_saved_fields(saved: &mut Tag, items: &crate::items::Items, live_items: Option<Tag>) {
     let stack = |tag: &Tag| {
         crate::block_entity_nbt::stack(tag)
-            .and_then(|tag| item_from_nbt(&tag))
+            .and_then(|tag| item_from_nbt(&tag, items))
             .map(|stack| item_to_nbt(&stack, items))
     };
     let Some(mut canonical) =
@@ -133,7 +133,7 @@ pub fn admit_viewed_fields(view: &mut Tag, items: &crate::items::Items) {
     if !id.is_some_and(|id| crate::block_entity_types::declared(&id)) {
         let stack = |tag: &Tag| {
             crate::block_entity_nbt::stack(tag)
-                .and_then(|tag| item_from_nbt(&tag))
+                .and_then(|tag| item_from_nbt(&tag, items))
                 .map(|stack| item_to_nbt(&stack, items))
         };
         if let Some(canonical) = crate::block_entity_nbt::viewed_with_stack(view, &stack) {
@@ -206,6 +206,7 @@ pub(super) fn decode_mod_block_entity(
     tag: &Tag,
     mod_item_slots: usize,
     items_path: &[String],
+    catalog: &crate::items::Items,
 ) -> Option<crate::containers::ModBlockEntity> {
     use crate::block_entity_nbt::{item_slot_tag, saved_item_slot};
     let Tag::Compound(map) = tag else {
@@ -241,7 +242,7 @@ pub(super) fn decode_mod_block_entity(
                 if slot < mod_item_slots
                     && occurrences.get(&slot) == Some(&1)
                     && let Some(slot_tag) = item_slot_tag(slot)
-                    && let Some(stack) = item_from_nbt(raw)
+                    && let Some(mut stack) = item_from_nbt_as_written(raw)
                     && let Tag::Compound(mut canonical) = Tag::from(&stack)
                 {
                     canonical.insert("Slot".into(), slot_tag);
@@ -249,6 +250,7 @@ pub(super) fn decode_mod_block_entity(
                         if items.len() <= slot {
                             items.resize(slot + 1, None);
                         }
+                        stack.settle(catalog);
                         items[slot] = Some(stack);
                         return false;
                     }
@@ -346,8 +348,9 @@ fn without_container_loot(tag: &Tag, items_path: &[String]) -> Option<Tag> {
 pub fn decode_block_entity_for_block(
     tag: &Tag,
     block: &str,
+    items: &crate::items::Items,
 ) -> Option<((i32, i32, i32), crate::containers::BlockEntity)> {
-    decode_block_entity_replacing(tag, block, None)
+    decode_block_entity_replacing(tag, block, None, items)
 }
 
 /// Like [`decode_block_entity_for_block`], retaining mutable set history when
@@ -356,13 +359,14 @@ pub fn decode_block_entity_replacing(
     tag: &Tag,
     block: &str,
     previous: Option<&crate::containers::BlockEntity>,
+    items: &crate::items::Items,
 ) -> Option<((i32, i32, i32), crate::containers::BlockEntity)> {
     let slots = block_mod_item_slots(block);
     let loot_first = (slots > 0)
         .then(|| without_container_loot(tag, block_entity_encode::mod_items_path(block)))
         .flatten();
     let tag = loot_first.as_ref().unwrap_or(tag);
-    let mut decoded = decode_block_entity_with_history(tag, previous, Some(block))?;
+    let mut decoded = decode_block_entity_with_history(tag, previous, Some(block), items)?;
     // Several vanilla types share a decoded representation (for example barrel
     // and chest). Membership belongs to the saved type, not that representation.
     let saved_id = text(tag.get("id"))?;
@@ -381,14 +385,18 @@ pub fn decode_block_entity_replacing(
     valid.then_some(decoded)
 }
 
-pub fn decode_block_entity(tag: &Tag) -> Option<((i32, i32, i32), crate::containers::BlockEntity)> {
-    decode_block_entity_with_history(tag, None, None)
+pub fn decode_block_entity(
+    tag: &Tag,
+    items: &crate::items::Items,
+) -> Option<((i32, i32, i32), crate::containers::BlockEntity)> {
+    decode_block_entity_with_history(tag, None, None, items)
 }
 
 pub(super) fn decode_block_entity_with_history(
     tag: &Tag,
     previous: Option<&crate::containers::BlockEntity>,
     block: Option<&str>,
+    items: &crate::items::Items,
 ) -> Option<((i32, i32, i32), crate::containers::BlockEntity)> {
     use crate::containers::BlockEntity;
     let int = |k: &str| tag.get(k).and_then(crate::nbt_path::int_value); // getIntOr
@@ -407,6 +415,7 @@ pub(super) fn decode_block_entity_with_history(
                 tag,
                 block.map_or(COMPACT_MOD_ITEM_SLOTS, block_mod_item_slots),
                 block.map_or(&[], block_entity_encode::mod_items_path),
+                items,
             )?)),
         ));
     }
@@ -417,10 +426,11 @@ pub(super) fn decode_block_entity_with_history(
         return Some((pos, BlockEntity::EndGateway(decode_end_gateway(tag))));
     }
     if id == "minecraft:jukebox" {
-        let record = tag.get("RecordItem").and_then(item_from_nbt);
+        let record = tag
+            .get("RecordItem")
+            .and_then(|tag| item_from_nbt(tag, items));
         let clock = number(tag.get("ticks_since_song_started"));
-        // `JukeboxBlockEntity.loadAdditional` -> `setSongWithoutPlaying`: only a
-        // saved clock brings a song back, and it comes back without playing.
+        // The clock as saved: `settle_loaded_song` checks it against the record's song.
         let clocked = record.is_some() && clock.is_some();
         return Some((
             pos,
@@ -429,7 +439,6 @@ pub(super) fn decode_block_entity_with_history(
                 ticks: clock.unwrap_or(0),
                 song_clock_present: clocked,
                 playing: clocked,
-                loaded_clock: clocked,
             }),
         ));
     }
@@ -447,7 +456,7 @@ pub(super) fn decode_block_entity_with_history(
         // book, or a book with no pages, counts 0 pages: the maximum is then
         // -1, and `Mth.clamp` (`Math.min(Math.max(value, min), max)`) answers
         // it, -1.
-        let book = tag.get("Book").and_then(item_from_nbt);
+        let book = tag.get("Book").and_then(|tag| item_from_nbt(tag, items));
         let count = book.as_ref().map_or(0, crate::menu::book_pages) as i32;
         let lectern = crate::containers::Lectern {
             book,
@@ -490,19 +499,19 @@ pub(super) fn decode_block_entity_with_history(
     match &mut entity {
         // EnderChestBlockEntity loads nothing of its own: the items are the player's.
         BlockEntity::Chest(_) if block == "minecraft:ender_chest" => {}
-        BlockEntity::Chest(items) => {
+        BlockEntity::Chest(slots) => {
             // Randomizable containers reset their inventory, then load Items only
             // when tryLoadLootTable did not read a valid loot-table key.
             let has_table = text(tag.get("LootTable"))
                 .and_then(|id| sunrise_game_data::identifier::normalize_id(&id))
                 .is_some();
             if !has_table {
-                *items = decode_items(tag.get("Items"), items.len());
+                *slots = decode_items(tag.get("Items"), slots.len(), items);
             }
         }
         BlockEntity::Furnace(f) => {
-            let items = decode_items(tag.get("Items"), 3);
-            f.items = [items[0].clone(), items[1].clone(), items[2].clone()];
+            let slots = decode_items(tag.get("Items"), 3, items);
+            f.items = [slots[0].clone(), slots[1].clone(), slots[2].clone()];
             f.lit_remaining = int("lit_time_remaining").unwrap_or(0);
             f.lit_total = int("lit_total_time").unwrap_or(0);
             f.cooking_timer = int("cooking_time_spent").unwrap_or(0);
@@ -525,13 +534,13 @@ pub(super) fn decode_block_entity_with_history(
             }
         }
         BlockEntity::Brewing(b) => {
-            let items = decode_items(tag.get("Items"), 5);
+            let slots = decode_items(tag.get("Items"), 5, items);
             b.items = [
-                items[0].clone(),
-                items[1].clone(),
-                items[2].clone(),
-                items[3].clone(),
-                items[4].clone(),
+                slots[0].clone(),
+                slots[1].clone(),
+                slots[2].clone(),
+                slots[3].clone(),
+                slots[4].clone(),
             ];
             b.brew_time = int("BrewTime").unwrap_or(0);
             b.total_brew_time = int("total_brew_time").unwrap_or(400);
@@ -546,7 +555,7 @@ pub(super) fn decode_block_entity_with_history(
             b.loot_table = tag.get("LootTable").cloned();
             b.table_seed_tag = tag.get("LootTableSeed").cloned();
             b.item = if b.loot_table.is_none() {
-                tag.get("item").and_then(item_from_nbt)
+                tag.get("item").and_then(|tag| item_from_nbt(tag, items))
             } else {
                 None
             };
@@ -571,21 +580,30 @@ pub(super) fn decode_block_entity_with_history(
         }
         BlockEntity::Sculk(s) => s.load(tag),
         BlockEntity::Shelf(shelf) => {
-            for (slot, item) in decode_items(tag.get("Items"), 3).into_iter().enumerate() {
+            for (slot, item) in decode_items(tag.get("Items"), 3, items)
+                .into_iter()
+                .enumerate()
+            {
                 shelf.items[slot] = item;
             }
             shelf.align_to_bottom = int("align_items_to_bottom").unwrap_or(0) != 0;
         }
         // ChiseledBookShelfBlockEntity.loadAdditional.
         BlockEntity::ChiseledBookshelf(b) => {
-            for (slot, item) in decode_items(tag.get("Items"), 6).into_iter().enumerate() {
+            for (slot, item) in decode_items(tag.get("Items"), 6, items)
+                .into_iter()
+                .enumerate()
+            {
                 b.items[slot] = item;
             }
             b.last_slot = int("last_interacted_slot").unwrap_or(-1);
         }
         // CampfireBlockEntity.loadAdditional: missing time arrays stay zeros.
         BlockEntity::Campfire(c) => {
-            for (slot, item) in decode_items(tag.get("Items"), 4).into_iter().enumerate() {
+            for (slot, item) in decode_items(tag.get("Items"), 4, items)
+                .into_iter()
+                .enumerate()
+            {
                 c.items[slot] = item;
             }
             let ints = |key: &str| match tag.get(key) {
@@ -596,7 +614,10 @@ pub(super) fn decode_block_entity_with_history(
             c.total = ints("CookingTotalTimes");
         }
         BlockEntity::Crafter(c) => {
-            for (slot, item) in decode_items(tag.get("Items"), 9).into_iter().enumerate() {
+            for (slot, item) in decode_items(tag.get("Items"), 9, items)
+                .into_iter()
+                .enumerate()
+            {
                 c.items[slot] = item;
             }
             if let Some(Tag::IntArray(slots)) = tag.get("disabled_slots") {
@@ -650,7 +671,7 @@ pub(super) fn decode_block_entity_with_history(
             };
             **s = crate::mobs::trial_spawner::TrialSpawner::load(tag, previous);
         }
-        BlockEntity::Vault(v) => **v = crate::vault::Vault::load(tag),
+        BlockEntity::Vault(v) => **v = crate::vault::Vault::load(tag, items),
         BlockEntity::Beehive(h) => **h = crate::beehive::Beehive::from_nbt(tag),
         BlockEntity::CommandBlock(c) => **c = crate::command_block::CommandBlock::load(tag),
         BlockEntity::StructureBlock(b) => **b = crate::structure_block::StructureBlock::load(tag),
@@ -665,4 +686,63 @@ pub(super) fn decode_block_entity_with_history(
         }
     }
     Some((pos, entity))
+}
+
+/// The stack's `jukebox_playable` component (`JukeboxPlayable`), else the item's default one.
+pub fn jukebox_playable(
+    record: &crate::items::ItemStack,
+    items: &crate::items::Items,
+) -> Option<Option<String>> {
+    let data = record.data();
+    if data
+        .and_then(|d| d.other("!minecraft:jukebox_playable"))
+        .is_some()
+    {
+        return None;
+    }
+    match data.and_then(|d| d.other("minecraft:jukebox_playable")) {
+        Some(Tag::String(song)) => Some(sunrise_game_data::identifier::normalize_id(
+            &song.to_string_lossy(),
+        )),
+        Some(_) => Some(None),
+        None => Some(Some(items.get(&record.item)?.jukebox_song.clone()?)),
+    }
+}
+
+/// `JukeboxSong.fromStack`: the song the disc names, by its id.
+pub fn song_of_record(
+    record: &crate::items::ItemStack,
+    items: &crate::items::Items,
+) -> Option<String> {
+    jukebox_playable(record, items).flatten()
+}
+
+/// `JukeboxBlockEntity.loadAdditional` onto `previous`: a finished or songless clock sets nothing, so an unchanged record keeps the song it had.
+pub fn settle_loaded_song(
+    entity: &mut crate::containers::BlockEntity,
+    previous: Option<&crate::containers::BlockEntity>,
+    items: &crate::items::Items,
+) {
+    use crate::containers::BlockEntity;
+    let BlockEntity::Jukebox(loaded) = entity else {
+        return;
+    };
+    let unfinished = loaded
+        .record()
+        .and_then(|record| song_of_record(record, items))
+        .and_then(|song| items.songs.get(&song))
+        .is_some_and(|song| !song.finished(loaded.ticks));
+    if loaded.song_clock_present && unfinished {
+        return;
+    }
+    let kept = match (previous, loaded.record()) {
+        (Some(BlockEntity::Jukebox(old)), Some(record)) => Some(old).filter(|old| {
+            old.record()
+                .is_some_and(|r| r.same_item_same_components_with_prototype(record, items))
+        }),
+        _ => None,
+    };
+    loaded.ticks = kept.map_or(0, |old| old.ticks);
+    loaded.song_clock_present = kept.is_some_and(|old| old.song_clock_present);
+    loaded.playing = kept.is_some_and(|old| old.playing);
 }

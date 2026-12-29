@@ -76,7 +76,7 @@ impl ServerGame<'_> {
         );
         let owner = mod_api::EntityId::new(f.owner)
             .and_then(|owner_id| self.entity_uuid_in_level(lp, owner_id.get()));
-        Some(sunrise_sim::entity_nbt::evoker_fangs_to_nbt(
+        let mut tag = sunrise_sim::entity_nbt::evoker_fangs_to_nbt(
             base.position(),
             base.velocity,
             base.fire_ticks,
@@ -85,7 +85,9 @@ impl ServerGame<'_> {
             owner,
             uuid,
             lp.common.lv.store.raw(key),
-        ))
+        );
+        crate::game::persist::write_live_pose(base, &mut tag);
+        Some(tag)
     }
     pub(in crate::game::server_side) fn loaded_fangs_owner(
         &self,

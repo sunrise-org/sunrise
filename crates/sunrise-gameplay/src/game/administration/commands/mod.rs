@@ -47,7 +47,7 @@ use sunrise_gameplay_common::game::api_values::block_edit::block_predicate_match
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::store::{
     base::BaseFlags, entity_store::SyncBits, key::EntityKey, occupant::ServerOccupant,
-    owner::ServerTarget,
+    owner::ServerTarget, section_index::unpack_section,
 };
 use sunrise_world::registry::BlockStateId;
 
@@ -247,45 +247,47 @@ impl crate::game::ServerGame<'_> {
             })
             .collect()
     }
-    /// `EntityLookup.getEntities`: insertion order for the joined families in
-    /// unbounded arbitrary queries. Spatial queries keep their existing path;
-    /// their section membership order is a separate traversal.
-    /// With only the `Entity::isAlive` ones when `alive_only` (`@e` and `@n`).
-    pub(in crate::game) fn global_selector_candidates(
-        &self,
+    /// Sorts what a selector found in the level in place, as `EntitySelector.addEntities` lists it:
+    /// in `EntityLookup.getEntities` order, the order the entities were added to the level, or with
+    /// a search box (`boxed`) in `EntitySectionStorage.getEntities` order: sections by x, then by z
+    /// and y as their packed keys sort (negative after non-negative), each in joining order.
+    pub(in crate::game) fn order_selected(
         lp: &crate::game::server_side::ServerTurn,
-        alive_only: bool,
-    ) -> Vec<Target> {
-        let original = self.level_candidates(lp, alive_only);
-        let mut remaining = FxHashMap::<Target, usize>::default(); // LOOKUP: counts candidates
-        let mut by_id = FxHashMap::<i32, Target>::default(); // LOOKUP: finds candidates by id
-        for target in &original {
-            *remaining.entry(*target).or_default() += 1;
-            if let Some(id) = target.non_player_entity_id() {
-                by_id.entry(id).or_insert(*target);
-            }
+        found: &mut [(Target, f64)],
+        boxed: bool,
+    ) {
+        if found.len() < 2 {
+            return;
         }
-        let mut ordered = Vec::with_capacity(original.len());
         let store = &lp.common.lv.store;
-        for occupant in store.tick_list().iter_live() {
-            if let ServerOccupant::Entity(key) = occupant
-                && let Some(base) = store.base(key)
-                && let Some(&target) = by_id.get(&base.id.wire())
-                && let Some(count) = remaining.get_mut(&target)
-                && *count > 0
-            {
-                *count -= 1;
-                ordered.push(target);
+        if boxed {
+            found.sort_by_cached_key(|(target, _)| {
+                target
+                    .entity_id()
+                    .and_then(|id| entity_key_of(store, id))
+                    .and_then(|key| store.sections().section_of(ServerOccupant::Entity(key)))
+                    .map_or((i32::MAX, u32::MAX, u32::MAX, u32::MAX), |seat| {
+                        let section = unpack_section(seat.section);
+                        (section.x, section.z as u32, section.y as u32, seat.at)
+                    })
+            });
+            return;
+        }
+        let mut added: FxHashMap<i32, usize> = found // LOOKUP: places by id
+            .iter()
+            .filter_map(|(target, _)| Some((target.non_player_entity_id()?, usize::MAX)))
+            .collect();
+        for (at, (_, base)) in store.iter_live_lookup_order().enumerate() {
+            if let Some(place) = added.get_mut(&base.id.wire()) {
+                *place = at;
             }
         }
-        for target in original {
-            let count = remaining.get_mut(&target).expect("an original candidate");
-            if *count > 0 {
-                *count -= 1;
-                ordered.push(target);
-            }
-        }
-        ordered
+        found.sort_by_cached_key(|(target, _)| {
+            target
+                .non_player_entity_id()
+                .and_then(|id| added.get(&id).copied())
+                .unwrap_or(usize::MAX)
+        });
     }
 
     /// `ServerLevel.getEntityOrPart` for a part: the `EnderDragonPart` of the
@@ -750,9 +752,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(key) = entity_key_of(&lp.common.lv.store, id)
                     && lp.common.lv.bodies.fangs.contains(key)
                 {
-                    let angles = rotation
-                        .filter(|r| r[0].is_finite())
-                        .and_then(|[yaw, _]| Some([yaw, lp.common.lv.store.base(key)?.pitch]));
+                    let angles = base_angles(lp, key, rotation);
                     self.teleport_store_pose(lp, key, v, angles);
                 }
             }
@@ -771,6 +771,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     let angles = rotation.map(|_| [o.yaw, o.pitch]);
                     self.teleport_store_pose(lp, key, v, angles);
+                    self.attach_to_block(lp, key, v);
                 }
             }
             Target::Crystal(id) => {
@@ -779,8 +780,12 @@ impl crate::game::ServerGame<'_> {
                 {
                     (c.position, c.fall.0) = (v, true); // performTeleport: setOnGround(true)
                     c.previous = v;
+                    let angles = rotation.map(|r| {
+                        c.rotation = teleport_angles(c.rotation, r);
+                        c.rotation
+                    });
                     self.edit_mob_velocity(lp, key, |v| teleport_velocity(v, relative, false));
-                    self.teleport_store_pose(lp, key, v, None);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Dragon(id) => {
@@ -789,7 +794,11 @@ impl crate::game::ServerGame<'_> {
                 {
                     d.position = v;
                     d.previous = v;
-                    self.teleport_store_pose(lp, key, v, None);
+                    let angles = rotation.map(|r| teleport_angles([d.yaw, d.pitch], r));
+                    if let Some(rotation) = angles {
+                        crate::game::server_side::vehicle_teleport::turn_body(lp, key, rotation);
+                    }
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Tnt(id) => {
@@ -808,18 +817,15 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Cushion(id) => {
-                // BlockAttachedEntity.setPos: the block it rests on follows the position.
-                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
-                    && let Some(c) = lp.common.lv.bodies.cushions.get_mut(key)
-                {
-                    c.pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
-                    if let Some(r) = rotation {
-                        c.yaw = r[0];
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id) {
+                    let angles = base_angles(lp, key, rotation);
+                    if let Some(c) = lp.common.lv.bodies.cushions.get_mut(key)
+                        && let Some([yaw, _]) = angles
+                    {
+                        c.yaw = yaw;
                     }
-                    let yaw = c.yaw;
-                    let angles =
-                        rotation.and_then(|_| Some([yaw, lp.common.lv.store.base(key)?.pitch]));
                     self.teleport_store_pose(lp, key, v, angles);
+                    self.attach_to_block(lp, key, v);
                 }
             }
             Target::Falling(id) => {
@@ -868,7 +874,8 @@ impl crate::game::ServerGame<'_> {
                 if let Some(key) = entity_key_of(&lp.common.lv.store, id)
                     && lp.common.lv.bodies.ominous_spawners.contains(key)
                 {
-                    self.teleport_store_pose(lp, key, v, None);
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Eye(id) => {
@@ -884,7 +891,8 @@ impl crate::game::ServerGame<'_> {
                     && let Some(c) = lp.common.lv.bodies.clouds.get_mut(key)
                 {
                     c.at = pos;
-                    self.teleport_store_pose(lp, key, v, None);
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
                 }
             }
             Target::Bolt(id) => {
@@ -896,7 +904,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             // A hook follows its own tick and a dragon part its dragon's.
-            Target::Frame(_) | Target::Painting(_) => self.teleport_hanging(lp, t, v),
+            Target::Frame(id) | Target::Painting(id) => {
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id) {
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
+                    self.attach_to_block(lp, key, v);
+                }
+            }
             Target::Hook(_) | Target::DragonPart(_) | Target::Knot(_) => {}
         }
         if !matches!(t, Target::Player | Target::Guest(_) | Target::Mob(_))
@@ -2126,6 +2140,10 @@ impl crate::game::ServerGame<'_> {
                             self.stack_component_present(stack, &id)
                                 && self.enchantments_predicate(&v, &levels)
                         }
+                        // A component with no predicate type of its own tests only presence.
+                        (id, Some(_)) if !self.has_component_predicate(id) => {
+                            self.stack_component_present(stack, id)
+                        }
                         (_, Some(v)) => present.is_some_and(|have| {
                             sunrise_game_data::nbt_path::compare_nbt(&v, Some(have))
                         }),
@@ -2142,6 +2160,15 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter(|t| !java_trim(t).is_empty())
             .all(|term| split_top_level(term, '|').iter().any(|alt| test(alt)))
+    }
+    /// `Context.lookupPredicateType`: a registered `DataComponentPredicate.Type`, which
+    /// comes ahead of `createComponentExistencePredicate`.
+    fn has_component_predicate(&self, id: &str) -> bool {
+        self.ui
+            .registries
+            .ids("minecraft:data_component_predicate_type")
+            .iter()
+            .any(|name| name == id)
     }
     fn enchantments_predicate(
         &self,

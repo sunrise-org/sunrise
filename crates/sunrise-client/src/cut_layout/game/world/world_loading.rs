@@ -303,6 +303,7 @@ mod unused_feature_startup_tests {
                 &loaded.pack,
                 &options,
                 &settings.sim_settings(),
+                &loaded.resources.shared_items(),
                 &biomes,
                 |_| Ok(()),
             );

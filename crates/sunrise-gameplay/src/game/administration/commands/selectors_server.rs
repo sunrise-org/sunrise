@@ -63,10 +63,21 @@ impl crate::game::ServerGame<'_> {
             source_candidates.extend(self.player_candidates(lp, s, alive_only));
         }
         let source_dim = lp.common.lv.dim();
+        // EntitySelectorParser.getSelector: dx, dy, dz or a distance maximum give the search box
+        // `EntitySelector.addEntities` walks the entity sections with.
+        let boxed =
+            s.delta.iter().any(Option::is_some) || s.distance.is_some_and(|(_, hi)| hi.is_some());
+        // EntitySelector.findPlayers: a selector of players never walks a level's entities.
+        let walks_entities = s.kind != 's'
+            && s.include_entities
+            && !s
+                .types
+                .iter()
+                .any(|(ty, negated)| !negated && ty == "minecraft:player");
         // A selector with a spatial constraint reaches the level the command
         // runs in only; an unbounded one reaches every loaded level
         // (EntitySelector.findEntities).
-        let dims = if s.world_limited() {
+        let dims = if s.world_limited() || !walks_entities {
             vec![source_dim]
         } else {
             self.loaded_level_order(lp)
@@ -78,14 +89,21 @@ impl crate::game::ServerGame<'_> {
                 if dim == source_dim {
                     candidates.append(&mut source_candidates);
                 }
-                if s.kind != 's' {
-                    if s.kind == 'e' && matches!(s.sort, Sort::Arbitrary) && !s.world_limited() {
-                        candidates.extend(g.global_selector_candidates(lp, alive_only));
-                    } else {
-                        candidates.extend(g.level_candidates(lp, alive_only));
-                    }
+                if walks_entities {
+                    candidates.extend(g.level_candidates(lp, alive_only));
                 }
-                g.native_selector_kept(lp, s, candidates, origin)
+                let mut kept = g.select_in_level(lp, candidates, s, origin);
+                if walks_entities {
+                    // The sorts are stable, so this order also breaks their ties.
+                    let players = kept.partition_point(|(target, _)| target.is_player());
+                    Self::order_selected(lp, &mut kept[players..], boxed);
+                }
+                if s.token.is_none() {
+                    return kept;
+                }
+                // A mod's type is asked in the listed order.
+                let listed = kept.into_iter().map(|(target, _)| target).collect();
+                g.native_selector_kept(lp, s, listed, origin)
             });
             out.extend(kept.into_iter().flatten());
         }
@@ -115,3 +133,7 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+
+#[cfg(test)]
+#[path = "selector_order_tests.rs"]
+mod selector_order_tests;

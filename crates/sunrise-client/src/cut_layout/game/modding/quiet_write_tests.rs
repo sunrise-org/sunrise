@@ -129,7 +129,7 @@ pub(super) fn with_crate(test: impl FnOnce(&mut ServerGame<'_>, BlockEntityRef))
                 sunrise_core::nbt::parse_snbt(r#"{id:"fixture:crate_entity",x:2,y:64,z:2,fuel:4}"#)
                     .unwrap()
                     .0;
-            let (_, entity) = decode_block_entity(&saved).unwrap();
+            let (_, entity) = decode_block_entity(&saved, &Default::default()).unwrap();
             lp.common.lv.world.block_entities.insert(KEY, entity);
             if let Some(BlockEntity::Mod(entity)) = lp.common.lv.world.block_entities.get_mut(&KEY)
             {

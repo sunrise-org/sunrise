@@ -39,7 +39,7 @@ LootPredicates	skip:data		registry bootstrap; loot conditions are matched in loo
 MatchBlock.blockMatches	skip:java		static builder
 MatchBlock.getReferencedContextParams	skip:data		validation metadata for context params
 MatchBlock.test	port	crates/sunrise-world/src/loot/conditions.rs::block_predicate_holds	match_block arm: block id, state, property ranges and the block-entity part
-MatchTool.test	port	crates/sunrise-world/src/loot_item_predicates.rs::matches	match_tool arm; gap: minor: item ids, tags and enchantment levels only, other ItemPredicate parts are not read
+MatchTool.test	port	crates/sunrise-world/src/loot/conditions.rs::evaluate	match_tool arm
 TimeCheck	missing		no `time_check` arm in `loot.rs::condition`; no vanilla data file uses it, so only a datapack reaches it
 WeatherCheck.test	port	crates/sunrise-sim/src/advancements.rs::conditions	named command predicates compare both optional fields against Game View's effective weather; channeling remains a separate thunder-only caller
 NbtProviders	skip:data		registry bootstrap
