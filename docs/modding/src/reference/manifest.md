@@ -81,6 +81,7 @@ manifest, naming the nearest valid key when one is close. Native mods may declar
 | `sunrise` | string | the exact Sunrise commit, 40 lowercase hex characters |
 | `mixins` | string, optional | a horizon-mixins commit, 40 lowercase hex characters; when mixins are used it must match the pinned SDK. If omitted, `build` writes the SDK's revision into the package. See [The pin](sdk/03-in-a-project.md#the-pin). |
 | `serves_content` | bool, optional | default `false`; opts this native runtime mod in to serving content packages that name it in top-level `served_by` |
+| `udp_socket` | bool, optional | default `false`; declares that this native mod may open UDP sockets after the player allows it |
 | `module` | array of tables | optional support modules, written as `[[native.module]]` |
 
 A module has a unique, nonempty `id` (shared across `[[native.*]]` rows), a `file` naming the game source

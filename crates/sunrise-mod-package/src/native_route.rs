@@ -127,6 +127,7 @@ pub fn manifest_game_code(manifest: &Manifest) -> Option<&'static str> {
         sunrise: _,
         mixins: _,
         serves_content: _,
+        udp_socket: _,
         mixin,
         module,
         bridge,

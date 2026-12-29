@@ -5431,6 +5431,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "socket2",
  "sunrise-core",
  "sunrise-mod-api",
  "sunrise-mod-api-gen",

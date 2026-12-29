@@ -59,6 +59,8 @@ pub enum Action {
     Link(String),
     /// A click to copy the mod id or version.
     Copy(String),
+    /// The UDP permission button of the installed mod at this index of `ModList::installed`.
+    UdpPermission(usize),
 }
 
 /// One mod as the screen shows it.
@@ -84,6 +86,10 @@ struct Entry {
     status: Option<Text>,
     /// Dependency-policy notices, independently scrollable below the status.
     note: Option<Text>,
+    /// The mod's own manifest declares `[native] udp_socket = true`.
+    udp_socket_declared: bool,
+    /// UDP permission: `None` undecided, `Some(true)` allowed, `Some(false)` denied.
+    udp_socket_permission: Option<bool>,
 }
 impl Entry {
     fn minecraft() -> Self {
@@ -226,6 +232,11 @@ enum Kind {
         link: Option<String>,
     },
     Rule,
+    /// The UDP permission button, pinned with the header.
+    UdpPermission {
+        label: Text,
+        hover: &'static str,
+    },
 }
 struct Placed {
     /// Below the top of the panel's contents.
@@ -235,6 +246,26 @@ struct Placed {
 
 fn tr(key: &str) -> Text {
     Text::translate(key, &[])
+}
+fn udp_permission_state(permission: Option<bool>) -> Text {
+    tr(match permission {
+        None => "sunrise.mods.udp_permission.state.undecided",
+        Some(true) => "sunrise.mods.udp_permission.state.allowed",
+        Some(false) => "sunrise.mods.udp_permission.state.denied",
+    })
+}
+fn udp_permission_label(permission: Option<bool>) -> Text {
+    Text::translate(
+        "sunrise.mods.udp_permission.title",
+        &[udp_permission_state(permission)],
+    )
+}
+fn udp_permission_hover(permission: Option<bool>) -> &'static str {
+    if permission == Some(true) {
+        "sunrise.mods.udp_permission.deny"
+    } else {
+        "sunrise.mods.udp_permission.allow"
+    }
 }
 /// `Authors: x` and its kin: the label gray and bold, the value white and plain.
 fn field(key: &str, value: &str, underlined: bool) -> Text {
@@ -342,6 +373,9 @@ impl ModsScreen {
                 }),
                 status,
                 note,
+                udp_socket_declared: crate::options_ui::sunrise_extras()
+                    && info.is_some_and(|i| i.udp_socket_declared),
+                udp_socket_permission: mods.udp_socket_permission(&installed.id),
             });
         }
         let mut search = TextField::new(0, 0, SIDEBAR_W - SORT_W - 4, CONTROL_H);
@@ -446,6 +480,26 @@ impl ModsScreen {
     pub(crate) fn panel_state(&self) -> (i32, i32, f64) {
         (self.panel_content, self.panel_pinned, self.panel.amount)
     }
+    /// The selected mod's UDP permission button, when it declared the capability.
+    #[cfg(test)]
+    #[cfg_attr(not(feature = "sunrise-extras"), allow(dead_code))]
+    pub(crate) fn udp_permission_button_rect(&self, m: &Measure) -> Option<[i32; 4]> {
+        let e = self.current()?;
+        if !e.udp_socket_declared {
+            return None;
+        }
+        let (items, _, width, _) = self.panel_items(m, e);
+        let placed = items
+            .iter()
+            .find(|placed| matches!(placed.kind, Kind::UdpPermission { .. }))?;
+        let g = self.geo();
+        Some([g.panel[0], g.panel[1] + placed.y, width, CONTROL_H])
+    }
+    #[cfg(test)]
+    #[cfg_attr(not(feature = "sunrise-extras"), allow(dead_code))]
+    pub(crate) fn current_udp_permission(&self) -> Option<Option<bool>> {
+        self.current().map(|e| e.udp_socket_permission)
+    }
     fn clamp_scrolls(&mut self) {
         let g = self.geo();
         let (list, panel) = (self.list_content(), self.panel_content);
@@ -481,6 +535,16 @@ impl ModsScreen {
     }
     fn current(&self) -> Option<&Entry> {
         self.entries.get(self.selected?)
+    }
+    /// After Options toggles a mod's UDP permission, keep the cached screen in step.
+    pub fn set_udp_socket_permission(&mut self, index: usize, permission: Option<bool>) {
+        if let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|entry| entry.index == Some(index))
+        {
+            entry.udp_socket_permission = permission;
+        }
     }
     /// The up and down keys: the previous or next mod in the list.
     pub fn step(&mut self, m: &Measure, delta: i32) {
@@ -631,6 +695,16 @@ impl ModsScreen {
                 },
             });
             y += 9 * rows + 9;
+        }
+        if e.udp_socket_declared {
+            out.push(Placed {
+                y,
+                kind: Kind::UdpPermission {
+                    label: udp_permission_label(e.udp_socket_permission),
+                    hover: udp_permission_hover(e.udp_socket_permission),
+                },
+            });
+            y += CONTROL_H + MAIN_PAD;
         }
         let pinned = y;
         if let Some(note) = &e.note {
@@ -836,7 +910,8 @@ impl ModsScreen {
         if !in_text && !hit(g.panel_track(0), x, y) {
             return (Action::None, false, false);
         }
-        let (items, content, _, pinned) = self.panel_items(m, e);
+        let (items, content, width, pinned) = self.panel_items(m, e);
+        let udp_index = e.index;
         let view = g.panel[3];
         self.apply_panel_metrics(content, pinned, view);
         if Scroll::max(content, view) > 0 && hit(g.panel_track(pinned), x, y) {
@@ -867,6 +942,13 @@ impl ModsScreen {
                     ..
                 } if hit(row(0, *width), x, y) => {
                     return (Action::Link(url.clone()), false, true);
+                }
+                Kind::UdpPermission { .. }
+                    if hit([g.panel[0], top + placed.y, width, CONTROL_H], x, y) =>
+                {
+                    if let Some(index) = udp_index {
+                        return (Action::UdpPermission(index), true, true);
+                    }
                 }
                 _ => {}
             }
@@ -1066,6 +1148,17 @@ impl ModsScreen {
                             y + 1,
                             0xFFAA_AAAAu32 as i32,
                         );
+                    }
+                    Kind::UdpPermission { label, hover } => {
+                        let hover_now = d::inside(mouse, px, y, width, CONTROL_H)
+                            && hit(g.panel, mouse.0.into(), mouse.1.into());
+                        crate::widgets::widget_cursor(hover_now, true);
+                        d::button(
+                            &mut out, m, label, px, y, width, CONTROL_H, true, hover_now, now_ms,
+                        );
+                        if hover_now {
+                            tooltip = Some(tr(hover));
+                        }
                     }
                 }
             }
@@ -1355,6 +1448,99 @@ mod tests {
             press(&mut screen, 1),
             (Action::Link("https://bugs.mojang.com".into()), true)
         );
+    }
+
+    #[cfg(feature = "sunrise-extras")]
+    #[test]
+    fn a_declared_mod_shows_the_udp_permission_button() {
+        let language = crate::lang::Language::of(
+            "en_us",
+            [
+                (
+                    "sunrise.mods.udp_permission.title".to_owned(),
+                    "Wants UDP network access to arbitrary destinations: %s".to_owned(),
+                ),
+                (
+                    "sunrise.mods.udp_permission.state.undecided".to_owned(),
+                    "Not decided".to_owned(),
+                ),
+                (
+                    "sunrise.mods.udp_permission.state.allowed".to_owned(),
+                    "Allowed".to_owned(),
+                ),
+                (
+                    "sunrise.mods.udp_permission.state.denied".to_owned(),
+                    "Denied".to_owned(),
+                ),
+            ],
+        );
+        crate::lang::scoped(language, || {
+            let atlas = atlas();
+            let m = Measure(&atlas.font);
+            let (row, mut info) = installed("voice", "Voice", None);
+            info.udp_socket_declared = true;
+            let mut screen = ModsScreen::with_rows(427, 240, false, &mods(&[(row, info)]), &[]);
+            screen.select(
+                screen
+                    .entries
+                    .iter()
+                    .position(|entry| entry.id == "voice")
+                    .unwrap(),
+            );
+            screen.update_panel_metrics(&m);
+            let rect = screen
+                .udp_permission_button_rect(&m)
+                .expect("declared mod shows the permission button");
+            assert_eq!(rect[2], screen.geo().panel[2]);
+            assert_eq!(rect[3], CONTROL_H);
+            let draws = screen.draw(&m, (0, 0), 0, 0);
+            assert!(
+                draws.iter().any(|draw| matches!(
+                    draw,
+                    Draw::Sprite {
+                        sprite,
+                        x,
+                        y,
+                        w,
+                        h,
+                        ..
+                    } if sprite == "widget/button" && [*x, *y, *w, *h] == rect
+                )),
+                "permission control is a real button"
+            );
+            let (x, y) = centre(rect);
+            assert_eq!(screen.click(&m, x, y), (Action::UdpPermission(0), true));
+            screen.set_udp_socket_permission(0, Some(true));
+            let e = screen.current().unwrap();
+            let (items, ..) = screen.panel_items(&m, e);
+            let label = items.iter().find_map(|placed| match &placed.kind {
+                Kind::UdpPermission { label, .. } => Some(label.plain()),
+                _ => None,
+            });
+            assert_eq!(
+                label.as_deref(),
+                Some("Wants UDP network access to arbitrary destinations: Allowed")
+            );
+
+            let (plain, plain_info) = installed("plain", "Plain", None);
+            let mut screen =
+                ModsScreen::with_rows(427, 240, false, &mods(&[(plain, plain_info)]), &[]);
+            screen.select(
+                screen
+                    .entries
+                    .iter()
+                    .position(|entry| entry.id == "plain")
+                    .unwrap(),
+            );
+            assert!(screen.udp_permission_button_rect(&m).is_none());
+            let e = screen.current().unwrap();
+            let (items, ..) = screen.panel_items(&m, e);
+            assert!(
+                !items
+                    .iter()
+                    .any(|placed| matches!(placed.kind, Kind::UdpPermission { .. }))
+            );
+        });
     }
 
     #[test]

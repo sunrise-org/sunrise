@@ -164,6 +164,8 @@ impl crate::game::ClientGame<'_> {
         key: Option<&str>,
         by: By,
     ) {
+        // No client mod UDP socket survives the connection ending, and reopen stays refused until leaving finishes.
+        self.client.native_udp_sockets.begin_leaving();
         if !std::mem::take(&mut self.client.connection_open) {
             return;
         }
@@ -184,6 +186,8 @@ impl crate::game::ClientGame<'_> {
     /// The open network connection closes without being lost (`Hooks::left`). Nothing when
     /// none is open: it closed already, or the window plays its own world.
     pub(in crate::game) fn connection_left(&mut self, how: Left) {
+        // No client mod UDP socket survives leaving, integrated worlds included, and reopen stays refused until leaving finishes.
+        self.client.native_udp_sockets.begin_leaving();
         if !std::mem::take(&mut self.client.connection_open) {
             return;
         }
@@ -200,6 +204,7 @@ impl crate::game::ClientGame<'_> {
         sunrise_hooks::engine::connecting(&server);
         self.client.last_connection = Some(server);
         self.client.connection_open = true;
+        self.client.native_udp_sockets.session_started();
     }
     /// Once a frame while the Disconnected screen offers to connect again: the connection due
     /// from the last answer, else the crates' answer now (its line, the connection, or nothing

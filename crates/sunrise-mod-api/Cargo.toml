@@ -30,6 +30,8 @@ sunrise-mod-vocab = { path = "../sunrise-mod-vocab", features = ["testing"] }
 # Scoped mod installation for other crates' tests (`mod_api::testing`).
 testing = ["sunrise-mod-vocab/testing"]
 engine-test-platform = ["testing"]
+# Client UDP sockets, matching the game's `sunrise-extras` build.
+sunrise-extras = ["sunrise-mod-vocab/sunrise-extras"]
 # Test-only mixed hook, absent from normal API and wire layouts.
 
 [lints]

@@ -149,6 +149,7 @@ sunrise-extras = [
     "sunrise-client-render?/sunrise-extras",
     "sunrise-command/sunrise-extras",
     "sunrise-gameplay/sunrise-extras",
+    "mod_api/sunrise-extras",
 ]
 # Play with Friends: sharing a world behind an invite code (game/friends.rs). Joining one is
 # sunrise-friends' `game` side, which sunrise-official registers (`sunrise_hooks::tunnel`).

@@ -3228,6 +3228,18 @@ impl OptionsUi {
                 }
                 Do::Link(url) => events.push(Event::OpenLink(url)),
                 Do::Copy(text) => events.push(Event::CopyText(text)),
+                Do::UdpPermission(i) => {
+                    if let Some(row) = s.mods.installed.get(i) {
+                        let id = row.id.clone();
+                        // Undecided or denied becomes allowed; allowed becomes denied.
+                        let allowed = s.mods.udp_socket_permission(&id) != Some(true);
+                        s.mods.set_udp_socket_permission(&id, Some(allowed));
+                        if let Some(screen) = self.mods_screen.as_mut() {
+                            screen.set_udp_socket_permission(i, Some(allowed));
+                        }
+                        events.push(Event::Changed);
+                    }
+                }
             }
             return (events, handled);
         }
@@ -5565,6 +5577,67 @@ mod tests {
         let events = click(&mut ui, &mut s, 397.0, 192.0);
         assert_eq!(events, vec![Event::ButtonClick, Event::ModConfigScreen(0)]);
         assert_eq!(ui.page(), Page::Mods);
+    }
+
+    #[cfg(feature = "sunrise-extras")]
+    #[test]
+    fn the_mods_page_toggles_udp_permission_and_saves() {
+        let atlas = atlas();
+        let mut s = Settings::default();
+        let mut ui = OptionsUi::default();
+        let size = (480.0, 240.0);
+        s.mods.installed.push(crate::mod_list::Installed {
+            id: "voice".into(),
+            title: "Voice 1.0".into(),
+            description: String::new(),
+            problem: None,
+            dev: false,
+            native: None,
+        });
+        s.mods.info.insert(
+            "voice".into(),
+            crate::mod_list::ModInfo {
+                name: "Voice".into(),
+                version: "1.0".into(),
+                udp_socket_declared: true,
+                ..Default::default()
+            },
+        );
+        let click = |ui: &mut OptionsUi, s: &mut Settings, x: f32, y: f32| {
+            ui.click(s, &atlas, x, y, size, [480, 240], false, false)
+        };
+        ui.show(Page::Mods);
+        // Minecraft, then Voice.
+        assert!(click(&mut ui, &mut s, 61.0, 76.0).is_empty());
+        let m = crate::screen_draw::Measure(&atlas.font);
+        let rect = ui
+            .mods_page(&s, &atlas, size)
+            .udp_permission_button_rect(&m)
+            .expect("declared mod shows the permission button");
+        let events = click(
+            &mut ui,
+            &mut s,
+            (rect[0] + rect[2] / 2) as f32,
+            (rect[1] + rect[3] / 2) as f32,
+        );
+        assert_eq!(events, vec![Event::ButtonClick, Event::Changed]);
+        assert_eq!(s.mods.udp_socket_permission("voice"), Some(true));
+        assert_eq!(
+            ui.mods_screen.as_ref().unwrap().current_udp_permission(),
+            Some(Some(true))
+        );
+        let events = click(
+            &mut ui,
+            &mut s,
+            (rect[0] + rect[2] / 2) as f32,
+            (rect[1] + rect[3] / 2) as f32,
+        );
+        assert_eq!(events, vec![Event::ButtonClick, Event::Changed]);
+        assert_eq!(s.mods.udp_socket_permission("voice"), Some(false));
+        assert_eq!(
+            ui.mods_screen.as_ref().unwrap().current_udp_permission(),
+            Some(Some(false))
+        );
     }
 
     #[test]

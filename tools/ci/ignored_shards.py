@@ -66,6 +66,8 @@ FEATURES = {
     "sunrise-client-gameplay": ["sunrise-extras"],
     "sunrise-client-render": ["sunrise-extras"],
     "sunrise-gameplay": ["sunrise-extras"],
+    "sunrise-gameplay-common": ["sunrise-extras"],
+    "sunrise-mod-vocab": ["sunrise-extras"],
 }
 # The leg that runs the daily rows NO_EXTRAS names again in a desktop build without `sunrise-extras`, which no shard builds.
 NO_EXTRAS_LEG = "no-extras"

@@ -507,6 +507,9 @@ pub struct Native {
     /// Whether this native mod opts in to serving content packages that name it in `served_by`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub serves_content: bool,
+    /// Whether this native mod may open UDP sockets, after the player allows it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub udp_socket: bool,
     /// Source-level edits of game functions, native only: the one form that compiles game code.
     #[serde(default)]
     pub mixin: Vec<mixin::Mixin>,
@@ -2970,6 +2973,15 @@ capabilities = ["registries"]
         let native_host =
             Manifest::parse(&format!("{EXAMPLE}{native_header}serves_content = true\n")).unwrap();
         assert!(native_host.native.as_ref().unwrap().serves_content);
+        assert!(!native_default.native.as_ref().unwrap().udp_socket);
+        assert!(
+            !toml::to_string(native_default.native.as_ref().unwrap())
+                .unwrap()
+                .contains("udp_socket")
+        );
+        let native_udp =
+            Manifest::parse(&format!("{EXAMPLE}{native_header}udp_socket = true\n")).unwrap();
+        assert!(native_udp.native.as_ref().unwrap().udp_socket);
 
         let native_served_by = Manifest::parse(&format!(
             "{EXAMPLE}served_by = \"horizon_java\"\n{native_header}"

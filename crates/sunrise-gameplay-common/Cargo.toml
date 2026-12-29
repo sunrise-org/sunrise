@@ -59,6 +59,8 @@ sunrise-game-discovery = { path = "../sunrise-game-discovery" }
 sunrise-mod-api-gen = { path = "../sunrise-mod-api-gen" }
 
 [features]
+# Client UDP sockets in the vocab crate; a vanilla build without this has no socket implementation.
+sunrise-extras = ["mod_api/sunrise-extras"]
 alloc-count = ["sunrise-threads/alloc-count"]
 parity-fixtures = ["test-support"]
 system-allocator = ["sunrise-threads/system-allocator"]

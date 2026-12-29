@@ -92,7 +92,7 @@ wgpu = { version = "30.0.1", default-features = false, features = ["gles"] }
 
 [features]
 # `options_ui::sunrise_extras()`, which sunrise-client's `sunrise-extras` turns on (docs/forking.md).
-sunrise-extras = []
+sunrise-extras = ["mod_api/sunrise-extras"]
 # Sound output and input: sunrise-client's `audio` feature.
 audio = ["dep:cpal", "dep:alsa", "dep:libc", "dep:sunrise-audio-input"]
 # Helpers sunrise-client's tests build their fixtures with.

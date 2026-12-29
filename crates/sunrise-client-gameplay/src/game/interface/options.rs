@@ -569,6 +569,11 @@ impl crate::game::ClientGame<'_> {
                     self.sync_pregen_option();
                     self.sync_agent_control();
                     self.client.chat_ui.options.agent_status = self.agent_status_lines();
+                    #[cfg(feature = "client")]
+                    crate::game::client_side::native_udp_socket::close_denied_udp_sockets(
+                        &self.client.native_udp_sockets,
+                        &self.client.settings.mods,
+                    );
                 }
                 Event::SliderDrag => {
                     self.apply_settings(lp);

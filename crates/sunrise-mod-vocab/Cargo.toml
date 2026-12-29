@@ -20,6 +20,8 @@ serde_json = { version = "1.0.151", features = ["raw_value"] }
 log = "0.4"
 bytemuck = { version = "1.24", features = ["derive"] }
 glam = "0.30"
+# Dual-stack UDP bind (`IPV6_V6ONLY` off) for client sockets; unused in a vanilla build.
+socket2 = { version = "0.6", features = ["all"], optional = true }
 
 [build-dependencies]
 sunrise-mod-api-gen = { path = "../sunrise-mod-api-gen" }
@@ -33,6 +35,8 @@ sunrise-threads = { path = "../sunrise-threads" }
 [features]
 # Scoped mod installation for other crates' tests (`mod_api::testing`).
 testing = []
+# Client UDP sockets (`open_udp_socket`); a vanilla build without this has no socket implementation.
+sunrise-extras = ["dep:socket2"]
 # Test-only generated mixed-output contract, not a shipped gameplay hook.
 
 [lints]

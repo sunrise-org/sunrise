@@ -49,6 +49,7 @@ impl ClientGame<'_> {
         let hidden = self.client.chat_ui.player_hides_gui;
         let diagnostic_hidden = self.overlay_holds_view();
         self.admit_mod_toasts(lp);
+        self.admit_udp_socket_permission_notices(lp);
         self.add_server_report_toasts(lp);
         self.add_hook_panic_toasts();
         self.update_tutorial_toasts(lp);

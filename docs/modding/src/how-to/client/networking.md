@@ -530,3 +530,11 @@ For chat and commands, call `send_chat`; the game owns signing. There are no typ
 for chat, signed commands, chat sessions, login/configuration, keep-alive, pong or custom
 payload packets. Registered and engine-reserved custom-payload channels use their payload
 or service API.
+
+## UDP datagram sockets
+
+A client mod that speaks its own datagram protocol, such as a voice chat client whose audio rides its own UDP socket to a server address handed out at runtime, opens one with `host.open_udp_socket()` through `ClientHost` after client setup. `ClientSetupContext` does not offer this method. The calling mod must declare `[native] udp_socket = true` in its own manifest; another mod's declaration does not count. The player must also allow that mod. No declaration or no yes refuses with `NotDeclared` or `NotAllowed`. A vanilla build without `sunrise-extras` has no socket implementation.
+
+The socket binds an ephemeral local port. Destinations are arbitrary. `UdpSocketRef::send_to(host, port, payload)` sends one datagram: an IP literal sends immediately; a hostname starts a background lookup and returns `Resolving` until the per-socket cache is filled, then retry. A failed lookup returns `Unresolvable` on the next send. `poll()` returns `Result<Vec<UdpDatagram>, UdpRefusal>` without blocking: `WouldBlock` is `Ok` of an empty list, a closed socket is `Closed`, and any other OS error is `Io`. An oversized receive is truncated to `MAX_UDP_DATAGRAM` with `truncated` set and the remainder discarded. Pair it with microphone capture for voice: the payload route covers the handshake, the socket carries the audio. The mod owns its protocol; the client does not inspect payloads.
+
+Limits are API constants: `MAX_UDP_DATAGRAM` bytes per datagram, `MAX_UDP_POLL` datagrams per poll, `MAX_UDP_SOCKETS_PER_MOD` open sockets per mod, `MAX_UDP_SOCKETS_TOTAL` open sockets on the client, and `MAX_UDP_SENDS_PER_SECOND` sends per second across every socket. Closed handles kept by a mod do not count toward the socket caps. Oversized sends, rate-limited sends, unresolvable destinations, and sends after close refuse with a `UdpRefusal`. Sockets close on disconnect or leaving, on explicit `close()`, and on handle drop; no socket survives leaving. Native libraries are not unloaded.

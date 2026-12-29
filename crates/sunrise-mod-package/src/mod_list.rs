@@ -29,6 +29,9 @@ pub struct ModList {
     /// The keys the player chose for mods' keys, mod id → key name → key
     /// (`key.<id>.<name>:key.keyboard.x` lines).
     pub keys: BTreeMap<String, BTreeMap<String, String>>,
+    /// Per-mod UDP socket permission: absent is undecided, `true` allowed, `false` denied
+    /// (`permission.<id>.udp_socket:true` / `false` lines).
+    pub udp_socket_permissions: BTreeMap<String, bool>,
     /// What the Mods page shows, filled by the game from the mods it found.
     pub installed: Vec<Installed>,
     /// What the Mods screen's panel shows of each installed mod, by id.
@@ -53,6 +56,8 @@ pub struct ModInfo {
     pub builtin: bool,
     /// Registration and dependency-policy warnings: translation key and literal arguments.
     pub warnings: Vec<(String, Vec<String>)>,
+    /// Whether this native mod's own manifest declares `[native] udp_socket = true`.
+    pub udp_socket_declared: bool,
 }
 impl ModInfo {
     pub fn of(manifest: &crate::Manifest, icon: Option<&crate::icon::Icon>) -> Self {
@@ -68,6 +73,10 @@ impl ModInfo {
             icon: icon.map(|icon| icon.bytes().into()),
             builtin: manifest.builtin,
             warnings: Vec::new(),
+            udp_socket_declared: manifest
+                .native
+                .as_ref()
+                .is_some_and(|native| native.udp_socket),
         }
     }
 }
@@ -366,6 +375,7 @@ impl ModList {
         };
         let (enabled, disabled) = (ids("true"), ids("false"));
         let mut keys: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        let mut udp_socket_permissions: BTreeMap<String, bool> = BTreeMap::new();
         for (k, v) in text.lines().filter_map(|l| l.split_once(':')) {
             // Mod ids have no dots; a key's name may.
             if let Some((id, name)) = k
@@ -376,11 +386,26 @@ impl ModList {
                 let entry = keys.entry(id.to_owned()).or_default();
                 entry.insert(name.to_owned(), v.trim().to_owned());
             }
+            if let Some(id) = k.trim().strip_prefix("permission.").and_then(|r| {
+                r.strip_suffix(".udp_socket")
+                    .filter(|id| !id.is_empty() && !id.contains('.'))
+            }) {
+                match v.trim() {
+                    "true" => {
+                        udp_socket_permissions.insert(id.to_owned(), true);
+                    }
+                    "false" => {
+                        udp_socket_permissions.insert(id.to_owned(), false);
+                    }
+                    _ => {}
+                }
+            }
         }
         Self {
             enabled,
             disabled,
             keys,
+            udp_socket_permissions,
             installed: Vec::new(),
             info: BTreeMap::new(),
         }
@@ -392,7 +417,28 @@ impl ModList {
             keys.iter()
                 .map(move |(name, key)| format!("key.{id}.{name}:{key}\n"))
         });
-        on.chain(off).chain(keys).collect()
+        let permissions = self.udp_socket_permissions.iter().map(|(id, allowed)| {
+            format!(
+                "permission.{id}.udp_socket:{}\n",
+                if *allowed { "true" } else { "false" }
+            )
+        });
+        on.chain(off).chain(keys).chain(permissions).collect()
+    }
+    /// UDP permission for mod `id`: `None` undecided, `Some(true)` allowed, `Some(false)` denied.
+    pub fn udp_socket_permission(&self, id: &str) -> Option<bool> {
+        self.udp_socket_permissions.get(id).copied()
+    }
+    /// Sets UDP permission for mod `id`; `None` returns it to undecided.
+    pub fn set_udp_socket_permission(&mut self, id: &str, allowed: Option<bool>) {
+        match allowed {
+            Some(value) => {
+                self.udp_socket_permissions.insert(id.to_owned(), value);
+            }
+            None => {
+                self.udp_socket_permissions.remove(id);
+            }
+        }
     }
     /// Mod `id`'s chosen keys, for `Mods::set_bindings`.
     pub fn keys_of(&self, id: &str) -> Vec<(&str, &str)> {
@@ -435,6 +481,7 @@ impl ModList {
         if self.enabled.is_empty()
             && self.disabled.is_empty()
             && self.keys.is_empty()
+            && self.udp_socket_permissions.is_empty()
             && !path.exists()
         {
             return Ok(());
@@ -511,6 +558,53 @@ mod tests {
         assert_eq!(list.enabled.iter().collect::<Vec<_>>(), ["coords_hud"]);
         assert_eq!(ModList::parse(&list.serialize()), list);
         assert_eq!(ModList::default().serialize(), "");
+    }
+
+    #[test]
+    fn udp_socket_permission_round_trips_and_undecided_is_absent() {
+        let mut list = ModList::default();
+        assert_eq!(list.udp_socket_permission("voice"), None);
+        list.set_udp_socket_permission("voice", Some(true));
+        list.set_udp_socket_permission("other", Some(false));
+        assert_eq!(list.udp_socket_permission("voice"), Some(true));
+        assert_eq!(list.udp_socket_permission("other"), Some(false));
+        let text = list.serialize();
+        assert!(text.contains("permission.voice.udp_socket:true\n"));
+        assert!(text.contains("permission.other.udp_socket:false\n"));
+        let again = ModList::parse(&text);
+        assert_eq!(again, list);
+        list.set_udp_socket_permission("voice", None);
+        assert_eq!(list.udp_socket_permission("voice"), None);
+        assert!(!list.serialize().contains("permission.voice.udp_socket"));
+        let parsed = ModList::parse("permission.voice.udp_socket:true\nmod.voice:true\n");
+        assert_eq!(parsed.udp_socket_permission("voice"), Some(true));
+        assert_eq!(
+            ModList::parse("mod.voice:true\n").udp_socket_permission("voice"),
+            None
+        );
+        let native = crate::Manifest::parse(&format!(
+            "id = \"voice\"\nname = \"Voice\"\nversion = \"1.0.0\"\n[native]\ngame = \"26.3\"\nsunrise = \"{}\"\nudp_socket = true\n",
+            "a".repeat(40)
+        ))
+        .unwrap();
+        assert!(ModInfo::of(&native, None).udp_socket_declared);
+        let undeclared = crate::Manifest::parse(&format!(
+            "id = \"voice\"\nname = \"Voice\"\nversion = \"1.0.0\"\n[native]\ngame = \"26.3\"\nsunrise = \"{}\"\n",
+            "a".repeat(40)
+        ))
+        .unwrap();
+        assert!(!ModInfo::of(&undeclared, None).udp_socket_declared);
+    }
+
+    #[test]
+    fn save_writes_when_only_udp_permissions_are_present() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut list = ModList::default();
+        list.set_udp_socket_permission("voice", Some(true));
+        list.save(dir.path()).unwrap();
+        let loaded = ModList::load(dir.path());
+        assert_eq!(loaded.udp_socket_permission("voice"), Some(true));
+        assert!(loaded.enabled.is_empty());
     }
 
     #[test]

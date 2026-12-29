@@ -197,11 +197,13 @@ impl crate::game::ClientGame<'_> {
             title.failed(err.to_string());
             self.show_title(lp, title);
             self.capture(lp, false);
+            self.client.native_udp_sockets.finish_leaving();
             return Err(err);
         }
         if had_integrated && reason.is_none() {
             self.show_title(lp, title);
             self.capture(lp, false);
+            self.client.native_udp_sockets.finish_leaving();
             return Ok(());
         }
         title.mode = sunrise_client::title::Mode::Multiplayer(match reason {
@@ -215,6 +217,7 @@ impl crate::game::ClientGame<'_> {
         self.show_title(lp, title);
         self.offer_retry();
         self.capture(lp, false);
+        self.client.native_udp_sockets.finish_leaving();
         Ok(())
     }
     pub fn connect_remote_session(

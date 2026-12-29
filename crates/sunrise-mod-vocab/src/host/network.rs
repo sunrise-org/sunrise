@@ -115,4 +115,35 @@ pub trait NetworkClientHost {
     /// literal text stays unchanged. `DisconnectError::Unavailable` when no server or world is joined.
     /// The reason is local to the client, not encoded into a packet.
     fn disconnect(&mut self, reason: Option<Text>) -> Result<(), DisconnectError>;
+    /// Side: client.
+    /// Opens one UDP datagram socket on an ephemeral local port for the calling native mod.
+    /// The mod's own `[native] udp_socket = true` declaration is required; another mod's declaration does not count.
+    /// The player must also allow that mod; no declaration or no yes refuses with [`UdpRefusal::NotDeclared`] or [`UdpRefusal::NotAllowed`].
+    /// Destinations are arbitrary: [`UdpSocketRef::send_to`] is not limited to the current server host.
+    /// Available on [`ClientHost`](crate::ClientHost) hooks after client setup; [`ClientSetupContext`](crate::ClientSetupContext) does not include this method.
+    /// A vanilla build without `sunrise-extras` has no socket implementation and refuses [`UdpRefusal::Unavailable`].
+    /// One owner holds at most [`MAX_UDP_SOCKETS_PER_MOD`] open sockets, the client holds at most [`MAX_UDP_SOCKETS_TOTAL`], and sends share [`MAX_UDP_SENDS_PER_SECOND`].
+    /// A send larger than [`MAX_UDP_DATAGRAM`] is refused; [`UdpSocketRef::poll`] returns at most [`MAX_UDP_POLL`] datagrams as `Result`.
+    /// Sockets close on disconnect or leaving, on explicit [`UdpSocketRef::close`], and when the handle is dropped.
+    /// Native libraries are not unloaded, so unload is not a close path.
+    /// Refuses [`UdpRefusal::OnServer`] on a server, [`UdpRefusal::Unidentified`] when the caller is not an identified native mod, [`UdpRefusal::TooMany`] at a cap, [`UdpRefusal::Unavailable`] while leaving, or [`UdpRefusal::BindFailed`] when the local port cannot be bound.
+    ///
+    /// ```
+    /// use mod_api::{ClientHost, UdpRefusal, UdpSocketRef};
+    ///
+    /// fn open(host: &dyn ClientHost) -> Result<UdpSocketRef, UdpRefusal> {
+    ///     host.open_udp_socket()
+    /// }
+    ///
+    /// // Then, on any later tick: send one datagram and collect what arrived.
+    /// fn exchange(socket: &UdpSocketRef, host: &str, port: u16, payload: &[u8]) {
+    ///     let _ = socket.send_to(host, port, payload);
+    ///     if let Ok(datagrams) = socket.poll() {
+    ///         for datagram in datagrams {
+    ///             let _ = (datagram.source, datagram.payload, datagram.truncated);
+    ///         }
+    ///     }
+    /// }
+    /// ```
+    fn open_udp_socket(&self) -> Result<UdpSocketRef, UdpRefusal>;
 }
