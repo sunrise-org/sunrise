@@ -367,7 +367,6 @@ impl crate::game::ServerGame<'_> {
                 .is_some_and(|v| v == "true");
             if let Some(BlockEntity::Crafter(c)) = lp.common.lv.world.block_entities.get_mut(&p) {
                 c.triggered = i32::from(triggered);
-                c.state_triggered = Some(triggered);
             }
         }
         for d in case["disabled"].as_array().into_iter().flatten() {

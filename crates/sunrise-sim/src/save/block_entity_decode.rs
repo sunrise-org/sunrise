@@ -601,7 +601,6 @@ pub(super) fn decode_block_entity_with_history(
                 }
             }
             c.triggered = int("triggered").unwrap_or(0);
-            c.state_triggered = None;
             c.crafting_ticks = int("crafting_ticks_remaining").unwrap_or(0);
         }
         // PotentSulfurBlockEntity.loadAdditional.

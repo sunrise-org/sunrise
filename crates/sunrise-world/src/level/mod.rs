@@ -1275,6 +1275,9 @@ pub trait LevelAccess: BlockEntityNeighbors {
     ) -> Option<(bool, bool)> {
         None
     }
+    /// `CrafterBlockEntity.setTriggered` for the crafter block entity at `pos`,
+    /// written with the block state (`CrafterBlock.neighborChanged`).
+    fn set_crafter_triggered(&mut self, _pos: BlockPos, _triggered: bool) {}
     /// `PotentSulfurBlockEntity.resetCountdown` for the potent sulfur block
     /// entity at `pos` (`PotentSulfurBlock.validBlockState`).
     fn reset_potent_sulfur_countdown(&mut self, _pos: BlockPos) {}

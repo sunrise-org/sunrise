@@ -490,14 +490,7 @@ pub trait BlockItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let block = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         let name = &self.res.facts().get(block).name;
         let previous = lp.common.lv.world.block_entities.get(&key);
-        let (_, mut entity) = save::decode_block_entity_replacing(&placed, name, previous)?;
-        // The new crafter's state flag (CrafterBlock.newBlockEntity), which
-        // its saved data has no part of.
-        if let (BlockEntity::Crafter(new), Some(BlockEntity::Crafter(old))) =
-            (&mut entity, previous)
-        {
-            new.state_triggered = old.state_triggered;
-        }
+        let (_, entity) = save::decode_block_entity_replacing(&placed, name, previous)?;
         self.load_block_name(&mut lp.common, key, &entity, &placed);
         lp.common.lv.world.block_entities.insert(key, entity);
         Some(custom_data_loaded)

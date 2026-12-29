@@ -1340,15 +1340,15 @@ fn icon_buttons_show_their_tooltip_while_hovered() {
         let mouse = button_middle(&f.title, id);
         let (tooltip, drawn) = draw_hovered(&f.title, &atlas, mouse, &mut frame);
         assert_eq!(tooltip.as_deref(), Some(text), "icon button {id}");
-        // The test atlas has no widget or tooltip sprites, so everything past
-        // the plain frame's vertices is the tooltip's text.
-        assert!(
-            drawn.len() > plain.len(),
-            "icon button {id} drew no tooltip"
-        );
-        let tail = &drawn[plain.len()..];
-        let min_x = tail.iter().map(|v| v.pos[0]).fold(f32::MAX, f32::min);
-        let min_y = tail.iter().map(|v| v.pos[1]).fold(f32::MAX, f32::min);
+        // Past the plain frame's vertices are the tooltip's box and its text;
+        // the positioner places the text.
+        let text: Vec<_> = drawn[plain.len()..]
+            .iter()
+            .filter(|v| v.text == 1)
+            .collect();
+        assert!(!text.is_empty(), "icon button {id} drew no tooltip");
+        let min_x = text.iter().map(|v| v.pos[0]).fold(f32::MAX, f32::min);
+        let min_y = text.iter().map(|v| v.pos[1]).fold(f32::MAX, f32::min);
         assert_eq!((min_x, min_y), top_left, "icon button {id}");
     }
     // A text button without a tooltip shows none.

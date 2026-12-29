@@ -1596,12 +1596,6 @@ impl Projectile {
                 && (&*stack.item != default || stack.damage != 0 || stack.extra.is_some())
         })
     }
-    /// `ThrownEgg`'s item: what its hatchlings' variant comes from.
-    pub fn set_egg_item(&mut self, stack: &crate::items::ItemStack) {
-        if self.kind == ProjectileKind::Egg {
-            self.set_thrown_item(Some(stack.clone()));
-        }
-    }
     /// `Fireball.setItem`: the item a fireball is drawn as. An empty stack
     /// puts the default fire charge back, anything else is kept as a single
     /// one (`copyWithCount(1)`); a kind that is no `Fireball` has no item.
@@ -5258,7 +5252,7 @@ mod render_light_tests {
         use crate::items::ItemStack;
         let variant = |item: &str| {
             let mut egg = Rig::new(ProjectileKind::Egg, Vec3::ZERO, None);
-            egg.set_egg_item(&ItemStack::new(item, 1));
+            egg.set_thrown_item(Some(ItemStack::new(item, 1)));
             egg.egg_variant.clone()
         };
         assert_eq!(
@@ -5274,7 +5268,7 @@ mod render_light_tests {
             Some("minecraft:cold")
         );
         let mut snowball = Rig::new(ProjectileKind::Snowball, Vec3::ZERO, None);
-        snowball.set_egg_item(&ItemStack::new("minecraft:blue_egg", 1));
+        snowball.set_thrown_item(Some(ItemStack::new("minecraft:blue_egg", 1)));
         assert_eq!(snowball.egg_variant, None);
     }
 }
