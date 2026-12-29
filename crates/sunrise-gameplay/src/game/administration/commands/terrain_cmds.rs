@@ -1,6 +1,8 @@
 //! `/forceload`, `/fillbiome`, `/worldborder` and `/loot`.
 use super::{Arg, Context, R, err};
 use crate::game::world_border::BorderTarget;
+use std::sync::Arc;
+use sunrise_core::{fast_hash::FxHashMap, paletted::PalettedContainer};
 #[allow(unused_imports)]
 use sunrise_game_data::text::Text;
 #[allow(unused_imports)]
@@ -33,6 +35,65 @@ pub(in crate::game) fn ticks_to_seconds(ticks: i64) -> String {
 /// substitution prints a double with `Double.toString`.
 pub(in crate::game) fn size_limit_text() -> String {
     sunrise_core::java_number::double_to_string(MAX_SIZE)
+}
+
+/// One section of `/fillbiome`: `target` in each block of the box `from..=to` (section-local)
+/// whose biome is `replaced`, and how many changed. None when none did. A block whose saved biome
+/// had no value changes with any `target`, and one left out of the box still has none.
+fn fill_section_biomes(
+    biomes: &PalettedContainer,
+    from: [i32; 3],
+    to: [i32; 3],
+    target: u32,
+    replaced: &mut impl FnMut(u32) -> bool,
+) -> Option<(PalettedContainer, i32)> {
+    let strategy = biomes.strategy();
+    let uniform = biomes.uniform();
+    if let Some(biome) = uniform {
+        if biome == target || !replaced(biome) {
+            return None;
+        }
+        if from == [0; 3] && to == [15; 3] {
+            return Some((
+                PalettedContainer::new(strategy, target),
+                strategy.entries() as i32,
+            ));
+        }
+    } else if !biomes.has_missing()
+        && let Some(palette) = biomes.palette()
+        && !palette
+            .iter()
+            .any(|&biome| biome != target && replaced(biome))
+    {
+        return None;
+    }
+    let mut values = vec![0; strategy.entries()];
+    biomes.unpack(&mut values);
+    let mut marked = biomes.has_missing().then(|| biomes.clone());
+    let mut changed = 0;
+    let mut last = None;
+    for y in from[1]..=to[1] {
+        for z in from[2]..=to[2] {
+            let row = sunrise_level::chunk::index(from[0], y, z);
+            for block in row..=row + (to[0] - from[0]) as usize {
+                let old = values[block];
+                let replace = match last {
+                    Some((biome, replace)) if biome == old => replace,
+                    _ => replaced(old),
+                };
+                last = Some((old, replace));
+                if replace && (old != target || biomes.value(block).is_none()) {
+                    values[block] = target;
+                    changed += 1;
+                    if let Some(marked) = &mut marked {
+                        marked.set(block, target);
+                    }
+                }
+            }
+        }
+    }
+    let filled = || marked.unwrap_or_else(|| PalettedContainer::from_values(strategy, &values));
+    (changed > 0).then(|| (filled(), changed))
 }
 
 impl crate::game::ServerGame<'_> {
@@ -187,18 +248,8 @@ impl crate::game::ServerGame<'_> {
             self.block_pos_arg(lp, ctx, "from")?,
             self.block_pos_arg(lp, ctx, "to")?,
         );
-        // Quantize to biome cells (`QuartPos`), then work with the box.
-        let q = |v: i32| (v >> 2) << 2;
-        let lo = [
-            q(a[0]).min(q(b[0])),
-            q(a[1]).min(q(b[1])),
-            q(a[2]).min(q(b[2])),
-        ];
-        let hi = [
-            q(a[0]).max(q(b[0])),
-            q(a[1]).max(q(b[1])),
-            q(a[2]).max(q(b[2])),
-        ];
+        let lo: [i32; 3] = std::array::from_fn(|i| a[i].min(b[i]));
+        let hi: [i32; 3] = std::array::from_fn(|i| a[i].max(b[i]));
         let volume = i64::from(hi[0] - lo[0] + 1)
             * i64::from(hi[1] - lo[1] + 1)
             * i64::from(hi[2] - lo[2] + 1);
@@ -231,44 +282,50 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
+        let target = target as u32;
+        let mut verdicts: FxHashMap<u32, bool> = FxHashMap::default(); // LOOKUP
+        let mut replaced = |biome: u32| {
+            *verdicts.entry(biome).or_insert_with(|| {
+                filter
+                    .as_ref()
+                    .is_none_or(|f| self.biome_matches(f, world_biomes!(self).name(biome as u16)))
+            })
+        };
         let mut changed = 0;
-        let mut touched = std::collections::HashSet::new();
-        for z in (lo[2]..=hi[2]).step_by(4) {
-            for y in (lo[1]..=hi[1]).step_by(4) {
-                for x in (lo[0]..=hi[0]).step_by(4) {
-                    let key = (x >> 4, z >> 4);
-                    let Some(chunk) = lp.common.lv.world.chunks.get(&key) else {
+        let mut columns = Vec::new();
+        for cz in (lo[2] >> 4)..=(hi[2] >> 4) {
+            for cx in (lo[0] >> 4)..=(hi[0] >> 4) {
+                let Some(chunk) = lp.common.lv.world.chunks.get_mut(&(cx, cz)) else {
+                    return Err(err("argument.pos.unloaded", &[]));
+                };
+                let before = changed;
+                for section in ((lo[1] - chunk.min_y()) >> 4)..=((hi[1] - chunk.min_y()) >> 4) {
+                    let origin = [cx * 16, chunk.min_y() + section * 16, cz * 16];
+                    let from = std::array::from_fn(|i| (lo[i] - origin[i]).max(0));
+                    let to = std::array::from_fn(|i| (hi[i] - origin[i]).min(15));
+                    let section = section as usize;
+                    let Some((biomes, count)) = fill_section_biomes(
+                        &chunk.sections[section].biomes,
+                        from,
+                        to,
+                        target,
+                        &mut replaced,
+                    ) else {
                         continue;
                     };
-                    let current = chunk.biome(x, y, z);
-                    let current_name = world_biomes!(self).name(current);
-                    if let Some(f) = &filter
-                        && !self.biome_matches(f, current_name)
-                    {
-                        continue;
-                    }
-                    if usize::from(current) == target {
-                        continue;
-                    }
-                    let qy = ((y - lp.common.lv.world.bottom_y()) >> 2)
-                        .clamp(0, lp.common.lv.world.layout().height() / 4 - 1);
-                    if let Some(chunk) = lp.common.lv.world.chunks.get_mut(&key) {
-                        let chunk = std::sync::Arc::make_mut(chunk);
-                        chunk.set_biome_cell((x & 15) >> 2, qy, (z & 15) >> 2, target as u16);
-                    }
-                    touched.insert(key);
-                    changed += 1;
+                    let chunk = Arc::make_mut(chunk);
+                    Arc::make_mut(&mut chunk.sections[section]).biomes = biomes;
+                    changed += count;
+                }
+                if changed != before {
+                    columns.push((cx, cz));
                 }
             }
         }
         if changed == 0 {
             return Err(err("commands.fillbiome.no_changes", &[]));
         }
-        let columns: Vec<(i32, i32)> = ((lo[2] >> 4)..=(hi[2] >> 4))
-            .flat_map(|cz| ((lo[0] >> 4)..=(hi[0] >> 4)).map(move |cx| (cx, cz)))
-            .filter(|key| touched.contains(key))
-            .collect();
-        self.commit_biome_columns(lp, &touched, &columns);
+        self.commit_biome_columns(lp, &columns.iter().copied().collect(), &columns);
         self.feedback(
             lp,
             Text::translate(
@@ -308,11 +365,10 @@ impl crate::game::ServerGame<'_> {
                 .resend_biomes(lp.lv.hub_level(), &lp.common.lv.world, columns);
         }
     }
-    /// Set the biome cell holding `pos` (a 4x4x4 cell, `QuartPos`) to the biome named `biome`
-    /// (`minecraft:plains`), as `/fillbiome` does for one cell: the chunk is saved, re-meshed and
-    /// resent. False for an unknown biome, an unloaded or out-of-height position, or a cell that
-    /// already has it.
-    /// Tentative reads see the new cells inside a transaction. Abort restores the cells
+    /// Set the biome of the block at `pos` to the biome named `biome` (`minecraft:plains`), as
+    /// `/fillbiome` does for one block: the chunk is saved, re-meshed and resent. False for an
+    /// unknown biome, an unloaded or out-of-height position, or a block that already has it.
+    /// Tentative reads see the new biome inside a transaction. Abort restores the old one
     /// without publishing. Saving, remeshing and resending wait for the outermost commit,
     /// once per column. Outside a transaction they run immediately.
     pub(in crate::game) fn set_biome_at(
@@ -332,18 +388,16 @@ impl crate::game::ServerGame<'_> {
         let Some(chunk) = lp.common.lv.world.chunks.get(&key) else {
             return false;
         };
-        if !lp.common.lv.world.shape.contains_y(pos[1])
-            || usize::from(chunk.biome(pos[0], pos[1], pos[2])) == target
-        {
+        if !lp.common.lv.world.shape.contains_y(pos[1]) {
             return false;
         }
-        let old = chunk.biome(pos[0], pos[1], pos[2]);
+        let old = KeptBiome::of(chunk, pos);
+        if usize::from(old.biome) == target && !old.missing {
+            return false;
+        }
         self.journal_biome(lp, pos, old);
-        let qy = ((pos[1] - lp.common.lv.world.bottom_y()) >> 2)
-            .clamp(0, lp.common.lv.world.layout().height() / 4 - 1);
         if let Some(chunk) = lp.common.lv.world.chunks.get_mut(&key) {
-            let chunk = std::sync::Arc::make_mut(chunk);
-            chunk.set_biome_cell((pos[0] & 15) >> 2, qy, (pos[2] & 15) >> 2, target as u16);
+            Arc::make_mut(chunk).set_biome(pos[0], pos[1], pos[2], target as u16);
         }
         self.after_commit(
             lp,
@@ -550,6 +604,70 @@ pub(in crate::game) mod tests {
         assert_eq!(super::MAX_SIZE, 5.9999968E7);
         assert_eq!(super::size_limit_text(), "5.9999968E7");
     }
+
+    #[test]
+    fn a_section_fill_counts_only_the_replaced_blocks_of_its_box() {
+        use super::{PalettedContainer, fill_section_biomes};
+        use sunrise_level::chunk::{BIOME_STRATEGY, index};
+
+        let mut section = PalettedContainer::new(BIOME_STRATEGY, 1);
+        section.set(index(3, 5, 7), 2);
+        section.set(index(4, 5, 7), 3);
+        let (from, to) = ([3, 5, 6], [5, 6, 7]);
+        let (filled, count) =
+            fill_section_biomes(&section, from, to, 3, &mut |biome| biome == 1).unwrap();
+        assert_eq!(count, 10);
+        for y in 0..16 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let old = section.get(index(x, y, z));
+                    let inside = [x, y, z]
+                        .iter()
+                        .zip(from.iter().zip(&to))
+                        .all(|(at, (from, to))| (from..=to).contains(&at));
+                    let new = if inside && old == 1 { 3 } else { old };
+                    assert_eq!(filled.get(index(x, y, z)), new, "{x} {y} {z}");
+                }
+            }
+        }
+        let whole = ([0; 3], [15; 3]);
+        let (filled, count) =
+            fill_section_biomes(&section, whole.0, whole.1, 3, &mut |biome| biome != 3).unwrap();
+        assert_eq!((filled.bits(), filled.get(0), count), (0, 3, 4095));
+        let plains = PalettedContainer::new(BIOME_STRATEGY, 1);
+        let (filled, count) =
+            fill_section_biomes(&plains, whole.0, whole.1, 3, &mut |_| true).unwrap();
+        assert_eq!((filled.bits(), filled.get(0), count), (0, 3, 4096));
+        assert!(fill_section_biomes(&plains, from, to, 3, &mut |_| false).is_none());
+        assert!(fill_section_biomes(&plains, from, to, 1, &mut |_| true).is_none());
+    }
+
+    /// A box over some of a section's biomes without a value leaves the others without, so that
+    /// the chunk is still not saved; the biome they read as repairs them like any other.
+    #[test]
+    fn a_section_fill_repairs_only_the_blocks_of_its_box() {
+        use super::{PalettedContainer, fill_section_biomes};
+        use sunrise_level::chunk::{BIOME_STRATEGY, index};
+
+        for target in [1, 3] {
+            let broken = PalettedContainer::new(BIOME_STRATEGY, 1)
+                .with_missing(|block| block < index(0, 2, 0));
+            let (half, count) =
+                fill_section_biomes(&broken, [0; 3], [15, 0, 15], target, &mut |_| true).unwrap();
+            assert_eq!(count, 256);
+            assert_eq!(half.value(index(4, 0, 4)), Some(target));
+            assert_eq!(half.value(index(4, 1, 4)), None);
+            assert!(half.pack().is_err());
+            let (whole, count) =
+                fill_section_biomes(&half, [0, 1, 0], [15, 1, 15], target, &mut |_| true).unwrap();
+            assert_eq!(count, 256);
+            assert!(whole.pack().is_ok());
+            assert_eq!(whole.value(index(4, 1, 4)), Some(target));
+            assert!(
+                fill_section_biomes(&whole, [0; 3], [15, 1, 15], target, &mut |_| true).is_none()
+            );
+        }
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -577,4 +695,4 @@ pub mod loot_mine_location_tests {
     pub const TABLE: &str = r###"{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:emerald","modifier":{"type":"minecraft:set_count","count":2}}]},{"rolls":1,"condition":{"type":"minecraft:location_check","offsetX":1,"predicate":{"block":{"blocks":"minecraft:oak_log","state":{"axis":"x"}}}},"entries":[{"type":"minecraft:item","name":"minecraft:diamond"}]}]}"###;
 }
 
-use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
+use sunrise_gameplay_common::game::transactions::{KeptBiome, TransactionsGameExt as _};

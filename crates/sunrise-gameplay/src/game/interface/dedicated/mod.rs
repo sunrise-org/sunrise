@@ -979,16 +979,8 @@ impl crate::game::ServerGame<'_> {
             ),
         );
         let port = port.unwrap_or(props.server_port as u16);
-        // MinecraftServer.initializeKeyPair (only online mode uses it).
-        log("INFO", "Generating keypair");
-        let online = if let Some(verify_session) = verify_session {
-            Some(Arc::new(OnlineMode::generate(
-                props.prevent_proxy_connections,
-                verify_session,
-            )?))
-        } else {
-            None
-        };
+        let online = verify_session
+            .map(|verify| Arc::new(OnlineMode::new(props.prevent_proxy_connections, verify)));
         log(
             "INFO",
             &format!(
@@ -1202,6 +1194,7 @@ impl crate::game::ServerGame<'_> {
             favicon,
             secure_chat: Some(secure_chat),
             accepts_transfers: props.accepts_transfers,
+            allowed_connection_ids: props.allowed_connection_ids.clone(),
             announce: false,
             listen: false,
             bypasses_limit: Some(Arc::new(move |uuid| {

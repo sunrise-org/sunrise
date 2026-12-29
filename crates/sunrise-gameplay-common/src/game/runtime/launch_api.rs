@@ -345,7 +345,8 @@ mod tests {
             let path = root.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             let manifest = format!(
-                "id='{id}'\nname='{id}'\nversion='1'\napi='0.2'\ncapabilities=['registries']\n"
+                "game='{}'\nid='{id}'\nname='{id}'\nversion='1'\napi='0.2'\ncapabilities=['registries']\n",
+                sunrise_core::VANILLA_VERSION
             );
             fs::write(
                 path,

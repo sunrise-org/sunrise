@@ -97,6 +97,7 @@ pub fn split_child(
     child_base: &mut EntityBase,
     child_synced: &mut MobSyncedWork,
     index: u32,
+    tags: Option<&crate::items::EntityTypeTags>,
 ) {
     super::conversion::common(
         parent,
@@ -106,6 +107,7 @@ pub fn split_child(
         child_base,
         child_synced,
         false,
+        tags,
     );
     let offset = parent.width() / 2.0;
     let xd = (index % 2) as f32 - 0.5;
@@ -614,6 +616,7 @@ mod golem_touch_tests {
                             &mut child.base,
                             &mut child.synced,
                             i,
+                            None,
                         );
                         let x = if i == 0 { -0.52_f32 } else { 0.52_f32 };
                         assert_eq!(
@@ -650,6 +653,7 @@ mod golem_touch_tests {
                     &mut child.base,
                     &mut child.synced,
                     0,
+                    None,
                 );
                 assert_eq!(child.base.yaw, (12_263_604_f32 / 16_777_216.0) * 360.0);
                 assert_eq!(parent.random.state(), 205_749_139_540_596);

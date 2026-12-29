@@ -373,7 +373,6 @@ impl ServerGame<'_> {
             return;
         };
         let dim = self.dimension_id(lp);
-        let zoom = lp.lv.streaming.biome_zoom;
         // LOOKUP
         let watery_biomes: sunrise_level::fast_hash::FxHashSet<String> = self
             .tag_entries("worldgen/biome", "minecraft:water_on_map_outlines")
@@ -390,22 +389,29 @@ impl ServerGame<'_> {
         let start_x = center[0] / scale - 64;
         let start_z = center[1] / scale - 64;
         let sea_level = sunrise_gameplay_common::game::Dim::sea_level_of_id(dim);
-        let quarts: Vec<[i32; 3]> = (0..128)
-            .flat_map(|row| {
-                (0..128).map(move |column| {
-                    zoom.quart_at_block(sunrise_core::position::BlockPos::new(
-                        (start_x + column) * scale,
-                        sea_level,
-                        (start_z + row) * scale,
-                    ))
-                })
-            })
-            .collect();
-        let watery: Vec<bool> = terrain
-            .noise_biomes(&quarts)
-            .into_iter()
-            .map(|b| b.is_some_and(|b| watery_biomes.contains(&b)))
-            .collect();
+        // A loaded column answers with its stored biome; the generator's zoomed noise answers for the rest.
+        let zoom = sunrise_core::biome::BiomeZoom::new(sunrise_core::biome::obfuscate_seed(
+            self.common.level.seed,
+        ));
+        let biomes = world_biomes!(self);
+        let mut watery = vec![false; 128 * 128];
+        let (mut unloaded, mut quarts) = (Vec::new(), Vec::new());
+        for (i, watery) in watery.iter_mut().enumerate() {
+            let x = (start_x + (i % 128) as i32) * scale;
+            let z = (start_z + (i / 128) as i32) * scale;
+            match lp.common.lv.world.biome_name_at(biomes, x, sea_level, z) {
+                Some(name) => *watery = watery_biomes.contains(name),
+                None => {
+                    unloaded.push(i);
+                    quarts.push(
+                        zoom.quart_at_block(sunrise_core::position::BlockPos::new(x, sea_level, z)),
+                    );
+                }
+            }
+        }
+        for (i, biome) in unloaded.into_iter().zip(terrain.noise_biomes(&quarts)) {
+            watery[i] = biome.is_some_and(|b| watery_biomes.contains(&b));
+        }
         let is_watery = |x: i32, z: i32| watery[(z * 128 + x) as usize];
         // MapColor ids and MapColor.Brightness ids.
         const ORANGE: u8 = 15;

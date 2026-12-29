@@ -119,7 +119,7 @@ impl crate::block_contact::InsideWalk for FlowerInside<'_, '_> {
                 // timer); a wither and a wither skeleton refuse the effect in
                 // `addEffect`.
                 if w.difficulty.base != 0 && !self.base.flags.contains(BaseFlags::INVULNERABLE) {
-                    m.add_effect(synced, "minecraft:wither", 40, 0);
+                    m.add_effect(synced, w.entity_type_tags(), "minecraft:wither", 40, 0);
                 }
             }
             "minecraft:open_eyeblossom"
@@ -127,7 +127,7 @@ impl crate::block_contact::InsideWalk for FlowerInside<'_, '_> {
                     && crate::mobs::bee::attracts_bees(w, [p.x, p.y, p.z])
                     && !m.has_effect("minecraft:poison") =>
             {
-                m.add_effect(synced, "minecraft:poison", 25, 0);
+                m.add_effect(synced, w.entity_type_tags(), "minecraft:poison", 25, 0);
             }
             _ => {}
         }

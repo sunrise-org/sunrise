@@ -1090,7 +1090,11 @@ fn settle_hostless(
                 m.add_effect_instance(synced, crate::brewing::namespaced(effect.id), effect);
             }
             if &*stack.item == "minecraft:milk_bucket" {
-                m.apply_consume_effect(synced, &crate::items::ConsumeEffect::ClearAllEffects);
+                m.apply_consume_effect(
+                    synced,
+                    w.entity_type_tags(),
+                    &crate::items::ConsumeEffect::ClearAllEffects,
+                );
             }
             m.extra.set_main_hand_stack(None);
             resume_after_drink_at(m, base, synced, w, level, events, resume, None, start)
@@ -4228,7 +4232,7 @@ mod noai_breather_air_tests {
                                     (4, "minecraft:breath_of_the_nautilus"),
                                 ] {
                                     if mask & bit != 0 {
-                                        first.add_effect(&mut first_synced, effect, 100, 0);
+                                        first.add_effect(&mut first_synced, None, effect, 100, 0);
                                     }
                                 }
                                 let loaded = first_synced.air();

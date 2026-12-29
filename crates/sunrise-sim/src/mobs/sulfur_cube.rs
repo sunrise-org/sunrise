@@ -965,7 +965,7 @@ mod burning_arrow_tests {
             events.splice(0..0, std::mem::take(&mut m.outbox));
         });
         if !ran {
-            return; // needs the prepared 26.3 data
+            return; // needs the prepared 26.4 data
         }
         let sounds: Vec<&str> = events
             .iter()
@@ -1020,7 +1020,7 @@ mod burning_arrow_tests {
             assert_eq!((cub.extra.size, cub.synced.health()), (2, 8.0));
         });
         if !ran {
-            eprintln!("skipped: needs the prepared 26.3 data");
+            eprintln!("skipped: needs the prepared 26.4 data");
         }
     }
 }
@@ -2056,7 +2056,7 @@ mod tnt_rule_tests {
             assert!(m.is_removed());
         });
         if !ran {
-            return; // needs the prepared 26.3 data
+            return; // needs the prepared 26.4 data
         }
         assert!(
             !events

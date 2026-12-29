@@ -135,9 +135,7 @@ macro_rules! game_side {
                 )
             } else {
                 session_lock.then(|| $s.res.items())
-            },
-            $crate::game::Side::streaming_state($crate::game::SideGame::side_state($s), &$lp)
-                .biome_zoom;
+            };
             $lp.common.lv.dim()
         )
     }};
@@ -147,12 +145,11 @@ macro_rules! game_side {
             $s,
             $meta,
             $features,
-            $tags,
-            sunrise_core::biome::BiomeZoom::new(0);
+            $tags;
             $lp.common.lv.dim()
         )
     };
-    ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr, $biome_zoom:expr; $dim:expr) => {{
+    ($lp:expr; $s:expr, $meta:expr, $features:expr, $tags:expr; $dim:expr) => {{
         let meta: $crate::game::native_surface::SideMeta<'_> = $meta;
         $crate::game::native_surface::GameSide {
             dim: $dim,
@@ -161,7 +158,6 @@ macro_rules! game_side {
             facts: $s.res.facts(),
             tables: $crate::game::native_block_tables::BlockTables::new(&$s.res, &$s.pack),
             biomes: $crate::world_biomes!($s),
-            biome_zoom: $biome_zoom,
             behaviours: $s.res.behaviours(),
             features: $features,
             items: $s.res.items(),
@@ -1048,8 +1044,6 @@ pub struct GameLevel<'w> {
     pub trigger_extras: &'w [Aabb],
     pub biomes: &'w Biomes,
     pub biome_keys: Option<&'w mod_api::__private::BiomeKeys>,
-    /// `BiomeManager`'s zoom over this level's seed, for `biome_name`.
-    pub biome_zoom: sunrise_core::biome::BiomeZoom,
     pub seed: i64,
     pub behaviours: &'w Behaviours,
     pub items: &'w Items,
@@ -3455,7 +3449,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         sneaking: bool,
     ) -> Option<(
         BlockStateId,
-        String,
+        Option<String>,
         Option<String>,
         u32,
         String,
@@ -3476,7 +3470,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         random: &mut sunrise_core::random::LevelRandom,
     ) -> Option<(
         BlockStateId,
-        String,
+        Option<String>,
         Option<String>,
         u32,
         String,
@@ -3517,7 +3511,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         context: TransformContext<'_>,
     ) -> Option<(
         BlockStateId,
-        String,
+        Option<String>,
         Option<String>,
         u32,
         String,
@@ -3536,7 +3530,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         random: &mut sunrise_core::random::LevelRandom,
     ) -> Option<(
         BlockStateId,
-        String,
+        Option<String>,
         Option<String>,
         u32,
         String,

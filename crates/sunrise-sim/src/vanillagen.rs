@@ -2,7 +2,7 @@
 //! aquifers, surface rules, carvers and placed features) to chunk streaming.
 use crate::{
     biome::Biomes,
-    chunk::{BIOME_STRATEGY, Chunk, ColumnLayout, Section, block_strategy},
+    chunk::{Chunk, ColumnLayout, NoiseBiomes, Section, block_strategy},
     save::SavedProto,
 };
 use std::{path::Path, sync::Arc};
@@ -11,7 +11,7 @@ use sunrise_core::{
     position::ChunkPos,
     ticks::{ProtoChunkTicks, SavedTick, TickTypeId},
 };
-use sunrise_level::chunk_streamer::{ChunkGenerator, Proto};
+use sunrise_level::chunk_streamer::{ChunkGenerator, Proto, SavedNoiseBiomes};
 use {
     sunrise_core::nbt::Tag,
     sunrise_world::{
@@ -31,7 +31,11 @@ use {
         },
     },
 };
+pub(crate) mod biomes;
+mod saved_noise;
 mod structure_mobs;
+use biomes::{BiomeIds, SavedBiomeCells, SavedBiomes};
+use saved_noise::SavedWorld;
 pub use structure_mobs::GeneratedMob;
 use structure_mobs::StructureMobFinalizer;
 
@@ -92,7 +96,7 @@ impl VanillaTerrain {
             .collect();
         let all_ready = taken.iter().all(|p| matches!(**p, VanillaProto::Ready(_)));
         if all_ready {
-            let (chunks, saved_biomes): (Vec<ProtoChunk>, Vec<Option<SavedBiomeCells>>) = taken
+            let (chunks, saved_biomes): (Vec<ProtoChunk>, Vec<SavedBiomes>) = taken
                 .into_iter()
                 .map(|p| match *p {
                     VanillaProto::Ready(c) => (c.terrain_chunk, c.saved_biomes),
@@ -106,7 +110,12 @@ impl VanillaTerrain {
             if let Err(e) = worker.decorate_with_dependencies(&mut array, dependencies) {
                 log::warn!("Sunrise: decorating chunk failed: {e}");
             }
-            for ((slot, chunk), saved_biomes) in region.iter_mut().zip(array).zip(saved_biomes) {
+            for ((slot, chunk), mut saved_biomes) in region.iter_mut().zip(array).zip(saved_biomes)
+            {
+                // FEATURES drops the noise cells.
+                if chunk.is_decorated() {
+                    saved_biomes.noise = None;
+                }
                 *slot = Box::new(VanillaProto::Ready(Box::new(ResidentProto {
                     terrain_chunk: chunk,
                     saved_biomes,
@@ -135,8 +144,8 @@ pub struct TerrainResources<'a> {
 
 pub struct VanillaTerrain {
     generator: OverworldGenerator,
-    /// Generator biome index -> client biome table index.
-    biome_map: Vec<u16>,
+    biome_ids: Arc<BiomeIds>,
+    saved_world: Arc<SavedWorld>,
     /// Loot tables for generated containers.
     structure_mobs: Arc<StructureMobFinalizer>,
     /// A worker for structure queries from the game thread.
@@ -176,31 +185,10 @@ enum VanillaProto {
     Ready(Box<ResidentProto>),
     Failed(i32, i32),
 }
-/// Generator terrain plus the resident biome cells read from disk. The cells use
-/// the world's shared biome table, so even names absent from generator data survive.
+/// Generator terrain plus the biomes read from disk that it cannot hold itself.
 struct ResidentProto {
     terrain_chunk: ProtoChunk,
-    saved_biomes: Option<SavedBiomeCells>,
-}
-struct SavedBiomeCells {
-    min_y: i32,
-    sections: Vec<PalettedContainer>,
-}
-impl SavedBiomeCells {
-    fn capture(column: &Chunk) -> Self {
-        Self {
-            min_y: column.min_y(),
-            sections: column.sections.iter().map(|s| s.biomes.clone()).collect(),
-        }
-    }
-    fn apply(&self, column: &mut Chunk) {
-        for (index, biomes) in self.sections.iter().enumerate() {
-            let y = self.min_y + index as i32 * 16;
-            if let Some(target) = column.layout().section_index(y) {
-                Arc::make_mut(&mut column.sections[target]).biomes = biomes.clone();
-            }
-        }
-    }
+    saved_biomes: SavedBiomes,
 }
 impl std::ops::Deref for ResidentProto {
     type Target = ProtoChunk;
@@ -216,7 +204,7 @@ impl std::ops::DerefMut for ResidentProto {
 impl ResidentProto {
     fn column(&self, terrain: &VanillaTerrain) -> Chunk {
         let mut column = terrain.column(self);
-        if let Some(saved) = &self.saved_biomes {
+        if let Some(saved) = &self.saved_biomes.blocks {
             saved.apply(&mut column);
         }
         column
@@ -224,7 +212,7 @@ impl ResidentProto {
     /// [`column`](Self::column) moving the blocks out: the proto reads as air afterwards.
     fn into_column(mut self, terrain: &VanillaTerrain) -> Chunk {
         let mut column = terrain.build_column(&mut self.terrain_chunk);
-        if let Some(saved) = &self.saved_biomes {
+        if let Some(saved) = &self.saved_biomes.blocks {
             saved.apply(&mut column);
         }
         column
@@ -330,11 +318,7 @@ impl VanillaTerrain {
             height: surface.height,
             state: surface.state,
             water: surface.water,
-            biome: self
-                .biome_map
-                .get(surface.biome.0 as usize)
-                .copied()
-                .unwrap_or(0),
+            biome: self.biome_ids.world(surface.biome),
         }
     }
     pub fn new(resources: TerrainResources<'_>, seed: i64) -> crate::Result<Self> {
@@ -485,12 +469,8 @@ impl VanillaTerrain {
             biomes,
             item_data,
         } = resources;
-        let biome_map = generator
-            .data()
-            .biome_names()
-            .iter()
-            .map(|name| biomes.id(name))
-            .collect();
+        let names = generator.data().biome_names();
+        let biome_ids = Arc::new(BiomeIds::new(names, biomes, dimension));
         if let Some((asked, kept)) = generator.noise_clamped() {
             log::warn!(
                 "Sunrise: {dimension}'s noise settings reach y {}..{}, past its build height; \
@@ -543,7 +523,8 @@ impl VanillaTerrain {
         }
         Ok(Self {
             generator,
-            biome_map,
+            saved_world: Arc::new(SavedWorld::new(biome_ids.clone())),
+            biome_ids,
             structure_mobs: Arc::new(StructureMobFinalizer::new(
                 dir.parent().unwrap_or(dir).to_owned(),
                 dimension,
@@ -775,17 +756,7 @@ impl VanillaTerrain {
                 }
             }
         }
-        for si in 0..out.sections.len() as i32 {
-            let mut cells = [0u32; 64];
-            for (j, cell) in cells.iter_mut().enumerate() {
-                let (qx, qz, qy) = (j as i32 & 3, (j as i32 >> 2) & 3, si * 4 + (j as i32 >> 4));
-                let y = (out.min_y() + qy * 4).clamp(lo, hi - 1);
-                let id = chunk.biome_id_at(bx + qx * 4, y, bz + qz * 4);
-                *cell = u32::from(self.biome_map.get(id.0 as usize).copied().unwrap_or(0));
-            }
-            Arc::make_mut(&mut out.sections[si as usize]).biomes =
-                PalettedContainer::from_values(BIOME_STRATEGY, &cells);
-        }
+        self.biome_ids.fill_column(&mut out, chunk.block_biomes());
         out
     }
     /// The structure starts owned by a chunk (cached by the generator).
@@ -823,7 +794,8 @@ impl VanillaTerrain {
     /// The chunks an older version saved, which new chunks blend with
     /// (`Blender.of`).
     pub fn set_old_world(&self, world: Arc<dyn sunrise_world::worldgen::blending::OldWorld>) {
-        self.generator.set_old_world(world);
+        self.saved_world.set_old(world);
+        self.generator.set_old_world(self.saved_world.clone());
     }
     /// The generator's resources, for what reads saved chunks the way it does.
     pub fn generator_data(&self) -> &Arc<GeneratorData> {
@@ -1299,6 +1271,10 @@ impl ChunkGenerator for VanillaTerrain {
     ) {
         self.generator.set_saved_starts(source);
     }
+    fn set_saved_noise_biomes(&self, source: Arc<SavedNoiseBiomes>) {
+        self.saved_world.set_noise(source);
+        self.generator.set_old_world(self.saved_world.clone());
+    }
     fn worker(&self) -> GeneratorWorker {
         let mut worker = self.generator.worker();
         worker.set_structure_mobs(self.structure_mobs.clone());
@@ -1309,6 +1285,7 @@ impl ChunkGenerator for VanillaTerrain {
     }
     fn all_idle(&self) {
         self.generator.release_caches();
+        self.saved_world.release();
     }
     /// The structure starts a saved chunk references, as vanilla reads them
     /// with the chunk: read from the owning chunk's save (or regenerated for
@@ -1337,13 +1314,27 @@ impl ChunkGenerator for VanillaTerrain {
         Ok(match worker.generate_proto(ChunkPos::new(x, z)) {
             Ok(chunk) => Box::new(VanillaProto::Ready(Box::new(ResidentProto {
                 terrain_chunk: chunk,
-                saved_biomes: None,
+                saved_biomes: SavedBiomes::default(),
             }))),
             Err(e) => {
                 log::warn!("Sunrise: generating chunk {x} {z} failed: {e}");
                 Box::new(VanillaProto::Failed(x, z))
             }
         })
+    }
+    /// Uses a worker of its own: the shared query worker can be busy with a long search.
+    fn noise_biome_chunk(&self, x: i32, z: i32) -> Option<NoiseBiomes> {
+        match self
+            .generator
+            .worker()
+            .noise_biome_chunk(ChunkPos::new(x, z))
+        {
+            Ok(cells) => Some(self.biome_ids.noise(&cells)),
+            Err(e) => {
+                log::warn!("Sunrise: generating the noise biomes of chunk {x} {z} failed: {e}");
+                None
+            }
+        }
     }
     fn decorates(&self) -> bool {
         true
@@ -1363,6 +1354,7 @@ impl ChunkGenerator for VanillaTerrain {
                 decorated: true,
                 block_entities: Vec::new(),
                 entities: Vec::new(),
+                noise_biomes: None,
             },
         );
         // ChunkStatusTasks.full / SerializableChunkData.read: a full chunk stands in
@@ -1503,16 +1495,26 @@ impl ChunkGenerator for VanillaTerrain {
             decorated: chunk.is_decorated(),
             block_entities,
             entities: chunk.entities.iter().cloned().map(Tag::Compound).collect(),
+            noise_biomes: (!chunk.is_decorated()).then(|| {
+                let saved = chunk.saved_biomes.noise.clone();
+                saved.unwrap_or_else(|| self.biome_ids.noise(chunk.biomes()))
+            }),
         })
     }
-    /// Restore saved blocks, biome cells and decoration state. Structure lookups
+    /// Restore saved blocks, biomes and decoration state. Structure lookups
     /// use the current generator; completed Features decoration stays done.
     fn restore_proto(&self, proto: &mut Proto, saved: SavedProto) {
         let Some(VanillaProto::Ready(chunk)) = proto.downcast_mut::<VanillaProto>() else {
             return;
         };
         let column = &saved.column;
-        chunk.saved_biomes = Some(SavedBiomeCells::capture(column));
+        // Features beside this chunk read the biomes it stores, `/fillbiome`'s included.
+        let (blocks, complete) = self.biome_ids.restored(chunk.block_biomes(), column);
+        chunk.set_block_biomes(Arc::new(blocks));
+        chunk.saved_biomes = SavedBiomes {
+            blocks: (!complete).then(|| SavedBiomeCells::capture(column)),
+            noise: saved.noise_biomes.filter(|_| !saved.decorated),
+        };
         let (bx, bz) = (column.x * 16, column.z * 16);
         let (lo, hi) = (
             chunk.terrain.min_y().max(column.min_y()),

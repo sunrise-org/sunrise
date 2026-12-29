@@ -601,17 +601,16 @@ impl crate::game::ServerGame<'_> {
                 })?;
             (Some(id), value)
         };
-        let catalog = crate::game::server_side::functions::loot_validation::LootCatalog::from_maps(
-            &self.server.fns.0.store.predicates,
-            &self.server.fns.0.store.item_modifiers,
+        let tables = self.server.world_tables.0.as_ref();
+        let fns = &mut self.server.fns.0;
+        let catalog = crate::game::server_side::functions::loot_validation::LootCatalog::new(
+            &fns.store,
+            tables.map(|tables| &*tables.loot),
         );
-        let report = crate::game::server_side::functions::loot_validation::validate_item_modifier(
-            &catalog,
-            root_id.as_deref(),
-            &value,
-            crate::game::server_side::functions::loot_validation::ContextKeySet::COMMAND_MODIFIER,
-        );
-        if report.has_errors() {
+        if !fns
+            .validated
+            .item_modifier(&catalog, root_id.as_deref(), &value)
+        {
             return Err(err("argument.resource.validation_failed", &[]));
         }
         Ok(value)

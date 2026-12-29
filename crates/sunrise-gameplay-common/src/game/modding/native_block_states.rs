@@ -9,21 +9,14 @@ pub use std::sync::{Arc, Mutex};
 pub use sunrise_command::{Reader, args::Registries, block};
 pub use sunrise_items::items::ItemStack;
 use sunrise_world::chunk::BlockState;
-use sunrise_world::fluid::{FluidKind, FluidState as EngineFluidState};
+use sunrise_world::fluid::FluidState as EngineFluidState;
 pub use sunrise_world::registry::{BlockRegistry, BlockStateId};
 
 /// The engine's fluid state for an exported one, or none for a state no fluid can be in: no
-/// world form, an amount above 8, a zero amount for anything but the empty fluid, or a source
-/// that isn't full.
+/// world form, or parts [`EngineFluidState::checked`] refuses.
 pub(super) fn engine_fluid_state(state: FluidState) -> Option<EngineFluidState> {
     let kind = crate::game::native_world_read_common::engine_fluid_kind(state.fluid)?;
-    let engine = EngineFluidState::new(kind, state.amount, state.falling);
-    let consistent = match kind {
-        FluidKind::Empty => state.amount == 0,
-        _ if engine.is_source() => state.amount == 8,
-        _ => (1..=8).contains(&state.amount),
-    };
-    consistent.then_some(engine)
+    EngineFluidState::checked(kind, state.amount, state.falling, state.source)
 }
 
 impl crate::game::CommonGame<'_> {

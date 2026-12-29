@@ -130,6 +130,7 @@ impl crate::game::ServerGame<'_> {
             zombie,
             &mut zombie_base,
             &mut zombie_synced,
+            Some(&self.items().entity_type_tags),
         );
         self.settle_mob_row(lp, zkey, Some(&zombie_base), Some(&zombie_synced));
         self.convert_riding(lp, old_base.id.get(), id);
@@ -263,6 +264,7 @@ impl crate::game::ServerGame<'_> {
             &mut villager_base,
             &mut villager_synced,
             nausea,
+            Some(&self.items().entity_type_tags),
         );
         self.settle_mob_row(lp, vkey, Some(&villager_base), Some(&villager_synced));
         self.convert_riding(lp, old_base.id.get(), vid);
@@ -360,6 +362,7 @@ fn carry_over(
     to: &mut Mob,
     to_base: &mut EntityBase,
     to_synced: &mut MobSyncedWork,
+    tags: Option<&sunrise_items::items::EntityTypeTags>,
 ) {
     to_base.velocity = from_base.velocity;
     to_base.yaw = from_base.yaw;
@@ -408,7 +411,13 @@ fn carry_over(
     to.retain_effects(to_synced, |_| false);
     // `convertCommon` re-adds each effect with `addEffect`, so refused ones drop and modifiers are stored.
     for effect in &from.extra.effects {
-        to.add_effect(to_synced, effect.id, effect.duration, effect.amplifier);
+        to.add_effect(
+            to_synced,
+            tags,
+            effect.id,
+            effect.duration,
+            effect.amplifier,
+        );
         if let Some(copy) = to.extra.effects.iter_mut().find(|e| e.id == effect.id) {
             copy.show_icon = effect.show_icon;
         }
@@ -431,8 +440,9 @@ pub(in crate::game::server_side) fn convert_to_zombie_villager(
     to: &mut Mob,
     to_base: &mut EntityBase,
     to_synced: &mut MobSyncedWork,
+    tags: Option<&sunrise_items::items::EntityTypeTags>,
 ) {
-    carry_over(from, from_base, from_synced, to, to_base, to_synced);
+    carry_over(from, from_base, from_synced, to, to_base, to_synced, tags);
     to.extra.age = if from.is_baby() { i32::MIN / 2 } else { 0 };
 }
 /// A cured zombie villager becomes a villager again, queasy for 10 seconds when `nausea` allows it.
@@ -444,8 +454,9 @@ pub fn convert_to_villager(
     to_base: &mut EntityBase,
     to_synced: &mut MobSyncedWork,
     nausea: bool,
+    tags: Option<&sunrise_items::items::EntityTypeTags>,
 ) -> Vec<ItemStack> {
-    carry_over(from, from_base, from_synced, to, to_base, to_synced);
+    carry_over(from, from_base, from_synced, to, to_base, to_synced, tags);
     let mut drops_out = Vec::new();
     // `EquipmentSlot.VALUES` order: main hand, off hand, feet, legs, chest, head.
     for (slot, name) in drops::SLOTS.iter().take(6).enumerate() {
@@ -468,7 +479,7 @@ pub fn convert_to_villager(
     }
     to.extra.age = if from.is_baby() { -24000 } else { 0 };
     if nausea {
-        to.add_effect(to_synced, "minecraft:nausea", 200, 0);
+        to.add_effect(to_synced, tags, "minecraft:nausea", 200, 0);
     }
     drops_out
 }
@@ -478,6 +489,8 @@ use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameE
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
+
+use sunrise_gameplay_common::game::tables::GameItems as _;
 
 use sunrise_gameplay_common::game::item_use_stacks::ItemUseStacksGameExt1 as _;
 
@@ -512,6 +525,7 @@ mod tests {
             to,
             &mut base_of(to),
             to_synced,
+            None,
         );
     }
 
@@ -528,6 +542,7 @@ mod tests {
             &mut base_of(to),
             to_synced,
             nausea,
+            None,
         )
     }
 
@@ -650,7 +665,7 @@ mod tests {
         let speed = [("minecraft:movement_speed", 0.5)];
         let mut villager = test_mob(Species::Villager, "minecraft:villager", &speed);
         let mut villager_synced = synced_of(&villager);
-        villager.add_effect(&mut villager_synced, "minecraft:speed", -1, 1);
+        villager.add_effect(&mut villager_synced, None, "minecraft:speed", -1, 1);
         let mut zombie = test_mob(Species::ZombieVillager, "minecraft:zombie_villager", &speed);
         let mut zombie_synced = synced_of(&zombie);
         to_zombie_villager(
@@ -693,16 +708,31 @@ mod tests {
         let speed = [("minecraft:movement_speed", 0.5)];
         let mut villager = test_mob(Species::Villager, "minecraft:villager", &speed);
         let mut villager_synced = synced_of(&villager);
-        villager.add_effect(&mut villager_synced, "minecraft:poison", 200, 0);
-        villager.add_effect(&mut villager_synced, "minecraft:regeneration", 200, 0);
-        villager.add_effect(&mut villager_synced, "minecraft:speed", 200, 0);
+        villager.add_effect(&mut villager_synced, None, "minecraft:poison", 200, 0);
+        villager.add_effect(&mut villager_synced, None, "minecraft:regeneration", 200, 0);
+        villager.add_effect(&mut villager_synced, None, "minecraft:speed", 200, 0);
         villager.extra.effects[2].show_icon = false;
         let mut zombie = test_mob(Species::ZombieVillager, "minecraft:zombie_villager", &speed);
         let mut zombie_synced = synced_of(&zombie);
-        std::sync::Arc::make_mut(&mut zombie.kind).flags.undead = true;
-        to_zombie_villager(
-            (&villager, &villager_synced),
-            (&mut zombie, &mut zombie_synced),
+        let id = zombie.kind.id.clone();
+        let tags = sunrise_items::items::EntityTypeTags::from_ordered(
+            ["immune_to_poison", "immune_to_regeneration"]
+                .map(|tag| (format!("minecraft:{tag}"), vec![id.clone()]))
+                .into(),
+            [id].into(),
+        );
+        std::sync::Arc::make_mut(&mut zombie.kind)
+            .flags
+            .entity_tag_slot = Some(0);
+        let mut zombie_base = base_of(&zombie);
+        convert_to_zombie_villager(
+            &villager,
+            &base_of(&villager),
+            villager_synced.read(),
+            &mut zombie,
+            &mut zombie_base,
+            &mut zombie_synced,
+            Some(&tags),
         );
         let held: Vec<_> = zombie
             .extra
@@ -743,6 +773,7 @@ mod tests {
             &mut zombie,
             &mut zombie_base,
             &mut zombie_synced,
+            None,
         );
         assert!(zombie_synced.silent());
         assert!(zombie_synced.no_ai());
@@ -761,6 +792,7 @@ mod tests {
             &mut cured_base,
             &mut cured_synced,
             true,
+            None,
         );
         assert!(cured_synced.silent());
         assert!(cured_synced.no_ai());

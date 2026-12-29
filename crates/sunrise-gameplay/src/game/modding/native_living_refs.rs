@@ -665,9 +665,9 @@ impl ServerGame<'_> {
     }
 
     /// `LivingEntity.canFreeze`: the decision the freeze tick itself runs — a
-    /// mob's (`ai::can_freeze`: not `#freeze_immune_entity_types`, no
+    /// mob's (`ai::can_freeze`: not on fire or `#immune_to_freezing`, no
     /// `#freeze_immune_wearables` worn), a player's (`PlayerMotion::can_freeze`:
-    /// not a spectator, no immune armor). None for a stale handle, an armor
+    /// not on fire or a spectator, no immune armor). None for a stale handle, an armor
     /// stand or the dragon.
     pub(in crate::game) fn living_can_freeze(
         &self,
@@ -676,10 +676,12 @@ impl ServerGame<'_> {
     ) -> Option<bool> {
         match self.native_living_read_target(lp, living)? {
             Target::Mob(id) => {
-                let m = live_mob(lp, id)?;
-                let mob_at = crate::game::server_side::ServerAtRef { g: self, lp };
-                let w = mob_at.mob_world_base(&[]);
-                Some(sunrise_sim::mobs::ai::can_freeze(m, &w))
+                let MobRead { mob, base, .. } = live_mob_read(lp, id)?;
+                Some(sunrise_sim::mobs::ai::can_freeze(
+                    mob,
+                    base,
+                    Some(self.items()),
+                ))
             }
             t => Some(self.native_player_body(lp, t)?.can_freeze()),
         }

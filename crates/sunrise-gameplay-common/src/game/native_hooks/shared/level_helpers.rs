@@ -425,7 +425,7 @@ impl GameLevel<'_> {
         )
     }
     /// Schedules a tick of `fluid` (`minecraft:water`, `minecraft:lava`,
-    /// `minecraft:flowing_water`...) at `pos` in `delay` game ticks, as a
+    /// a mod's fluid...) at `pos` in `delay` game ticks, as a
     /// waterlogged block's shape update schedules its water in 5
     /// (`ScheduledTickAccess.scheduleTick(pos, fluid, delay)`); false for
     /// an unknown fluid or a position that isn't loaded. A tick of that

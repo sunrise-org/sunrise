@@ -14,7 +14,6 @@ use super::{
     },
     sync,
 };
-use crate::blocks::Fluid;
 use crate::store::base::{BaseFlags, EntityBase};
 use mod_api::SoundSource;
 use std::fmt::Debug;
@@ -379,7 +378,7 @@ impl LaySpawn {
         }
         HORIZONTAL.iter().any(|d| {
             let n = [p[0] + d[0], p[1], p[2] + d[1]];
-            Self::is_air(w, n) && w.fluid(n[0], n[1] - 1, n[2]) == Fluid::Water
+            Self::is_air(w, n) && w.water_source([n[0], n[1] - 1, n[2]])
         })
     }
     fn find(&mut self, m: &mut Mob, cx: &mut Cx) {
@@ -388,7 +387,7 @@ impl LaySpawn {
             cx.base.position().y.floor() as i32,
             cx.base.position().z.floor() as i32,
         ];
-        if cx.w.fluid(at[0], at[1], at[2]) == Fluid::Water {
+        if cx.w.water_source(at) {
             return;
         }
         let now = cx.w.game_time;
@@ -430,7 +429,7 @@ impl LaySpawn {
             let open_top =
                 cx.w.collision_bounds(rel)
                     .is_none_or(|b| b.max_position().y < 1.0);
-            let supports = cx.w.fluid(rel[0], rel[1], rel[2]) == Fluid::Water
+            let supports = cx.w.water_source(rel)
                 || cx.w.has_tag(
                     "minecraft:supports_frogspawn",
                     cx.w.block_name(rel[0], rel[1], rel[2]),
@@ -1640,5 +1639,48 @@ mod tests {
             },
         );
         assert!(ran, "vanilla data is missing");
+    }
+
+    /// `FrogspawnBlock.supportsFrogSpawn` and the search for land beside water take a source only.
+    #[test]
+    #[ignore = "daily"]
+    fn a_frog_lays_beside_a_water_source_and_not_flowing_water() {
+        for (level, lays) in [("0", true), ("1", false)] {
+            let ran = crate::mobs::world::with_built_test_world(
+                &[],
+                |world, registry| {
+                    world.chunks.insert(
+                        (0, 0),
+                        std::sync::Arc::new(crate::chunk::Chunk::empty(0, 0)),
+                    );
+                    let source = registry.default_state("minecraft:water").unwrap();
+                    let mut water = registry.state(source).unwrap().clone();
+                    water.properties.insert("level".into(), level.into());
+                    let water = registry.resolve(&water).unwrap();
+                    world.set(8, 63, 7, water).unwrap();
+                    let stone = registry.default_state("minecraft:stone").unwrap();
+                    world.set(8, 63, 8, stone).unwrap();
+                },
+                |w, _| {
+                    assert_eq!(LaySpawn::land_near_water(w, [8, 64, 8]), lays);
+                    let mut m = frog();
+                    m.set_position(Vec3::new(8.5, 64.0, 8.5));
+                    m.base.flags.insert(BaseFlags::ON_GROUND);
+                    set_pregnant(&mut m, true);
+                    let mut lr = crate::health::TestLevel::new(3);
+                    let mut events = Vec::new();
+                    let mut cx = Cx {
+                        w,
+                        base: &mut m.base,
+                        synced: &mut m.synced,
+                        level: &mut lr.level(),
+                        events: &mut events,
+                    };
+                    LaySpawn::lay(&mut m.mob, &mut cx);
+                    assert_eq!(is_pregnant(&m), !lays, "water level {level}");
+                },
+            );
+            assert!(ran, "vanilla data is missing");
+        }
     }
 }

@@ -176,13 +176,11 @@ pub(in crate::game::server_side) fn load<'a>(
                 |value| builtin::decode_sound(value, |id| known("minecraft:sound_event", id)),
                 NeoForgeMobMaps::set_parrots,
                 |sound| {
-                    Tag::String(if sound.is_empty() {
-                        "minecraft:intentionally_empty".into()
-                    } else {
+                    Tag::String(
                         sunrise_sim::mobs::entity_sounds::full_id(sound)
                             .as_ref()
-                            .into()
-                    })
+                            .into(),
+                    )
                 },
             ),
             Kind::VillagerTypes => loader.merge(

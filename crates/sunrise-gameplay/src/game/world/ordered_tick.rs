@@ -32,7 +32,6 @@ pub(in crate::game) struct WalkMobWorldInputs {
     pub level: sunrise_core::LevelKey,
     pub sea_level: i32,
     pub world_seed: i64,
-    pub biome_zoom: sunrise_core::biome::BiomeZoom,
     pub mob_griefing: bool,
     pub universal_anger: bool,
     pub mob_drops: bool,

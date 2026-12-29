@@ -94,7 +94,7 @@ impl DiskRecord {
             .set(Err("chunk save cancelled before encoding".into()));
     }
 
-    fn encode(&self) -> std::io::Result<Option<Arc<NamedTag>>> {
+    fn encode(&self) -> RecordTag {
         self.encoded
             .get_or_init(|| {
                 // Cache the encoded record so pending readers share the writer's outcome.
@@ -114,30 +114,26 @@ impl DiskRecord {
             .map_err(std::io::Error::other)
     }
 
-    pub(super) fn without_block_entity_edits(&self) -> Option<Arc<NamedTag>> {
+    pub(super) fn without_block_entity_edits(&self) -> RecordTag {
         self.original
             .stored_block_entities(self.entries.as_ref(), self.block_entity_entries.as_deref())
     }
 
     // Readers may wait for the owning writer, but never execute save callbacks.
-    pub(super) fn read(&self) -> Option<Arc<NamedTag>> {
+    pub(super) fn read(&self) -> RecordTag {
         match self.encoded.wait() {
-            Ok(tag) => tag.clone(),
+            Ok(tag) => Ok(tag.clone()),
             // A reader that borrowed this snapshot before completion still owns that read.
-            Err(_) => self
-                .original
-                .encode_tag(
-                    false,
-                    self.entries.as_ref(),
-                    self.block_entity_entries.as_deref(),
-                )
-                .ok()
-                .flatten(),
+            Err(_) => self.original.encode_tag(
+                false,
+                self.entries.as_ref(),
+                self.block_entity_entries.as_deref(),
+            ),
         }
     }
 }
 
-pub(super) fn encode_record(record: &Record) -> std::io::Result<Option<Arc<NamedTag>>> {
+pub(super) fn encode_record(record: &Record) -> RecordTag {
     match record.disk_job() {
         Some(record) => record.encode(),
         None => record.tag_for_write(),
@@ -290,7 +286,7 @@ impl SaveDir {
                                     attachments: entries.as_ref(),
                                     block_entity_attachments: block_entity_entries.as_deref(),
                                 },
-                            );
+                            )?;
                             if let Some(blending) = blending {
                                 put_calculated_blending(&mut tag, &blending);
                             }

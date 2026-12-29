@@ -274,7 +274,7 @@ fn an_arrow_kills_a_player_at_one_health() {
     assert!(player.health.dead_or_dying(), "the player must be dead");
 }
 
-/// Needs the prepared data in `.local/sunrise-client/26.3`; skipped
+/// Needs the prepared data in `.local/sunrise-client/26.4`; skipped
 /// without it.
 #[test]
 #[ignore = "daily"]

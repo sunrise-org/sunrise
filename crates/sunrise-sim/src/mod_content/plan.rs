@@ -1292,6 +1292,12 @@ impl<'a> Plan<'a> {
                         if let Some(item) = b.item_row() {
                             v.set("item", J::Str(item.into()));
                         }
+                        // The export names no grower: the loader finds it by its block.
+                        if let Some(grower) = v.at("fields/treeGrower")
+                            && grower.get("block").is_none()
+                        {
+                            grower.set("block", J::Str(b.decl.template.clone()));
+                        }
                         if b.decl.state_properties.contains_key("waterlogged") {
                             if let Some(J::Arr(interfaces)) = v.at("interfaces") {
                                 interfaces.push(J::Str("SimpleWaterloggedBlock".into()));

@@ -802,9 +802,9 @@ impl PlayerMotion {
     pub fn is_fully_frozen(&self) -> bool {
         self.ticks_frozen >= Self::TICKS_REQUIRED_TO_FREEZE
     }
-    /// `LivingEntity.canFreeze`: not a spectator, no freeze-immune armor.
+    /// `LivingEntity.canFreeze`: not a spectator, no freeze-immune armor, not on fire.
     pub fn can_freeze(&self) -> bool {
-        !self.spectator && !self.freeze_immune
+        !self.spectator && !self.freeze_immune && !self.is_on_fire()
     }
     /// What powder snow's contextual collision asks of the player.
     pub fn powder_snow_subject(&self) -> crate::collisions::PowderSnowSubject<'static> {
@@ -3159,8 +3159,12 @@ mod tests {
         player.freeze_immune = true;
         tick(&mut player, &mut scene);
         assert_eq!(player.ticks_frozen, 0);
-        // Block effects off (a mod's switch): nothing is sampled, the frost thaws.
         player.freeze_immune = false;
+        assert!(player.can_freeze());
+        player.fire_ticks = 1;
+        assert!(!player.can_freeze(), "a burning player takes no frost");
+        player.fire_ticks = 0;
+        // Block effects off (a mod's switch): nothing is sampled, the frost thaws.
         player.block_effects = false;
         player.ticks_frozen = 10;
         tick(&mut player, &mut scene);

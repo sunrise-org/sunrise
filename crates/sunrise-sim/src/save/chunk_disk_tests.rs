@@ -133,7 +133,10 @@ fn a_disk_encoder_panic_leaves_the_original_readable_and_siblings_durable() {
         };
         let marker = |i| NamedTag {
             name: "".into(),
-            tag: Tag::compound([("marker", Tag::Int(i))]),
+            tag: Tag::compound([
+                ("DataVersion", Tag::Int(DATA_VERSION)),
+                ("marker", Tag::Int(i)),
+            ]),
         };
         let original = Arc::new(marker(42));
         Arc::get_mut(disk).unwrap().original = Record::TestEncode(Arc::new({
@@ -153,7 +156,7 @@ fn a_disk_encoder_panic_leaves_the_original_readable_and_siblings_durable() {
         .unwrap();
         let (send, receive) = mpsc::channel();
         let reader = std::thread::spawn(move || {
-            send.send(borrowed.tag()).unwrap();
+            send.send(borrowed.tag().unwrap()).unwrap();
         });
         save.flush().unwrap();
         assert_eq!(save.record_save_failures(), 1);
@@ -252,6 +255,7 @@ fn full_and_proto_writer_records_each_invoke_once_before_encode() {
                 decorated: true,
                 block_entities: Vec::new(),
                 entities: Vec::new(),
+                noise_biomes: None,
             }],
             registry,
             &biomes,
@@ -376,6 +380,7 @@ fn every_save_kind_runs_exactly_one_callback_per_captured_record() {
                 decorated: true,
                 block_entities: Vec::new(),
                 entities: Vec::new(),
+                noise_biomes: None,
             }],
             registry,
             &biomes,

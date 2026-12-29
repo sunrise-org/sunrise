@@ -208,7 +208,13 @@ pub(super) fn start_block_walk(
             } => {
                 // `LivingEntity.addEffect`, as the write's contract names: one instance an effect, its attribute modifiers stored.
                 if let Some(id) = mod_api::__private::effect_key_id(effect) {
-                    m.add_effect(synced, id, duration, i32::from(amplifier));
+                    m.add_effect(
+                        synced,
+                        w.entity_type_tags(),
+                        id,
+                        duration,
+                        i32::from(amplifier),
+                    );
                 }
             }
         }
@@ -422,8 +428,13 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
         else {
             return false;
         };
-        self.m
-            .try_add_effect(self.synced, def.id, duration, i32::from(amplifier))
+        self.m.try_add_effect(
+            self.synced,
+            self.w.entity_type_tags(),
+            def.id,
+            duration,
+            i32::from(amplifier),
+        )
     }
 
     fn hurt_with_source(
@@ -459,7 +470,7 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
         match effect {
             mod_api::InsideEffect::Freeze => {
                 self.m.in_powder_snow = true;
-                if can_freeze(self.m, self.w) {
+                if can_freeze(self.m, self.base, self.w.items) {
                     self.synced.set_ticks_frozen(
                         (self.synced.ticks_frozen() + 1)
                             .min(crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE),

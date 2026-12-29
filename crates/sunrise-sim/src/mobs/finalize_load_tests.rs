@@ -240,7 +240,7 @@ fn a_wolf_owned_by_nbt_follows_health_boost() {
         ",Owner:[I;1,2,3,4]",
     );
     m.mob
-        .add_effect(&mut m.synced, "minecraft:health_boost", 600, 0);
+        .add_effect(&mut m.synced, None, "minecraft:health_boost", 600, 0);
     assert_eq!(m.attrs.max_health, 12.0);
     m.synced.set_health(12.0);
     assert!(
@@ -278,7 +278,7 @@ fn a_wolf_tamed_under_health_boost_loses_the_bonus_when_it_ends() {
     let (mut m, _) = loaded("minecraft:wolf", Species::Wolf, &[(HEALTH, 8.0)], "");
     m.extra.attributes = None;
     m.mob
-        .add_effect(&mut m.synced, "minecraft:health_boost", 600, 1);
+        .add_effect(&mut m.synced, None, "minecraft:health_boost", 600, 1);
     crate::mobs::tame::set_tame(&mut m.mob, &mut m.synced, true);
     assert_eq!(m.attrs.max_health, 48.0);
     assert!(

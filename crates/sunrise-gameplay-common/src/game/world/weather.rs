@@ -10,19 +10,10 @@ use crate::game::side_ops::world::SideOps as _;
 pub fn precipitation_at(
     world: &World,
     biomes: &Biomes,
-    zoom: BiomeZoom,
     pos: BlockPos,
     sea_level: i32,
 ) -> Option<bool> {
-    if !world.chunks.contains_key(&(pos.x >> 4, pos.z >> 4)) {
-        return None;
-    }
-    // `LevelReader.getBiome` zooms first. If that quart's chunk is missing,
-    // `ClientLevel.getUncachedNoiseBiome` supplies plains.
-    let [x, y, z] = zoom.quart_at_block(pos).map(|q| q << 2);
-    let id = world
-        .noise_biome(x, y, z)
-        .unwrap_or_else(|| biomes.id("minecraft:plains"));
+    let id = world.biome_at(pos.x, pos.y, pos.z)?;
     biomes.get(id).snows_at(pos, sea_level)
 }
 
@@ -38,21 +29,19 @@ pub fn loot_weather((rain, thunder): (f32, f32), can_have_weather: bool) -> (boo
 
 /// What `Level.precipitationAt` reads of the level in place: it rains (the rain level above 0.2),
 /// the sky light is 15, the motion-blocking height, and the biome's precipitation there
-/// (`ClientLevel.getPrecipitationAt`'s zoomed biome; snow is `Some(true)` there).
-struct GamePrecipitation<'a, B, Z, L, R> {
+/// (`ClientLevel.getPrecipitationAt`'s stored block biome; snow is `Some(true)` there).
+struct GamePrecipitation<'a, B, L, R> {
     world: &'a World,
     properties: &'a sunrise_level::assets::Properties,
     biomes: B,
-    biome_zoom: Z,
     sea_level: L,
     rain: R,
 }
 
-impl<'a, B, Z, L, R> sunrise_world::level::weather::PrecipitationReads
-    for GamePrecipitation<'a, B, Z, L, R>
+impl<'a, B, L, R> sunrise_world::level::weather::PrecipitationReads
+    for GamePrecipitation<'a, B, L, R>
 where
     B: Fn() -> &'a Biomes,
-    Z: Fn() -> BiomeZoom,
     L: Fn() -> i32,
     R: Fn() -> bool,
 {
@@ -67,13 +56,7 @@ where
     }
     fn biome_precipitation(&self, p: BlockPos) -> sunrise_world::level::PrecipitationKind {
         use sunrise_world::level::PrecipitationKind;
-        match precipitation_at(
-            self.world,
-            (self.biomes)(),
-            (self.biome_zoom)(),
-            p,
-            (self.sea_level)(),
-        ) {
+        match precipitation_at(self.world, (self.biomes)(), p, (self.sea_level)()) {
             Some(true) => PrecipitationKind::Snow,
             Some(false) => PrecipitationKind::Rain,
             None => PrecipitationKind::None,
@@ -195,7 +178,6 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
             world: &lp.common.lv.world,
             properties: &self.pack.assets.properties,
             biomes: || world_biomes!(self).as_ref(),
-            biome_zoom: || self.side_state().streaming_state(lp).biome_zoom,
             sea_level: || self.weather_sea_level(lp),
             rain: || weather_flags(self.weather_levels(lp, 1.0)).0,
         };
@@ -215,3 +197,45 @@ pub trait WeatherGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 }
 impl<'__sg, T: crate::game::SideGame<'__sg>> WeatherGameExt<'__sg> for T {}
+
+#[cfg(test)]
+mod tests {
+    use super::precipitation_at;
+    use serde_json::json;
+    use std::sync::Arc;
+    use sunrise_core::position::BlockPos;
+    use sunrise_level::biome::Biomes;
+    use sunrise_level::chunk::Chunk;
+    use sunrise_level::world::World;
+    use sunrise_world::registry::BlockStateId;
+
+    /// Two biomes inside one quart, beside a chunk that is not loaded.
+    #[test]
+    fn precipitation_reads_the_stored_biome_of_the_block() {
+        let biomes = Biomes::from_jsons(&[
+            (
+                "minecraft:plains",
+                json!({"temperature": 0.8, "has_precipitation": true}),
+            ),
+            (
+                "minecraft:desert",
+                json!({"temperature": 2.0, "has_precipitation": false}),
+            ),
+            (
+                "minecraft:snowy_plains",
+                json!({"temperature": 0.0, "has_precipitation": true}),
+            ),
+        ]);
+        let mut world = World::new(BlockStateId(0), 12345);
+        let mut chunk = Chunk::empty(0, 0);
+        for (x, name) in [(0, "minecraft:snowy_plains"), (1, "minecraft:desert")] {
+            chunk.set_biome(x, 64, 8, biomes.id(name));
+        }
+        world.chunks.insert((0, 0), Arc::new(chunk));
+        let at = |x| precipitation_at(&world, &biomes, BlockPos::new(x, 64, 8), 63);
+        assert_eq!(at(0), Some(true));
+        assert_eq!(at(1), None);
+        assert_eq!(at(2), Some(false));
+        assert_eq!(at(-1), None);
+    }
+}

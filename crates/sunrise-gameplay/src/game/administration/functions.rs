@@ -1,6 +1,6 @@
 //! Data packs in the game: functions (`/function`, `/return`, tick and load
 //! tags, `/schedule`), predicates, `/reload` and `/datapack`.
-#[path = "loot_validation.rs"]
+#[path = "loot_validation/mod.rs"]
 pub mod loot_validation;
 use super::commands::{
     R, Target, err,
@@ -35,6 +35,8 @@ pub struct Scheduled {
 #[derive(Default)]
 pub struct FnState {
     pub store: DataStore,
+    /// What commands have validated of `store`.
+    pub validated: loot_validation::CommandValidation,
     pub packs: Vec<Arc<DataPack>>,
     pub data: Arc<DataPacks>,
     /// Enabled pack ids, in load order (later overrides earlier).
@@ -448,8 +450,9 @@ impl crate::game::ServerGame<'_> {
         // Vanilla 26.4 `VanillaRegistries.validateLootData`: keep warning-only
         // predicates/modifiers loaded and reject entries with validation errors
         // (such as recursive ID/tag references).
+        let tables = self.server.world_tables.0.as_ref();
         let loot_summary = loot_validation::validate_pack_catalog(
-            &loot_validation::LootCatalog::from_maps(&store.predicates, &store.item_modifiers),
+            &loot_validation::LootCatalog::new(&store, tables.map(|tables| &*tables.loot)),
         );
         for (id, warning) in &loot_summary.warnings {
             log::warn!("Sunrise: loot validation warning in {id}: {warning}");
@@ -469,6 +472,7 @@ impl crate::game::ServerGame<'_> {
             );
         }
         self.sync_enchantment_registries();
+        self.sync_item_holder_registries();
         // A function's `loot ... loot <id>` names the reloaded packs' tables.
         self.sync_loot_table_ids();
         // `ReloadableServerRegistries.reload` binds the packs' tags before
@@ -523,6 +527,7 @@ impl crate::game::ServerGame<'_> {
             log::warn!("Sunrise: failed to load function {id}: {e}");
         }
         self.server.fns.0.store = store;
+        self.server.fns.0.validated = Default::default();
         self.sync_function_registries();
     }
     pub fn save_datapack_settings(&self) {
@@ -1842,17 +1847,11 @@ impl crate::game::ServerGame<'_> {
                 })?;
             (Some(normalized), value)
         };
-        let catalog = loot_validation::LootCatalog::from_maps(
-            &self.server.fns.0.store.predicates,
-            &self.server.fns.0.store.item_modifiers,
-        );
-        let report = loot_validation::validate_predicate(
-            &catalog,
-            root_id.as_deref(),
-            &json,
-            loot_validation::ContextKeySet::COMMAND_PREDICATE,
-        );
-        if report.has_errors() {
+        let tables = self.server.world_tables.0.as_ref();
+        let fns = &mut self.server.fns.0;
+        let catalog =
+            loot_validation::LootCatalog::new(&fns.store, tables.map(|tables| &*tables.loot));
+        if !fns.validated.predicate(&catalog, root_id.as_deref(), &json) {
             return Err(err("argument.resource.validation_failed", &[]));
         }
         let node = self

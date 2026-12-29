@@ -1554,6 +1554,7 @@ mod conversion_tests {
                     &mut m.base,
                     &mut m.synced,
                     *params,
+                    None,
                 );
                 Some(m)
             }
@@ -1621,7 +1622,8 @@ mod conversion_tests {
                 .set_main_hand_stack(Some(ItemStack::new("minecraft:iron_sword", 1)));
             m.extra.drop_chances = Some(Box::new([2.0; 8]));
             m.extra.pick_up_loot = true;
-            m.mob.add_effect(&mut m.synced, "minecraft:speed", 600, 1);
+            m.mob
+                .add_effect(&mut m.synced, None, "minecraft:speed", 600, 1);
         }) else {
             return;
         };

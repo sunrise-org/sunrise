@@ -35,10 +35,10 @@ pub const SYNCHRONIZED: &[&str] = &[
     "minecraft:frog_variant",
     "minecraft:cat_variant",
     "minecraft:cat_sound_variant",
-    "minecraft:cow_sound_variant",
     "minecraft:cow_variant",
-    "minecraft:chicken_sound_variant",
+    "minecraft:cow_sound_variant",
     "minecraft:chicken_variant",
+    "minecraft:chicken_sound_variant",
     "minecraft:zombie_nautilus_variant",
     "minecraft:painting_variant",
     "minecraft:sulfur_cube_archetype",
@@ -56,6 +56,8 @@ pub const SYNCHRONIZED: &[&str] = &[
     "minecraft:decorated_pot_pattern",
     "minecraft:block_transformer",
     "minecraft:worldgen/block_state_provider",
+    "minecraft:block_sound_set",
+    "minecraft:dispense_behavior",
 ];
 
 /// Append validated load declarations after vanilla, preserving its numeric IDs.
@@ -505,6 +507,8 @@ fn synchronized_entries(
                 | "chicken_sound_variant"
                 | "frog_variant"
                 | "zombie_nautilus_variant"
+                | "block_sound_set"
+                | "dispense_behavior"
         )
     {
         mod_entries(resources, path, &mut entries);
@@ -3019,7 +3023,7 @@ mod tests {
         )
         .unwrap();
         let packets = sync.registry_packets(true, &LevelShapes::VANILLA);
-        assert_eq!(SYNCHRONIZED.len(), 32);
+        assert_eq!(SYNCHRONIZED.len(), 34);
         for &registry in SYNCHRONIZED {
             let entry = packets
                 .iter()
@@ -3225,6 +3229,10 @@ mod tests {
 
 #[path = "data_condition_filter.rs"]
 mod condition_filter;
+
+#[cfg(test)]
+#[path = "data_synchronized_tests.rs"]
+mod synchronized_tests;
 
 #[cfg(test)]
 mod transient_dialog_tests {

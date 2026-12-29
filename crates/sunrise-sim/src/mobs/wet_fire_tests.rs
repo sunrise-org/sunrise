@@ -77,9 +77,10 @@ fn wet_fire_damage_and_extinguishing_follow_the_full_mob_tick() {
             let plains = biomes.id("minecraft:plains");
             let mut chunk = crate::chunk::Chunk::empty(0, 0);
             for section in &mut chunk.sections {
-                for i in 0..64 {
-                    Arc::make_mut(section).biomes.set(i, u32::from(plains));
-                }
+                Arc::make_mut(section).biomes = sunrise_core::paletted::PalettedContainer::new(
+                    sunrise_level::chunk::BIOME_STRATEGY,
+                    u32::from(plains),
+                );
             }
             world.chunks.insert((0, 0), Arc::new(chunk));
             let water = registry.default_state("minecraft:water").unwrap();

@@ -339,6 +339,11 @@ pub fn settings_from_json(
 impl ChunkGenerator for FlatTerrain {
     type Worker = ();
     fn worker(&self) {}
+    fn noise_biome_chunk(&self, _: i32, _: i32) -> Option<crate::chunk::NoiseBiomes> {
+        Some(crate::vanillagen::biomes::uniform_noise(
+            self.shape, self.biome,
+        ))
+    }
     fn spawn_height(&self) -> i32 {
         FlatTerrain::spawn_height(self)
     }

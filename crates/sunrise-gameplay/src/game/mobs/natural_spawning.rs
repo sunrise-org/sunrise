@@ -990,25 +990,15 @@ impl<'g> GameLevel<'g, '_> {
         true
     }
     fn biome(&self, x: i32, y: i32, z: i32) -> Option<&BiomeInfo> {
-        Some(self.w.biomes.get(self.noise_biome(x, y, z)?))
+        Some(self.w.biomes.get(self.biome_at(x, y, z)?))
     }
     #[inline]
-    fn noise_biome(&self, x: i32, y: i32, z: i32) -> Option<u16> {
-        self.cursor(x >> 4, z >> 4).noise_biome(x, y, z)
+    fn biome_at(&self, x: i32, y: i32, z: i32) -> Option<u16> {
+        self.cursor(x >> 4, z >> 4).biome_at(x, y, z)
     }
     #[inline]
     fn light(&self, x: i32, y: i32, z: i32) -> u8 {
         self.cursor(x >> 4, z >> 4).light(x, y, z)
-    }
-    fn zoomed_biome(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        x: i32,
-        y: i32,
-        z: i32,
-    ) -> Option<&BiomeInfo> {
-        let [x, y, z] = self.game.zoomed_spawn_cell(lp, [x, y, z]);
-        self.biome(x, y, z)
     }
     /// A provisional id, distinct within the pass and mapped to a real one
     /// by [`Game::add_spawned`].
@@ -1291,11 +1281,9 @@ impl SpawnLevel for GameLevel<'_, '_> {
     fn block_tag(&self, tag: &str, block: &str) -> bool {
         self.w.block_tag(tag, block)
     }
-    // Level.getBiome: the zoomed biome.
     #[inline]
     fn biome_tag(&self, tag: &str, x: i32, y: i32, z: i32) -> bool {
-        let [x, y, z] = self.game.zoomed_spawn_cell(self.lp, [x, y, z]);
-        self.w.spawn_biome_tag(tag, self.noise_biome(x, y, z))
+        self.w.spawn_biome_tag(tag, self.biome_at(x, y, z))
     }
     #[inline]
     fn sky_light(&self, x: i32, y: i32, z: i32) -> i32 {
@@ -1475,8 +1463,6 @@ impl NaturalLevel for GameLevel<'_, '_> {
     fn mob_type(&self, entity: &str) -> Option<&MobType> {
         self.game.res.mob_types().get(entity).map(|t| t.as_ref())
     }
-    // The `natural_mob_spawns` attribute reads the zoomed biome
-    // (fullResolutionBiomes), the spawn probability the noise cell.
     #[inline]
     fn biome_spawns(
         &self,
@@ -1484,7 +1470,7 @@ impl NaturalLevel for GameLevel<'_, '_> {
         y: i32,
         z: i32,
     ) -> Option<&sunrise_core::fast_hash::FxHashMap<String, Vec<SpawnEntry>>> {
-        self.zoomed_biome(self.lp, x, y, z).map(|b| &b.spawns)
+        self.biome(x, y, z).map(|b| &b.spawns)
     }
     #[inline]
     fn spawn_cost(&self, entity: &str, x: i32, y: i32, z: i32) -> Option<SpawnCost> {
@@ -1844,29 +1830,7 @@ impl<'a> crate::game::ServerGame<'a> {
         lp: &crate::game::server_side::ServerTurn,
         [x, y, z]: [i32; 3],
     ) -> Option<&BiomeInfo> {
-        Some(world_biomes!(self).get(lp.common.lv.world.noise_biome(x, y, z)?))
-    }
-
-    /// The block whose noise cell `BiomeManager.getBiome` reads.
-    fn zoomed_spawn_cell(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        [x, y, z]: [i32; 3],
-    ) -> [i32; 3] {
-        let [qx, qy, qz] = lp
-            .lv
-            .streaming
-            .biome_zoom
-            .quart_at_block(BlockPos::new(x, y, z));
-        [qx << 2, qy << 2, qz << 2]
-    }
-
-    fn zoomed_spawn_biome(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        block: [i32; 3],
-    ) -> Option<&BiomeInfo> {
-        self.spawn_biome(lp, self.zoomed_spawn_cell(lp, block))
+        Some(world_biomes!(self).get(lp.common.lv.world.biome_at(x, y, z)?))
     }
 
     fn spawn_cost_at(
@@ -1879,7 +1843,7 @@ impl<'a> crate::game::ServerGame<'a> {
         if costed.is_some_and(|types| !types.iter().any(|kind| kind == entity)) {
             return None;
         }
-        self.zoomed_spawn_biome(lp, block)?
+        self.spawn_biome(lp, block)?
             .spawn_costs
             .get(entity)
             .copied()
@@ -2943,9 +2907,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 }
                 let [x, y, z] = r.position;
                 let (bx, by, bz) = (x.floor() as i32, y.floor() as i32, z.floor() as i32);
-                let biome = l
-                    .zoomed_biome(lp, bx, by, bz)
-                    .map_or("", |b| b.name.as_str());
+                let biome = l.biome(bx, by, bz).map_or("", |b| b.name.as_str());
                 let Some(NewMob {
                     base,
                     cold,
@@ -5721,6 +5683,52 @@ mod tests {
                 })
             });
         }
+    }
+
+    /// Three biomes inside one quart: the spawn list, its costs, the pack chance and the biome
+    /// tags are each those of the block asked for.
+    #[test]
+    #[ignore = "daily"]
+    fn natural_spawning_reads_the_biome_stored_for_the_block() {
+        use crate::game::native_entity_refs::tests::with_game;
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                spawn_check_world(game, lp, Vec3::new(4.5, 64.0, 6.5));
+                let [plains, valley, snowy] = ["plains", "soul_sand_valley", "snowy_plains"]
+                    .map(|name| world_biomes!(game).id(&format!("minecraft:{name}")));
+                let chunk = lp.common.lv.world.chunks.get_mut(&(0, 0)).unwrap();
+                let chunk = Arc::make_mut(chunk);
+                chunk.set_biome_cell(0, (64 - chunk.min_y()) >> 2, 0, plains);
+                chunk.set_biome(1, 65, 1, valley);
+                chunk.set_biome(2, 65, 1, snowy);
+                game.at_ref(lp).with_natural_level(|level| {
+                    let lists = |x: i32, kind: &str| {
+                        level.biome_spawns(x, 65, 1).is_some_and(|spawns| {
+                            spawns
+                                .get("monster")
+                                .is_some_and(|list| list.iter().any(|entry| entry.entity == kind))
+                        })
+                    };
+                    for (x, ghasts, chance, white_rabbits) in [
+                        (0, false, 0.1, false),
+                        (1, true, 0.1, false),
+                        (2, false, 0.07, true),
+                    ] {
+                        assert_eq!(lists(x, "minecraft:ghast"), ghasts);
+                        assert_eq!(lists(x, "minecraft:zombie"), !ghasts);
+                        assert_eq!(
+                            level.spawn_cost("minecraft:ghast", x, 65, 1).is_some(),
+                            ghasts
+                        );
+                        assert_eq!(level.creature_probability(x, 65, 1), chance);
+                        assert_eq!(
+                            level.biome_tag("minecraft:spawns_white_rabbits", x, 65, 1),
+                            white_rabbits
+                        );
+                    }
+                });
+            });
+        });
     }
 
     #[test]

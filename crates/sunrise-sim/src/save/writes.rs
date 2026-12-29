@@ -42,6 +42,13 @@ pub(super) struct OwnershipBinding {
     dimension: Box<str>,
 }
 
+impl OwnershipBinding {
+    /// The id of the level the folder is bound to.
+    pub(super) fn dimension(&self) -> &str {
+        &self.dimension
+    }
+}
+
 type OwnedKey = (Folder, i32, i32, u64);
 
 /// What an admitted read of one record captured.
@@ -1106,6 +1113,28 @@ impl SaveDir {
         writer.map_or(Ok(()), Writer::join)
     }
 
+    /// `ChunkMap.save` of a chunk whose biomes cannot be packed: a failed save, reported each time
+    /// one is asked for. Its record stays on the disk, and an unload goes on without it. Encoding
+    /// would fail as well, but only after the queued write hid the saved record from its readers.
+    fn without_unsaveable(
+        &self,
+        mut records: Vec<((i32, i32), Record)>,
+    ) -> Vec<((i32, i32), Record)> {
+        records.retain(|(key, record)| {
+            let Err(error) = record.check_biomes() else {
+                return true;
+            };
+            if let Some(capture) = record.disk_job() {
+                capture.cancel();
+            }
+            self.outstanding
+                .record_failure(Folder::Region, *key, &error);
+            self.report_record_failure(Folder::Region, *key, &error);
+            false
+        });
+        records
+    }
+
     pub(super) fn enqueue_records(
         &self,
         ticket: &WriteTicket<'_>,
@@ -1125,6 +1154,10 @@ impl SaveDir {
         eviction: Option<&EvictionWrites>,
         mut owned: Vec<((i32, i32), PublicationCandidate)>,
     ) -> Result<()> {
+        let records = match folder {
+            Folder::Region => self.without_unsaveable(records),
+            Folder::Entities | Folder::Poi => records,
+        };
         if !records.is_empty() {
             let mut writer = self.writer.lock().map_err(|_| "writer poisoned")?;
             let writer = writer.get_or_insert_with(|| {
@@ -1176,6 +1209,8 @@ impl SaveDir {
             // After the pending writes: a search reads the new chunks from here on.
             self.outstanding
                 .portals
+                .written(folder, batch.iter().map(|job| job.key));
+            self.noise_cells
                 .written(folder, batch.iter().map(|job| job.key));
             *self
                 .outstanding
@@ -2119,7 +2154,7 @@ mod tests {
             name: "".into(),
             tag: Tag::compound([
                 ("DataVersion", Tag::Int(DATA_VERSION)),
-                ("Status", string("minecraft:full")),
+                ("status", string("minecraft:full")),
                 ("xPos", Tag::Int(key.0)),
                 ("zPos", Tag::Int(key.1)),
                 ("sections", Tag::List(Vec::new())),

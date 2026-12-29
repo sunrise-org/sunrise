@@ -513,7 +513,7 @@ impl<P: PlayerBodies + ?Sized> TrackSource for HubSource<'_, '_, P> {
             vertical_collision: false,
             horizontal_collision: false,
             precise: false,
-            stepped: false,
+            stepped: true,
             improved_cart: false,
             fall_flying: motion.is_some_and(|m| m.fall_flying),
             acceleration: None,
@@ -3251,7 +3251,9 @@ impl Hub {
             T::EntityEffect | T::TintedLeaves | T::Flash => Some(ParticleData::Color(
                 (sunrise_core::jmath::round_f32(c[3].clamp(0.0, 1.0) * 255.0) << 24) | rgb,
             )),
-            T::DragonBreath | T::SculkCharge => Some(ParticleData::Scalar(options.scale)),
+            T::DragonBreath | T::SculkCharge | T::CurrentDown | T::BubbleColumnUp => {
+                Some(ParticleData::Scalar(options.scale))
+            }
             T::Shriek => Some(ParticleData::Delay(options.scale as i32)),
             T::Geyser | T::GeyserPlume => Some(ParticleData::Geyser(options.geyser?.0)),
             T::GeyserBase | T::GeyserPoof => {
@@ -3347,6 +3349,8 @@ impl Hub {
             (T::DragonBreath | T::SculkCharge, D::Scalar(v)) => Some(ParticleData::Scalar(*v)),
             (T::DragonBreath | T::SculkCharge, D::None) => Some(ParticleData::Scalar(1.0)),
             (T::DragonBreath | T::SculkCharge, _) => return None,
+            (T::CurrentDown | T::BubbleColumnUp, D::Scalar(v)) => Some(ParticleData::Scalar(*v)),
+            (T::CurrentDown | T::BubbleColumnUp, _) => return None,
             (T::Shriek, D::Delay(d)) => Some(ParticleData::Delay(*d)),
             (T::Shriek, D::None) => Some(ParticleData::Delay(1)),
             (T::Shriek, _) => return None,
@@ -5615,7 +5619,7 @@ pub(super) mod tests {
             let rule = packet.nodes.iter().find(|n| n.name == name).unwrap();
             let value = &packet.nodes[rule.children[0] as usize];
             assert_eq!(
-                value.parser.as_ref().unwrap().1,
+                value.parser.as_ref().unwrap().1.encode(),
                 match report_bounds.get("max") {
                     None => vec![1, 0, 0, 0, 0],
                     Some(_) => vec![3, 0, 0, 0, 0, 0, 0, 0, 8],
@@ -6982,7 +6986,7 @@ pub(super) mod tests {
     /// Drains guest 0's inbox holding a player action (`action`) and the move
     /// its client sent after it in the same client tick: the packets handed to
     /// the game, and the guest's position and known movement before.
-    fn drain_action_then_move(action: i32) -> MovedAfter {
+    fn drain_action_then_move(action: play::PlayerActionKind) -> MovedAfter {
         let action = S::PlayerAction(play::PlayerAction {
             action,
             pos: [0; 3],
@@ -7055,7 +7059,8 @@ pub(super) mod tests {
     /// after it waits for the next tick, as vanilla handles the two in order.
     #[test]
     fn a_release_shoots_before_the_move_behind_it() {
-        let (hub, slab, handled, before) = drain_action_then_move(6);
+        let (hub, slab, handled, before) =
+            drain_action_then_move(play::PlayerActionKind::ReleaseUseItem);
         assert!(
             matches!(handled[..], [S::PlayerAction(_)]),
             "the game was handed {handled:?}"
@@ -7079,7 +7084,7 @@ pub(super) mod tests {
     /// carries came a tick after the Lunge's impulse (lunge_motion).
     #[test]
     fn a_stab_keeps_the_move_behind_it_in_its_tick() {
-        let (hub, slab, handled, before) = drain_action_then_move(8);
+        let (hub, slab, handled, before) = drain_action_then_move(play::PlayerActionKind::Stab);
         assert!(
             matches!(handled[..], [S::PlayerAction(_)]),
             "the game was handed {handled:?}"
@@ -9395,7 +9400,8 @@ pub(super) mod tests {
             }
             let (_lives, mut store) = new_test_store();
             admit_scene(&mut hub, &mut store, &mut entities, &mut slab);
-            for _ in 0..2 {
+            // Two player update intervals: a player's step buffer is allocated at its first due send.
+            for _ in 0..4 {
                 run_track_pass(
                     &mut hub,
                     &mut store,

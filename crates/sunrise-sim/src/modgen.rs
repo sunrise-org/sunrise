@@ -3,22 +3,25 @@
 use crate::chunk::{Chunk, LevelShape};
 use std::{
     collections::HashMap,
-    sync::{Arc, LazyLock},
+    sync::{Arc, LazyLock, OnceLock},
 };
 use sunrise_core::{
-    density::{ConstantSampler, DensitySampler, SamplerContext},
+    biome::{BiomeZoom, obfuscate_seed},
+    density::{ConstantSampler, DensitySampler},
     position::ChunkPos,
 };
-use sunrise_level::chunk_streamer::ChunkGenerator;
+use sunrise_level::chunk_streamer::{ChunkGenerator, SavedNoiseBiomes};
 use sunrise_world::{
     registry::{BlockRegistry, BlockStateId},
     worldgen::{
         biome_source::ResolvedBiomeSource,
         climate::ClimateSampler,
-        mod_generators::{ChunkAccess, ChunkBiomes, ModChunkGenerator, pending_block_entity_pos},
+        mod_generators::{ChunkAccess, ModChunkGenerator, pending_block_entity_pos},
         structure::legacy::block_state,
     },
 };
+
+mod biomes;
 
 /// `ChunkMap` uses `NoiseRouterData.none()` for a non-noise generator. Its climate and erosion
 /// fields are all zero; a biome source does not opt the terrain into using a noise router.
@@ -39,6 +42,9 @@ pub struct ModTerrain {
     biome_ids: HashMap<String, u16>,
     level: Box<str>,
     seed: i64,
+    zoom: BiomeZoom,
+    noise: biomes::NoiseCells,
+    saved_noise: OnceLock<Arc<SavedNoiseBiomes>>,
 }
 
 impl ModTerrain {
@@ -69,6 +75,9 @@ impl ModTerrain {
             biome_ids,
             level: level.into(),
             seed,
+            zoom: BiomeZoom::new(obfuscate_seed(seed)),
+            noise: Default::default(),
+            saved_noise: OnceLock::new(),
         })
     }
 }
@@ -80,58 +89,6 @@ struct Filling<'a> {
     pos: ChunkPos,
     /// The pending block-entity data, by absolute position, in the order it was set.
     block_entities: &'a mut Vec<([i32; 3], sunrise_core::nbt::Compound)>,
-}
-
-/// The proto chunk's biome cells as a generator fills them.
-struct Biomes<'a> {
-    chunk: &'a mut Chunk,
-    terrain: &'a ModTerrain,
-    pos: ChunkPos,
-    /// The first biome the world does not have.
-    error: Option<String>,
-}
-
-impl ChunkBiomes for Biomes<'_> {
-    fn pos(&self) -> ChunkPos {
-        self.pos
-    }
-    fn level(&self) -> &str {
-        &self.terrain.level
-    }
-    fn seed(&self) -> i64 {
-        self.terrain.seed
-    }
-    fn min_y(&self) -> i32 {
-        self.terrain.shape.min_y
-    }
-    fn height(&self) -> i32 {
-        self.terrain.shape.height
-    }
-    fn fill_biomes_from_noise(
-        &mut self,
-        resolver: &mut dyn FnMut([i32; 3]) -> sunrise_core::identifier::Identifier,
-    ) {
-        let bottom = self.terrain.shape.min_y >> 2;
-        let (west, north) = (self.pos.x.wrapping_mul(4), self.pos.z.wrapping_mul(4));
-        // LevelChunkSection.fillBiomesFromNoise: sections bottom up, then x, y, z.
-        for section in 0..self.chunk.sections.len() as i32 {
-            for qx in 0..4 {
-                for dy in 0..4 {
-                    for qz in 0..4 {
-                        let qy = section * 4 + dy;
-                        let name = resolver([west + qx, bottom + qy, north + qz]);
-                        match self.terrain.biome_ids.get(name.as_str()) {
-                            Some(&id) => self.chunk.set_biome_cell(qx, qy, qz, id),
-                            None => {
-                                self.error
-                                    .get_or_insert_with(|| format!("unknown biome {name}"));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 impl ChunkAccess for Filling<'_> {
@@ -180,6 +137,20 @@ impl ChunkAccess for Filling<'_> {
 impl ChunkGenerator for ModTerrain {
     type Worker = ();
     fn worker(&self) {}
+    fn all_idle(&self) {
+        self.noise.clear();
+    }
+    /// Each worker sets the same source.
+    fn set_saved_noise_biomes(&self, source: Arc<SavedNoiseBiomes>) {
+        let _ = self.saved_noise.set(source);
+    }
+    fn noise_biome_chunk(&self, x: i32, z: i32) -> Option<crate::chunk::NoiseBiomes> {
+        self.noise_cells(ChunkPos::new(x, z))
+            .inspect_err(|e| {
+                log::warn!("Sunrise: the noise biomes of chunk {x} {z} failed: {e}");
+            })
+            .ok()
+    }
     fn proto(
         &self,
         _: &mut (),
@@ -187,46 +158,8 @@ impl ChunkGenerator for ModTerrain {
         cz: i32,
     ) -> std::result::Result<sunrise_level::chunk_streamer::Proto, String> {
         let mut chunk = Chunk::with_layout(cx, cz, self.shape.column());
-        if let ResolvedBiomeSource::Fixed(source) = self.source.as_ref() {
-            let biome = self.biome_ids[&source.biome];
-            for s in &mut chunk.sections {
-                Arc::make_mut(s).biomes = sunrise_core::paletted::PalettedContainer::new(
-                    crate::chunk::BIOME_STRATEGY,
-                    u32::from(biome),
-                );
-            }
-        } else {
-            // ChunkGenerator.doCreateBiomes: one resolver fills all quart cells of the chunk.
-            let mut resolver = self.source.resolver(&CLIMATE, &ZERO);
-            let mut context = SamplerContext::default();
-            let bottom = self.shape.min_y >> 2;
-            let (west, north) = (cx.wrapping_mul(4), cz.wrapping_mul(4));
-            for qy in 0..chunk.sections.len() as i32 * 4 {
-                for qz in 0..4 {
-                    for qx in 0..4 {
-                        // The bound source has holders to sample and the non-noise router is constant.
-                        // A registered source's failure (its code panicked, or its mod is off)
-                        // fails the column: nothing of it is published.
-                        let name = resolver
-                            .sample(&mut context, [west + qx, bottom + qy, north + qz])
-                            .map_err(|error| error.to_string())?;
-                        chunk.set_biome_cell(qx, qy, qz, self.biome_ids[name]);
-                    }
-                }
-            }
-        }
+        self.fill_biomes(&mut chunk)?;
         let pos = ChunkPos::new(cx, cz);
-        // ChunkGenerator.createBiomes, which a generator may answer over the source's biomes.
-        let mut biomes = Biomes {
-            chunk: &mut chunk,
-            terrain: self,
-            pos,
-            error: None,
-        };
-        self.generator.create_biomes(&mut biomes);
-        if let Some(error) = biomes.error {
-            return Err(format!("{}: {error}", self.level));
-        }
         let mut block_entities = Vec::new();
         self.generator.build_terrain(&mut Filling {
             chunk: &mut chunk,
@@ -272,9 +205,11 @@ mod tests {
     use sunrise_world::worldgen::{
         biome_source::BiomeSourceCatalog,
         mod_biome_sources::{LevelBiomeSource, ModBiomeSource, ModBiomeSources},
-        mod_generators::ModChunkGenerators,
+        mod_generators::{ChunkBiomes, ModChunkGenerators},
         overrides::ModDimension,
     };
+
+    mod biome_tests;
 
     const STONE: BlockStateId = BlockStateId(1);
     const BEDROCK: BlockStateId = BlockStateId(2);
@@ -584,25 +519,16 @@ mod tests {
         assert_eq!(chunk.block(0, 319, 0), BEDROCK);
     }
 
-    /// The oasis cell of chunk 3 -2 at seed 2 is blocks 52..56, 28..32 and
-    /// -28..-24: chunk columns 4..8, and plains around it.
+    /// The oasis cell of chunk 3 -2 at seed 2 is around blocks 52..56, 28..32 and -28..-24:
+    /// desert at the blocks the zoom gives that cell, plains at all others.
     #[test]
     fn a_registered_sources_biome_is_what_the_chunk_gets_at_its_quart_cell() {
-        let terrain = terrain(&oasis_stem(), LevelShape::OVERWORLD, 2).unwrap();
+        let shape = LevelShape::OVERWORLD;
+        let terrain = terrain(&oasis_stem(), shape, 2).unwrap();
         let chunk = chunk(&terrain, 3, -2);
-        for [x, y, z] in [[4, 28, 4], [7, 31, 7], [5, 30, 6]] {
-            assert_eq!(chunk.biome(x, y, z), 3, "{x} {y} {z}");
-        }
-        for [x, y, z] in [
-            [3, 28, 4],
-            [8, 28, 4],
-            [4, 27, 4],
-            [4, 32, 4],
-            [4, 28, 8],
-            [0, -64, 0],
-        ] {
-            assert_eq!(chunk.biome(x, y, z), 0, "{x} {y} {z}");
-        }
+        let oasis = |quart: [i32; 3]| u16::from(quart == [13, 7, -7]) * 3;
+        biome_tests::assert_zoomed(&chunk, shape, 2, oasis);
+        assert!(chunk.sections[5].biomes.has(|biome| biome == 3));
     }
 
     /// A source naming a biome the world lacks, and a source nobody registered
@@ -679,12 +605,17 @@ mod tests {
             shape.column(),
         )
         .unwrap();
-        let name = |x, y, z| biomes.name(back.biome(x, y, z)).to_owned();
-        assert_eq!(name(4, 28, 4), "minecraft:desert");
-        assert_eq!(name(7, 31, 7), "minecraft:desert");
-        assert_eq!(name(8, 28, 4), "minecraft:plains");
-        assert_eq!(name(4, 32, 4), "minecraft:plains");
-        assert_eq!(name(0, -64, 0), "minecraft:plains");
+        let mut desert = 0;
+        for y in -64..320 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let name = biomes.name(back.biome(x, y, z));
+                    assert_eq!(name, biomes.name(chunk.biome(x, y, z)), "{x} {y} {z}");
+                    desert += usize::from(name == "minecraft:desert");
+                }
+            }
+        }
+        assert!(desert > 0);
     }
 
     /// A generator whose stages are all off makes the chunk it makes today,
@@ -775,12 +706,13 @@ mod tests {
         let terrain = terrain(&stem, LevelShape::OVERWORLD, 5).unwrap();
         let c0 = chunk(&terrain, 0, 0);
         // scale 0 => square width 2^(0 + 2) = 4 quart cells = 1 chunk (16 blocks).
-        assert_eq!(c0.biome(0, 0, 0), 0);
-        assert_eq!(c0.biome(15, 64, 15), 0);
+        // Blocks 2..14 of a chunk are out of the reach of its neighbours' cells.
+        assert_eq!(c0.biome(2, 0, 2), 0);
+        assert_eq!(c0.biome(13, 64, 13), 0);
         let c1 = chunk(&terrain, 1, 0);
-        assert_eq!(c1.biome(0, 0, 0), 3);
+        assert_eq!(c1.biome(2, 0, 2), 3);
         let c2 = chunk(&terrain, 1, 1);
-        assert_eq!(c2.biome(0, 0, 0), 0);
+        assert_eq!(c2.biome(2, 0, 2), 0);
     }
 
     /// Refuse an absent or malformed holder instead of substituting plains.
@@ -864,8 +796,8 @@ mod tests {
         }
         stem["generator"]["biome_source"] = json!({"type": "the_end"});
         let end = terrain(&stem, LevelShape::OVERWORLD, 3).unwrap();
-        assert_eq!(chunk(&end, 64, 0).biome(0, 0, 0), 8); // central End
-        assert_eq!(chunk(&end, 65, 0).biome(0, 0, 0), 10); // midlands at erosion zero
+        assert_eq!(chunk(&end, 64, 0).biome(8, 0, 8), 8); // central End
+        assert_eq!(chunk(&end, 65, 0).biome(8, 0, 8), 10); // midlands at erosion zero
     }
 
     /// A chest with a loot table at `[3, 70, 5]` of its chunk (its data set twice, the second
@@ -966,36 +898,40 @@ mod tests {
         );
     }
 
-    /// `createBiomes` answered: every cell of the chunk takes the generator's biome over the
-    /// level's fixed lush caves, asked once per cell in vanilla's order, sections bottom up and
-    /// x, then y, then z within each.
+    /// `createBiomes` answered: every cell takes the generator's biome over the level's fixed lush
+    /// caves, asked once per cell in vanilla's order, sections bottom up and x, then y, then z
+    /// within each. The chunks around it are asked too, once, whichever columns need them.
     #[test]
     fn a_generators_resolver_gives_every_cell_its_biome() {
+        const CELLS: usize = 4 * 4 * 4 * 24;
         let generator = Arc::new(Dungeon(Default::default()));
         let terrain = dungeon(generator.clone());
-        let chunk = chunk(&terrain, 2, -3);
-        // Quart x 8 is even (desert, 3), 9 odd (plains, 0); the source alone gives lush caves.
-        for [x, y, z, biome] in [
-            [0, -64, 0, 3],
-            [4, -64, 0, 0],
-            [8, 100, 12, 3],
-            [12, 319, 15, 0],
-        ] {
-            assert_eq!(chunk.biome(x, y, z), biome as u16, "{x} {y} {z}");
+        // Desert (3) at even quarts, plains (0) at odd ones; the source alone gives lush caves.
+        let striped = |[x, _, _]: [i32; 3]| if x % 2 == 0 { 3 } else { 0 };
+        let first = chunk(&terrain, 2, -3);
+        let shape = LevelShape::OVERWORLD;
+        assert!(biome_tests::assert_zoomed(&first, shape, 0, striped) > 0);
+        {
+            let asked = generator.0.lock().unwrap();
+            assert_eq!(
+                asked[..5],
+                [
+                    [8, -16, -12],
+                    [8, -16, -11],
+                    [8, -16, -10],
+                    [8, -16, -9],
+                    [8, -15, -12]
+                ]
+            );
+            assert_eq!(asked[64], [8, -12, -12]);
+            assert_eq!(asked.len(), 9 * CELLS);
         }
+        // The next chunk east shares six of its nine.
+        let east = chunk(&terrain, 3, -3);
+        biome_tests::assert_zoomed(&east, shape, 0, striped);
         let asked = generator.0.lock().unwrap();
-        assert_eq!(asked.len(), 4 * 4 * 4 * 24);
-        assert_eq!(
-            asked[..5],
-            [
-                [8, -16, -12],
-                [8, -16, -11],
-                [8, -16, -10],
-                [8, -16, -9],
-                [8, -15, -12]
-            ]
-        );
-        assert_eq!(asked[64], [8, -12, -12]);
+        assert_eq!(asked.len(), 12 * CELLS);
+        assert_eq!(asked.iter().collect::<BTreeSet<_>>().len(), 12 * CELLS);
     }
 
     /// A resolver naming a biome the world does not have fails the column, naming it.

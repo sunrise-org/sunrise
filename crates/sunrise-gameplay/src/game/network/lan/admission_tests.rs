@@ -7,7 +7,7 @@ use std::{
 };
 use sunrise_protocol::{
     PROTOCOL_VERSION,
-    connection::Connection,
+    connection::{ClientLoginOptions, Connection},
     crypto::offline_uuid,
     packets::{Empty, configuration as cfg, handshake, login, play},
     text::translatable,
@@ -104,19 +104,21 @@ impl Transport {
         );
     }
 
-    fn compression(self, client: &mut Connection) {
+    fn compression(self, client: &mut Connection) -> ClientLoginOptions {
+        let mut options = ClientLoginOptions::default();
         if matches!(self, Self::Tcp) {
             let login::Clientbound::Compression(packet) = login_packet(client) else {
                 panic!("expected login compression");
             };
-            client.set_compression(packet.threshold);
+            options.stage_compression(&packet);
         }
+        options
     }
 
     fn configure(self, game: &ServerGame<'_>) -> Connection {
         let mut client = self.hello(game);
-        self.compression(&mut client);
-        configure(&mut client);
+        let options = self.compression(&mut client);
+        configure(&mut client, options);
         client
     }
 }
@@ -140,13 +142,16 @@ fn login_packet(client: &mut Connection) -> login::Clientbound {
     login::Clientbound::decode(id, &body).unwrap()
 }
 
-fn configure(client: &mut Connection) {
-    assert!(matches!(
-        login_packet(client),
-        login::Clientbound::LoginFinished(_)
-    ));
-    client
-        .send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+fn configure(client: &mut Connection, mut options: ClientLoginOptions) {
+    let login::Clientbound::LoginFinished(finished) = login_packet(client) else {
+        panic!("expected LoginFinished");
+    };
+    options
+        .apply(
+            client,
+            finished.options,
+            &login::Serverbound::LoginAcknowledged(Empty),
+        )
         .unwrap();
     loop {
         let (id, body) = client.recv().unwrap();
@@ -255,12 +260,12 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 let duplicate = |event: &NetEvent| matches!(event, NetEvent::Duplicate(conns) if conns == &[old_conn]);
                 if cancel_waiter {
                     let mut cancelled = transport.hello(game);
-                    transport.compression(&mut cancelled);
+                    let _ = transport.compression(&mut cancelled);
                     stage(game, duplicate);
                     drop(cancelled);
                 }
                 let mut replacement = transport.hello(game);
-                transport.compression(&mut replacement);
+                let options = transport.compression(&mut replacement);
                 stage(game, duplicate);
                 let old = if physical_close {
                     drop(old);
@@ -288,7 +293,7 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 if let Some(mut old) = old {
                     play_disconnect(&mut old, DUPLICATE);
                 }
-                configure(&mut replacement);
+                configure(&mut replacement, options);
                 finish(game, &mut replacement);
                 turn(game, lp);
                 play_login(&mut replacement, if fail_save { 0 } else { 5 });
@@ -353,7 +358,7 @@ fn configuration_finish_rechecks_admission_on_tcp_and_pipe() {
                 transport.setup(game, lp, Arc::new(AtomicBool::new(true)));
                 let (_old, conn) = place(game, lp, transport);
                 let mut waiter = transport.hello(game);
-                transport.compression(&mut waiter);
+                let _ = transport.compression(&mut waiter);
                 stage(
                     game,
                     |event| matches!(event, NetEvent::Duplicate(conns) if conns == &[conn]),
@@ -444,7 +449,7 @@ fn join_pipe_named(
     name: &str,
 ) -> Connection {
     let mut client = hello_named(game, name);
-    configure(&mut client);
+    configure(&mut client, ClientLoginOptions::default());
     finish(game, &mut client);
     turn(game, lp);
     play_login(&mut client, 0);
@@ -452,12 +457,15 @@ fn join_pipe_named(
 }
 
 fn recv_until_code_of_conduct(client: &mut Connection) -> String {
-    assert!(matches!(
-        login_packet(client),
-        login::Clientbound::LoginFinished(_)
-    ));
-    client
-        .send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+    let login::Clientbound::LoginFinished(finished) = login_packet(client) else {
+        panic!("expected LoginFinished");
+    };
+    ClientLoginOptions::default()
+        .apply(
+            client,
+            finished.options,
+            &login::Serverbound::LoginAcknowledged(Empty),
+        )
         .unwrap();
     loop {
         let (id, body) = client.recv().unwrap();
@@ -521,7 +529,7 @@ fn failed_packet_handling_disconnects_offending_client_and_keeps_other_sessions_
             bad_action
                 .send(
                     &play::Serverbound::PlayerAction(play::PlayerAction {
-                        action: 0,
+                        action: play::PlayerActionKind::StartDestroyBlock,
                         pos: [0, 64, 0],
                         direction: 1,
                         sequence: -1,
@@ -552,7 +560,7 @@ fn failed_packet_handling_disconnects_offending_client_and_keeps_other_sessions_
             // GoodClient remains connected and its subsequent valid packet succeeds.
             good.send(
                 &play::Serverbound::PlayerAction(play::PlayerAction {
-                    action: 0,
+                    action: play::PlayerActionKind::StartDestroyBlock,
                     pos: [0, 64, 0],
                     direction: 1,
                     sequence: 7,

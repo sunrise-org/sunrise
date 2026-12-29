@@ -864,7 +864,7 @@ mod tests {
             )
             .expect("base axe rule applies");
         assert_eq!(state.name, "minecraft:cobblestone");
-        assert_eq!(t.sound, "minecraft:item.axe.strip");
+        assert_eq!(t.sound.as_deref(), Some("minecraft:item.axe.strip"));
 
         // Axe on andesite -> polished_andesite (kept after shovel partial removal).
         let (_, t, state) = transformers
@@ -877,7 +877,7 @@ mod tests {
             )
             .expect("axe transformable applies");
         assert_eq!(state.name, "minecraft:polished_andesite");
-        assert_eq!(t.sound, "minecraft:item.axe.strip");
+        assert_eq!(t.sound.as_deref(), Some("minecraft:item.axe.strip"));
 
         // Axe on quartz_block -> None (#test:stones tag entry was ignored).
         assert!(
@@ -903,7 +903,7 @@ mod tests {
             )
             .expect("first shovel appender layer applies");
         assert_eq!(state.name, "minecraft:chiseled_quartz_block");
-        assert_eq!(t.sound, "minecraft:item.armor.equip_gold");
+        assert_eq!(t.sound.as_deref(), Some("minecraft:item.armor.equip_gold"));
 
         let (_, _, state) = transformers
             .apply(
@@ -1215,7 +1215,7 @@ mod tests {
             )
             .expect("named provider transform must survive refused bad-block/bad-sound layers");
         assert_eq!(state.name, "minecraft:cobblestone");
-        assert_eq!(t.sound, "minecraft:item.shovel.flatten");
+        assert_eq!(t.sound.as_deref(), Some("minecraft:item.shovel.flatten"));
     }
 
     #[test]

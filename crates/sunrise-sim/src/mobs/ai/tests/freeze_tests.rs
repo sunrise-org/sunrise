@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-/// `LivingEntity.aiStep`'s freezing, through `freeze_tick`: powder snow builds a mob's frozen ticks towards the 140 that freeze it, and at 140 a tick that falls on the 40-tick damage interval hurts it by 1. A skeleton answers `canFreeze` false, so it takes neither, and so does the stray (by tag), while the bogged, parched, wither skeleton and a zombie freeze.
+/// `LivingEntity.aiStep`'s freezing, through `freeze_tick`: powder snow builds a mob's frozen ticks towards the 140 that freeze it, and at 140 a tick on the 40-tick damage interval hurts it by 1. A type in vanilla's `#immune_to_freezing` (every undead, the polar bear and the snow golem) takes neither.
 #[test]
 #[ignore = "daily"]
 fn a_skeleton_never_freezes() {
@@ -48,23 +48,25 @@ fn a_skeleton_never_freezes() {
                 (synced.ticks_frozen(), start - synced.health())
             };
             let frozen = |id: &str, ticks_frozen: i32| frozen_with(id, ticks_frozen, None);
-            // Powder snow builds no frozen ticks on a skeleton, and one already frozen melts two ticks a tick instead of taking the damage a fully frozen mob takes at 140.
-            for skeleton in ["minecraft:skeleton", "minecraft:stray"] {
-                assert_eq!(frozen(skeleton, 0), (0, 0.0), "{skeleton}");
-                assert_eq!(frozen(skeleton, 140), (138, 0.0), "{skeleton} frozen");
-            }
-            // The bogged, parched and wither skeleton extend AbstractSkeleton, not Skeleton, and freeze like a zombie.
-            for sibling in [
+            // Powder snow builds no frozen ticks on an immune mob, and one already frozen melts two ticks a tick instead of taking the damage a fully frozen mob takes at 140.
+            for immune in [
+                "minecraft:skeleton",
+                "minecraft:stray",
                 "minecraft:bogged",
                 "minecraft:parched",
                 "minecraft:wither_skeleton",
+                "minecraft:zombie",
+                "minecraft:polar_bear",
+                "minecraft:snow_golem",
+                "minecraft:wither",
             ] {
-                assert_eq!(frozen(sibling, 0), (1, 0.0), "{sibling}");
-                assert_eq!(frozen(sibling, 139), (140, 1.0), "{sibling} frozen");
+                assert_eq!(frozen(immune, 0), (0, 0.0), "{immune}");
+                assert_eq!(frozen(immune, 140), (138, 0.0), "{immune} frozen");
             }
-            // A zombie in the same block freezes, and at 140 takes the 1.
-            assert_eq!(frozen("minecraft:zombie", 139), (140, 1.0));
-            // SulfurCube.canFreeze: a cube carrying a block in its body does not freeze; without one it freezes and takes the 1 like a zombie.
+            // A pig in the same block freezes, and at 140 takes the 1.
+            assert_eq!(frozen("minecraft:pig", 0), (1, 0.0));
+            assert_eq!(frozen("minecraft:pig", 139), (140, 1.0));
+            // SulfurCube.canFreeze: a cube carrying a block in its body does not freeze; without one it freezes and takes the 1 like a pig.
             assert_eq!(
                 frozen_with("minecraft:sulfur_cube", 0, Some("minecraft:stone")),
                 (0, 0.0)

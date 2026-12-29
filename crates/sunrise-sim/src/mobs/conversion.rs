@@ -110,6 +110,7 @@ pub fn single(
     to_base: &mut EntityBase,
     to_synced: &mut MobSyncedWork,
     params: Params,
+    tags: Option<&crate::items::EntityTypeTags>,
 ) {
     // copyPosition and setDeltaMovement; the host moves the ride (`convert_riding`).
     super::set_base_position(to_base, from_base.position());
@@ -152,6 +153,7 @@ pub fn single(
         to_base,
         to_synced,
         params.preserve_can_pick_up_loot,
+        tags,
     );
     // A zombie that turns into another zombie keeps canBreakDoors.
     if super::doors::is_zombie(from.species()) && super::doors::is_zombie(to.species()) {
@@ -170,6 +172,7 @@ pub fn common(
     to_base: &mut EntityBase,
     to_synced: &mut MobSyncedWork,
     preserve_can_pick_up_loot: bool,
+    tags: Option<&crate::items::EntityTypeTags>,
 ) {
     // convertCommon, in its order: the absorption first, then the effects. setAbsorptionAmount clamps to
     // the fresh mob's max_absorption.
@@ -182,7 +185,13 @@ pub fn common(
     // addEffect for each: Absorption's onEffectStarted raises it again, and
     // onEffectAdded stores each effect's attribute modifiers on the new mob.
     for effect in &from.extra.effects {
-        to.add_effect(to_synced, effect.id, effect.duration, effect.amplifier);
+        to.add_effect(
+            to_synced,
+            tags,
+            effect.id,
+            effect.duration,
+            effect.amplifier,
+        );
         // `new MobEffectInstance(effect)` copies its icon flag too.
         if let Some(copy) = to.extra.effects.iter_mut().find(|e| e.id == effect.id) {
             copy.show_icon = effect.show_icon;
@@ -249,6 +258,7 @@ mod tests {
                     &mut plain.base,
                     &mut plain.synced,
                     Params::KEEP_ALL,
+                    None,
                 );
                 assert_eq!(plain.absorption, 0.0);
                 // AbsorptionMobEffect.onEffectStarted: 4 per level, amplifier 1.
@@ -266,6 +276,7 @@ mod tests {
                     &mut boosted.base,
                     &mut boosted.synced,
                     Params::KEEP_ALL,
+                    None,
                 );
                 assert_eq!(boosted.absorption, 8.0);
                 assert_eq!(
@@ -327,6 +338,7 @@ mod tests {
                     &mut st.base,
                     &mut st.synced,
                     Params::KEEP_ALL,
+                    None,
                 );
                 assert_eq!(st.synced.custom_name(), Some(&Tag::String("Frosty".into())));
                 assert!(st.synced.no_ai());
@@ -367,6 +379,7 @@ mod tests {
                         keep_equipment: false,
                         preserve_can_pick_up_loot: false,
                     },
+                    None,
                 );
                 assert!(
                     bare.extra.main_hand_id().is_none()
@@ -414,6 +427,7 @@ mod tests {
                     &mut d.base,
                     &mut d.synced,
                     Params::KEEP_ALL,
+                    None,
                 );
                 assert_eq!(d.absorption, 3.0, "the absorption crosses the conversion");
             }),

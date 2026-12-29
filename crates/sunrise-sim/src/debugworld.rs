@@ -73,6 +73,11 @@ fn grid_state(count: u32, mut x: i32, mut z: i32) -> u32 {
 impl ChunkGenerator for DebugTerrain {
     type Worker = ();
     fn worker(&self) {}
+    fn noise_biome_chunk(&self, _: i32, _: i32) -> Option<crate::chunk::NoiseBiomes> {
+        Some(crate::vanillagen::biomes::uniform_noise(
+            self.shape, self.biome,
+        ))
+    }
     /// DebugLevelSource's proto is already its decorated column. Keep a copy
     /// for lighting a finished neighbour outside the kept area, matching the
     /// vanilla FEATURES neighbour path.

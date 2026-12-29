@@ -126,11 +126,16 @@ pub fn encode_play_packet(
             sequence,
         } => {
             let p = "player_action";
-            check_ordinal(p, "action", *action, 8)?;
+            let action = play::PlayerActionKind::from_ordinal(*action).ok_or_else(|| {
+                PacketBuildError::UnknownAction {
+                    packet: p.into(),
+                    field: "action".into(),
+                }
+            })?;
             check_block_pos(p, *pos)?;
             check_ordinal(p, "direction", *direction, 5)?;
             Serverbound::PlayerAction(play::PlayerAction {
-                action: *action,
+                action,
                 pos: *pos,
                 direction: *direction as u8,
                 sequence: *sequence,

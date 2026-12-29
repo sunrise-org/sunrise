@@ -247,7 +247,7 @@ pub(super) fn resolve_poi(
     let old = read_region_record_bound(storage, binding, x, z)
         .and_then(|old| {
             old.map(|mut old| {
-                upgrade_record(Folder::Poi, &mut old, || None)?;
+                upgrade_record(Folder::Poi, &mut old, || Err("not a chunk".into()))?;
                 Ok(old)
             })
             .transpose()

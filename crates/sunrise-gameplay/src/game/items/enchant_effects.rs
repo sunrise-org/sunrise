@@ -26,8 +26,8 @@ use sunrise_gameplay_common::game::{
     weather::WeatherGameExt as _,
 };
 use sunrise_items::{
-    enchant::{EffectContext, Enchantments, EntityEffect},
-    items::{ItemStack, Items},
+    enchant::{EffectContext, Enchantment, Enchantments, EntityEffect},
+    items::{ItemStack, Items, TagRegistry},
 };
 use sunrise_level::random_source;
 use sunrise_sim::health::{Attack, HurtSource};
@@ -35,7 +35,9 @@ use sunrise_sim::mobs::{Damage, DamageKind, Who};
 use sunrise_sim::store::{key::EntityKey, occupant::ServerOccupant};
 use sunrise_world::enchant_values::eval_json_level_value;
 use sunrise_world::loot::bind::GenerationSources;
-use sunrise_world::{fluid::FluidKind, level::LevelAccess, registry::BlockStateId};
+use sunrise_world::{
+    level::LevelAccess, registry::BlockStateId, worldgen::fluid_predicate::FluidMatcher,
+};
 
 /// The key of the mob, dragon, armor stand, boat or minecart that wire id `id` names in the level in place.
 fn damage_victim_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
@@ -2336,6 +2338,12 @@ impl ServerGame<'_> {
                 .insert(k.clone(), v.as_str().unwrap_or("").to_owned());
         }
         let new = registry.resolve(&state).unwrap_or(default);
+        let items = server_world_items!(self);
+        let fluid_tag = |tag: &str| items.tag_members(TagRegistry::Fluid, tag);
+        // `refused_disks` reported a refused predicate when the world's tables were installed.
+        let Ok(predicate) = DiskPredicate::decode(&effect["predicate"], &fluid_tag) else {
+            return;
+        };
         let radius = self.eval_enchant_level_value(&effect["radius"], level) as i32;
         let height = self.eval_enchant_level_value(&effect["height"], level) as i32;
         let offset = cell_offset(effect);
@@ -2350,7 +2358,7 @@ impl ServerGame<'_> {
                         f64::from(pos[2]) + 0.5 - at[2],
                     );
                     if x * x + z * z >= f64::from(radius * radius)
-                        || !self.disk_predicate(lp, &effect["predicate"], pos, new)
+                        || !self.disk_matches(lp, &predicate, pos, new)
                         || self.level_set(lp, pos, new).is_err()
                     {
                         continue;
@@ -2368,62 +2376,30 @@ impl ServerGame<'_> {
             }
         }
     }
-    /// The `BlockPredicate` subset the disk effect uses, tested at `pos`; no
-    /// predicate matches everything.
-    pub(in crate::game::server_side) fn disk_predicate(
+    /// Whether the block at `pos` passes the disk's predicate.
+    fn disk_matches(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        p: &Value,
+        predicate: &DiskPredicate<'_>,
         pos: [i32; 3],
         placed: BlockStateId,
     ) -> bool {
-        if p.is_null() {
-            return true;
-        }
-        let offset = cell_offset(p);
-        let at = [0, 1, 2].map(|i| pos[i] + offset[i]);
-        let state = lp.common.lv.world.block(at[0], at[1], at[2]);
-        let b = self.common.res.behaviours();
-        let names = |v: &Value| -> Vec<String> {
-            match v {
-                Value::String(s) => vec![s.clone()],
-                Value::Array(a) => a
-                    .iter()
-                    .filter_map(|n| n.as_str().map(String::from))
-                    .collect(),
-                _ => Vec::new(),
-            }
+        let state = |offset: &[i32; 3]| {
+            let at = [0, 1, 2].map(|i| pos[i] + offset[i]);
+            lp.common.lv.world.block(at[0], at[1], at[2])
         };
-        match p["type"].as_str().unwrap_or("") {
-            "minecraft:all_of" => p["predicates"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .all(|q| self.disk_predicate(lp, q, pos, placed)),
-            // `MatchingBlockTagPredicate`
-            "minecraft:matching_block_tag" => b
-                .tag(p["tag"].as_str().unwrap_or("").trim_start_matches('#'))
-                .is_some_and(|t| t.contains(b.block(state))),
-            // `MatchingBlocksPredicate`
-            "minecraft:matching_blocks" => {
-                names(&p["blocks"]).iter().any(|n| n == b.table.name(state))
-            }
-            // `MatchingFluidsPredicate`: Fluids.WATER is the source.
-            "minecraft:matching_fluids" => {
-                let fluid = b.fluid(state);
-                names(&p["fluids"]).iter().any(|n| match n.as_str() {
-                    "minecraft:water" => fluid.kind() == FluidKind::Water && fluid.is_source(),
-                    "minecraft:flowing_water" => {
-                        fluid.kind() == FluidKind::Water && !fluid.is_source()
-                    }
-                    _ => false,
-                })
-            }
+        let b = self.common.res.behaviours();
+        match predicate {
+            DiskPredicate::All(all) => all.iter().all(|q| self.disk_matches(lp, q, pos, placed)),
+            DiskPredicate::BlockTag { tag, offset } => b
+                .tag(tag)
+                .is_some_and(|t| t.contains(b.block(state(offset)))),
+            DiskPredicate::Blocks { names, offset } => names.contains(&b.table.name(state(offset))),
+            DiskPredicate::Fluids { matcher, offset } => matcher.matches(b.fluid(state(offset))),
             // `UnobstructedPredicate`: no building-blocking entity in the block.
-            "minecraft:unobstructed" => self.with_level(lp, |_, level, _| {
+            DiskPredicate::Unobstructed => self.with_level(lp, |_, level, _| {
                 level.is_unobstructed(BlockPos::new(pos[0], pos[1], pos[2]), placed)
             }),
-            _ => false,
         }
     }
     /// Enchantment attribute modifiers of active equipment, including held Efficiency.
@@ -2473,6 +2449,65 @@ impl ServerGame<'_> {
     }
 }
 
+/// The `BlockPredicate` kinds a disk effect uses, decoded once per disk.
+enum DiskPredicate<'a> {
+    All(Vec<Self>),
+    BlockTag {
+        tag: &'a str,
+        offset: [i32; 3],
+    },
+    Blocks {
+        names: Vec<&'a str>,
+        offset: [i32; 3],
+    },
+    Fluids {
+        matcher: FluidMatcher,
+        offset: [i32; 3],
+    },
+    Unobstructed,
+}
+impl<'a> DiskPredicate<'a> {
+    /// A missing predicate matches everything; `fluid_tag` lists a fluid tag's members.
+    fn decode<'t>(
+        p: &'a Value,
+        fluid_tag: &(dyn Fn(&str) -> Option<&'t [String]> + 't),
+    ) -> Result<Self, String> {
+        if p.is_null() {
+            return Ok(Self::All(Vec::new()));
+        }
+        let offset = cell_offset(p);
+        match p["type"].as_str().unwrap_or("") {
+            "minecraft:all_of" => p["predicates"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|q| Self::decode(q, fluid_tag))
+                .collect::<Result<_, _>>()
+                .map(Self::All),
+            // `MatchingBlockTagPredicate`
+            "minecraft:matching_block_tag" => Ok(Self::BlockTag {
+                tag: p["tag"].as_str().unwrap_or("").trim_start_matches('#'),
+                offset,
+            }),
+            // `MatchingBlocksPredicate`
+            "minecraft:matching_blocks" => Ok(Self::Blocks {
+                names: match &p["blocks"] {
+                    Value::Array(names) => names.iter().filter_map(Value::as_str).collect(),
+                    name => name.as_str().into_iter().collect(),
+                },
+                offset,
+            }),
+            "minecraft:matching_fluids" => {
+                FluidMatcher::decode(&p["fluids"], p.get("state"), fluid_tag)
+                    .map(|matcher| Self::Fluids { matcher, offset })
+                    .map_err(|error| format!("matching_fluids: {error}"))
+            }
+            "minecraft:unobstructed" => Ok(Self::Unobstructed),
+            other => Err(format!("unsupported block predicate {other:?}")),
+        }
+    }
+}
+
 fn requirement_holds(
     enchantments: &Enchantments,
     req: &Value,
@@ -2487,6 +2522,33 @@ fn requirement_holds(
             false
         }
     }
+}
+
+/// The `minecraft:location_changed` entries of an enchantment that replace a disk of blocks.
+fn disk_effects(enchantment: &Enchantment) -> impl Iterator<Item = &Value> {
+    enchantment.effects["minecraft:location_changed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|effect| effect["effect"]["type"] == "minecraft:replace_disk")
+}
+
+/// Why each disk effect whose predicate is refused never replaces a block, one line per effect.
+pub(in crate::game::server_side) fn refused_disks(
+    enchantments: &Enchantments,
+    items: &Items,
+) -> Vec<String> {
+    let fluid_tag = |tag: &str| items.tag_members(TagRegistry::Fluid, tag);
+    enchantments
+        .list
+        .iter()
+        .flat_map(|enchantment| disk_effects(enchantment).map(move |effect| (enchantment, effect)))
+        .filter_map(|(enchantment, effect)| {
+            DiskPredicate::decode(&effect["effect"]["predicate"], &fluid_tag)
+                .err()
+                .map(|error| format!("{}: replace_disk effect refused: {error}", enchantment.id))
+        })
+        .collect()
 }
 
 /// `EnchantmentHelper.runLocationChangedEffects`: the replace-disk effects of active equipment slots.
@@ -2522,15 +2584,10 @@ pub(in crate::game::server_side) fn location_disks<'a>(
             }) {
                 continue;
             }
-            for effect in def.effects["minecraft:location_changed"]
-                .as_array()
-                .into_iter()
-                .flatten()
-            {
-                if effect["effect"]["type"] == "minecraft:replace_disk"
-                    && effect.get("requirements").is_none_or(|req| {
-                        requirement_holds(enchantments, req, *level, &ctx, random)
-                    })
+            for effect in disk_effects(def) {
+                if effect
+                    .get("requirements")
+                    .is_none_or(|req| requirement_holds(enchantments, req, *level, &ctx, random))
                 {
                     disks.push((effect["effect"].clone(), *level));
                 }
@@ -2796,8 +2853,9 @@ impl ServerGame<'_> {
 #[cfg(test)]
 pub(in crate::game) mod tests {
     use super::{
-        Enchantments, armor_changes, block_break_speed_factor, enchantment_sound,
-        pick_mending_slot, repair_from_xp, repaired_and_left, soul_speed_particle,
+        DiskPredicate, Enchantments, Value, armor_changes, block_break_speed_factor,
+        enchantment_sound, pick_mending_slot, repair_from_xp, repaired_and_left,
+        soul_speed_particle,
     };
 
     use sunrise_core::random::{EntityRandom, LegacyRandom, LevelRandom, RandomSource};
@@ -2805,6 +2863,82 @@ pub(in crate::game) mod tests {
     use sunrise_world::loot::PackOverlay;
 
     /// The snapshot reports a newly worn piece once, then settles.
+    #[test]
+    fn a_disk_predicate_reads_fluid_holders_and_their_source_state() {
+        use sunrise_world::fluid::{FluidKind, FluidState};
+        let lava = ["minecraft:lava".to_owned()];
+        let tags = |tag: &str| (tag == "minecraft:lava").then_some(lava.as_slice());
+        let decode = |fluids: Value, state: Value| {
+            let mut fluids = serde_json::json!({"type": "minecraft:matching_fluids",
+                "fluids": fluids, "offset": [0, -1, 0]});
+            if !state.is_null() {
+                fluids["state"] = state;
+            }
+            let frost = serde_json::json!({"type": "minecraft:all_of", "predicates": [
+                {"type": "minecraft:matching_block_tag", "offset": [0, 1, 0], "tag": "minecraft:air"},
+                {"type": "minecraft:matching_blocks", "blocks": "minecraft:water"},
+                fluids,
+                {"type": "minecraft:unobstructed"}
+            ]});
+            let DiskPredicate::All(all) = DiskPredicate::decode(&frost, &tags)? else {
+                panic!("all_of");
+            };
+            let Some(DiskPredicate::Fluids { matcher, offset }) = all.get(2) else {
+                panic!("matching_fluids");
+            };
+            assert_eq!(*offset, [0, -1, 0]);
+            Ok::<_, String>(
+                [
+                    FluidState::WATER,
+                    FluidState::new(FluidKind::FlowingWater, 4, false),
+                    FluidState::new(FluidKind::Lava, 8, false),
+                    FluidState::new(FluidKind::FlowingLava, 8, true),
+                ]
+                .map(|state| matcher.matches(state)),
+            )
+        };
+        let source = || serde_json::json!({"source": "true"});
+        assert_eq!(
+            decode("minecraft:water".into(), source()),
+            Ok([true, false, false, false])
+        );
+        assert_eq!(
+            decode("minecraft:water".into(), Value::Null),
+            Ok([true, true, false, false])
+        );
+        assert_eq!(
+            decode("#minecraft:lava".into(), Value::Null),
+            Ok([false, false, true, true])
+        );
+        assert_eq!(
+            decode(serde_json::json!(["water", "lava"]), source()),
+            Ok([true, false, true, false])
+        );
+        let error = decode("minecraft:flowing_water".into(), Value::Null).unwrap_err();
+        assert!(error.contains("minecraft:flowing_water"), "{error}");
+        assert!(DiskPredicate::decode(&serde_json::json!({"type": "test:no"}), &tags).is_err());
+    }
+
+    #[test]
+    fn a_refused_disk_predicate_is_reported_once_per_effect() {
+        let disk = |predicate: Value| serde_json::json!({"effect": {"type": "minecraft:replace_disk", "predicate": predicate}});
+        let definition = serde_json::json!({"effects": {"minecraft:location_changed": [
+            disk(serde_json::json!({"type": "minecraft:unobstructed"})),
+            disk(serde_json::json!({"type": "test:no"})),
+            {"effect": {"type": "minecraft:attribute"}},
+        ]}});
+        let enchantments = Enchantments::default()
+            .with_entries([("test:frost", &definition)])
+            .unwrap()
+            .unwrap();
+        let refused = super::refused_disks(&enchantments, &sunrise_items::items::Items::empty());
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert!(
+            refused[0].contains("test:frost") && refused[0].contains("test:no"),
+            "{refused:?}"
+        );
+    }
+
     #[test]
     fn armor_changes_settle_after_one_look() {
         let worn = [

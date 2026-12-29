@@ -553,6 +553,7 @@ pub trait ChatCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         self.sync_timeline_registries();
         self.sync_enchantment_registries();
+        self.sync_item_holder_registries();
         // After the export, which keys the registry with vanilla's tags.
         self.sync_stat_registries();
         self.side_sync_pack_tag_ids();

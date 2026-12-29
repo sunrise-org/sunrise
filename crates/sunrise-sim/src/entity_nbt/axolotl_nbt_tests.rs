@@ -304,7 +304,7 @@ fn bucket_cooldown_and_brain_memories_survive_and_expired_cooldown_is_removed() 
     );
     assert_eq!(restored_synced.health(), 5.0);
     m.has_glowing_tag = false;
-    m.add_effect(&mut synced, "glowing", 200, 0);
+    m.add_effect(&mut synced, None, "glowing", 200, 0);
     assert!(m.has_effect("minecraft:glowing"));
     assert!(
         bucket_data(&m, &m_base, synced.read())

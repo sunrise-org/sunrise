@@ -997,12 +997,7 @@ mod fluid_clip_tests {
         let mut items = Items::for_tests(Default::default());
         items.fluid_tags.insert(
             "minecraft:water".into(),
-            HashSet::from([
-                "minecraft:water".into(),
-                "minecraft:flowing_water".into(),
-                "minecraft:lava".into(),
-                "minecraft:flowing_lava".into(),
-            ]),
+            HashSet::from(["minecraft:water".into(), "minecraft:lava".into()]),
         );
         let shapes = Mutex::new(FluidShapeCache::default());
 

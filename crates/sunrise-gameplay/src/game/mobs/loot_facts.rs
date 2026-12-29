@@ -12,7 +12,6 @@ use mod_api::__private::entity_types as vt;
 use mod_api::EntityId;
 use std::cell::OnceCell;
 use std::sync::{Arc, Mutex, OnceLock};
-use sunrise_core::biome::{BiomeZoom, obfuscate_seed};
 use sunrise_core::equipment_slot::EquipmentSlot;
 use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_core::geometry::Vec3;
@@ -397,7 +396,6 @@ pub(in crate::game) struct ServerLootSources<'a> {
     world: &'a World,
     registry: &'static BlockRegistry,
     biomes: &'a Biomes,
-    zoom: BiomeZoom,
     tags: &'a TagGeneration,
     generation: &'a LootGeneration,
     scores: &'a ScoreState,
@@ -451,7 +449,6 @@ impl<'a> ServerLootSources<'a> {
             world: &level.world,
             registry: common.pack.assets.registry,
             biomes,
-            zoom: BiomeZoom::new(obfuscate_seed(common.level.seed)),
             tags,
             generation,
             scores: &common.score,
@@ -545,10 +542,9 @@ impl LootBlockSource for ServerLootSources<'_> {
 
 impl LootBiomeSource for ServerLootSources<'_> {
     fn biome_in(&self, at: BlockPos, set: HolderSetRef) -> bool {
-        let [x, y, z] = self.zoom.quart_at_block(at).map(|quart| quart << 2);
         let id = self
             .world
-            .noise_biome(x, y, z)
+            .biome_at(at.x, at.y, at.z)
             .unwrap_or_else(|| self.biomes.id("minecraft:plains"));
         let name = self.biomes.get(id).name.as_str();
         // No biome registry kind admits a bound tag, so a set here is a list of ids.
@@ -1816,7 +1812,6 @@ fn live_operands<'a>(
         registry: common.pack.assets.registry,
         facts: common.res.facts(),
         biomes: sources.biomes,
-        biome_zoom: lp.lv.streaming.biome_zoom,
         items,
         collision: common.collision,
         hoppers: &lp.lv.hoppers,

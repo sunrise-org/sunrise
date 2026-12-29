@@ -1,7 +1,12 @@
 //! The chunks an older version saved, as `Blender.of` reads them: which saved
 //! chunks are old (`IOWorker.isOldChunkAround`), their `blending_data`, border
 //! columns (`BlendingData.calculateData`) and the biomes they keep.
-use crate::{biome::Biomes, chunk::Chunk, fast_hash::FxHashMap, save::SaveDir};
+use crate::{
+    biome::Biomes,
+    chunk::{Chunk, NoiseBiomes},
+    fast_hash::{FxHashMap, FxHashSet},
+    save::SaveDir,
+};
 use std::sync::{Arc, Mutex, OnceLock};
 use sunrise_core::position::ChunkPos;
 use {
@@ -31,6 +36,8 @@ pub struct SavedOldWorld {
     /// Each old chunk's blending data, its border columns calculated.
     blending: Mutex<FxHashMap<(i32, i32), Option<Arc<BlendingData>>>>, // LOOKUP
     kept_biomes: Mutex<FxHashMap<(i32, i32), Option<Arc<BiomeChunk<BiomeId>>>>>, // LOOKUP
+    /// The world's biomes the generator lacks that were reported.
+    unknown: Mutex<FxHashSet<u16>>, // LOOKUP
 }
 impl SavedOldWorld {
     pub fn new(
@@ -48,6 +55,7 @@ impl SavedOldWorld {
             single: Default::default(),
             blending: Default::default(),
             kept_biomes: Default::default(),
+            unknown: Default::default(),
         }
     }
     /// One scan per region: the workers that ask while it runs wait for it
@@ -69,19 +77,25 @@ impl SavedOldWorld {
         let index = ((x & 31) + (z & 31) * 32) as usize;
         bits[index / 64] & (1 << (index % 64)) != 0
     }
-    /// The saved chunk, decoded, if it is old and complete.
-    fn old_chunk(&self, x: i32, z: i32) -> Option<Chunk> {
+    /// The saved chunk as its record holds it, with the noise biomes it still keeps, if it is
+    /// old and has its terrain. It is not upgraded: that can ask the generator, which asks here.
+    fn old_chunk(&self, x: i32, z: i32) -> Option<(Chunk, Option<NoiseBiomes>)> {
         if !self.is_old(x, z) {
             return None;
         }
         self.save
-            .tables
-            .get_or_init(|| Arc::new(crate::save::SaveTables::new(&self.assets)));
-        self.save.load(x, z, self.assets.registry, &self.biomes)
+            .stored_chunk(x, z, self.assets.registry, &self.biomes)
     }
     fn client_to_generator_biome(&self, id: u16) -> BiomeId {
-        let name = &self.biomes.get(id).name;
-        self.data.biome_id(name).unwrap_or(BiomeId(0))
+        let name = self.biomes.name(id);
+        let (biome, known) = generator_biome(name, |name| self.data.biome_id(name));
+        if !known && self.unknown.lock().unwrap().insert(id) {
+            log::warn!(
+                "Sunrise: old chunks hold the biome {name}, which this level does not generate: new terrain beside them blends with {}",
+                self.data.biome_name(biome)
+            );
+        }
+        biome
     }
     /// The data `blending` already calculated for an old chunk, from the cache
     /// alone: it never calculates (the save writes what the generation made).
@@ -94,9 +108,8 @@ impl SavedOldWorld {
             .flatten()
     }
     /// The packed `blending_data` of a saved chunk.
-    fn packed(&self, x: i32, z: i32) -> Option<BlendingData> {
-        let root = self.save.raw_chunk(x, z)?;
-        let tag = root.tag.get("blending_data")?;
+    fn packed(chunk: &Chunk) -> Option<BlendingData> {
+        let tag = chunk.saved.as_deref()?.root.get_str("blending_data")?;
         let int = |key: &str| match tag.get(key) {
             Some(Tag::Int(v)) => Some(*v),
             _ => None,
@@ -116,8 +129,16 @@ impl SavedOldWorld {
         BlendingData::unpack(int("min_section")?, int("max_section")?, heights.as_deref())
     }
 }
+/// The generator's biome `name` and whether it has it: without it plains, else its first.
+fn generator_biome(name: &str, find: impl Fn(&str) -> Option<BiomeId>) -> (BiomeId, bool) {
+    match find(name) {
+        Some(biome) => (biome, true),
+        None => (find("minecraft:plains").unwrap_or(BiomeId(0)), false),
+    }
+}
 struct View<'a> {
     chunk: &'a Chunk,
+    noise: Option<&'a NoiseBiomes>,
     data: &'a GeneratorData,
     old: &'a SavedOldWorld,
 }
@@ -137,10 +158,34 @@ impl OldChunk for View<'_> {
         self.data
             .is_old_chunk_ground(BlockStateId(self.chunk.get(x, y, z)))
     }
-    fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> BiomeId {
-        self.old
-            .client_to_generator_biome(self.chunk.biome(qx * 4, qy * 4, qz * 4))
+    fn biome_column_at(&self, x: i32, quart_y: i32, z: i32) -> Option<BiomeId> {
+        column_biome(self.chunk, self.noise, x, quart_y, z)
+            .map(|id| self.old.client_to_generator_biome(id))
     }
+}
+/// The biome of a border column, its Y clamped to the chunk; `None` for one saved without a value.
+fn column_biome(
+    chunk: &Chunk,
+    noise: Option<&NoiseBiomes>,
+    x: i32,
+    quart_y: i32,
+    z: i32,
+) -> Option<u16> {
+    let biome = match noise {
+        Some(cells) => {
+            let bottom = cells.min_section * 4;
+            let row = (quart_y - bottom).clamp(0, cells.sections.len() as i32 * 4 - 1);
+            let cell = (row & 3) << 4 | (z >> 2 & 3) << 2 | (x >> 2 & 3);
+            cells.sections[(row >> 2) as usize].value(cell as usize)
+        }
+        None => {
+            let y = (quart_y * 4 + 2).clamp(chunk.min_y(), chunk.max_y() - 1);
+            let section = &chunk.sections[((y - chunk.min_y()) >> 4) as usize];
+            // From an outside column (15) two blocks further wraps to block 1 of the same chunk.
+            section.biomes.value(crate::chunk::index(x + 2, y, z + 2))
+        }
+    };
+    biome.map(|biome| biome as u16)
 }
 impl OldWorld for SavedOldWorld {
     fn is_old_chunk_around(&self, center: ChunkPos, range: i32) -> bool {
@@ -201,8 +246,8 @@ impl OldWorld for SavedOldWorld {
             return found.clone();
         }
         let made = (|| {
-            let packed = self.packed(x, z)?;
-            let chunk = self.old_chunk(x, z)?;
+            let (chunk, noise) = self.old_chunk(x, z)?;
+            let packed = Self::packed(&chunk)?;
             let mut sides = Sides::default();
             for side in Direction8::ALL {
                 let (dx, dz) = side.step();
@@ -212,6 +257,7 @@ impl OldWorld for SavedOldWorld {
             }
             let view = View {
                 chunk: &chunk,
+                noise: noise.as_ref(),
                 data: &self.data,
                 old: self,
             };
@@ -228,12 +274,13 @@ impl OldWorld for SavedOldWorld {
             return found.clone();
         }
         let made = (|| {
-            let chunk = self.old_chunk(x, z)?;
-            let (min, height) = (chunk.min_y(), chunk.sections.len() as i32 * 16);
+            let saved = self.save.saved_noise_biomes(x, z, &self.biomes)?;
+            let cells = &saved.noise;
+            let (min, height) = (cells.min_section * 16, cells.sections.len() as i32 * 16);
             let mut biomes = BiomeChunk::new(ChunkPos::new(x, z), min, height, BiomeId(0)).ok()?;
             biomes
-                .fill(min, min + height - 1, |[qx, qy, qz]| {
-                    Ok::<_, ()>(self.client_to_generator_biome(chunk.biome(qx * 4, qy * 4, qz * 4)))
+                .fill(min, min + height - 1, |quart| {
+                    Ok::<_, ()>(self.client_to_generator_biome(cells.get(quart)))
                 })
                 .ok()?;
             Some(Arc::new(biomes))
@@ -295,6 +342,53 @@ fn starts_of(chunk: &Tag) -> Vec<sunrise_world::worldgen::blending::SavedStart> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chunk::NOISE_BIOME_STRATEGY;
+    use sunrise_core::paletted::PalettedContainer;
+
+    #[test]
+    fn a_biome_the_generator_lacks_blends_as_plains() {
+        let names = ["minecraft:desert", "minecraft:plains"];
+        let find = |name: &str| {
+            let id = names.iter().position(|known| *known == name);
+            id.map(|id| BiomeId(id as u32))
+        };
+        let desert = generator_biome("minecraft:desert", find);
+        assert_eq!(desert, (BiomeId(0), true));
+        assert_eq!(generator_biome("test:gone", find), (BiomeId(1), false));
+        assert_eq!(generator_biome("test:gone", |_| None), (BiomeId(0), false));
+    }
+
+    #[test]
+    fn a_border_column_reads_noise_cells_or_the_block_two_further_in_its_chunk() {
+        let mut chunk = Chunk::empty(3, -2);
+        for (x, z, biome) in [(1, 6, 1), (14, 6, 2), (2, 2, 3), (6, 1, 4), (6, 14, 5)] {
+            chunk.set_biome(x, 10, z, biome);
+        }
+        let stored = |x, z| column_biome(&chunk, None, x, 2, z).unwrap();
+        assert_eq!([stored(15, 4), stored(12, 4)], [1, 2]);
+        assert_eq!([stored(4, 15), stored(4, 12)], [4, 5]);
+        assert_eq!(stored(0, 0), 3);
+        assert_eq!(column_biome(&chunk, None, 0, 3, 0), Some(0));
+        let cells: Vec<u32> = (0..64).collect();
+        let mut noise = NoiseBiomes {
+            min_section: 0,
+            sections: vec![PalettedContainer::from_values(NOISE_BIOME_STRATEGY, &cells)],
+        };
+        let kept = |noise: &NoiseBiomes, x, z| column_biome(&chunk, Some(noise), x, 2, z);
+        assert_eq!(kept(&noise, 15, 4), Some(32 + 4 + 3));
+        assert_eq!(kept(&noise, 0, 15), Some(32 + 12));
+
+        // Only the cell or block that was saved without a biome has none.
+        noise.sections[0].unset(32 + 12, 0);
+        assert_eq!(kept(&noise, 0, 15), None);
+        assert_eq!(kept(&noise, 15, 4), Some(32 + 4 + 3));
+        let section = chunk.section_index(10).unwrap();
+        let block = crate::chunk::index(1, 10, 6);
+        let biomes = &mut Arc::make_mut(&mut chunk.sections[section]).biomes;
+        biomes.unset(block, 0);
+        assert_eq!(column_biome(&chunk, None, 15, 2, 4), None);
+        assert_eq!(column_biome(&chunk, None, 12, 2, 4), Some(2));
+    }
 
     #[test]
     fn saved_starts_are_the_valid_ones_with_their_pieces_union() {

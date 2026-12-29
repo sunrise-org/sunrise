@@ -1,5 +1,6 @@
 use super::*;
-use sunrise_level::world::EntityReadGen;
+use sunrise_core::biome::BiomeZoom;
+use sunrise_level::{chunk::NoiseBiomes, chunk_streamer::WorkerProto, world::EntityReadGen};
 
 /// Loads saved chunks before falling back to generation.
 pub struct Persistent<G> {
@@ -7,6 +8,30 @@ pub struct Persistent<G> {
     pub save: Arc<SaveDir>,
     pub registry: Arc<crate::assets::Assets>,
     pub biomes: Arc<Biomes>,
+}
+
+impl<G: ChunkGenerator> Persistent<G> {
+    /// `inner`'s level saved in `save`, whose chunks from before 26.4 are finished with `zoom`
+    /// and, beside chunks that are not saved, with the noise biomes `inner` generates.
+    pub fn new(
+        inner: Arc<G>,
+        save: Arc<SaveDir>,
+        registry: Arc<crate::assets::Assets>,
+        biomes: Arc<Biomes>,
+        zoom: BiomeZoom,
+    ) -> Self {
+        let generator = Arc::downgrade(&inner);
+        save.set_biome_upgrade(BiomeUpgrade {
+            zoom,
+            generated: Box::new(move |x, z| generator.upgrade()?.noise_biome_chunk(x, z)),
+        });
+        Self {
+            inner,
+            save,
+            registry,
+            biomes,
+        }
+    }
 }
 
 impl<G: ChunkGenerator> ChunkGenerator for Persistent<G> {
@@ -23,6 +48,9 @@ impl<G: ChunkGenerator> ChunkGenerator for Persistent<G> {
                 _ => None,
             }
         }));
+        let (save, biomes) = (self.save.clone(), self.biomes.clone());
+        self.inner
+            .set_saved_noise_biomes(Arc::new(move |x, z| save.kept_noise_biomes(x, z, &biomes)));
         self.inner.worker()
     }
     fn load(&self, x: i32, z: i32) -> Option<Chunk> {
@@ -59,37 +87,41 @@ impl<G: ChunkGenerator> ChunkGenerator for Persistent<G> {
         x: i32,
         z: i32,
     ) -> std::result::Result<sunrise_level::chunk_streamer::Proto, String> {
-        let (mut proto, saved) = self.worker_proto(worker, x, z)?;
+        let WorkerProto {
+            mut proto, saved, ..
+        } = self.worker_proto(worker, x, z)?;
         if let Some(saved) = saved {
             self.accept_loaded_proto(&mut proto, *saved);
         }
         Ok(proto)
+    }
+    fn noise_biome_chunk(&self, x: i32, z: i32) -> Option<NoiseBiomes> {
+        self.inner.noise_biome_chunk(x, z)
     }
     fn worker_proto(
         &self,
         worker: &mut G::Worker,
         x: i32,
         z: i32,
-    ) -> std::result::Result<
-        (
-            sunrise_level::chunk_streamer::Proto,
-            Option<Box<SavedProto>>,
-        ),
-        String,
-    > {
-        let mut proto = self.inner.proto(worker, x, z)?;
+    ) -> std::result::Result<WorkerProto, String> {
+        let mut made = WorkerProto {
+            proto: self.inner.proto(worker, x, z)?,
+            saved: None,
+            unsaved: false,
+        };
         let Some(saved) = self
             .save
             .decode_saved_proto(x, z, self.registry.registry, &self.biomes)
         else {
-            return Ok((proto, None));
+            return Ok(made);
         };
+        made.unsaved = saved.column.unsaved;
         if self.save.has_chunk_disk_hook(mod_api::ChunkDiskPhase::Load) {
-            Ok((proto, Some(Box::new(saved))))
+            made.saved = Some(Box::new(saved));
         } else {
-            self.inner.restore_proto(&mut proto, saved);
-            Ok((proto, None))
+            self.inner.restore_proto(&mut made.proto, saved);
         }
+        Ok(made)
     }
     fn accept_loaded_proto(
         &self,

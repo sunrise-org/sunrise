@@ -35,8 +35,8 @@ pub struct LevelJournal {
     pub random: Option<LevelRandom>,
     /// Composter-local random streams before this depth first evaluated their layers.
     pub composter_randoms: ComposterRandoms,
-    /// Each quart cell before this frame first wrote it.
-    pub biomes: FxHashMap<(i32, i32, i32), u16>, // LOOKUP
+    /// Each block's biome before this frame first wrote it.
+    pub biomes: FxHashMap<Pos, KeptBiome>, // LOOKUP
     pub mob_health: FxHashMap<u32, KeptMobHealth>, // LOOKUP
     pub mob_effects: FxHashMap<u32, KeptMobEffects>, // LOOKUP
     /// Effect-owned modifier changes in write order, so rows can return to their positions.

@@ -2070,7 +2070,6 @@ impl crate::game::ServerGame<'_> {
                             thunder: inputs.thunder,
                             clocks: inputs.clocks.clone(),
                             dim: dimension_type,
-                            biome_zoom: Some(inputs.biome_zoom),
                         }),
                     },
                     game_time: inputs.game_time,
@@ -3042,34 +3041,6 @@ impl crate::game::ServerGame<'_> {
         self.refresh_seen_slot(lp, key, id, kept);
     }
 
-    fn mob_can_freeze(&self, m: &Mob) -> bool {
-        if m.species() == Species::Skeleton {
-            return false;
-        }
-        if m.species() == Species::SulfurCube && sunrise_sim::mobs::sulfur_cube::has_body(m) {
-            return false;
-        }
-        if world_items!(self)
-            .entity_type_tags
-            .contains("minecraft:freeze_immune_entity_types", &m.kind.id)
-        {
-            return false;
-        }
-        let immune = world_items!(self)
-            .item_tags
-            .get("minecraft:freeze_immune_wearables");
-        ![
-            m.extra.body_id(),
-            m.extra.head_id(),
-            m.extra.slot_id(sunrise_items::equipment::CHEST),
-            m.extra.slot_id(sunrise_items::equipment::LEGS),
-            m.extra.slot_id(sunrise_items::equipment::FEET),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|item| immune.is_some_and(|t| t.contains(item)))
-    }
-
     pub(in crate::game) fn flush_mob_inside_live(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -3349,7 +3320,9 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
     fn apply_effect(&mut self, effect: mod_api::InsideEffect) {
         match effect {
             mod_api::InsideEffect::Freeze => {
-                let can_freeze = self.mob().is_some_and(|m| self.game.mob_can_freeze(m));
+                let can_freeze = self.mob().zip(self.base()).is_some_and(|(m, base)| {
+                    sunrise_sim::mobs::ai::can_freeze(m, base, Some(self.game.items()))
+                });
                 self.with_turn(|t| {
                     t.mob.in_powder_snow = true;
                     if can_freeze {

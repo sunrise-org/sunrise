@@ -101,14 +101,7 @@ impl adv::World for View<'_, '_> {
             .common
             .lv
             .world
-            .biome_name_at_loaded_or(
-                self.1.lv.streaming.biome_zoom,
-                world_biomes!(self.0),
-                p[0],
-                p[1],
-                p[2],
-                false,
-            )
+            .biome_name_at(world_biomes!(self.0), p[0], p[1], p[2])
             .map(str::to_owned)
             .unwrap_or_default()
     }

@@ -2528,7 +2528,8 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             g = Some(Group::Spider(effect));
         }
         if let Some(Group::Spider(Some(effect))) = g {
-            m.add_effect(synced, effect, -1, 0);
+            let tags = &self.level.spawn_data().items.entity_type_tags;
+            m.add_effect(synced, Some(tags), effect, -1, 0);
         }
         g
     }

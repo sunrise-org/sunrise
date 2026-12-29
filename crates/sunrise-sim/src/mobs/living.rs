@@ -4443,7 +4443,7 @@ mod tests {
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(4.5, 64.0, 4.5));
                 let mut synced = MobSyncedWork::for_mob(&m, None);
                 if boosted {
-                    m.add_effect(&mut synced, "minecraft:jump_boost", -1, 1);
+                    m.add_effect(&mut synced, None, "minecraft:jump_boost", -1, 1);
                 }
                 base.flags.insert(BaseFlags::ON_GROUND);
                 base.fall_distance = 4.5;

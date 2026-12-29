@@ -648,7 +648,7 @@ fn consume(
                 BlockPos::containing(base.position()),
             ));
         } else {
-            m.apply_consume_effect(synced, effect);
+            m.apply_consume_effect(synced, w.entity_type_tags(), effect);
         }
     }
     // `user.gameEvent(animation == DRINK ? GameEvent.DRINK : GameEvent.EAT)` at

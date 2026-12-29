@@ -1,6 +1,6 @@
 //! The immutable world view used by mob simulation.
 use super::*;
-use crate::game::{GameGameExt1 as _, Side as _};
+use crate::game::GameGameExt1 as _;
 use sunrise_sim::mobs::world::{BEES_STAY_IN_HIVE, EnvInputs, MONSTERS_BURN, MobEnv};
 use sunrise_world::environment_attributes::Attribute;
 
@@ -83,7 +83,6 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
                 thunder: levels.1,
                 clocks,
                 dim: dimension_type,
-                biome_zoom: Some(self.side_state().streaming_state(lp).biome_zoom),
             }),
         };
         let nearest_player = params

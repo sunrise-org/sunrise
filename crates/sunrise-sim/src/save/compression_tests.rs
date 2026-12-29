@@ -110,7 +110,7 @@ fn full_record_overflow_discards_edits_without_losing_current_chunk_data() {
             .unwrap()
             .nbt(limits)
             .unwrap();
-        assert_eq!(pending.tag().unwrap().as_ref(), &saved);
+        assert_eq!(pending.tag().unwrap().unwrap().as_ref(), &saved);
         assert_eq!(saved.tag.get("LastUpdate"), Some(&Tag::Long(37)));
         assert_eq!(saved.tag.get("test:unrelated"), Some(&unrelated));
         let Some(Tag::List(entities)) = saved.tag.get("block_entities") else {
@@ -261,6 +261,7 @@ fn sample_tag(i: i32) -> NamedTag {
     NamedTag {
         name: "".into(),
         tag: Tag::compound([
+            ("DataVersion", Tag::Int(super::DATA_VERSION)),
             ("xPos", Tag::Int(i)),
             ("zPos", Tag::Int(-i)),
             ("Data", Tag::LongArray(payload)),
@@ -377,7 +378,7 @@ fn compressed_chunks_written_to_region_file_reload_with_full_integrity() {
 
     let mut reopened = RegionFile::open(&region_path).unwrap();
     for ((x, z), record) in &records {
-        let original_tag = record.tag().unwrap();
+        let original_tag = record.tag().unwrap().unwrap();
         let read_record = reopened
             .read(ChunkPos::new(*x, *z))
             .unwrap()

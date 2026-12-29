@@ -826,7 +826,7 @@ impl SpawnLevel for super::MobWorld<'_> {
         self.has_tag(tag, block)
     }
     fn biome_tag(&self, tag: &str, x: i32, y: i32, z: i32) -> bool {
-        self.spawn_biome_tag(tag, self.noise_biome_at(x, y, z))
+        self.spawn_biome_tag(tag, self.biome_at(x, y, z))
     }
     fn sky_light(&self, x: i32, y: i32, z: i32) -> i32 {
         i32::from(super::MobWorld::sky_light(self, BlockPos::new(x, y, z)))

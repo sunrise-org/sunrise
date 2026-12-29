@@ -32,7 +32,7 @@ fn flight_effects_reset_accumulated_fall_distance_even_without_ai() {
                         mob_base.fall_distance = 12.0;
                         mob_base.velocity.y = velocity_y;
                         if let Some(effect) = effect {
-                            mob.add_effect(&mut mob_synced, effect, 100, 0);
+                            mob.add_effect(&mut mob_synced, None, effect, 100, 0);
                         }
                         let mut test_level = crate::health::TestLevel::new(0);
                         let old_pos = mob.server_old().pos;

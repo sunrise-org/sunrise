@@ -338,6 +338,7 @@ fn try_encode_steps(
     base: [f64; 3],
     steps: &[([f64; 3], i32)],
     linear: [f64; 3],
+    start_immediately: bool,
 ) -> Option<VecDelta> {
     let delta = |from: [f64; 3], to: [f64; 3]| {
         let d = [0, 1, 2].map(|k| encode(to[k]) - encode(from[k]));
@@ -354,7 +355,7 @@ fn try_encode_steps(
             out.push((delta(from, p)?, ticks));
             from = p;
         }
-        Some(VecDelta::Stepped(out, false))
+        Some(VecDelta::Stepped(out, start_immediately))
     }
 }
 
@@ -371,14 +372,14 @@ fn delta_axes(delta: &VecDelta) -> [i64; 3] {
     }
 }
 
-/// `ClientboundEntityPositionSyncPacket.of`: the position, or the stepped path when `steps` is not empty.
+/// `ClientboundEntityPositionSyncPacket.of`: the position, or the stepped path when `steps` is not empty, which starts immediately for an entity that needs a sync (`SteppedInterpolationTracker.getPositionPath`).
 fn position_sync(f: &TrackFacts, steps: &[([f64; 3], i32)]) -> EntityPositionSync {
     EntityPositionSync {
         id: f.id,
         path: if steps.is_empty() {
             PositionPath::Linear(f.position)
         } else {
-            PositionPath::Stepped(steps.to_vec(), false)
+            PositionPath::Stepped(steps.to_vec(), f.sync.contains(SyncBits::NEEDS))
         },
         yaw: f.yaw,
         pitch: f.pitch,
@@ -823,9 +824,13 @@ fn send_changes<S: TrackSource>(
                     &row.aux.tracked_steps,
                 )))
             } else if send_position {
-                let delta =
-                    try_encode_steps(row.last_sent.position, &row.aux.tracked_steps, f.position)
-                        .filter(|d| !full_precision_required(f, delta_axes(d)));
+                let delta = try_encode_steps(
+                    row.last_sent.position,
+                    &row.aux.tracked_steps,
+                    f.position,
+                    needs_sync,
+                )
+                .filter(|d| !full_precision_required(f, delta_axes(d)));
                 if let Some(delta) = delta {
                     let m = MoveEntity {
                         id: f.id,
@@ -906,6 +911,9 @@ fn send_changes<S: TrackSource>(
                     play::Clientbound::MoveEntityPos(_) => (true, false),
                     _ => (false, true),
                 };
+                if let play::Clientbound::EntityPositionSync(sync) = &packet {
+                    row.last_sent.head_yaw = pack_degrees(sync.head_yaw);
+                }
                 emit_trackers(row, stream, packet);
                 drained_data |= emit_k9_dirty(row, source, &mut dirt, rest, self_caps, stream);
                 if position {
@@ -3679,6 +3687,73 @@ mod tests {
             ),
             "{out:?}"
         );
+    }
+
+    /// `SteppedInterpolationTracker.getPositionPath`: a move or sync that `needsSync` sends starts immediately.
+    #[test]
+    fn a_stepped_path_starts_immediately_only_when_the_entity_needs_a_sync() {
+        for (needs, precise) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut row = zombie(0.0);
+            row.stepped = true;
+            let mut fx = one(row);
+            let mut s = added(&mut fx);
+            broadcasts(&mut s, &mut fx);
+            live(&mut fx).precise = precise;
+            let mut sent = Vec::new();
+            for tick in 1..=3 {
+                let moved = live(&mut fx);
+                moved.position[0] = 0.25 * f64::from(tick);
+                if needs {
+                    moved.sync = SyncBits::NEEDS;
+                }
+                sent = broadcasts(&mut s, &mut fx);
+            }
+            let start = match &sent[..] {
+                [
+                    play::Clientbound::MoveEntityPos(MoveEntityPos(MoveEntity {
+                        delta: Some(VecDelta::Stepped(_, start)),
+                        ..
+                    })),
+                ] if !precise => *start,
+                [
+                    play::Clientbound::EntityPositionSync(EntityPositionSync {
+                        path: PositionPath::Stepped(_, start),
+                        ..
+                    }),
+                ] if precise => *start,
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(start, needs, "precise {precise}");
+        }
+    }
+
+    /// `lastSentYHeadRot` follows a position sync, which carries the whole head yaw: no `RotateHead` comes after it.
+    #[test]
+    fn a_position_sync_carries_the_head_yaw_without_a_rotate_head() {
+        let mut fx = one(zombie(0.0));
+        let mut s = added(&mut fx);
+        changes(&mut s, &mut fx);
+        let turned = live(&mut fx);
+        turned.on_ground = false;
+        turned.head_yaw = 33.3;
+        turned.sync = SyncBits::NEEDS;
+        let sent = changes(&mut s, &mut fx);
+        assert!(
+            matches!(&sent[..], [play::Clientbound::EntityPositionSync(p)] if p.head_yaw == 33.3),
+            "{sent:?}"
+        );
+        live(&mut fx).sync = SyncBits::NEEDS;
+        assert!(changes(&mut s, &mut fx).is_empty());
+        let again = live(&mut fx);
+        again.head_yaw = 90.0;
+        again.sync = SyncBits::NEEDS;
+        assert!(matches!(
+            changes(&mut s, &mut fx)[..],
+            [play::Clientbound::RotateHead(RotateHead {
+                head_yaw: 64,
+                ..
+            })]
+        ));
     }
 
     #[test]

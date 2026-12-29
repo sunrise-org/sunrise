@@ -113,9 +113,6 @@ const VANILLA_MONSTER_ROOM_MOBS: [(&str, i32); 3] = [
     ("minecraft:zombie", 200),
 ];
 
-/// `SoundEvents.EMPTY`'s id: the happy ghast's silent imitation.
-const EMPTY_SOUND: &str = "minecraft:intentionally_empty";
-
 /// `VillagerHostilesSensor.ACCEPTABLE_DISTANCE_FROM_HOSTILES`.
 pub fn vanilla_villager_distance(s: Species) -> Option<f32> {
     Some(match s {
@@ -173,18 +170,13 @@ pub fn decode_distance(value: &serde_json::value::RawValue) -> Result<f32, Strin
         .parse()
         .map_err(|error| format!("invalid distance: {error}"))
 }
-/// Registry lookup is part of the sound codec, before file installation. The intentionally-empty
-/// sound is a SoundManager sentinel, so it needs no sound-event registry entry.
+/// Registry lookup is part of the sound codec, before file installation.
 pub fn decode_sound(value: &Value, known: impl Fn(&str) -> bool) -> Result<&'static str, String> {
     let id = resource(value, "sound")?;
-    if id != EMPTY_SOUND && !known(&id) {
+    if !known(&id) {
         return Err(format!("unknown sound {id}"));
     }
-    Ok(if id == EMPTY_SOUND {
-        ""
-    } else {
-        crate::mobs::entity_sounds::intern_full_id(local_id(&id))
-    })
+    Ok(crate::mobs::entity_sounds::intern_full_id(local_id(&id)))
 }
 pub fn decode_villager_type(value: &Value) -> Result<u8, String> {
     let id = resource(value, "villager_type")?;
@@ -279,12 +271,7 @@ pub fn vanilla_layer(kind: Kind) -> BTreeMap<String, Value> {
         Kind::ParrotImitations => vanilla_species()
             .filter_map(|(s, id)| {
                 let sound = parrot::imitation(s)?;
-                let sound = if sound.is_empty() {
-                    EMPTY_SOUND.to_owned()
-                } else {
-                    full_id(sound)
-                };
-                Some((id, json!({ "sound": sound })))
+                Some((id, json!({ "sound": full_id(sound) })))
             })
             .collect(),
         Kind::VillagerTypes => crate::mobs::finalize::BIOME_VILLAGER_TYPES
@@ -476,15 +463,14 @@ impl NeoForgeMobMaps {
 mod tests {
     use super::*;
     #[test]
-    fn empty_parrot_sound_is_a_valid_sentinel_without_a_sound_event_entry() {
-        let empty = serde_json::json!({"sound": EMPTY_SOUND});
-        assert_eq!(decode_sound(&empty, |_| false), Ok(""));
-
-        let unknown = serde_json::json!({"sound": "test:missing"});
-        assert_eq!(
-            decode_sound(&unknown, |_| false),
-            Err("unknown sound test:missing".into())
-        );
+    fn a_parrot_sound_needs_a_sound_event_entry() {
+        for id in ["test:missing", "minecraft:intentionally_empty"] {
+            let unknown = serde_json::json!({ "sound": id });
+            assert_eq!(
+                decode_sound(&unknown, |_| false),
+                Err(format!("unknown sound {id}"))
+            );
+        }
     }
     #[test]
     fn numeric_codecs_use_java_truncation_and_unrestricted_float_distance() {

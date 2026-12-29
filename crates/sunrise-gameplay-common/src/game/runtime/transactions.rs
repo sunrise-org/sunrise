@@ -30,6 +30,8 @@ pub mod decision;
 pub mod entities;
 #[path = "transactions/frame.rs"]
 pub mod frame;
+#[path = "transactions/kept_biome.rs"]
+pub mod kept_biome;
 #[path = "transactions/lease.rs"]
 pub mod lease;
 #[path = "transactions/level_key.rs"]
@@ -37,6 +39,7 @@ pub mod level_key;
 #[allow(unused_imports)]
 pub use entities::{Announcement, ArrivalRollback};
 pub use frame::{After, AfterAt, DeferredEffect, Frame, LevelJournal, LevelJournals, Tagged};
+pub use kept_biome::KeptBiome;
 pub use level_key::LevelKey;
 pub use sunrise_sim::lan::PlayerKey;
 #[path = "transactions/scratch.rs"]
@@ -2136,19 +2139,16 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
                 .or_insert_with(|| station.clone());
         }
     }
-    /// Keep the original cell in the transaction for the level in place.
+    /// Keep the block's original biome in the transaction for the level in place.
     fn journal_biome(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
         pos: [i32; 3],
-        old: u16,
+        old: KeptBiome,
     ) {
         let key = LevelKey::of(&lp.common.lv);
         if let Some(journal) = self.transactions.level_mut(key) {
-            journal
-                .biomes
-                .entry((pos[0] >> 2, pos[1] >> 2, pos[2] >> 2))
-                .or_insert(old);
+            journal.biomes.entry(pos.into()).or_insert(old);
         }
     }
     /// Mark a written chunk unsaved at commit, without issuing any notice.

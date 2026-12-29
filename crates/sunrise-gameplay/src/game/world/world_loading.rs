@@ -3,7 +3,10 @@ use super::*;
 use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::condition_reload_state::WorldBiomeRegistry;
 use sunrise_gameplay_common::game::growth_features;
-use sunrise_level::{chunk_streamer::ChunkStreamer, sim_settings::SimSettings};
+use sunrise_level::{
+    chunk_streamer::{ChunkGenerator, ChunkStreamer},
+    sim_settings::SimSettings,
+};
 use sunrise_sim::vanillagen::{TerrainResources, shared_biome_source_data, shared_resource_data};
 use sunrise_world::worldgen::{
     biome_source::{BiomeSourceError, ResolvedBiomeSource},
@@ -925,6 +928,32 @@ fn keep_structure_references(
     }));
 }
 
+/// What each generator a level can have is streamed with.
+struct LevelStreams<'a> {
+    res: &'a Resources,
+    pack: &'a PackResources,
+    save: &'a Arc<SaveDir>,
+    biomes: &'a Arc<Biomes>,
+    /// The zoom of the level's hashed seed.
+    zoom: BiomeZoom,
+}
+impl LevelStreams<'_> {
+    fn stream<G: ChunkGenerator>(&self, inner: Arc<G>) -> ChunkStreamer {
+        let generator = Persistent::new(
+            inner,
+            self.save.clone(),
+            self.pack.assets.clone(),
+            self.biomes.clone(),
+            self.zoom,
+        );
+        ChunkStreamer::new(
+            Arc::new(generator),
+            self.pack.chunk_context_with(self.biomes.clone()),
+            self.res.threads(),
+        )
+    }
+}
+
 pub fn make_streaming(
     res: &Resources,
     pack: &PackResources,
@@ -963,6 +992,13 @@ pub fn make_streaming(
             log::warn!("Sunrise: End gateway exits not migrated: {e}");
         }
     }
+    let streams = LevelStreams {
+        res,
+        pack,
+        save: &save,
+        biomes: &biomes,
+        zoom: BiomeZoom::new(obfuscate_seed(seed)),
+    };
     let worldgen_dir = options.resources.join("worldgen");
     let terrain_resources = TerrainResources {
         data: Some(&pack.data_changes),
@@ -1042,16 +1078,7 @@ pub fn make_streaming(
         // These layers specify no sea level: their value is -63 regardless of the ID's past.
         register_sea_level(-63);
         generator_type = Identifier::parse("minecraft:flat").unwrap();
-        ChunkStreamer::new(
-            Arc::new(Persistent {
-                inner: Arc::new(inner),
-                save: save.clone(),
-                registry: pack.assets.clone(),
-                biomes: biomes.clone(),
-            }),
-            pack.chunk_context_with(biomes.clone()),
-            res.threads(),
-        )
+        streams.stream(Arc::new(inner))
     } else if let Some(flat) = flat {
         // `adjustGenerationSettings` decorates independently of generateStructures.
         let staged = FlatTerrain::uses_pipeline(&flat)
@@ -1081,56 +1108,20 @@ pub fn make_streaming(
                 inner.search_rings_behind();
             }
             keep_structure_references(&inner, world, dim, &save);
-            ChunkStreamer::new(
-                Arc::new(Persistent {
-                    inner,
-                    save: save.clone(),
-                    registry: pack.assets.clone(),
-                    biomes: biomes.clone(),
-                }),
-                pack.chunk_context_with(biomes.clone()),
-                res.threads(),
-            )
+            streams.stream(inner)
         } else {
             let inner = FlatTerrain::from_decoded(&flat, pack.assets.registry, &biomes, shape)
                 .ok_or_else(|| format!("{}: flat layers use an unregistered block", dim.id()))?;
-            ChunkStreamer::new(
-                Arc::new(Persistent {
-                    inner: Arc::new(inner),
-                    save: save.clone(),
-                    registry: pack.assets.clone(),
-                    biomes: biomes.clone(),
-                }),
-                pack.chunk_context_with(biomes.clone()),
-                res.threads(),
-            )
+            streams.stream(Arc::new(inner))
         }
     } else if let Some(inner) = debug {
         generator_type = Identifier::parse("minecraft:debug").unwrap();
-        ChunkStreamer::new(
-            Arc::new(Persistent {
-                inner: Arc::new(inner),
-                save: save.clone(),
-                registry: pack.assets.clone(),
-                biomes: biomes.clone(),
-            }),
-            pack.chunk_context_with(biomes.clone()),
-            res.threads(),
-        )
+        streams.stream(Arc::new(inner))
     } else if options.test_terrain && matches!(dim, Dim::Overworld | Dim::Nether | Dim::End) {
         // The test terrain stands in for the noise generator each vanilla stem names.
         generator_type = Identifier::parse("minecraft:noise").unwrap();
         let inner = Arc::new(TestTerrain::new(pack.assets.registry, &biomes, shape)?);
-        ChunkStreamer::new(
-            Arc::new(Persistent {
-                inner,
-                save: save.clone(),
-                registry: pack.assets.clone(),
-                biomes: biomes.clone(),
-            }),
-            pack.chunk_context_with(biomes.clone()),
-            res.threads(),
-        )
+        streams.stream(inner)
     } else if let Some((level, id)) = mod_terrain(
         overrides,
         terrain_resources,
@@ -1149,16 +1140,7 @@ pub fn make_streaming(
     {
         generator_type = id;
         match level {
-            ModLevel::Terrain(inner) => ChunkStreamer::new(
-                Arc::new(Persistent {
-                    inner: Arc::new(inner),
-                    save: save.clone(),
-                    registry: pack.assets.clone(),
-                    biomes: biomes.clone(),
-                }),
-                pack.chunk_context_with(biomes.clone()),
-                res.threads(),
-            ),
+            ModLevel::Terrain(inner) => streams.stream(Arc::new(inner)),
             ModLevel::Staged(mut inner) => {
                 inner.add_mod_signs(res.facts());
                 register_sea_level(inner.sea_level());
@@ -1166,16 +1148,7 @@ pub fn make_streaming(
                 inner.load_structure_mobs_behind();
                 keep_structure_references(&inner, world, dim, &save);
                 locator = Some(inner.clone());
-                ChunkStreamer::new(
-                    Arc::new(Persistent {
-                        inner,
-                        save: save.clone(),
-                        registry: pack.assets.clone(),
-                        biomes: biomes.clone(),
-                    }),
-                    pack.chunk_context_with(biomes.clone()),
-                    res.threads(),
-                )
+                streams.stream(inner)
             }
         }
     } else {
@@ -1212,7 +1185,7 @@ pub fn make_streaming(
             let old = Arc::new(sunrise_sim::old_world::SavedOldWorld::new(
                 save.clone(),
                 pack.assets.clone(),
-                res.biomes().clone(),
+                biomes.clone(),
                 inner.generator_data().clone(),
             ));
             // Saves of this folder take the old chunks' calculated blending data when
@@ -1225,19 +1198,9 @@ pub fn make_streaming(
         }
         keep_structure_references(&inner, world, dim, &save);
         locator = Some(inner.clone());
-        ChunkStreamer::new(
-            Arc::new(Persistent {
-                inner,
-                save: save.clone(),
-                registry: pack.assets.clone(),
-                biomes: biomes.clone(),
-            }),
-            pack.chunk_context_with(biomes.clone()),
-            res.threads(),
-        )
+        streams.stream(inner)
     };
     streaming.radius = settings.render_distance;
-    streaming.biome_zoom = BiomeZoom::new(obfuscate_seed(seed));
     let facts = sunrise_world::dimension_type::DimensionFacts::of_builtin_level(
         sunrise_core::LevelKey::builtin_or_overworld(dim.id()),
     );
@@ -2836,7 +2799,7 @@ mod tests {
             chunk.block(0, -64, 0),
             registry.default_state("minecraft:stone").unwrap()
         );
-        assert_eq!(biomes.name(chunk.biome(0, 0, 0)), "minecraft:forest");
+        assert_eq!(biomes.name(chunk.biome(8, 0, 8)), "minecraft:forest");
         assert!(open(Dim::Overworld, &overrides, None).is_none());
 
         let empty = Default::default();
@@ -2996,9 +2959,9 @@ mod tests {
             chunk0.block(0, -64, 0),
             registry.default_state("minecraft:stone").unwrap()
         );
-        assert_eq!(biomes.name(chunk0.biome(0, 0, 0)), "minecraft:desert");
+        assert_eq!(biomes.name(chunk0.biome(8, 0, 8)), "minecraft:desert");
         let chunk1 = terrain.finish(terrain.proto(&mut (), 1, 0).unwrap());
-        assert_eq!(biomes.name(chunk1.biome(0, 0, 0)), "minecraft:plains");
+        assert_eq!(biomes.name(chunk1.biome(8, 0, 8)), "minecraft:plains");
     }
 
     #[test]

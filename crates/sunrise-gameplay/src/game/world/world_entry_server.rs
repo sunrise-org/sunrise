@@ -266,6 +266,7 @@ impl crate::game::ServerGame<'_> {
         self.share_biome_keys(lp);
         self.bind_opening_worldgen_session(lp);
         self.sync_test_registry_ids();
+        self.sync_item_holder_registries();
         // Publish wire snapshots only after every fallible open step succeeded.
         sunrise_sim::datapack_net::serve(self.common.mods.datapack_registries.clone());
         self.refresh_attachment_codec_context(lp);
@@ -295,6 +296,12 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn install_registry_snapshots(&self) {
         if let Some(tables) = self.server.world_tables.0.as_ref() {
             self.publish_registry_snapshots(tables);
+            for refused in crate::game::server_side::enchant_effects::refused_disks(
+                &tables.stations.enchantments,
+                &tables.items,
+            ) {
+                log::warn!("Sunrise: {refused}");
+            }
         }
     }
 

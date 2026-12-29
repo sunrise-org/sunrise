@@ -213,14 +213,12 @@ fn write_dat_as(path: &Path, tag: Tag, durable: bool) -> Result<()> {
     Ok(())
 }
 
-/// `IOWorker.createOldDataForRegion`'s test of one record: saved before DataVersion 4997, or
-/// with `blending_data`.
+/// `IOWorker.createOldDataForRegion`'s test of one record: saved before
+/// `BLENDING_VERSION` (0 without a version), or with `blending_data`.
 pub(super) fn record_is_old(root: &NamedTag) -> bool {
-    let before_blending = match root.tag.get("DataVersion") {
-        Some(Tag::Int(version)) => *version < 4997,
-        _ => true,
-    };
-    before_blending || root.tag.get("blending_data").is_some()
+    let version = number(root.tag.get("DataVersion")).unwrap_or(0) as i32;
+    version < sunrise_world::datafix::BLENDING_VERSION
+        || matches!(root.tag.get("blending_data"), Some(Tag::Compound(_)))
 }
 
 /// `MobEffectInstance.Details` read under its effect's `id`, the
@@ -273,4 +271,30 @@ pub(super) fn effect_details(e: &crate::effects::SavedEffect) -> Vec<(&'static s
         details.push(("hidden_effect", Tag::compound(effect_details(hidden))));
     }
     details
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_record_is_old_before_5122_or_with_blending_data() {
+        let record = |fields: Vec<(&str, Tag)>| NamedTag {
+            name: "".into(),
+            tag: Tag::compound(fields),
+        };
+        let version = |v| ("DataVersion", Tag::Int(v));
+        assert!(record_is_old(&record(vec![version(5121)])));
+        assert!(!record_is_old(&record(vec![version(5122)])));
+        assert!(record_is_old(&record(Vec::new())));
+        let empty = || Tag::Compound(Compound::new());
+        assert!(record_is_old(&record(vec![
+            version(5122),
+            ("blending_data", empty())
+        ])));
+        assert!(!record_is_old(&record(vec![
+            version(5122),
+            ("blending_data", Tag::Int(1))
+        ])));
+    }
 }

@@ -2,6 +2,7 @@
 use crate::game::native_entity_refs::tests::with_game;
 use mod_api::{HostTransaction, TransactionError};
 use std::sync::Arc;
+use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 use sunrise_level::chunk::Chunk;
 
 #[test]
@@ -235,43 +236,38 @@ fn biome_writes_roll_back_and_only_the_root_commit_notifies_clients() {
                 assert!(level.set_biome(host, pos, &name));
                 assert!(rx.try_recv().is_err());
                 host.transaction(|host, _| {
-                    assert!(level.set_biome(host, [4, 64, 0], &name));
+                    assert!(level.set_biome(host, [1, 64, 0], &name));
                     Ok::<_, ()>(())
                 })
                 .unwrap();
                 assert!(
                     !level.set_biome(host, pos, &name),
-                    "unchanged cell is refused"
+                    "an unchanged block is refused"
                 );
                 Err(())
             });
             assert!(aborted.is_err());
             assert_eq!(lp.common.lv.world.chunks[&(0, 0)].biome(0, 64, 0), 0);
-            assert_eq!(lp.common.lv.world.chunks[&(0, 0)].biome(4, 64, 0), 0);
+            assert_eq!(lp.common.lv.world.chunks[&(0, 0)].biome(1, 64, 0), 0);
             assert!(lp.common.lv.world.modified.is_empty());
             assert!(lp.common.lv.world.dirty_sections.is_empty());
             assert!(rx.try_recv().is_err());
 
-            // LevelReader.getBiome reads the cell its fuzzy zoom selects, which for a block on a
-            // cell's edge such as `pos` can be a neighbour in an unloaded chunk: read back through a
-            // block whose zoomed cell is `pos`'s own.
-            let zoom = lp.lv.streaming.biome_zoom;
-            let probe = (0..16)
-                .flat_map(|x| (64..68).flat_map(move |y| (0..16).map(move |z| [x, y, z])))
-                .find(|&[x, y, z]| {
-                    zoom.quart_at_block(sunrise_core::position::BlockPos::new(x, y, z))
-                        == [0, 16, 0]
-                })
-                .expect("a block in the chunk whose zoomed cell is pos's");
             let host: &mut dyn mod_api::ServerHost = &mut game.at(lp);
             host.transaction(|host, _| {
                 assert!(level.set_biome(host, pos, &name));
                 let inner: Result<(), TransactionError<()>> = host.transaction(|host, _| {
                     assert!(level.set_biome(host, pos, &old_name));
+                    assert!(level.set_biome(host, [1, 64, 0], &name));
                     Err(())
                 });
                 assert!(inner.is_err());
-                assert_eq!(level.biome_at(host, probe).as_deref(), Some(name.as_str()));
+                assert_eq!(level.biome_at(host, pos).as_deref(), Some(name.as_str()));
+                assert_eq!(
+                    level.biome_at(host, [1, 64, 0]).as_deref(),
+                    Some(old_name.as_str()),
+                    "the neighbour in the same quart kept its own biome"
+                );
                 host.transaction(|host, _| {
                     assert!(level.set_biome(host, pos, &old_name));
                     assert!(level.set_biome(host, [3, 67, 3], &name));
@@ -283,6 +279,7 @@ fn biome_writes_roll_back_and_only_the_root_commit_notifies_clients() {
             })
             .unwrap();
             assert_eq!(lp.common.lv.world.chunks[&(0, 0)].biome(3, 67, 3), target);
+            assert_eq!(lp.common.lv.world.chunks[&(0, 0)].biome(0, 64, 0), old);
             assert!(lp.common.lv.world.modified.contains(&(0, 0)));
             assert!(!lp.common.lv.world.dirty_sections.is_empty());
             let sunrise_sim::lan::Out::Packet(body) = rx.try_recv().unwrap() else {
@@ -298,11 +295,66 @@ fn biome_writes_roll_back_and_only_the_root_commit_notifies_clients() {
             assert_eq!(packet.chunks.len(), 1);
             assert_eq!(packet.chunks[0].pos, [0, 0]);
             let sections = packet.chunks[0].biomes(24, 8).unwrap();
-            // Y = 64 is section 8 above min-y -64; local quart (0, 0, 0).
-            assert_eq!(sections[8].get(0), 1);
-            assert_eq!(sections[8].get(1), 0);
+            // Y = 64 is section 8 above min-y -64, so the block is local (3, 3, 3).
+            assert_eq!(sections[8].get(3 << 8 | 3 << 4 | 3), 1);
+            assert_eq!(sections[8].get(3 << 8 | 3 << 4 | 2), 0);
+            assert_eq!(sections[8].get(0), 0);
             assert_eq!(sections[0].get(0), 0);
             assert!(rx.try_recv().is_err(), "one biome notification per column");
+        })
+    });
+}
+
+#[test]
+#[ignore = "daily"]
+fn fillbiome_changes_exactly_the_blocks_of_an_unaligned_box() {
+    use crate::game::server_side::commands_server::clone_writes_tests::run;
+    with_game(|game| {
+        game.with_turn(|game, lp| {
+            for x in 0..2 {
+                lp.common
+                    .lv
+                    .world
+                    .chunks
+                    .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
+            }
+            game.build_registries();
+            let untouched = Arc::clone(&lp.common.lv.world.chunks[&(0, 0)].sections[0]);
+            let target = world_biomes!(game).id("minecraft:desert");
+            let first = world_biomes!(game).name(0).to_owned();
+            assert_ne!(target, 0);
+            let (ok, said) = game.as_console(lp, |game, lp| {
+                run(game, lp, "fillbiome 17 65 6 13 62 5 minecraft:desert")
+            });
+            assert!(ok, "{said:?}");
+            assert_eq!(
+                said.as_deref(),
+                Some("40 biome entry/entries set between 13, 62, 5 and 17, 65, 6")
+            );
+            for x in 0..32 {
+                for y in 56..72 {
+                    for z in 0..16 {
+                        let inside = (13..=17).contains(&x)
+                            && (62..=65).contains(&y)
+                            && (5..=6).contains(&z);
+                        assert_eq!(
+                            lp.common.lv.world.biome_at(x, y, z),
+                            Some(if inside { target } else { 0 }),
+                            "{x} {y} {z}"
+                        );
+                    }
+                }
+            }
+            assert!(Arc::ptr_eq(
+                &untouched,
+                &lp.common.lv.world.chunks[&(0, 0)].sections[0]
+            ));
+            // Only the replaced biome counts, and a box with none of it changes nothing.
+            let refill = format!("fillbiome 13 62 5 18 65 6 {first} replace minecraft:desert");
+            let (ok, said) = game.as_console(lp, |game, lp| run(game, lp, &refill));
+            assert!(ok && said.as_ref().unwrap().contains("40"), "{said:?}");
+            assert_eq!(lp.common.lv.world.biome_at(13, 62, 5), Some(0));
+            assert!(!game.as_console(lp, |game, lp| run(game, lp, &refill)).0);
         })
     });
 }
@@ -315,11 +367,11 @@ fn biome_negative_min_y_and_unwind_restore_without_publication() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
-            lp.common
-                .lv
-                .world
-                .chunks
-                .insert((-1, -1), Arc::new(Chunk::empty(-1, -1)));
+            // The block written below has no biome in its saved chunk, and reads as biome 0.
+            let mut chunk = Chunk::empty(-1, -1);
+            let block = sunrise_level::chunk::index(-1, -64, -1);
+            Arc::make_mut(&mut chunk.sections[0]).biomes.unset(block, 0);
+            lp.common.lv.world.chunks.insert((-1, -1), Arc::new(chunk));
             lp.common.lv.world.modified.clear();
             lp.common.lv.world.dirty_sections.clear();
             let (tx, rx) = std::sync::mpsc::channel();
@@ -344,7 +396,7 @@ fn biome_negative_min_y_and_unwind_restore_without_publication() {
                     assert!(!level.set_biome(host, [-1, 320, -1], &name));
                     assert!(level.set_biome(host, [-1, -64, -1], &name));
                     assert_eq!(
-                        level.biome_at(host, [-4, -61, -4]).as_deref(),
+                        level.biome_at(host, [-1, -64, -1]).as_deref(),
                         Some(name.as_str())
                     );
                     assert!(rx.try_recv().is_err());
@@ -352,7 +404,9 @@ fn biome_negative_min_y_and_unwind_restore_without_publication() {
                 });
             }));
             assert!(panic.is_err());
-            assert_eq!(lp.common.lv.world.chunks[&(-1, -1)].biome(-1, -64, -1), 0);
+            let restored = &lp.common.lv.world.chunks[&(-1, -1)];
+            assert_eq!(restored.biome(-1, -64, -1), 0);
+            assert_eq!(restored.sections[0].biomes.value(block), None);
             assert!(lp.common.lv.world.modified.is_empty());
             assert!(lp.common.lv.world.dirty_sections.is_empty());
             assert!(rx.try_recv().is_err());

@@ -9,9 +9,9 @@ use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
 use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerRecords};
 
 impl crate::game::ServerGame<'_> {
-    /// `ServerGamePacketListenerImpl.ackBlockChangesUpTo` + `ServerCommonPacketListenerImpl.onPacketError`:
-    /// a negative sequence throws `IllegalArgumentException`, which disconnects only the offending
-    /// client with `disconnect.packetError`.
+    /// Queues the hub's `ack`, or `ServerCommonPacketListenerImpl.onPacketError`: a negative
+    /// sequence throws `IllegalArgumentException`, which disconnects only the offending client
+    /// with `disconnect.packetError`.
     fn ack_or_disconnect(&mut self, conn: u32, sequence: i32) -> bool {
         let Some(host) = self.server.lan.as_mut() else {
             return false;
@@ -819,7 +819,7 @@ impl crate::game::ServerGame<'_> {
         };
         match packet {
             S::PlayerAction(a) => match a.action {
-                0 => {
+                play::PlayerActionKind::StartDestroyBlock => {
                     if !self.ack_or_disconnect(conn, a.sequence) {
                         return;
                     }
@@ -982,8 +982,8 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                 }
-                1 => {}
-                3 => {
+                play::PlayerActionKind::ChangeDestroyDirection => {}
+                play::PlayerActionKind::StopDestroyBlock => {
                     if !self.ack_or_disconnect(conn, a.sequence) {
                         return;
                     }
@@ -997,7 +997,7 @@ impl crate::game::ServerGame<'_> {
                     }
                     self.guest_stop_digging(lp, conn, a.pos);
                 }
-                2 => {
+                play::PlayerActionKind::AbortDestroyBlock => {
                     if !self.ack_or_disconnect(conn, a.sequence) {
                         return;
                     }
@@ -1021,19 +1021,24 @@ impl crate::game::ServerGame<'_> {
                         self.native_block_damage_abort(lp, uuid, &name, a.pos);
                     }
                 }
-                4 | 5 => {
+                play::PlayerActionKind::DropAllItems | play::PlayerActionKind::DropItem => {
                     if !spectator {
-                        self.guest_drop_held(lp, gi, conn, a.action == 4);
+                        self.guest_drop_held(
+                            lp,
+                            gi,
+                            conn,
+                            a.action == play::PlayerActionKind::DropAllItems,
+                        );
                     }
                 }
                 // RELEASE_USE_ITEM: ServerPlayer.releaseUsingItem.
-                6 => {
+                play::PlayerActionKind::ReleaseUseItem => {
                     self.as_player(lp, conn, |g, lp| {
                         g.release_using_item(lp);
                     });
                 }
                 // CANCEL_USE_ITEM (26.4): ServerPlayer.cancelUsingItem.
-                7 => {
+                play::PlayerActionKind::CancelUseItem => {
                     self.as_player(lp, conn, |g, lp| {
                         let used = lp.common.pl.using.as_ref().and_then(|(slot, _)| {
                             if *slot == crate::game::shield::OFFHAND_SLOT {
@@ -1050,7 +1055,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // SWAP_ITEM_WITH_OFFHAND: the hands swap and the item in use stops
                 // (ServerGamePacketListenerImpl.handlePlayerAction), not for spectators.
-                8 if !spectator => {
+                play::PlayerActionKind::SwapItemWithOffhand if !spectator => {
                     // The mods hear the swap first (LivingSwapItemsEvent.Hands):
                     // they may stop it, and the client is sent its slots again,
                     // or change what each hand gets. The
@@ -1169,8 +1174,8 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 // STAB: `PiercingWeapon.attack` of a left click with a spear.
-                9 if !spectator => self.guest_jab(lp, conn),
-                _ => {}
+                play::PlayerActionKind::Stab if !spectator => self.guest_jab(lp, conn),
+                play::PlayerActionKind::SwapItemWithOffhand | play::PlayerActionKind::Stab => {}
             },
             // handleSetCarriedItem: a new slot stops a main-hand use.
             S::SetCarriedItem(p) => {

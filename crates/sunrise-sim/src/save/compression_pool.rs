@@ -217,7 +217,7 @@ pub(super) fn compress_record(
     drop(tag);
     // This can re-encode a full chunk; choose its payload before the region is locked.
     catch_encoding_panic(|| {
-        let Some(stored) = record.without_block_entity_edits() else {
+        let Some(stored) = record.without_block_entity_edits()? else {
             return Err(error);
         };
         log::warn!(

@@ -167,7 +167,10 @@ fn annotated_lists_match_vanilla() {
         ),
     ];
 
-    let jar_path = workspace_root.join(".local/minecraft/26.3/jars/server-game.jar");
+    let vanilla_root = workspace_root
+        .join(".local/minecraft")
+        .join(sunrise_core::VANILLA_VERSION);
+    let jar_path = vanilla_root.join("jars/server-game.jar");
     if jar_path.is_file() {
         let file = fs::File::open(&jar_path).expect("open server-game.jar");
         let zip = ZipArchive::new(file).expect("read server-game.jar");
@@ -192,7 +195,7 @@ fn annotated_lists_match_vanilla() {
         }
     }
 
-    let unpacked_tags = workspace_root.join(".local/minecraft/26.3/data/minecraft/tags");
+    let unpacked_tags = vanilla_root.join("data/minecraft/tags");
     if unpacked_tags.is_dir() {
         for (registry, sunrise_set) in &expected_sets {
             let reg_dir = unpacked_tags.join(registry);

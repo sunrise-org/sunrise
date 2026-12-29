@@ -187,7 +187,7 @@ fn every_typed_play_packet_decodes_to_independent_fields() {
         other => panic!("unexpected packet: {other:?}"),
     }
 
-    for action in 0..=8 {
+    for action in 0..=9 {
         match decode_built(
             &PlayPacketRequest::PlayerAction {
                 action,
@@ -199,7 +199,7 @@ fn every_typed_play_packet_decodes_to_independent_fields() {
             sb::PLAYER_ACTION,
         ) {
             Serverbound::PlayerAction(p) => {
-                assert_eq!(p.action, action);
+                assert_eq!(p.action.ordinal(), action);
                 assert_eq!(p.pos, [1, 64, -2]);
                 assert_eq!(p.direction, 3);
                 assert_eq!(p.sequence, 7);
@@ -564,7 +564,7 @@ fn invalid_play_packet_fields_are_refused_by_packet_and_field() {
     );
     assert_eq!(
         encode_play_packet(&PlayPacketRequest::PlayerAction {
-            action: 9,
+            action: 10,
             pos: [1, 64, -2],
             direction: 0,
             sequence: 7,

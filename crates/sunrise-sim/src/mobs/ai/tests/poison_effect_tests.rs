@@ -23,7 +23,7 @@ fn poison_effect_damages_living_mobs_but_not_undead() {
     let mut pig = Mob::new(pig_kind, 0.0);
     let mut pig_base = crate::mobs::living::test_base(&pig, 1, Vec3::new(0.0, 4.0, 0.0));
     let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
-    pig.add_effect(&mut pig_synced, "poison", 100, 0);
+    pig.add_effect(&mut pig_synced, None, "poison", 100, 0);
     assert_eq!(pig.extra.effects[0].id, "minecraft:poison");
     let initial_pig_health = pig_synced.health();
     tick_effects(
@@ -40,12 +40,20 @@ fn poison_effect_damages_living_mobs_but_not_undead() {
         "living mob should take 1.0 damage from poison"
     );
 
-    // Zombie is undead: immune to poison damage.
-    let zombie_kind = Arc::new(data.types.get("minecraft:zombie").unwrap().clone());
+    // A zombie is in `#immune_to_poison`: the effect is never added.
+    let mut zombie_kind = data.types.get("minecraft:zombie").unwrap().clone();
+    zombie_kind.flags.entity_tag_slot = Some(0);
+    let zombie_kind = Arc::new(zombie_kind);
     let mut zombie = Mob::new(zombie_kind, 0.0);
     let mut zombie_base = crate::mobs::living::test_base(&zombie, 2, Vec3::new(0.0, 4.0, 0.0));
     let mut zombie_synced = MobSyncedWork::for_mob(&zombie, None);
-    zombie.add_effect(&mut zombie_synced, "poison", 100, 0);
+    let id = zombie.kind.id.clone();
+    let tags = crate::items::EntityTypeTags::from_ordered(
+        [("minecraft:immune_to_poison".to_owned(), vec![id.clone()])].into(),
+        [id].into(),
+    );
+    zombie.add_effect(&mut zombie_synced, Some(&tags), "poison", 100, 0);
+    assert!(zombie.extra.effects.is_empty());
     let initial_zombie_health = zombie_synced.health();
     tick_effects(
         &mut zombie,
@@ -71,16 +79,16 @@ fn absorption_refills_on_every_accepted_add() {
     let kind = Arc::new(data.types.get("minecraft:cow").unwrap().clone());
     let mut cow = Mob::new(kind, 0.0);
     let mut cow_synced = MobSyncedWork::for_mob(&cow, None);
-    cow.add_effect(&mut cow_synced, "absorption", 600, 0);
+    cow.add_effect(&mut cow_synced, None, "absorption", 600, 0);
     assert_eq!(cow.absorption, 4.0);
     // A hit used it up.
     cow.absorption = 0.0;
-    cow.add_effect(&mut cow_synced, "absorption", 600, 0);
+    cow.add_effect(&mut cow_synced, None, "absorption", 600, 0);
     assert_eq!(cow.absorption, 4.0, "the same effect again refills it");
-    cow.add_effect(&mut cow_synced, "absorption", 600, 2);
+    cow.add_effect(&mut cow_synced, None, "absorption", 600, 2);
     assert_eq!(cow.absorption, 12.0);
     cow.absorption = 2.0;
-    cow.add_effect(&mut cow_synced, "absorption", 600, 0);
+    cow.add_effect(&mut cow_synced, None, "absorption", 600, 0);
     assert_eq!(cow.absorption, 4.0, "a weaker one tops it up to its level");
 }
 
@@ -96,7 +104,7 @@ fn instant_effects_shift_like_java_on_mobs() {
     let mut golem_synced = MobSyncedWork::for_mob(&golem, None);
     golem.attrs.max_health = 100.0;
     golem_synced.set_health(60.0);
-    golem.add_effect(&mut golem_synced, "instant_health", 6, 32);
+    golem.add_effect(&mut golem_synced, None, "instant_health", 6, 32);
     tick_effects(
         &mut golem,
         &mut golem_base,
@@ -127,7 +135,7 @@ fn mob_effects_heal_harm_resist_absorb_and_slow_the_fall() {
     };
     // instant_health 1 heals 8 a tick, instant_damage 0 hurts 6 once (hit frames).
     let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
-    golem.add_effect(&mut golem_synced, "instant_health", 6, 1);
+    golem.add_effect(&mut golem_synced, None, "instant_health", 6, 1);
     tick_effects(
         &mut golem,
         &mut golem_base,
@@ -138,7 +146,7 @@ fn mob_effects_heal_harm_resist_absorb_and_slow_the_fall() {
     );
     assert_eq!(golem_synced.health(), 68.0);
     let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
-    golem.add_effect(&mut golem_synced, "instant_damage", 6, 0);
+    golem.add_effect(&mut golem_synced, None, "instant_damage", 6, 0);
     tick_effects(
         &mut golem,
         &mut golem_base,
@@ -150,7 +158,7 @@ fn mob_effects_heal_harm_resist_absorb_and_slow_the_fall() {
     assert_eq!(golem_synced.health(), 54.0);
     // The undead are healed by harm.
     let (mut zombie, mut zombie_base, mut zombie_synced) = make("minecraft:zombie");
-    zombie.add_effect(&mut zombie_synced, "instant_damage", 6, 0);
+    zombie.add_effect(&mut zombie_synced, None, "instant_damage", 6, 0);
     tick_effects(
         &mut zombie,
         &mut zombie_base,
@@ -163,7 +171,7 @@ fn mob_effects_heal_harm_resist_absorb_and_slow_the_fall() {
     // Resistance V (amplifier 4) takes it all, III takes 80%.
     let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
     golem_synced.set_health(100.0);
-    golem.add_effect(&mut golem_synced, "resistance", 100, 4);
+    golem.add_effect(&mut golem_synced, None, "resistance", 100, 4);
     golem.damage(
         &mut golem_base,
         &mut golem_synced,
@@ -174,7 +182,7 @@ fn mob_effects_heal_harm_resist_absorb_and_slow_the_fall() {
     assert_eq!(golem_synced.health(), 100.0);
     let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
     golem_synced.set_health(100.0);
-    golem.add_effect(&mut golem_synced, "resistance", 100, 2);
+    golem.add_effect(&mut golem_synced, None, "resistance", 100, 2);
     golem.damage(
         &mut golem_base,
         &mut golem_synced,
@@ -186,7 +194,7 @@ fn mob_effects_heal_harm_resist_absorb_and_slow_the_fall() {
     // Absorption II: 8 hearts-halves, 5 damage leaves 3 and costs no health.
     let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
     golem_synced.set_health(100.0);
-    golem.add_effect(&mut golem_synced, "absorption", 100, 1);
+    golem.add_effect(&mut golem_synced, None, "absorption", 100, 1);
     assert_eq!(golem.absorption, 8.0);
     golem.damage(
         &mut golem_base,
@@ -199,7 +207,7 @@ fn mob_effects_heal_harm_resist_absorb_and_slow_the_fall() {
     // Slow Falling: gravity floors at 0.01 while falling, not while rising.
     let (mut pig, mut pig_base, mut pig_synced) = make("minecraft:pig");
     let full = pig.effective_gravity(&pig_base, pig_synced.read());
-    pig.add_effect(&mut pig_synced, "slow_falling", 100, 0);
+    pig.add_effect(&mut pig_synced, None, "slow_falling", 100, 0);
     assert!(full > 0.01);
     assert_eq!(pig.effective_gravity(&pig_base, pig_synced.read()), 0.01);
     pig_base.velocity.y = 0.5;
@@ -242,7 +250,7 @@ fn pig_with_effect(effect: &'static str, duration: i32) -> (Rig, EntityKey, Mob)
     let mut rig = Rig::new();
     let key = rig.admit(&pig);
     let mut work = rig.lend(key);
-    pig.add_effect(&mut work, effect, duration, 0);
+    pig.add_effect(&mut work, None, effect, duration, 0);
     rig.write_back(key, &pig, &work);
     (rig, key, pig)
 }
@@ -264,7 +272,7 @@ fn invisibility_flag_updates_only_when_effects_change() {
         "a clean effect list keeps the manual flag"
     );
     let mut work = rig.lend(key);
-    pig.add_effect(&mut work, "speed", 10, 0);
+    pig.add_effect(&mut work, None, "speed", 10, 0);
     rig.write_back(key, &pig, &work);
     tick_then_sync(&mut rig, key, &mut pig, &mut pig_base, level);
     assert!(rig.invisible(key));

@@ -1035,6 +1035,8 @@ fn a_respawned_player_is_removed_from_a_view_and_added_again() {
     hub.set_viewed_areas(1, "test:portal", nether(1)).unwrap();
     hub.guests.update(1, |g| g.dimension = NETHER.into());
     hub.set_position(1, [8.5, 64.0, 8.5]);
+    let watched = hub.guests[1].player;
+    crate::lan::hub::tests::settle_test_body(&mut hub.slab, watched);
     let level = hub.level(NETHER);
     let mut world = lit_columns(1);
     for _ in 0..2 {

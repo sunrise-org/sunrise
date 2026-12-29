@@ -709,7 +709,7 @@ impl crate::game::ServerGame<'_> {
         }
         Ok((true, count))
     }
-    /// Zoomed biome name at `p` (`execute if biome`), using the world's biome table.
+    /// Biome name at `p` (`execute if biome`), using the world's biome table.
     pub(in crate::game::server_side) fn biome_name_at_block(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -718,14 +718,7 @@ impl crate::game::ServerGame<'_> {
         lp.common
             .lv
             .world
-            .biome_name_at_loaded_or(
-                lp.lv.streaming.biome_zoom,
-                world_biomes!(self),
-                p[0],
-                p[1],
-                p[2],
-                false,
-            )
+            .biome_name_at(world_biomes!(self), p[0], p[1], p[2])
             .map(str::to_owned)
     }
     /// A biome id or `#tag` matched against a biome name.

@@ -16,10 +16,11 @@ pub fn prepared() -> Option<PathBuf> {
     }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     [
-        manifest.join("../../.local/sunrise-client/26.3"),
-        manifest.join("../../../../.local/sunrise-client/26.3"),
+        manifest.join("../../.local/sunrise-client"),
+        manifest.join("../../../../.local/sunrise-client"),
     ]
     .into_iter()
+    .map(|root| root.join(sunrise_core::VANILLA_VERSION))
     .find(|root| root.join("gameplay-facts.json").exists())
 }
 

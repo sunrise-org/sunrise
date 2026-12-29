@@ -1264,8 +1264,7 @@ impl LevelAccess for GameLevel<'_> {
     }
     #[inline]
     fn biome_name(&self, pos: BlockPos) -> Option<&str> {
-        let biome = self.world.biome_at(self.biome_zoom, pos.x, pos.y, pos.z)?;
-        Some(&self.biomes.get(biome).name)
+        self.world.biome_name_at(self.biomes, pos.x, pos.y, pos.z)
     }
     #[inline]
     fn world_seed(&self) -> i64 {

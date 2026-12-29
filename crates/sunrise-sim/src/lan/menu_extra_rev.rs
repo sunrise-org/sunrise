@@ -93,7 +93,7 @@ mod tests {
         };
         use sunrise_core::vanilla_bytes::Writer;
         use sunrise_protocol::{
-            connection::Connection,
+            connection::{ClientLoginOptions, Connection},
             crypto::offline_uuid,
             packets::{Empty, handshake, login},
             payload_negotiation::{self as negotiation, Control, Manifest},
@@ -125,16 +125,24 @@ mod tests {
         ] {
             c.send(&packet).unwrap();
         }
+        let mut options = ClientLoginOptions::default();
         loop {
             let (id, body) = c.recv().unwrap();
             match login::Clientbound::decode(id, &body).unwrap() {
-                login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-                login::Clientbound::LoginFinished(_) => break,
+                login::Clientbound::Compression(p) => options.stage_compression(&p),
+                login::Clientbound::LoginFinished(p) => {
+                    options
+                        .apply(
+                            &mut c,
+                            p.options,
+                            &login::Serverbound::LoginAcknowledged(Empty),
+                        )
+                        .unwrap();
+                    break;
+                }
                 other => panic!("unexpected login packet {other:?}"),
             }
         }
-        c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
-            .unwrap();
         let mut name = Writer::new();
         name.string(brand);
         c.send(&payload("minecraft:brand", name.data)).unwrap();

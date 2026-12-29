@@ -6,11 +6,11 @@ use super::{MobData, PartAnswers, PathComputationType, PathType};
 use crate::blocks::BlockFacts;
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 
-/// The prepared 26.3 resources the game tests read: a missing folder fails the test.
+/// The prepared 26.4 resources the game tests read: a missing folder fails the test.
 fn load() -> (&'static BlockRegistry, BlockFacts, MobData) {
     let root = std::path::PathBuf::from(
         std::env::var_os("SUNRISE_TEST_RESOURCES")
-            .expect("SUNRISE_TEST_RESOURCES names the prepared 26.3 resources"),
+            .expect("SUNRISE_TEST_RESOURCES names the prepared 26.4 resources"),
     );
     let registry = crate::assets::Assets::load(&root).unwrap().registry;
     let facts = BlockFacts::load(&root, registry).unwrap();

@@ -402,7 +402,7 @@ fn an_admitted_archive_keys_resource_caches_by_bytes_not_entry_metadata() {
 }
 
 /// Each game folder reaches the one set of prepared resources through its own link
-/// (`.local/sunrise-client/26.3`), and keeps its own copy of the mods.
+/// (`.local/sunrise-client/<version>`), and keeps its own copy of the mods.
 #[cfg(unix)]
 fn game_folder(
     parent: &Path,
@@ -411,7 +411,9 @@ fn game_folder(
     files: &[(&'static str, String)],
 ) -> (PathBuf, Vec<ContentMod>) {
     let folder = parent.join(name);
-    let link = folder.join(".local/sunrise-client/26.3");
+    let link = folder
+        .join(".local/sunrise-client")
+        .join(sunrise_core::VANILLA_VERSION);
     fs::create_dir_all(link.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(resources, &link).unwrap();
     (link, mod_in(&folder, files))
@@ -1016,8 +1018,8 @@ fn allocated_ids_follow_mod_and_entry_order_after_vanilla() {
             "minecraft:mob_effect":{"entries":{"minecraft:speed":{"protocol_id":0},
             "minecraft:luck":{"protocol_id":25}}},
             "minecraft:fluid":{"entries":{"minecraft:empty":{"protocol_id":0},
-            "minecraft:flowing_water":{"protocol_id":1},"minecraft:water":{"protocol_id":2},
-            "minecraft:flowing_lava":{"protocol_id":3},"minecraft:lava":{"protocol_id":4}}},
+            "minecraft:water":{"protocol_id":1},
+            "minecraft:lava":{"protocol_id":2}}},
             "minecraft:block_entity_type":{"entries":{"minecraft:chest":{"protocol_id":1}}}}"#,
     )
     .unwrap();
@@ -1118,8 +1120,8 @@ fn allocated_ids_follow_mod_and_entry_order_after_vanilla() {
                 "minecraft:mob_effect":{"entries":{"minecraft:speed":{"protocol_id":0},
                 "minecraft:luck":{"protocol_id":25}}},
                 "minecraft:fluid":{"entries":{"minecraft:empty":{"protocol_id":0},
-                "minecraft:flowing_water":{"protocol_id":1},"minecraft:water":{"protocol_id":2},
-                "minecraft:flowing_lava":{"protocol_id":3},"minecraft:lava":{"protocol_id":4}}},
+                "minecraft:water":{"protocol_id":1},
+                "minecraft:lava":{"protocol_id":2}}},
                 "minecraft:block_entity_type":{"entries":{"minecraft:chest":{"protocol_id":1}}}}"#,
         )
         .unwrap();
@@ -1153,11 +1155,11 @@ fn allocated_ids_follow_mod_and_entry_order_after_vanilla() {
         assert_eq!(id("minecraft:mob_effect", "alpha:zap"), 27);
         assert_eq!(id("minecraft:mob_effect", "ruby:glow"), 28);
         // Each mod fluid after vanilla's, by id: its source, then its flowing form.
-        assert_eq!(id("minecraft:fluid", "minecraft:lava"), 4);
-        assert_eq!(id("minecraft:fluid", "alpha:molten/tin"), 5);
-        assert_eq!(id("minecraft:fluid", "alpha:flowing_molten/tin"), 6);
-        assert_eq!(id("minecraft:fluid", "ruby:honey"), 7);
-        assert_eq!(id("minecraft:fluid", "ruby:flowing_honey"), 8);
+        assert_eq!(id("minecraft:fluid", "minecraft:lava"), 2);
+        assert_eq!(id("minecraft:fluid", "alpha:molten/tin"), 3);
+        assert_eq!(id("minecraft:fluid", "alpha:flowing_molten/tin"), 4);
+        assert_eq!(id("minecraft:fluid", "ruby:honey"), 5);
+        assert_eq!(id("minecraft:fluid", "ruby:flowing_honey"), 6);
 
         // `/effect` and the mob_effect arguments check ids against this table.
         let mut commands: J = serde_json::from_str(
@@ -2985,22 +2987,33 @@ fn debug_density_line_lists_the_noise_settings_functions() {
     };
     let terrain = crate::vanillagen::VanillaTerrain::new(terrain_resources, 1234).unwrap();
     let line = terrain.density_debug_line([0, 70, 0]).unwrap();
-    let labels: Vec<&str> = line
-        .strip_prefix("Density ")
-        .unwrap()
-        .split(' ')
-        .step_by(2)
-        .collect();
+    // `label: value label: value`, where a 26.4 label may hold spaces.
+    let mut parts = line.strip_prefix("Density ").unwrap().split(": ");
+    let mut label = parts.next().unwrap();
+    let mut facts = Vec::new();
+    for part in parts {
+        let (value, next) = part.split_once(' ').unwrap_or((part, ""));
+        facts.push((label, value));
+        label = next;
+    }
     assert_eq!(
-        labels,
-        ["N:", "T:", "V:", "C:", "E:", "D:", "W:", "PV:", "PS:"],
+        facts.iter().map(|(label, _)| *label).collect::<Vec<_>>(),
+        [
+            "Final Density",
+            "Temperature",
+            "Vegetation",
+            "Continents",
+            "Erosion",
+            "Depth",
+            "Ridges",
+            "Peaks/Valleys",
+            "Prelim Surface",
+        ],
         "{line}"
     );
     assert!(
-        line.split(' ')
-            .skip(2)
-            .step_by(2)
-            .all(|v| v.split('.').nth(1).is_some_and(|d| d.len() == 3)),
+        facts.iter().all(|(_, value)| value.parse::<f64>().is_ok()
+            && value.split('.').nth(1).is_some_and(|d| d.len() == 3)),
         "{line}"
     );
 }

@@ -650,10 +650,12 @@ fn a_happy_ghast_still_edge_sends_the_pose_it_was_taken_at() {
             game.with_mob_turn(lp, key, |t| {
                 t.base.yaw = 90.0;
                 t.base.pitch = 10.0;
+                t.mob.head_yaw = 45.0;
                 t.base.flags.insert(BaseFlags::ON_GROUND);
                 happy_ghast::set_still_timeout(t.mob, t.base, t.synced, 10);
                 t.base.yaw = 180.0;
                 t.base.pitch = -20.0;
+                t.mob.head_yaw = 135.0;
                 t.base.flags.remove(BaseFlags::ON_GROUND);
             })
             .unwrap();
@@ -666,6 +668,7 @@ fn a_happy_ghast_still_edge_sends_the_pose_it_was_taken_at() {
             assert_eq!(sync.id, ghast as i32);
             assert_eq!(sync.path.end(), AT);
             assert_eq!((sync.yaw, sync.pitch, sync.on_ground), (90.0, 10.0, true));
+            assert_eq!(sync.head_yaw, 45.0);
             game.publish_happy_ghast_still_edge(lp, key);
             assert!(game.lan_deliver_arrivals(lp));
             assert!(position_syncs(&rx).is_empty(), "the edge was taken once");

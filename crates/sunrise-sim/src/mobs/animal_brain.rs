@@ -1229,7 +1229,13 @@ impl B {
                 }
                 mem(m).walk_target.clear();
                 mem(m).look_target.clear();
-                m.add_effect(cx.synced, "minecraft:regeneration", 200, 0);
+                m.add_effect(
+                    cx.synced,
+                    cx.w.entity_type_tags(),
+                    "minecraft:regeneration",
+                    200,
+                    0,
+                );
                 true
             }
             B::Swim(t) => {

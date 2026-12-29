@@ -59,7 +59,7 @@ fn animal_sound_variants_preserve_missing_events_through_network_nbt() {
 fn every_animal_event_is_independently_optional_for_adult_and_baby_sets() {
     // Each adult has exactly one event, while each baby has none. This proves
     // both partial decoding and that absent siblings survive the wire codec.
-    let (chicken, tag) = ChickenSoundVariant::decode_with(
+    let (_, tag) = ChickenSoundVariant::decode_with(
         &json!({
             "adult_sounds": {"ambient_sound": "test:chicken_ambient"},
             "baby_sounds": {"step_sound": "test:chicken_baby_step"}

@@ -535,8 +535,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .lv
             .world
-            .noise_biome(at[0], at[1], at[2])
-            .map(|id| self.common.res.biomes().get(id).name.as_str())
+            .biome_name_at(self.common.res.biomes(), at[0], at[1], at[2])
             .unwrap_or_default();
         attributes.value(
             key,
@@ -1750,8 +1749,7 @@ impl crate::game::ServerGame<'_> {
                             .common
                             .lv
                             .world
-                            .noise_biome(at[0], at[1], at[2])
-                            .map(|id| game.res.biomes().get(id).name.as_str())
+                            .biome_name_at(game.res.biomes(), at[0], at[1], at[2])
                             .unwrap_or_default();
                         attributes.value(
                             sunrise_sim::patrol::CAN_PILLAGER_PATROL_SPAWN,

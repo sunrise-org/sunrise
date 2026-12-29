@@ -1435,6 +1435,7 @@ fn serve_legacy(mut stream: TcpStream, shared: &Shared) -> Result<(), String> {
     };
     let motd = shared.motd();
     let (online, max) = (shared.online(), shared.max_players());
+    let mut host = None;
     let body = if data.len() == 1 {
         format!("{motd}\u{a7}{online}\u{a7}{max}")
     } else {
@@ -1456,7 +1457,8 @@ fn serve_legacy(mut stream: TcpStream, shared: &Shared) -> Result<(), String> {
                 }
                 && {
                     at += 1;
-                    in_string(&data, &mut at).is_some()
+                    host = in_string(&data, &mut at);
+                    host.is_some()
                 }
                 && data
                     .get(at..at + 4)
@@ -1470,6 +1472,12 @@ fn serve_legacy(mut stream: TcpStream, shared: &Shared) -> Result<(), String> {
             sunrise_core::VANILLA_VERSION
         )
     };
+    if !shared
+        .accepts_connection(host.as_deref())
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(());
+    }
     let units: Vec<u16> = body.encode_utf16().collect();
     let mut out = vec![0xFF];
     out.extend_from_slice(&(units.len() as u16).to_be_bytes());
@@ -1537,6 +1545,14 @@ fn serve_connection(
         handshake::Serverbound::Intention(i) => i,
         _ => return Err("expected a handshake".into()),
     };
+    // ServerHandshakePacketListenerImpl.handleIntention rejects before it sets up an outbound
+    // protocol: the connection closes with nothing said, whatever the intent.
+    if !shared
+        .accepts_connection(Some(&intention.host))
+        .map_err(e)?
+    {
+        return Ok(());
+    }
     match intention.intent {
         // ServerHandshakePacketListenerImpl: a server that does not reply
         // to status requests closes the connection.
@@ -1598,12 +1614,13 @@ fn serve_connection(
     }
 }
 
-/// Keep the destination of an accepted login or transfer, without proxy or loader data: the
-/// host before its first NUL, empty or not, and the port, as the handshake sent them. A memory
-/// connection's handshake names its address and port 0, as `Minecraft.doWorldLoad`'s does.
+/// Keep the destination of an accepted login or transfer, without connection properties, proxy or
+/// loader data: the host before its first `?` or NUL, empty or not, and the port, as the handshake
+/// sent them. A memory connection's handshake names its address and port 0, as
+/// `Minecraft.doWorldLoad`'s does.
 fn login_virtual_host(intention: handshake::Intention) -> VirtualHost {
     let handshake::Intention { host, port, .. } = intention;
-    let host = match host.split_once('\0') {
+    let host = match host.split_once(['?', '\0']) {
         Some((prefix, _)) => prefix.to_owned(),
         None => host,
     };
@@ -2075,7 +2092,7 @@ fn login_and_configure(
     {
         send_payload_control(c, control)?;
     }
-    // Sunrise clients announce their list after recognizing our brand, before
+    // Sunrise clients name themselves with their list after recognizing our brand, before
     // answering known packs. That reply orders the announcement without a ping.
     let server_mods = sunrise_protocol::mod_list::local();
     let mut client_mods = Vec::new();
@@ -2111,35 +2128,31 @@ fn login_and_configure(
         };
         match packet {
             cfg::Serverbound::ClientInformation(i) => info = i,
-            cfg::Serverbound::CustomPayload(p) if p.channel == "minecraft:brand" => {
-                brand = sunrise_protocol::buf::Reader::new(&p.data)
-                    .string(32767)
-                    .unwrap_or(brand);
-                if brand == "sunrise" {
-                    if let Some(control) = payload_negotiation.require_protocol() {
-                        send_payload_control(c, control)?;
-                    }
-                    send(
-                        c,
-                        cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-                            channel: sunrise_protocol::mod_list::CHANNEL.into(),
-                            data: sunrise_protocol::mod_list::encode(&server_mods),
-                        }),
-                    )?;
-                }
-            }
             cfg::Serverbound::CustomPayload(p)
-                if p.channel
-                    == sunrise_protocol::packets::custom_payload::VANILLA_MOD_LIST_CHANNEL =>
+                if p.channel == sunrise_protocol::packets::custom_payload::BRAND_CHANNEL =>
             {
-                // Vanilla 26.4 `ModListPayload` (wire format already validated by the codec;
-                // distinct from `sunrise:mod_list`).
+                let named = c.channels.client_debug.brand().map(str::to_owned);
+                if brand != "sunrise"
+                    && let Some(named) = named
+                {
+                    brand = named;
+                    if brand == "sunrise" {
+                        greet_sunrise_client(c, &mut payload_negotiation, &server_mods)?;
+                    }
+                }
             }
             cfg::Serverbound::CustomPayload(p)
                 if p.channel == sunrise_protocol::mod_list::CHANNEL =>
             {
                 match sunrise_protocol::mod_list::decode(&p.data) {
-                    Ok(list) => client_mods = list,
+                    Ok(list) => {
+                        client_mods = list;
+                        // The list names a Sunrise client whose one brand said something else.
+                        if brand != "sunrise" {
+                            "sunrise".clone_into(&mut brand);
+                            greet_sunrise_client(c, &mut payload_negotiation, &server_mods)?;
+                        }
+                    }
                     Err(error) => {
                         let text = mod_list_unreadable(&error);
                         let reason = super::data::component_nbt(&text.component());
@@ -2159,8 +2172,8 @@ fn login_and_configure(
                 datapack_offer = Some(p.data);
             }
             cfg::Serverbound::SelectKnownPacks(p) => {
-                // A Sunrise client's Offer answers this server's Query (sent on its
-                // brand) or Offer (sent on its own Query), both after the known
+                // A Sunrise client's Offer answers this server's Query (sent once it
+                // names itself) or Offer (sent on its own Query), both after the known
                 // packs, so its pack reply may come first: a ping orders the Offer
                 // before the pong.
                 if brand == "sunrise" && payload_negotiation.accepted().is_none() {
@@ -2479,6 +2492,25 @@ fn login_and_configure(
     }))
 }
 
+/// Requires the payload protocol of a client that named itself Sunrise's, and tells it this
+/// server's mods.
+fn greet_sunrise_client(
+    c: &mut ConfigIo<'_>,
+    negotiation: &mut sunrise_protocol::payload_negotiation::Negotiation,
+    mods: &[sunrise_protocol::mod_list::Entry],
+) -> Result<(), String> {
+    if let Some(control) = negotiation.require_protocol() {
+        send_payload_control(c, control)?;
+    }
+    cfg::Clientbound::CustomPayload(cfg::CustomPayload {
+        channel: sunrise_protocol::mod_list::CHANNEL.into(),
+        data: sunrise_protocol::mod_list::encode(mods),
+    })
+    .try_encode()
+    .and_then(|body| c.send(&body))
+    .map_err(|error| error.to_string())
+}
+
 fn payload_control_body(
     control: sunrise_protocol::payload_negotiation::Control,
 ) -> Result<Vec<u8>, String> {
@@ -2568,7 +2600,7 @@ fn await_data_maps_reply(
     }
 }
 fn payload_disconnect(c: &mut ConfigIo<'_>, error: String) -> String {
-    let reason = sunrise_core::nbt::Tag::String(error.as_str().into());
+    let reason = c.channels.refusal(&error);
     c.disconnect(reason);
     error
 }
@@ -2994,6 +3026,7 @@ fn play(
         deferred_bytes: 0,
         deferred_limit: MAX_DEFERRED_BYTES,
         ingress_closed: false,
+        client_debug: parts.channels.client_debug,
     };
     let joined = Joined {
         conn,
@@ -3007,6 +3040,11 @@ fn play(
         address,
         expected,
     };
+    log::debug!(
+        "[lan] {} plays with {}",
+        joined.name,
+        session.client_debug.print()
+    );
     let mut session = Box::new(session);
     let published = {
         let _admission = shared.admission.lock().unwrap();
@@ -3083,6 +3121,8 @@ struct PlayConn {
     deferred_limit: usize,
     /// The hub's incoming queue is gone: the server is stopping.
     ingress_closed: bool,
+    /// What the client said in `minecraft:brand` and `minecraft:mod_list`, in configuration and since.
+    client_debug: super::client_debug::ClientDebugInfo,
 }
 
 /// The charged bytes one connection may hold back while the hub's incoming queue is full.
@@ -3278,6 +3318,19 @@ impl io_pool::Session for PlayConn {
                         translatable("disconnect.timeout", &[]),
                         "Timed out".to_owned(),
                     ))
+                }
+            }
+            // ServerCommonPacketListenerImpl.handleCustomPayload records it, whatever mods listen.
+            Ok(play::Serverbound::CustomPayload(p)) if super::client_debug::records(&p.channel) => {
+                match self.client_debug.receive(&p) {
+                    Ok(_) => Verdict::Go,
+                    Err(error) => {
+                        log::warn!("[lan] Failed to handle a {} payload: {error}", p.channel);
+                        kick((
+                            translatable("disconnect.packetError", &[]),
+                            "Error handling packet".to_owned(),
+                        ))
+                    }
                 }
             }
             // 26.4 ServerCommonPacketListenerImpl.onPacketError: a negative sequence throws in
@@ -3638,6 +3691,12 @@ mod tests {
             // ClientIntentionPacket accepts an empty host name.
             (handshake::LOGIN, "", 25565, ("", 25565)),
             (handshake::LOGIN, "\0proxy", 25565, ("", 25565)),
+            (
+                handshake::LOGIN,
+                "backend.test?_o=play.test%3A25565\0FML3\0",
+                25570,
+                ("backend.test", 25570),
+            ),
         ] {
             let packet = handshake::Serverbound::Intention(handshake::Intention {
                 protocol: PROTOCOL_VERSION,
@@ -3855,13 +3914,10 @@ mod tests {
             .encode(),
         )
         .unwrap();
-        loop {
-            let (id, payload) = c.recv().unwrap();
-            match login::Clientbound::decode(id, &payload).unwrap() {
-                login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-                login::Clientbound::LoginFinished(p) => return p.profile,
-                other => panic!("unexpected login packet {other:?}"),
-            }
+        let (id, payload) = c.recv().unwrap();
+        match login::Clientbound::decode(id, &payload).unwrap() {
+            login::Clientbound::LoginFinished(p) => p.profile,
+            other => panic!("unexpected login packet {other:?}"),
         }
     }
 
@@ -3887,14 +3943,11 @@ mod tests {
             })
             .encode(),
         );
-        loop {
-            let (id, payload) = c.recv().unwrap();
-            match login::Clientbound::decode(id, &payload).unwrap() {
-                login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-                login::Clientbound::LoginFinished(_) => return Ok(()),
-                login::Clientbound::Disconnect(d) => return Err(d.reason_json),
-                other => panic!("unexpected login packet {other:?}"),
-            }
+        let (id, payload) = c.recv().unwrap();
+        match login::Clientbound::decode(id, &payload).unwrap() {
+            login::Clientbound::LoginFinished(_) => Ok(()),
+            login::Clientbound::Disconnect(d) => Err(d.reason_json),
+            other => panic!("unexpected login packet {other:?}"),
         }
     }
 
@@ -3928,6 +3981,72 @@ mod tests {
             again.contains("multiplayer.disconnect.transfers_disabled"),
             "{again}"
         );
+    }
+
+    /// `ServerHandshakePacketListenerImpl.handleIntention`: with `allowed-connection-ids` set, a
+    /// handshake without an allowed `_id` is closed with nothing sent, whatever its intent.
+    #[test]
+    fn allowed_connection_ids_gate_every_handshake() {
+        let start = |allowed: &str| {
+            let config = crate::lan::NetConfig {
+                announce: false,
+                listen: false,
+                accepts_transfers: true,
+                allowed_connection_ids: allowed.into(),
+                ..crate::lan::NetConfig::loopback(0, "Gated".into(), 8)
+            };
+            crate::lan::Lan::start_with(Arc::new(SyncData::empty()), config).unwrap()
+        };
+        let answered = |lan: &crate::lan::Lan, host: &str, intent: i32, name: &str| {
+            let mut c = Connection::local(lan.connect_local().unwrap());
+            c.reader
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            c.send(
+                &handshake::Serverbound::Intention(handshake::Intention {
+                    protocol: PROTOCOL_VERSION,
+                    host: host.into(),
+                    port: 25565,
+                    intent,
+                })
+                .encode(),
+            )
+            .unwrap();
+            // The server may already have closed.
+            let _ = if intent == handshake::STATUS {
+                c.send(&status::Serverbound::StatusRequest(Empty).encode())
+            } else {
+                c.send(
+                    &login::Serverbound::Hello(login::ServerHello {
+                        name: name.into(),
+                        uuid: offline_uuid(name),
+                    })
+                    .encode(),
+                )
+            };
+            match c.recv() {
+                Ok(_) => true,
+                Err(error) => {
+                    assert!(!error.is_timed_out(), "{host} was left waiting");
+                    false
+                }
+            }
+        };
+        let gated = start("lobby-1, arena-2");
+        for (intent, name) in [
+            (handshake::STATUS, ""),
+            (handshake::LOGIN, "Alex"),
+            (handshake::TRANSFER, "Steve"),
+        ] {
+            for host in ["play.test", "play.test?_id=other", "play.test?_id=%ZZ"] {
+                assert!(!answered(&gated, host, intent, name), "{host} {intent}");
+            }
+            let host = "play.test?_o=origin.test%3A25565&_id=arena-2";
+            assert!(answered(&gated, host, intent, name), "{host} {intent}");
+        }
+        // Without the setting the properties are not even parsed.
+        let open = start("");
+        assert!(answered(&open, "play.test?_id=%ZZ", handshake::STATUS, ""));
     }
 
     #[test]
@@ -4356,6 +4475,68 @@ mod tests {
         assert_eq!(joined.brand, "sunrise");
     }
 
+    /// A Sunrise client's one brand is the identity it logged in with; its mod list names it.
+    #[test]
+    fn a_mod_list_after_another_brand_names_a_sunrise_client() {
+        use sunrise_protocol::payload_negotiation::{CHANNEL, Control, Manifest};
+        let config = crate::lan::NetConfig {
+            announce: false,
+            listen: false,
+            ..crate::lan::NetConfig::lan(0, "Owner - World".into(), 8)
+        };
+        let lan = crate::lan::Lan::start_with(Arc::new(SyncData::empty()), config).unwrap();
+        let mut c = Connection::local(lan.connect_local().unwrap());
+        let timeout = Duration::from_secs(10);
+        c.reader.set_read_timeout(Some(timeout)).unwrap();
+        login_profile(&mut c, "Owner");
+        c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+            .unwrap();
+        let list = cfg::CustomPayload {
+            channel: sunrise_protocol::mod_list::CHANNEL.into(),
+            data: sunrise_protocol::mod_list::encode(&[]),
+        };
+        for payload in [brand_payload("vanilla"), list] {
+            c.send(&cfg::Serverbound::CustomPayload(payload).encode())
+                .unwrap();
+        }
+        let (mut queries, mut lists) = (0, 0);
+        loop {
+            let (id, payload) = c.recv().unwrap();
+            let answer = match cfg::Clientbound::decode(id, &payload).unwrap() {
+                cfg::Clientbound::CustomPayload(p)
+                    if p.channel == sunrise_protocol::mod_list::CHANNEL =>
+                {
+                    lists += 1;
+                    continue;
+                }
+                cfg::Clientbound::CustomPayload(p) if p.channel == CHANNEL => {
+                    if Control::decode(&p.data).unwrap() != Control::Query {
+                        continue;
+                    }
+                    queries += 1;
+                    cfg::Serverbound::CustomPayload(cfg::CustomPayload {
+                        channel: CHANNEL.into(),
+                        data: Control::Offer(Manifest::default()).encode().unwrap(),
+                    })
+                }
+                cfg::Clientbound::Ping(p) => cfg::Serverbound::Pong(p),
+                cfg::Clientbound::SelectKnownPacks(p) => cfg::Serverbound::SelectKnownPacks(p),
+                cfg::Clientbound::Disconnect(d) => panic!("unexpected refusal: {:?}", d.reason),
+                cfg::Clientbound::FinishConfiguration(_) => break,
+                _ => continue,
+            };
+            c.send(&answer.encode()).unwrap();
+        }
+        c.send(&cfg::Serverbound::FinishConfiguration(Empty).encode())
+            .unwrap();
+        assert_eq!((queries, lists), (1, 1));
+        let (event, _credit) = lan.events.recv_timeout_owned(timeout).unwrap().into_parts();
+        let NetEvent::Joined(joined, _) = event else {
+            panic!("expected a play connection");
+        };
+        assert_eq!(joined.brand, "sunrise");
+    }
+
     #[test]
     fn vanilla_client_mod_list_payload_completes_configuration() {
         let config = crate::lan::NetConfig {
@@ -4419,6 +4600,120 @@ mod tests {
             panic!("expected a play connection");
         };
         assert_eq!(joined.brand, "vanilla");
+    }
+
+    fn vanilla_mod_list(entries: &[(&str, &str)]) -> cfg::CustomPayload {
+        let mut w = ::sunrise_core::vanilla_bytes::Writer::new();
+        w.varint(entries.len() as i32);
+        for (id, version) in entries {
+            w.string(id);
+            w.varint(1);
+            w.string("version");
+            w.string(version);
+        }
+        cfg::CustomPayload {
+            channel: sunrise_protocol::packets::custom_payload::VANILLA_MOD_LIST_CHANNEL.into(),
+            data: w.data,
+        }
+    }
+
+    fn brand_payload(brand: &str) -> cfg::CustomPayload {
+        let mut w = ::sunrise_core::vanilla_bytes::Writer::new();
+        w.string(brand);
+        cfg::CustomPayload {
+            channel: "minecraft:brand".into(),
+            data: w.data,
+        }
+    }
+
+    /// `ServerCommonPacketListenerImpl.onPacketError`: a mod list or a second brand the server
+    /// cannot record ends configuration with `disconnect.packetError`, and a list it cannot read
+    /// ends it too.
+    #[test]
+    fn a_repeated_or_malformed_client_description_disconnects_in_configuration() {
+        let config = crate::lan::NetConfig {
+            announce: false,
+            listen: false,
+            ..crate::lan::NetConfig::lan(0, "Vanilla 26.4".into(), 8)
+        };
+        let lan = crate::lan::Lan::start_with(Arc::new(SyncData::empty()), config).unwrap();
+        let list = vanilla_mod_list(&[("example:mod", "1")]);
+        let mut hostile = list.clone();
+        hostile.data = vec![0xFF, 0xFF, 0xFF, 0xFF, 0x07];
+        for (name, payloads, packet_error) in [
+            ("Twice", vec![list.clone(), list], true),
+            (
+                "Brands",
+                vec![brand_payload("vanilla"), brand_payload("sunrise")],
+                true,
+            ),
+            ("Hostile", vec![hostile], false),
+        ] {
+            let mut c = Connection::local(lan.connect_local().unwrap());
+            c.reader
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            login_profile(&mut c, name);
+            c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+                .unwrap();
+            for payload in payloads {
+                c.send(&cfg::Serverbound::CustomPayload(payload).encode())
+                    .unwrap();
+            }
+            let reason = loop {
+                let (id, payload) = c.recv().unwrap();
+                match cfg::Clientbound::decode(id, &payload).unwrap() {
+                    cfg::Clientbound::Disconnect(d) => break d.reason,
+                    cfg::Clientbound::FinishConfiguration(_) => panic!("the list was accepted"),
+                    _ => {}
+                }
+            };
+            assert_eq!(
+                reason == translatable("disconnect.packetError", &[]),
+                packet_error,
+                "{reason:?}"
+            );
+        }
+    }
+
+    /// The list sent in configuration counts in play: the same property again is an error, and so
+    /// is a body its codec refuses.
+    #[test]
+    fn a_vanilla_mod_list_in_play_is_recorded_and_checked() {
+        use super::io_pool::Verdict;
+        let config = crate::lan::NetConfig {
+            announce: false,
+            listen: false,
+            ..crate::lan::NetConfig::loopback(0, "Mod list".into(), 8)
+        };
+        let lan = crate::lan::Lan::start_with(Arc::new(SyncData::empty()), config).unwrap();
+        let mut c = pressure_conn(&lan, 1);
+        let first = vanilla_mod_list(&[("example:mod", "1")]);
+        assert_eq!(c.client_debug.receive(&first), Ok(true));
+        assert_eq!(c.client_debug.receive(&brand_payload("vanilla")), Ok(true));
+        let mut send = |payload: cfg::CustomPayload| {
+            let body = play::Serverbound::CustomPayload(payload).encode();
+            c.packet(
+                sunrise_protocol::ids::play::serverbound::CUSTOM_PAYLOAD,
+                body[1..].to_vec(),
+            )
+        };
+        assert!(matches!(
+            send(vanilla_mod_list(&[("example:other", "1")])),
+            Verdict::Go
+        ));
+        let expected = play::Clientbound::Disconnect(cfg::Disconnect {
+            reason: translatable("disconnect.packetError", &[]),
+        });
+        for repeated in [first.clone(), brand_payload("vanilla")] {
+            let Verdict::Kick(_, body) = send(repeated) else {
+                panic!("a repeated property or brand was recorded twice");
+            };
+            assert_eq!(body, expected.encode());
+        }
+        let mut hostile = first;
+        hostile.data = vec![0; 40_000];
+        assert!(matches!(send(hostile), Verdict::Close(_)));
     }
 
     #[test]
@@ -4635,13 +4930,10 @@ mod tests {
             .encode(),
         )
         .unwrap();
-        loop {
-            let (id, payload) = c.recv().unwrap();
-            match login::Clientbound::decode(id, &payload).unwrap() {
-                login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-                login::Clientbound::LoginFinished(_) => break,
-                other => panic!("unexpected login packet {other:?}"),
-            }
+        let (id, payload) = c.recv().unwrap();
+        match login::Clientbound::decode(id, &payload).unwrap() {
+            login::Clientbound::LoginFinished(_) => {}
+            other => panic!("unexpected login packet {other:?}"),
         }
         if let Some(stray) = stray {
             c.send(&stray.encode()).unwrap();
@@ -4888,10 +5180,10 @@ mod tests {
     }
 
     /// `handleUseItemOn` and `handleUseItem`: `ackBlockChangesUpTo(sequence)` throws on a negative
-    /// sequence before the handler does anything, and the server only logs it, so such a packet
-    /// does nothing and its sender stays. One with a sequence of 0 or more goes on to the hub.
+    /// sequence before the handler does anything, and 26.4's `onPacketError` disconnects the sender.
+    /// One with a sequence of 0 or more goes on to the hub.
     #[test]
-    fn a_use_with_a_negative_sequence_is_dropped_before_the_hub() {
+    fn a_use_with_a_negative_sequence_disconnects_before_the_hub() {
         use super::io_pool::Verdict;
         use sunrise_protocol::ids::play::serverbound::{USE_ITEM, USE_ITEM_ON};
         let config = crate::lan::NetConfig {
@@ -4926,6 +5218,7 @@ mod tests {
             deferred_bytes: 0,
             deferred_limit: MAX_DEFERRED_BYTES,
             ingress_closed: false,
+            client_debug: Default::default(),
         };
         // The bodies after the packets' one-byte VarInt ids.
         let packets = |sequence: i32| {
@@ -4963,9 +5256,16 @@ mod tests {
                 .filter(|e| matches!(e, crate::lan::NetEvent::Packet(..)))
                 .count()
         };
+        let disconnect = play::Clientbound::Disconnect(cfg::Disconnect {
+            reason: translatable("disconnect.packetError", &[]),
+        })
+        .encode();
         for sequence in [-1, i32::MIN] {
             for (id, packet) in packets(sequence) {
-                assert!(matches!(c.packet(id, packet[1..].to_vec()), Verdict::Go));
+                let Verdict::Kick(_, body) = c.packet(id, packet[1..].to_vec()) else {
+                    panic!("sequence {sequence} of packet {id} did not disconnect");
+                };
+                assert_eq!(body, disconnect);
             }
         }
         assert_eq!(forwarded(&lan), 0, "a negative sequence reached the hub");
@@ -5072,6 +5372,7 @@ mod tests {
             deferred_bytes: 0,
             deferred_limit: MAX_DEFERRED_BYTES,
             ingress_closed: false,
+            client_debug: Default::default(),
         };
         let answer = |c: &mut PlayConn, id: i64| c.packet(KEEP_ALIVE, id.to_be_bytes().to_vec());
         // The pending one: accepted.
@@ -5133,6 +5434,7 @@ mod tests {
             deferred_bytes: 0,
             deferred_limit: MAX_DEFERRED_BYTES,
             ingress_closed: false,
+            client_debug: Default::default(),
         };
         // The body after the packet's one-byte VarInt id.
         let response = play::Serverbound::CookieResponse(cfg::CookieResponse {
@@ -5196,6 +5498,7 @@ mod tests {
             deferred_bytes: 0,
             deferred_limit: MAX_DEFERRED_BYTES,
             ingress_closed: false,
+            client_debug: Default::default(),
         }
     }
 
@@ -6665,7 +6968,7 @@ mod hold_and_budget_tests {
         let verified_uuid = 0x1111_2222_3333_4444_5555_6666_7777_8888_u128;
         let seen_digest = Arc::new(Mutex::new(None::<String>));
         let seen_clone = Arc::clone(&seen_digest);
-        let online = crate::lan::OnlineMode::generate(
+        let online = crate::lan::OnlineMode::new(
             false,
             Arc::new(move |name, digest, _ip| {
                 assert_eq!(name, "Alice");
@@ -6676,8 +6979,7 @@ mod hold_and_budget_tests {
                     properties: Vec::new(),
                 }))
             }),
-        )
-        .unwrap();
+        );
         let config = crate::lan::NetConfig {
             announce: false,
             compression_threshold: 256,
@@ -6768,36 +7070,38 @@ mod hold_and_budget_tests {
                 Some(expected_auth.as_str())
             );
 
-            // Client enables inbound decrypt, sends OptionsApplied unencrypted, enables outbound encrypt.
-            c.enable_inbound_encryption(
-                &ciphers.server_to_client_key,
-                &ciphers.server_to_client_iv,
-            );
-            c.send(&login::Serverbound::OptionsApplied(Empty).encode())
+            let mut options = sunrise_protocol::connection::ClientLoginOptions::default();
+            options.stage_encryption(ciphers);
+            options
+                .apply(
+                    &mut c,
+                    opts.options,
+                    &login::Serverbound::OptionsApplied(Empty),
+                )
                 .unwrap();
-            c.enable_outbound_encryption(
-                &ciphers.client_to_server_key,
-                &ciphers.client_to_server_iv,
-            );
 
-            // Encrypted, uncompressed SetupCompression(256) + LoginFinished(FLAG_COMPRESSION).
-            let mut staged_compression = None;
-            loop {
-                let (id, body) = c.recv().unwrap();
-                match login::Clientbound::decode(id, &body).unwrap() {
-                    login::Clientbound::Compression(p) => staged_compression = Some(p.threshold),
-                    login::Clientbound::LoginFinished(fin) => {
-                        assert_eq!(fin.profile.uuid, verified_uuid);
-                        assert_eq!(fin.options, login::FLAG_COMPRESSION);
-                        assert_eq!(staged_compression, Some(256));
-                        c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
-                            .unwrap();
-                        c.set_compression(256);
-                        break;
-                    }
-                    other => panic!("unexpected encrypted login packet: {other:?}"),
-                }
-            }
+            // Encrypted, uncompressed: SetupCompression(256), then LoginFinished(FLAG_COMPRESSION).
+            let (id, body) = c.recv().unwrap();
+            let setup = login::Clientbound::decode(id, &body).unwrap();
+            let login::Clientbound::Compression(setup) = setup else {
+                panic!("expected SetupCompression, got {setup:?}");
+            };
+            assert_eq!(setup.threshold, 256);
+            options.stage_compression(&setup);
+            let (id, body) = c.recv().unwrap();
+            let finished = login::Clientbound::decode(id, &body).unwrap();
+            let login::Clientbound::LoginFinished(finished) = finished else {
+                panic!("expected LoginFinished, got {finished:?}");
+            };
+            assert_eq!(finished.profile.uuid, verified_uuid);
+            assert_eq!(finished.options, login::FLAG_COMPRESSION);
+            options
+                .apply(
+                    &mut c,
+                    finished.options,
+                    &login::Serverbound::LoginAcknowledged(Empty),
+                )
+                .unwrap();
 
             // Now in Configuration: both encryption AND compression (threshold=256) are active!
             let (id, body) = c.recv().unwrap();

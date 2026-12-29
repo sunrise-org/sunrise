@@ -61,8 +61,20 @@ pub(super) struct EngineChannels {
     pub menu_extra_rev: super::menu_extra_rev::Capability,
     /// Its `sunrise:data_map_known_reply` answer, if received during configuration.
     pub known_data_maps: Option<crate::data_map_net::KnownDataMaps>,
+    /// What it said in `minecraft:brand` and `minecraft:mod_list`.
+    pub client_debug: super::client_debug::ClientDebugInfo,
+    /// The packet that failed here ends the connection as a failed handler does.
+    packet_error: bool,
 }
 impl EngineChannels {
+    /// The disconnect reason for `error`, which ended a configuration loop.
+    pub fn refusal(&self, error: &str) -> sunrise_core::nbt::Tag {
+        if self.packet_error {
+            sunrise_protocol::text::translatable("disconnect.packetError", &[])
+        } else {
+            sunrise_core::nbt::Tag::String(error.into())
+        }
+    }
     /// Whether `payload` was one of these channels' and is taken, or the reason that closes the
     /// connection.
     pub fn receive(&mut self, payload: &cfg::CustomPayload) -> Result<bool, String> {
@@ -73,6 +85,16 @@ impl EngineChannels {
                 .get_or_insert_with(Arc::default)
                 .apply(&payload.channel, &payload.data);
             return Ok(true);
+        }
+        if self.client_debug.receive(payload).inspect_err(|error| {
+            log::warn!(
+                "[lan] Failed to handle a {} payload: {error}",
+                payload.channel
+            );
+            self.packet_error = true;
+        })? {
+            // The configuration loop still acts on the brand it names.
+            return Ok(payload.channel != sunrise_protocol::packets::custom_payload::BRAND_CHANNEL);
         }
         if payload.channel == sunrise_protocol::viewed_levels::CHANNEL {
             self.viewed_levels
@@ -223,7 +245,7 @@ impl<'a> ConfigIo<'a> {
             Ok(true) => return Ok(None),
             Ok(false) => {}
             Err(error) => {
-                self.disconnect(sunrise_core::nbt::Tag::String(error.as_str().into()));
+                self.disconnect(self.channels.refusal(&error));
                 return Err(error);
             }
         }

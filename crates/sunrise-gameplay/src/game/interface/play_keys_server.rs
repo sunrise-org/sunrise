@@ -89,7 +89,7 @@ pub(in crate::game) mod swap_hands_tests {
             // in the last inventory the client was sent.
             let press = |game: &mut crate::game::ServerGame<'_>| {
                 let swap = S::PlayerAction(play::PlayerAction {
-                    action: 8,
+                    action: play::PlayerActionKind::SwapItemWithOffhand,
                     pos: [0; 3],
                     direction: 0,
                     sequence: 0,

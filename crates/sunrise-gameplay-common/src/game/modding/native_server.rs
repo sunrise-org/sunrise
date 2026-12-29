@@ -51,7 +51,7 @@ use sunrise_items::{
     equipment::{BODY, SADDLE},
     items::ItemStack,
 };
-use sunrise_protocol::packets::play::{self, Clientbound as C};
+use sunrise_protocol::packets::play::{self, Clientbound as C, CustomSuggestion};
 #[allow(unused_imports)]
 use sunrise_sim::{
     lan::{
@@ -164,7 +164,7 @@ pub(in crate::game) fn usage_nodes(
             if let Some(id) = custom {
                 node["custom_argument"] = id.into();
             }
-            node["suggestions"] = "minecraft:ask_server".into();
+            node[CustomSuggestion::REPORT_KEY] = CustomSuggestion::AskServer.to_json();
         }
         out.push((name.to_owned(), node, optional));
     }
@@ -1809,7 +1809,10 @@ pub mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         let machine = &tree["children"]["machine"]["children"]["use"]["children"]["machine"];
         assert_eq!(machine["custom_argument"], "test:machine");
-        assert_eq!(machine["suggestions"], "minecraft:ask_server");
+        assert_eq!(
+            machine["custom_suggestion"],
+            json!({"type": "minecraft:ask_server"})
+        );
         assert_eq!(machine["properties"], json!({"type": "word"}));
 
         let mut dispatcher = Dispatcher::new();
@@ -1857,7 +1860,10 @@ pub mod tests {
         );
         // The free `id` has no list of its own: its node asks the server, which answers from the
         // mods' own suggestions (`tab_complete`), so an unmodded client is not left with nothing.
-        assert_eq!(world["suggestions"], "minecraft:ask_server");
+        assert_eq!(
+            world["custom_suggestion"],
+            json!({"type": "minecraft:ask_server"})
+        );
 
         let mut dispatcher = Dispatcher::new();
         register_dispatcher(
@@ -2537,12 +2543,15 @@ pub mod tests {
         assert_eq!(object["parser"], "brigadier:string");
         assert_eq!(object["properties"], json!({"type": "phrase"}));
         assert_eq!(object["custom_argument"], "test:quest_object");
-        assert_eq!(object["suggestions"], "minecraft:ask_server");
+        assert_eq!(
+            object["custom_suggestion"],
+            json!({"type": "minecraft:ask_server"})
+        );
         let title = &quests["rename"]["children"]["title"];
         assert_eq!(title["parser"], "brigadier:string");
         assert_eq!(title["properties"], json!({"type": "phrase"}));
         assert_eq!(
-            title["suggestions"],
+            title["custom_suggestion"],
             Value::Null,
             "vanilla's string suggests nothing"
         );

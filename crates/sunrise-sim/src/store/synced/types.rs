@@ -7,11 +7,10 @@ use sunrise_protocol::entity_data::{
     PaintingHolder, PaintingVariant, Particle, ParticleData, Particles, Profile, Value,
 };
 use sunrise_protocol::item::Stack;
+use sunrise_world::particle_type::ParticleType;
 
-/// `minecraft:particle_type` id of `ParticleTypes.ENTITY_EFFECT` (registration order in 26.3).
-pub const ENTITY_EFFECT_PARTICLE_ID: i32 = 28;
-/// `minecraft:particle_type` id of `ParticleTypes.SCULK_CHARGE` (registration order in 26.3).
-pub const SCULK_CHARGE_PARTICLE_ID: i32 = 48;
+/// `minecraft:particle_type` id of `ParticleTypes.ENTITY_EFFECT`.
+pub const ENTITY_EFFECT_PARTICLE_ID: i32 = ParticleType::EntityEffect.id();
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

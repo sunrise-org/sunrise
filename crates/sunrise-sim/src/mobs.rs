@@ -3216,13 +3216,21 @@ impl PufferfishReaction {
     pub fn poison_ticks(&self) -> Option<i32> {
         self.landed.then_some(self.poison_ticks)
     }
-    pub fn poison(&self, target: Option<(EntityKey, &mut MobTurn<'_>)>) -> Vec<MobEvent> {
+    pub fn poison(
+        &self,
+        target: Option<(EntityKey, &mut MobTurn<'_>)>,
+        tags: Option<&crate::items::EntityTypeTags>,
+    ) -> Vec<MobEvent> {
         if self.landed
             && let Some((_, target)) = target.filter(|(key, t)| self.same_target(*key, t.read()))
         {
-            target
-                .mob
-                .add_effect(target.synced, "minecraft:poison", self.poison_ticks, 0);
+            target.mob.add_effect(
+                target.synced,
+                tags,
+                "minecraft:poison",
+                self.poison_ticks,
+                0,
+            );
             std::mem::take(&mut target.mob.outbox)
         } else {
             Vec::new()
@@ -3402,7 +3410,10 @@ pub fn apply_brain_events_until_hurt(
                         });
                         return Some(tail);
                     }
-                    let poison = tail.poison(Some((tk, &mut t)));
+                    let poison = tail.poison(
+                        Some((tk, &mut t)),
+                        level.tags().map(|items| items.entity_type_tags.as_ref()),
+                    );
                     let sound = mobs
                         .row(fish_key)
                         .and_then(|fish| tail.sound(fish_key, fish));
@@ -5598,8 +5609,9 @@ impl Mob {
         if level.defers_death_protection_effects() {
             return Some((protector, effects));
         }
+        let tags = level.tags().map(|items| items.entity_type_tags.as_ref());
         for effect in &effects {
-            self.apply_consume_effect(synced, effect);
+            self.apply_consume_effect(synced, tags, effect);
         }
         let at = base.position().components();
         self.outbox.push(MobEvent::EntityEvent {
@@ -5614,6 +5626,7 @@ impl Mob {
     pub fn apply_consume_effect(
         &mut self,
         synced: &mut MobSyncedWork,
+        tags: Option<&crate::items::EntityTypeTags>,
         effect: &crate::items::ConsumeEffect,
     ) {
         use crate::items::ConsumeEffect;
@@ -5648,7 +5661,7 @@ impl Mob {
                     // ApplyStatusEffectsConsumeEffect.apply passes even instantaneous
                     // effects to LivingEntity.addEffect, not to applyInstantenousEffect.
                     let id = sunrise_game_data::potions::namespaced(def.id);
-                    if self.species() != Species::Wither && self.can_be_affected(id) {
+                    if self.species() != Species::Wither && self.can_be_affected(tags, id) {
                         let mut instance = crate::effects::EffectInstance::from_def(
                             def,
                             spec.duration,
@@ -5710,39 +5723,26 @@ impl Mob {
             self.heal(base, synced, context, &|| level.reads(), heal);
         }
     }
-    /// `LivingEntity.canBeAffected`: whether an effect of this kind may be added at
-    /// all, asked by `addEffect` before it stores anything. Five classes narrow the
-    /// rule first — a spider (a cave spider with it) and a nautilus refuse poison, a
-    /// wither and a wither skeleton the wither effect, a parched weakness — and the
-    /// entity type tags answer for the rest: `immune_to_infested` keeps infested off
-    /// a silverfish, `immune_to_oozing` keeps oozing off a slime, and
-    /// `ignores_poison_and_regen` (which is `#minecraft:undead`) keeps poison and
-    /// regeneration off a zombie, a skeleton, a phantom, a wither and the rest.
-    pub fn can_be_affected(&self, effect: &'static str) -> bool {
-        let effect = sunrise_game_data::potions::namespaced(effect);
-        let refused = match self.species() {
-            Species::Spider | Species::CaveSpider | Species::Nautilus | Species::ZombieNautilus => {
-                effect == "minecraft:poison"
-            }
-            Species::Wither | Species::WitherSkeleton => effect == "minecraft:wither",
-            Species::Parched => effect == "minecraft:weakness",
-            Species::Silverfish => effect == "minecraft:infested",
-            Species::Slime => effect == "minecraft:oozing",
-            _ => false,
-        };
-        if refused {
-            return false;
-        }
-        !(self.kind.flags.undead && matches!(effect, "minecraft:poison" | "minecraft:regeneration"))
+    /// `LivingEntity.canBeAffected`: whether an effect may be added at all, by the level's live
+    /// entity type tags. `None` is a level without item tables, whose tags hold nothing.
+    pub fn can_be_affected(
+        &self,
+        tags: Option<&crate::items::EntityTypeTags>,
+        effect: &str,
+    ) -> bool {
+        tags.is_none_or(|tags| tags.can_be_affected(self.kind.flags.entity_tag_slot, effect))
     }
+    /// [`Self::try_add_effect`] for a caller that ignores whether it took. `tags` may be `None`
+    /// for a fixed effect no immunity tag governs (`EffectImmunity::of_effect`), or without a level.
     pub fn add_effect(
         &mut self,
         synced: &mut MobSyncedWork,
+        tags: Option<&crate::items::EntityTypeTags>,
         effect: &'static str,
         ticks: i32,
         amplifier: i32,
     ) {
-        let _ = self.try_add_effect(synced, effect, ticks, amplifier);
+        let _ = self.try_add_effect(synced, tags, effect, ticks, amplifier);
     }
     /// `LivingEntity.addEffect`: returns whether the effect was accepted and
     /// changed the mob's active effect set. Durations other than `-1` that
@@ -5750,6 +5750,7 @@ impl Mob {
     pub(crate) fn try_add_effect(
         &mut self,
         synced: &mut MobSyncedWork,
+        tags: Option<&crate::items::EntityTypeTags>,
         effect: &'static str,
         ticks: i32,
         amplifier: i32,
@@ -5758,7 +5759,7 @@ impl Mob {
         // LivingEntity.addEffect: an effect the mob refuses is never added, so it
         // never joins the list the client draws or an effect tick reads.
         // WitherBoss.addEffect returns false for every effect.
-        if self.species() == Species::Wither || !self.can_be_affected(effect) {
+        if self.species() == Species::Wither || !self.can_be_affected(tags, effect) {
             return false;
         }
         let had = self
@@ -6393,7 +6394,7 @@ impl TestMob {
     }
     pub(crate) fn add_effect(&mut self, effect: &'static str, ticks: i32, amplifier: i32) {
         self.mob
-            .add_effect(&mut self.synced, effect, ticks, amplifier);
+            .add_effect(&mut self.synced, None, effect, ticks, amplifier);
     }
     pub(crate) fn add_effect_with(
         &mut self,
@@ -6418,7 +6419,8 @@ impl TestMob {
         self.mob.retain_effects(&mut self.synced, keep)
     }
     pub(crate) fn apply_consume_effect(&mut self, effect: &crate::items::ConsumeEffect) {
-        self.mob.apply_consume_effect(&mut self.synced, effect);
+        self.mob
+            .apply_consume_effect(&mut self.synced, None, effect);
     }
 }
 
@@ -8091,101 +8093,143 @@ mod effect_refusal_tests {
         let kind = Arc::new(types.types.get(id).expect(id).clone());
         TestMob::new(1, kind, Vec3::new(0.0, 64.0, 0.0), 0.0)
     }
-    /// `LivingEntity.addEffect` asks `canBeAffected` before it stores anything: an
-    /// effect the mob's type refuses never joins the list, so the cloud on its head,
-    /// the `/effect` reply and an effect tick never see it. The refused ones are the
-    /// `ignores_poison_and_regen` tag (which is `#minecraft:undead`), a silverfish's
-    /// infested and a slime's oozing, the classes that override the rule, and the
-    /// wither, whose `addEffect` refuses every effect.
+    /// 26.4's `immune_to_*` entity type tags, `#undead` flattened.
+    fn vanilla_immunities() -> crate::items::EntityTypeTags {
+        let undead = [
+            "skeleton",
+            "stray",
+            "wither_skeleton",
+            "skeleton_horse",
+            "bogged",
+            "parched",
+            "zombie_horse",
+            "camel_husk",
+            "zombie",
+            "zombie_villager",
+            "zombified_piglin",
+            "zoglin",
+            "drowned",
+            "husk",
+            "zombie_nautilus",
+            "frostbite",
+            "wither",
+            "phantom",
+        ];
+        let with = |more: &[&'static str]| [&undead[..], more].concat();
+        let tags = [
+            ("infested", vec!["silverfish"]),
+            ("freezing", with(&["polar_bear", "snow_golem"])),
+            ("oozing", vec!["slime"]),
+            ("regeneration", with(&[])),
+            ("poison", with(&["nautilus", "spider", "cave_spider"])),
+            ("wither", vec!["wither", "wither_skeleton"]),
+            ("weakness", vec!["parched"]),
+        ];
+        let named = |id: &&str| format!("minecraft:{id}");
+        let mut ids: Vec<String> = tags
+            .iter()
+            .flat_map(|(_, ids)| ids.iter().map(named))
+            .collect();
+        ids.extend(["cow", "magma_cube"].iter().map(named));
+        ids.sort_unstable();
+        ids.dedup();
+        crate::items::EntityTypeTags::from_ordered(
+            tags.iter()
+                .map(|(effect, members)| {
+                    let tag = format!("minecraft:immune_to_{effect}");
+                    (tag, members.iter().map(named).collect())
+                })
+                .collect(),
+            ids.into(),
+        )
+    }
+    /// An effect the live tags keep off a mob's type never joins its list, and every other
+    /// effect does; the wither's own `addEffect` refuses all of them.
     #[test]
     fn an_effect_the_mobs_type_refuses_is_never_added() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client")
-            .join(sunrise_core::VANILLA_VERSION);
-        if !root.join("entity-types.json").exists() {
-            return;
-        }
-        let types =
-            MobTypes::load_for_server(&root, &MobTypes::root_catalog(&root).unwrap()).unwrap();
-        let refused = |id: &str, effect: &'static str| {
-            let mut m = mob(&types, id);
-            m.add_effect(effect, 200, 0);
-            let listed = m.has_effect(effect);
-            (listed, m.extra.effects.len())
-        };
-        // `#minecraft:undead` is the `ignores_poison_and_regen` tag: a zombie, a
-        // skeleton and a phantom turn both poison and regeneration away.
-        for undead in [
-            "minecraft:zombie",
-            "minecraft:skeleton",
-            "minecraft:phantom",
-            "minecraft:zombie_horse",
-        ] {
-            for effect in ["minecraft:poison", "minecraft:regeneration"] {
-                assert_eq!(refused(undead, effect), (false, 0), "{undead} {effect}");
+        let tags = vanilla_immunities();
+        let taken = |id: &str, effect: &'static str| {
+            let id = format!("minecraft:{id}");
+            let mut kind = (*super::sensor_scan_tests::kind()).clone();
+            kind.flags.entity_tag_slot = Some(tags.slot(&id).expect("a listed type"));
+            if id == "minecraft:wither" {
+                kind.species = Species::Wither;
             }
-            // Every other effect still lands on it.
-            assert_eq!(refused(undead, "minecraft:strength"), (true, 1), "{undead}");
-        }
-        // The tag's other two effects, each refused by the one type in it.
-        assert_eq!(
-            refused("minecraft:silverfish", "minecraft:infested"),
-            (false, 0)
-        );
-        assert_eq!(
-            refused("minecraft:silverfish", "minecraft:poison"),
-            (true, 1)
-        );
-        assert_eq!(refused("minecraft:slime", "minecraft:oozing"), (false, 0));
-        // A magma cube is not in `immune_to_oozing`, so oozing takes.
-        assert_eq!(
-            refused("minecraft:magma_cube", "minecraft:oozing"),
-            (true, 1)
-        );
-        // Spider.canBeAffected and CaveSpider's inheritance: poison is refused, and a
-        // nautilus refuses it too (AbstractNautilus.canBeAffected), the zombie one
-        // through the same override, an ordinary mob not at all.
-        for spider in [
-            "minecraft:spider",
-            "minecraft:cave_spider",
-            "minecraft:nautilus",
-        ] {
-            assert_eq!(refused(spider, "minecraft:poison"), (false, 0), "{spider}");
-        }
-        assert_eq!(refused("minecraft:cow", "minecraft:poison"), (true, 1));
-        // WitherBoss.addEffect returns false: the boss takes no effect at all.
-        for effect in [
-            "minecraft:wither",
-            "minecraft:strength",
-            "minecraft:speed",
+            kind.id = id;
+            let mut m = TestMob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
+            m.mob.add_effect(&mut m.synced, Some(&tags), effect, 200, 0);
+            assert_eq!(m.has_effect(effect), !m.extra.effects.is_empty());
+            m.has_effect(effect)
+        };
+        let effects = [
+            "minecraft:infested",
+            "minecraft:oozing",
+            "minecraft:regeneration",
             "minecraft:poison",
-        ] {
-            assert_eq!(
-                refused("minecraft:wither", effect),
-                (false, 0),
-                "wither {effect}"
-            );
+            "minecraft:wither",
+            "minecraft:weakness",
+            "minecraft:strength",
+        ];
+        let cases: [(&str, &[&str]); 15] = [
+            ("zombie", &["regeneration", "poison"]),
+            ("skeleton", &["regeneration", "poison"]),
+            ("phantom", &["regeneration", "poison"]),
+            ("frostbite", &["regeneration", "poison"]),
+            ("zombie_nautilus", &["regeneration", "poison"]),
+            ("wither_skeleton", &["regeneration", "poison", "wither"]),
+            ("parched", &["regeneration", "poison", "weakness"]),
+            ("nautilus", &["poison"]),
+            ("spider", &["poison"]),
+            ("cave_spider", &["poison"]),
+            ("silverfish", &["infested"]),
+            ("slime", &["oozing"]),
+            ("magma_cube", &[]),
+            ("polar_bear", &[]),
+            ("cow", &[]),
+        ];
+        for (id, refused) in cases {
+            for effect in effects {
+                let blocked = refused.contains(&effect.trim_start_matches("minecraft:"));
+                assert_eq!(taken(id, effect), !blocked, "{id} {effect}");
+            }
         }
-        // WitherSkeleton.canBeAffected refuses the wither effect only, which a
-        // zombie takes.
-        assert_eq!(
-            refused("minecraft:wither_skeleton", "minecraft:wither"),
-            (false, 0)
-        );
-        assert_eq!(
-            refused("minecraft:wither_skeleton", "minecraft:strength"),
-            (true, 1)
-        );
-        assert_eq!(refused("minecraft:zombie", "minecraft:wither"), (true, 1));
-        // Parched.canBeAffected: weakness only, slowness takes.
-        assert_eq!(
-            refused("minecraft:parched", "minecraft:weakness"),
-            (false, 0)
-        );
-        assert_eq!(
-            refused("minecraft:parched", "minecraft:slowness"),
-            (true, 1)
-        );
+        for effect in effects {
+            assert!(!taken("wither", effect), "wither {effect}");
+        }
+    }
+    #[test]
+    fn freezing_follows_the_tag_the_fire_and_the_skeletons_own_answer() {
+        let mut items = crate::items::Items::default();
+        items.set_entity_type_tags(vanilla_immunities());
+        let freezes = |id: &str, species, fire_ticks, items: Option<&crate::items::Items>| {
+            let id = format!("minecraft:{id}");
+            let mut kind = (*super::sensor_scan_tests::kind()).clone();
+            kind.flags.entity_tag_slot = vanilla_immunities().slot(&id);
+            kind.id = id;
+            kind.species = species;
+            let mut m = TestMob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
+            m.base.fire_ticks = fire_ticks;
+            ai::can_freeze(&m.mob, &m.base, items)
+        };
+        let cow = Species::Cow;
+        for id in [
+            "stray",
+            "bogged",
+            "zombie",
+            "polar_bear",
+            "snow_golem",
+            "wither",
+            "frostbite",
+        ] {
+            assert!(!freezes(id, cow, 0, Some(&items)), "{id}");
+        }
+        for id in ["cow", "spider", "silverfish"] {
+            assert!(freezes(id, cow, 0, Some(&items)), "{id}");
+            assert!(!freezes(id, cow, 1, Some(&items)), "{id} on fire");
+        }
+        // Without the tag a stray freezes; a skeleton still does not.
+        assert!(freezes("stray", Species::Stray, 0, None));
+        assert!(!freezes("skeleton", Species::Skeleton, 0, None));
     }
 
     fn check_squid_damage_result(id: &str) {
@@ -8317,14 +8361,7 @@ fn content_mob_tag_slot_uses_the_entity_registry_index() {
         "attributes": [], "entities": {},
     }))
     .unwrap();
-    mod_api::__private::resolve_entity_types(
-        mod_api::__private::entity_types::VANILLA_NAMES
-            .iter()
-            .copied()
-            .chain(["test:walker"]),
-        |_| None,
-    )
-    .unwrap();
+    crate::test_fixtures::freeze_test_entity_types();
     let types = MobTypes::load_for_server(root, &Arc::new(attributes)).unwrap();
     let defaults = sunrise_world::item_defaults::read(root).unwrap();
     let items = Items::tags_only(root, &PackOverlay::NONE, &defaults).unwrap();
@@ -8876,6 +8913,7 @@ mod hidden_speed_mob_tick_tests {
             &mut to.base,
             &mut to.synced,
             conversion::Params::KEEP_ALL,
+            None,
         );
         assert_eq!(to.extra.effects, m.extra.effects);
         assert_eq!(to.extra.effect_chains, m.extra.effect_chains);

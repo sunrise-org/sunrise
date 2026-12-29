@@ -1,5 +1,9 @@
 //! The records the writer thread takes: a tag, or a chunk still to encode on that thread.
+use super::biomes::check_biomes;
 use super::*;
+
+/// The NBT a record stands for, `None` when it deletes the saved one.
+pub(super) type RecordTag = std::io::Result<Option<Arc<NamedTag>>>;
 
 /// A record waiting for the writer thread.
 #[derive(Clone)]
@@ -78,6 +82,19 @@ impl Record {
         }
     }
 
+    /// Whether a biome without a value will fail this record's encoding, known without doing it.
+    pub(super) fn check_biomes(&self) -> std::io::Result<()> {
+        match self.source() {
+            Self::Disk(record) => record.original.check_biomes(),
+            Self::Chunk(chunk, encoding, _) => check_biomes(chunk, None, encoding.shape),
+            Self::Proto(proto, encoding) => {
+                let noise = proto.noise_biomes.as_ref().filter(|_| !proto.decorated);
+                check_biomes(&proto.column, noise, encoding.shape)
+            }
+            _ => Ok(()),
+        }
+    }
+
     pub(super) fn disk_job(&self) -> Option<&chunk_disk::DiskRecord> {
         match self.source() {
             Self::Disk(record) => Some(record),
@@ -86,7 +103,7 @@ impl Record {
     }
 
     /// Re-encode only the stored block-entity payloads from this same save snapshot.
-    pub(super) fn without_block_entity_edits(&self) -> Option<Arc<NamedTag>> {
+    pub(super) fn without_block_entity_edits(&self) -> RecordTag {
         self.stored_block_entities(None, None)
     }
 
@@ -94,15 +111,18 @@ impl Record {
         &self,
         attachments: Option<&Compound>,
         block_entity_attachments: Option<&[((i32, i32, i32), Compound)]>,
-    ) -> Option<Arc<NamedTag>> {
+    ) -> RecordTag {
         match self {
             Self::EditedChunk(record) => record
                 .original
                 .stored_block_entities(attachments, block_entity_attachments),
             Self::Disk(record) => record.without_block_entity_edits(),
             Self::Chunk(chunk, e, blending) => {
-                chunk.saved.as_ref()?.block_entity_save_edits.as_ref()?;
-                Some(Self::chunk_tag(
+                let extras = chunk.saved.as_ref();
+                if extras.is_none_or(|extras| extras.block_entity_save_edits.is_none()) {
+                    return Ok(None);
+                }
+                Self::chunk_tag(
                     chunk,
                     e,
                     blending.as_deref(),
@@ -111,34 +131,35 @@ impl Record {
                         attachments,
                         block_entity_attachments,
                     },
-                ))
+                )
+                .map(Some)
             }
             #[cfg(test)]
-            Self::TestEncode(encode) => encode(false),
-            _ => None,
+            Self::TestEncode(encode) => Ok(encode(false)),
+            _ => Ok(None),
         }
     }
 
-    pub(super) fn tag(&self) -> Option<Arc<NamedTag>> {
+    pub(super) fn tag(&self) -> RecordTag {
         if let Self::EditedChunk(record) = self {
             return if *record.admitted.wait() {
-                record.original.tag_for_write().ok().flatten()
+                record.original.tag_for_write()
             } else {
                 record.original.without_block_entity_edits()
             };
         }
-        self.encode_tag(false, None, None).ok().flatten()
+        self.encode_tag(false, None, None)
     }
 
     /// Metadata reads do not consume a block entity's saved payload.
-    pub(super) fn tag_for_metadata(&self) -> Option<Arc<NamedTag>> {
+    pub(super) fn tag_for_metadata(&self) -> RecordTag {
         if let Self::EditedChunk(record) = self {
             return record.original.without_block_entity_edits();
         }
         self.tag()
     }
 
-    pub(super) fn tag_for_write(&self) -> std::io::Result<Option<Arc<NamedTag>>> {
+    pub(super) fn tag_for_write(&self) -> RecordTag {
         self.encode_tag(true, None, None)
     }
 
@@ -147,16 +168,16 @@ impl Record {
         edits: bool,
         attachments: Option<&Compound>,
         block_entity_attachments: Option<&[((i32, i32, i32), Compound)]>,
-    ) -> std::io::Result<Option<Arc<NamedTag>>> {
+    ) -> RecordTag {
         match self {
             Record::EditedChunk(record) => {
                 record
                     .original
                     .encode_tag(edits, attachments, block_entity_attachments)
             }
-            Record::Disk(record) => Ok(record.read()),
+            Record::Disk(record) => record.read(),
             Record::Tag(t) => Ok(Some(t.clone())),
-            Record::Chunk(c, e, blending) => Ok(Some(Self::chunk_tag(
+            Record::Chunk(c, e, blending) => Self::chunk_tag(
                 c,
                 e,
                 blending.as_deref(),
@@ -165,7 +186,8 @@ impl Record {
                     attachments,
                     block_entity_attachments,
                 },
-            ))),
+            )
+            .map(Some),
             Record::Proto(p, e) => Ok(Some(Arc::new(encode_proto_with_attachments(
                 p,
                 e.registry,
@@ -174,7 +196,7 @@ impl Record {
                 e.shape,
                 &e.items,
                 attachments,
-            )))),
+            )?))),
             Record::Poi(c, t, professions) => {
                 Ok(encode_poi(c, t, professions.as_deref()).map(Arc::new))
             }
@@ -189,7 +211,7 @@ impl Record {
         e: &Encoding,
         blending: Option<&BlendingData>,
         edits: ChunkEncodingEdits<'_>,
-    ) -> Arc<NamedTag> {
+    ) -> std::io::Result<Arc<NamedTag>> {
         let mut tag = encode_full(
             c,
             e.registry,
@@ -198,10 +220,10 @@ impl Record {
             e.shape,
             &e.items,
             edits,
-        );
+        )?;
         if let Some(data) = blending {
             put_calculated_blending(&mut tag, data);
         }
-        Arc::new(tag)
+        Ok(Arc::new(tag))
     }
 }

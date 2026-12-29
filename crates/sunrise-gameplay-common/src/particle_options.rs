@@ -155,6 +155,19 @@ pub fn particle_options(ty: ParticleType, map: &Compound) -> Option<ParticleOpti
         ParticleType::SculkCharge => {
             ParticleOptions::sculk_charge(field("roll").and_then(tag_f32)?)
         }
+        // WaterCurrentDownParticleOptions: a required, non-negative radius.
+        ParticleType::CurrentDown => ParticleOptions::current_down(
+            field("radius")
+                .and_then(tag_f32)
+                .filter(|r| r.is_sign_positive() && r.is_finite())?,
+        ),
+        // BubbleColumnUpParticleOptions: a pop chance in [0, 1], none by default.
+        ParticleType::BubbleColumnUp => ParticleOptions::bubble_column_up(match field("pop_chance") {
+            Some(tag) => {
+                tag_f32(tag).filter(|c| c.is_sign_positive() && (0.0..=1.0).contains(c))?
+            }
+            None => 0.0,
+        }),
         ParticleType::Shriek => ParticleOptions::shriek(field("delay").and_then(tag_i32)?),
         // VibrationParticleOption: `destination` and `arrival_in_ticks`.
         // `SAFE_POSITION_SOURCE_CODEC` allows a block position source only,
@@ -308,6 +321,22 @@ mod tests {
         assert_eq!(spell.color[..3], [1.0, 1.0, 1.0]);
         assert!(decode(vec![("type", s("sculk_charge"))]).is_none());
         assert!(decode(vec![("type", s("shriek"))]).is_none());
+        // WaterCurrentDownParticleOptions.radius is required and not negative.
+        let down = |radius| decode(vec![("type", s("current_down")), ("radius", flt(radius))]);
+        assert_eq!(down(0.75).unwrap().scale, 0.75);
+        assert!(down(-0.5).is_none());
+        assert!(decode(vec![("type", s("current_down"))]).is_none());
+        // BubbleColumnUpParticleOptions.popChance is within [0, 1] and defaults to 0.
+        let up = |chance| {
+            decode(vec![
+                ("type", s("bubble_column_up")),
+                ("pop_chance", flt(chance)),
+            ])
+        };
+        assert_eq!(up(0.5).unwrap().scale, 0.5);
+        assert!(up(1.5).is_none());
+        let still = decode(vec![("type", s("bubble_column_up"))]).unwrap();
+        assert_eq!(still.scale, 0.0);
         assert_eq!(
             decode(vec![("type", s("shriek")), ("delay", Tag::Int(7))])
                 .unwrap()
