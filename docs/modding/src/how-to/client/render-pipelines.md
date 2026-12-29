@@ -141,7 +141,7 @@ shader program under `assets/<namespace>/shaders/core/` with the same `sunrise-m
 layer the game uses, including SPIR-V (Vulkan), Metal (MSL), and DirectX 12 (HLSL) backend
 translation checks.
 
-When `SUNRISE_RESOURCES` is set, it must point to a prepared 26.3 resources directory (an invalid
+When `SUNRISE_RESOURCES` is set, it must point to a prepared 26.4 resources directory (an invalid
 or missing path is refused rather than falling back to stubs); `minecraft:` includes and vertex
 shaders are read directly from it without stub fallback. When no prepared resources directory is
 selected, the tool uses Sunrise-written interface-only stubs for `minecraft:*` includes and
@@ -582,7 +582,7 @@ draws.
 
 ## Order-independent transparency (`OitTranslucent`)
 
-To draw a translucent or additive pipeline in vanilla 26.3's improved-transparency passes, opt in
+To draw a translucent or additive pipeline in vanilla 26.4's improved-transparency passes, opt in
 with `.order_independent()` and include `<minecraft:oit.glsl>` in the fragment shader:
 
 ```rust,ignore

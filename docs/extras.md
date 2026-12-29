@@ -2,7 +2,7 @@
 
 Optional conveniences built into the client: dynamic lights, your own name tag, hiding block-break particles, auto-reconnect,
 Mouse Tweaks-style inventory controls, inventory sorting, a smooth chat and a music page. **Every one is off by default**: a fresh
-install looks and behaves exactly like vanilla 26.3, and turning an extra off
+install looks and behaves exactly like vanilla 26.4, and turning an extra off
 again restores vanilla's behaviour completely.
 
 ## Where they live
@@ -124,7 +124,7 @@ in-game Mods screen.
   listener (`relative`, or no attenuation: UI clicks, toasts) may take those 16.
   A flood of world sounds (a big explosion, `/fill … destroy`, a mod breaking
   hundreds of blocks at once) then can't stop the pause menu's clicks.
-- Vanilla 26.3 gives all 247 to whatever starts first
+- Vanilla 26.4 gives all 247 to whatever starts first
   (`Library.acquireChannel` returns null once the pool is full); with the
   extra off Sunrise does exactly that. Below 231 sounds at once nothing
   changes either way. Streaming sounds (music, records) are untouched
@@ -166,7 +166,7 @@ the `sunrise_inventory.key.sort` keybind):
 
 Every action uses ordinary `ContainerClick` packets via the typed mod API. With
 the built-in mod disabled (the default), no container input or screen hooks run
-and screens behave identically to vanilla 26.3.
+and screens behave identically to vanilla 26.4.
 
 ### Shader pack key (`shaderPackKey`, `K` by default; `lastShaderPack`, none picked)
 

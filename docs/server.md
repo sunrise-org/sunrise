@@ -1,6 +1,6 @@
 # Hosting a Sunrise server: design
 
-Sunrise's dedicated server should be the easiest and lightest Minecraft 26.3 server to host. It should be one
+Sunrise's dedicated server should be the easiest and lightest Minecraft 26.4 server to host. It should be one
 small native program with no Java and no Python, one command to install it, one config file, and a CLI, a web
 panel and a control API to manage it. At the same view and simulation distance and with the same players, it
 should beat vanilla, Paper and Fabric + Lithium on TPS/MSPT, RAM, CPU, chunk generation and start time.
@@ -179,7 +179,7 @@ it and is sent its inventory), then answers:
 ```json
 {"ok": true, "record": {
   "version": 1,
-  "data_version": 5023,
+  "data_version": 5136,
   "handover": "9f2c4be0a1d34e6b8c0f1e2d3c4b5a69",
   "uuid": "123e4567-e89b-12d3-a456-426614174000",
   "name": "Alex",
@@ -190,7 +190,7 @@ it and is sent its inventory), then answers:
   "game_mode": 0,
   "player": "<base64>",
   "advancements": { },
-  "stats": {"stats": { }, "DataVersion": 5023}
+  "stats": {"stats": { }, "DataVersion": 5136}
 }}
 ```
 
@@ -199,7 +199,7 @@ writes to `players/data/<uuid>.dat` before it gzips it, taken from the connected
 values mods attached to the player. `advancements` and `stats` are the JSON the server writes to
 `players/advancements/<uuid>.json` and `players/stats/<uuid>.json`, or null on a server that keeps none.
 `version` is the version of this record (1); `data_version` is the world data version of the server that made it
-(5023 for 26.3). The other fields are a few of the compound's values, for a proxy that does not read NBT. While the
+(5136 for 26.4). The other fields are a few of the compound's values, for a proxy that does not read NBT. While the
 player is frozen, the reply also gives `"freeze_ticks_left"` beside the record: the ticks before the hand-over ends
 by itself, so that a proxy does not commit on the target too late for its release to come in time.
 
@@ -441,7 +441,7 @@ prepared resources in this order:
 
 1. `[engine] resources` in `server.toml`, which `init --resources DIR` can set;
 2. `resources/` in the server folder;
-3. the server-only profile in `game-files/sunrise-client/26.3-server`, then the full `26.3` profile. It checks
+3. the server-only profile in `game-files/sunrise-client/26.4-server`, then the full `26.4` profile. It checks
    the server folder, the installer's shared `game-files` and release or checkout paths by the engine (including
    `.local/sunrise-client`).
 
@@ -488,7 +488,7 @@ installer's shared game files if `resources/` doesn't exist).
 **Docker** (`packaging/server/Dockerfile`, built the same way as the relay's image): a multi-stage build that
 ends on `debian:bookworm-slim` as user `sunrise`, with the server build as `sunrise-engine`, so the image needs
 no ALSA or udev. It uses volume `/data` for the server folder, takes the owner's prepared game files as a read-only
-mount on `/opt/sunrise/.local/sunrise-client/26.3`, exposes port `25565/tcp`, and keeps the control API and
+mount on `/opt/sunrise/.local/sunrise-client/26.4`, exposes port `25565/tcp`, and keeps the control API and
 the panel on 127.0.0.1 inside the container: `docker exec <name> sunrise-server status|cmd|backup`.
 On the first start, `SUNRISE_EULA=true` and `SUNRISE_WORLD`, `SUNRISE_SEED`, `SUNRISE_PORT`,
 `SUNRISE_WHITELIST`, `SUNRISE_PLAYERS` and `SUNRISE_OP` answer `init`'s questions; without the EULA answer
@@ -569,7 +569,7 @@ keep = 1                     # other releases kept by updates, besides the one i
 ```
 
 This is the file `init` writes today, and it also writes `[panel]` (`bind = "127.0.0.1:8130"` and
-`allow_public = false`, section 6), `[api]`, `[transfer]` (off; a proxy's hand-overs, section 2) and `[discord]`. The defaults are vanilla 26.3's (a test checks
+`allow_public = false`, section 6), `[api]`, `[transfer]` (off; a proxy's hand-overs, section 2) and `[discord]`. The defaults are vanilla 26.4's (a test checks
 each one). Unknown keys are errors, as are a typed key set again under `[properties]` and values vanilla would
 refuse. There is no `backups.before_update` setting: an update always backs up the world first (section 7).
 
@@ -786,7 +786,7 @@ runtime or new dependency. Server-sent events can replace the polling later if a
   game's `server-status`, read at most once a second, and a full stat is kept 5 seconds, as in vanilla. Differences,
   each one named in `query.rs`: nothing answers while the game isn't running, and a session id outside ASCII is
   echoed as lossy UTF-8.
-- **Vanilla's own management protocol.** Vanilla 26.3 has a server management protocol: JSON-RPC over a
+- **Vanilla's own management protocol.** Vanilla 26.4 has a server management protocol: JSON-RPC over a
   WebSocket, set up by the `management-server-*` keys in server.properties, so tools written for vanilla can
   manage a Sunrise server too. The supervisor serves it (`management.rs`, the WebSocket in `websocket.rs`, std
   only like `http.rs`; TLS, on by default as in vanilla, through rustls in `management_tls.rs`, from a PKCS12
@@ -832,7 +832,7 @@ reproducible by anyone, and show the same gameplay on both sides.
 
 - **Servers:**
   - Sunrise (`sunrise-server`);
-  - vanilla 26.3 (the owner's `server.jar`);
+  - vanilla 26.4 (the owner's `server.jar`);
   - Paper (a jar the owner downloads; Paper's defaults are kept, and noted as non-vanilla);
   - optionally Fabric + Lithium (via the pinned `tools/benchmark-deps/mods.lock.json`).
 
@@ -922,7 +922,7 @@ reproducible by anyone, and show the same gameplay on both sides.
   ticks, both of which grow with players (the README has the profile).
 - **Mixed bots, as installed (2026-10-18,** `benchmarks/server-mixed-2026-10-18/`, the first published
   run for the working version). It used the v2026.10.18.15 release as `install.sh` installs it, against
-  vanilla 26.3, with 1, 10, 25 and 50 `mixed` bots and vanilla's default game rules on both (Sunrise has
+  vanilla 26.4, with 1, 10, 25 and 50 `mixed` bots and vanilla's default game rules on both (Sunrise has
   the locator bar now). The servers ran on the ThinkPad and the bots on the Mac mini. Results:
   - Both kept 20 TPS in every run.
   - Sunrise's RSS was 3.7 to 5.2 times smaller (1.0 GB against 4.0 GB at 50).
@@ -1059,7 +1059,7 @@ provenance for the existing binaries.
 
 ## 10. Working version for 2026-10-23
 
-Goal: `sunrise-server` installs with one command, starts from a clean config, serves Sunrise and vanilla 26.3
+Goal: `sunrise-server` installs with one command, starts from a clean config, serves Sunrise and vanilla 26.4
 clients, backs up and restores, has a CLI and a basic web panel, and has a first published benchmark against
 vanilla.
 

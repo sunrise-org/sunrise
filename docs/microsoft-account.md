@@ -1,7 +1,7 @@
 # Microsoft account sign-in and online-mode play
 
 Sunrise signs players in with their Microsoft account in the launcher and joins online-mode
-(authenticated) servers like vanilla 26.3 does. The launcher plays only with an account that owns
+(authenticated) servers like vanilla 26.4 does. The launcher plays only with an account that owns
 Minecraft: Java Edition ([the owner gate](#the-owner-gate)), as that account, on LAN and
 offline-mode servers too. There are no offline names. This note is the design, the status of each
 part and what a maintainer has to register.
@@ -259,14 +259,12 @@ machine can read it in the process list. Sunrise keeps it out of argv:
 
 ## Online-mode login (game)
 
-Vanilla's `ClientHandshakePacketListenerImpl.handleHello`, `Crypt` and authlib's
+Vanilla's `ClientHandshakePacketListenerImpl.handleKey`, `SessionKeyExchange` and authlib's
 `MinecraftServicesSessionService.joinServer`:
 
-1. `ClientboundHelloPacket` (server id, X.509 RSA public key, challenge, should_authenticate).
-2. Generate a random 16-byte AES key (the shared secret).
-3. Server hash: SHA-1 over `serverId` (ISO-8859-1), the shared secret, the encoded public key;
-   `new BigInteger(digest).toString(16)` (signed two's complement hex, e.g. "Notch" →
-   `4ed1f46bbe04bc756bcb17c0c7ce3e4632f06a48`, "jeb_" → `-7c9d5b0044c130109a5d7b5fb5c317c02b4e28c1`).
+1. `ClientboundKeyPacket` (salt, server id, X.509 X25519 public key, should_authenticate).
+2. Generate an X25519 key pair and derive the session keys from the shared secret with HKDF-SHA256.
+3. Server hash: the authentication digest, an HMAC-SHA256 over both public keys in Base32hex.
 4. If `should_authenticate`: `POST` the session service's `join` endpoint
    `{"accessToken", "selectedProfile" (undashed UUID), "serverId": hash}`, the URL taken from the
    services discovery document (`https://discovery.minecraftservices.com/minecraft/client`, fetched
@@ -278,12 +276,12 @@ Vanilla's `ClientHandshakePacketListenerImpl.handleHello`, `Crypt` and authlib's
    the game says "This server is in online mode. Sign in with your Microsoft account in the Sunrise
    launcher to join it." (Vanilla goes on after a failed join on LAN-discovered servers, which then
    refuse the player anyway; Sunrise stops at once.)
-5. Send `ServerboundKeyPacket` (the secret and the challenge, each RSA PKCS#1 v1.5 encrypted with
-   the server key), then AES/CFB8 (key = IV = the secret) both ways.
+5. Send `ServerboundKeyPacket` (the client's X25519 public key and the integrity digest). AES/CFB8
+   with a key and an IV for each direction starts at the server's `ClientboundApplyOptionsPacket`.
 
 The connecting screen follows vanilla's states: "Connecting to the server..." until the encryption
 request, "Logging in..." while joining the session service, "Encrypting...", then "Joining world...".
-Code: `sunrise-protocol` (`rsa.rs`, `crypto::server_hash`), `sunrise-client` (`auth.rs`, `net.rs`).
+Code: `sunrise-protocol` (`x25519.rs`, `connection/login_options.rs`), `sunrise-client` (`auth.rs`, `net.rs`).
 
 Sunrise's dedicated server verifies players when `online-mode=true`. A LAN or Play with Friends world
 verifies its guests when the host is signed in, as vanilla's `IntegratedServer` does
@@ -328,7 +326,7 @@ To chat on such servers the game (`auth.rs`, `game/network/remote_chat.rs`, `sun
   (`LastSeenMessagesTracker`: the 20-message window, offsets, checksums, a `ServerboundChatAckPacket`
   past 64) and the 128-entry signature cache that unpacks other players' last-seen lists.
 
-`tools/secure_chat_client_e2e.py` checks it against vanilla 26.3's server with a mock of the services
+`tools/secure_chat_client_e2e.py` checks it against vanilla 26.4's server with a mock of the services
 that issues certificates: online mode with `enforce-secure-profile=true` (signed chat logged as secure,
 a `/msg` whisper delivered, a message flushed from Chat Delay still counted as seen, nothing refused) and
 offline mode (unsigned chat, as before). Both also click commands: `sendUnattendedCommand`'s confirmations
@@ -346,7 +344,7 @@ validators; the script above doesn't send another player's chat.
 ## Harnesses
 
 `tools/test_online_mode_parity.py` (dev only, needs no account): a local mock of the Minecraft
-services (discovery document, `join`, `hasJoined`/`verify`, no public keys) and a vanilla 26.3
+services (discovery document, `join`, `hasJoined`/`verify`, no public keys) and a vanilla 26.4
 dedicated server in online mode started with `-Dminecraft.api.discovery.host=<mock>` (authlib
 10.0.77's only override: it replaces the whole discovery URL; the old `minecraft.api.session.host`
 style properties are gone). Sunrise's

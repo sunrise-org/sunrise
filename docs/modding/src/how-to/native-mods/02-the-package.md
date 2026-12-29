@@ -27,7 +27,7 @@ The manifest keeps the [content fields](../content-mods.md#the-manifest), except
 
 ```toml
 [native]
-game = "26.3"
+game = "26.4"
 sunrise = "<exact 40-character lowercase Sunrise commit>"
 ```
 

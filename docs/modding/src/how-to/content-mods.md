@@ -274,8 +274,8 @@ mismatch is: the join ends in a translated disconnect naming the decode error, n
 silently empty list.
 
 Sunrise peers identify themselves before sharing mod lists. After receiving the server's `sunrise` brand, the
-client announces its own brand and list before answering known packs; that reply orders the compatibility
-check without an extra ping. The server sends its list only to an identified Sunrise client, including when
+client announces its mod list, which names it as Sunrise's, before answering known packs; that reply orders the
+compatibility check without an extra ping. The brand it sent at login stays the connection's only one. The server sends its list only to an identified Sunrise client, including when
 either list is empty. Vanilla clients receive no mod-list payload, and clients do not disclose their mod
 identities to servers that have not identified themselves as Sunrise. Nothing here repeats per tick.
 

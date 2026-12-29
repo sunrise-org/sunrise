@@ -7,7 +7,7 @@ weight, nesting, bar, and rollback rules.
 
 ## Vanilla rules vs. Sunrise-specific extensions
 
-The weight model follows vanilla 26.3's `BundleContents` and `BundleItem` rules:
+The weight model follows vanilla 26.4's `BundleContents` and `BundleItem` rules:
 
 - Exact rational occupancy (`1 / max_stack_size`, non-empty `minecraft:bees` = `1`, nested
   vanilla bundles and nested containers sharing the same component = `contents + 1/16`, evaluated
@@ -19,7 +19,7 @@ The weight model follows vanilla 26.3's `BundleContents` and `BundleItem` rules:
 - Front-first insertion and extraction order, fullness bar color/width (`0x7087FF` blue while
   partial, `0xFF5454` red at width `13` when full, hidden when empty), and tooltip grid layout.
 
-The following behaviours are **Sunrise-specific extensions** beyond vanilla 26.3 (where
+The following behaviours are **Sunrise-specific extensions** beyond vanilla 26.4 (where
 `BundleContents` only has capacity `1`):
 
 - **Capacity multipliers (`capacity_multiplier > 1`)**: scale total weight capacity by a positive

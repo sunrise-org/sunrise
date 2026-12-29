@@ -33,7 +33,7 @@ programs end in `.exe`:
 
 `compile-exporters` compiles against the pinned Minecraft jars that an earlier preparation imported
 into the checkout, and it doesn't import them itself. It also needs a JDK of the Java version
-`research-lock.json` pins (`java_major`, 25 for 26.3). Prepare first, from your own Minecraft
+`research-lock.json` pins (`java_major`, 25 for 26.4). Prepare first, from your own Minecraft
 installation and the server jar you downloaded yourself:
 
 ```sh
@@ -44,7 +44,7 @@ mkdir -p CHECKOUT/exporters
 cp -R "$bundle/server" "$bundle/client" "$bundle/manifest.json" CHECKOUT/exporters/
 ```
 
-The preparation also writes the resources to `CHECKOUT/.local/sunrise-client/26.3`, which
+The preparation also writes the resources to `CHECKOUT/.local/sunrise-client/26.4`, which
 `developer-install` copies beside the base (below). `exporters/` is ignored by git, so the developer
 install still finds the checkout clean.
 
@@ -58,7 +58,7 @@ A base needs Minecraft's own files prepared under `.local/sunrise-client/<versio
 When the checkout has them already — `sunrise-prepare --root CHECKOUT` made them, or you started the
 checkout's game once — `developer-install` copies that folder beside the base, and the base is ready
 to play: no official launcher install, no signed-in account, and no separate `prepare`, which would
-stop at `no Minecraft 26.3 client jar` on a machine that has neither (#4315).
+stop at `no Minecraft 26.4 client jar` on a machine that has neither (#4315).
 
 It is a copy, not a link. Preparing the base again rewrites only the base's files, and the base
 keeps working once the checkout moves or is deleted. `sunrise-data.bin` is left out because it names

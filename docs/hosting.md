@@ -1,7 +1,7 @@
 # Host a server
 
-`sunrise-server` hosts a Minecraft Java Edition 26.3 server with Sunrise's own game as the engine: one native
-program, no Java, one settings file, a command line, and a web panel. Vanilla 26.3 clients and Sunrise clients
+`sunrise-server` hosts a Minecraft Java Edition 26.4 server with Sunrise's own game as the engine: one native
+program, no Java, one settings file, a command line, and a web panel. Vanilla 26.4 clients and Sunrise clients
 can join it. This page covers what works on `main` today and says plainly what doesn't yet. The design and the
 plan are in [server.md](server.md).
 
@@ -86,7 +86,7 @@ and run `sunrise-server init --server-jar /path/to/server.jar`. Provide Java 25 
 an entirely offline preparation. A source checkout needs a JDK to compile the exporters; releases include the
 compiled exporters and need only a runtime.
 
-Or prepare on another computer with `sunrise-prepare --server` and copy its `game-files/sunrise-client/26.3-server`
+Or prepare on another computer with `sunrise-prepare --server` and copy its `game-files/sunrise-client/26.4-server`
 folder to the server. Use `sunrise-server import-resources DIR` to install that copy, or
 `sunrise-server init --resources DIR` to use it in place.
 
@@ -210,7 +210,7 @@ token = ""                   # 16 characters or more; "" a new random one at eve
 allow_public = false
 ```
 
-The defaults are vanilla 26.3's. Unknown keys and values vanilla would refuse are errors, so a typo stops the
+The defaults are vanilla 26.4's. Unknown keys and values vanilla would refuse are errors, so a typo stops the
 start instead of being ignored. When the game changes a setting itself (`/whitelist on`), the change is copied
 back into `server.toml` when it stops, and your comments are kept. Changes to the file apply at the next
 restart: there is no live reload yet.
@@ -324,8 +324,8 @@ Other clients are turned away while they connect, and the console says which cli
 game executable (shipped to players as `sunrise-client`) sends the branded reason, "This server is for the
 Sunrise client: playsunrise.net", as a translatable text, so a Sunrise client reads it in its own language;
 the packaged Linux headless server (`sunrise-engine`) and other plain builds of the game send the neutral
-"This server only accepts its own game client." and name no address. The check reads the brand a client names
-itself by (`minecraft:brand`), which any client can fake: it keeps out players who didn't install Sunrise, not
+"This server only accepts its own game client." and name no address. The check reads what a client names itself
+by (`minecraft:brand` or `sunrise:mod_list`), which any client can fake: it keeps out players who didn't install Sunrise, not
 cheaters. The server's own checks (reach, movement) are what protect it.
 
 `sunrise-server report` records the running server for 60 seconds (`report 300` for five minutes, up to 600) into
@@ -484,7 +484,7 @@ the API and the panel show the webhook as `(set)`. The letters are Pixelify Sans
 
 ### Tools written for vanilla's management protocol
 
-Vanilla 26.3 has its own management protocol, JSON-RPC over a WebSocket, and Sunrise's server speaks it too, so a
+Vanilla 26.4 has its own management protocol, JSON-RPC over a WebSocket, and Sunrise's server speaks it too, so a
 tool written for a vanilla server manages a Sunrise one. It's off by default; turn it on in `server.toml`:
 
 ```toml
@@ -674,7 +674,7 @@ folder alone.
 The egg installs the server build of the current Nightly (nothing of Mojang's) and runs `sunrise-server`
 through `packaging/server/panel-start.sh`: the first start writes `server.toml` from the panel's settings, and the
 port always follows the panel's allocation. Prepare the game files on your own computer (section 2) and upload the
-prepared `26.3` folder's contents to `resources/` in the server's files. Set the EULA setting to true before the
+prepared `26.4` folder's contents to `resources/` in the server's files. Set the EULA setting to true before the
 first start: until then the server stops and says why. The settings (world, seed, whitelist, players, operator,
 online mode) are read on the first start; afterwards edit `server.toml`. The panel's Stop sends `stop`, which saves
 the world first.
@@ -701,7 +701,7 @@ docker build -f packaging/server/Dockerfile -t sunrise-server .
 
 docker run -d --name sunrise -p 25565:25565 --stop-timeout 180 \
   -v sunrise-data:/data \
-  -v /path/to/26.3:/opt/sunrise/.local/sunrise-client/26.3:ro \
+  -v /path/to/26.4:/opt/sunrise/.local/sunrise-client/26.4:ro \
   -e SUNRISE_EULA=true -e SUNRISE_WHITELIST=true -e SUNRISE_PLAYERS=Alex,Steve -e SUNRISE_OP=Alex \
   sunrise-server
 ```

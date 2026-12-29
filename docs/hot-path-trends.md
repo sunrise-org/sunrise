@@ -73,7 +73,7 @@ It needs the prepared resources ([docs/parity-workflow.md](parity-workflow.md)) 
 ```sh
 cargo build --release -p sunrise-hot-paths-game
 python3 tools/hot_paths.py measure --game target/release/sunrise-hot-paths-game \
-    --resources .local/sunrise-client/26.3 --out hot-paths.json
+    --resources .local/sunrise-client/26.4 --out hot-paths.json
 python3 tools/hot_paths.py measure ... --only mod.hook.fanout      # fan-out workloads only
 ```
 

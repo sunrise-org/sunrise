@@ -382,8 +382,8 @@ Client `BlockPart` methods change how a fluid draws its faces against your block
 decide. They depend on the block state and the fluid alone, so the client asks them on its own thread for every state
 and fluid when it joins a world and on `ClientHost::refresh_render_visibility`, as it asks `block_render_visibility`,
 and the meshing workers read the answers from a table. They never run per frame, and the level and position are not
-arguments. `event.fluid` is the fluid as it is asked: a source at amount 8, or a flowing fluid at amount 7, not falling.
-Water's and lava's flowing forms are fluids of their own, so a part can answer each.
+arguments. `event.fluid` is the fluid as it is asked: a source at amount 8, or a mod's flowing fluid at amount 7, not falling.
+Water and lava are one fluid each, source or flowing, so a part gives one answer for both.
 
 `BlockPart::should_hide_adjacent_fluid_face` answers whether your block hides the face a fluid beside it draws toward
 it. `event.direction` points from the fluid to your block, so `Direction::Up` is the top of a fluid under your block.

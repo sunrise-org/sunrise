@@ -8,7 +8,7 @@ Everything `sunrise-server` offers a host or a tool: its commands, every `server
 `sunrise-server help` prints:
 
 ```text
-sunrise-server: host a Sunrise (Minecraft Java Edition 26.3) server
+sunrise-server: host a Sunrise (Minecraft Java Edition 26.4) server
 
 Usage: sunrise-server [--dir DIR] <command>
 

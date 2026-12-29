@@ -161,7 +161,7 @@ let done = self.edit_state(event.subject.host(), entity, |_, _tx, progress| {
   gameplay entry points that defer saving and unloading during an open action savepoint, see
   [saving chunk attachments](../../how-to/world/chunk-data.md#saving-chunk_data_save).
 - No size or depth limit of its own applies to a value. A saved value follows the chunk's NBT rules:
-  vanilla 26.3 reads region files with `NbtAccounter.unlimitedHeap`, an unbounded byte budget and
+  vanilla 26.4 reads region files with `NbtAccounter.unlimitedHeap`, an unbounded byte budget and
   depth 512. The 2 MiB quota of a chunk packet's block entity data is a network limit and does not
   cap saved state.
 - Registration reports `PartStateRefusal::Sync` for a synced key, `CopyOnDeath` for a key that

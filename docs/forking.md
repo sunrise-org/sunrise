@@ -104,7 +104,7 @@ the table and the lines its gate guards.
 - The launcher (`https://github.com/sunrise-org/sunrise-launcher`) holds its themes, the telemetry consent and updates. A build of the game alone has none of them; without the
   launcher's consent the game keeps no crash or performance report (docs/telemetry.md).
 - The mod runtime: nothing installs a mod without the launcher, so it stays idle.
-- The `sunrise` brand reply to a Sunrise server, for its protocol extensions (`net.rs`).
+- The `sunrise:mod_list` reply to a Sunrise server, for its protocol extensions (`net.rs`).
 - Agent control (`--control`, `sunrise-ctl`), with vanilla's pages only, and controllers.
 
 ## Microsoft sign-in in a fork

@@ -1,6 +1,6 @@
 # Redstone machines, one tick at a time
 
-`tools/redstone_diff.py` runs whole redstone machines through the real tick loop in vanilla 26.3 and in
+`tools/redstone_diff.py` runs whole redstone machines through the real tick loop in vanilla 26.4 and in
 Sunrise and compares every block (with its properties) after every tick. The component harnesses
 (`test_block_update_parity.py` and the others) call one block's code in a synthetic level; this finds what
 only shows in the order things happen across blocks: shape updates against neighbour notices, scheduled

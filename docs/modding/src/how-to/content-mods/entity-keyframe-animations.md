@@ -83,7 +83,7 @@ that entity begins the action. Keep a separate animation state for each animated
 state is stopped; `start_if_stopped` does not restart an already playing animation,
 `animate_when` starts or stops with a condition, and `stop` ends playback.
 
-Baking follows vanilla 26.3's `ModelPart.createPartLookup`: the name `root` always means the
+Baking follows vanilla 26.4's `ModelPart.createPartLookup`: the name `root` always means the
 actual root, even if a child is also named `root`. Other names select the first match,
 visiting each part's immediate children before their descendants. A missing bone is logged
 and dropped at bake time; the other channels play. Re-bake if the model hierarchy

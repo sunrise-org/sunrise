@@ -491,8 +491,9 @@ block entity by then, is dropped.
 
 `create_biomes(chunk)` is vanilla's `ChunkGenerator.createBiomes`, run at the biome step before the
 terrain: `chunk.fill_biomes_from_noise(&mut |[qx, qy, qz]| ...)` gives each 4×4×4 cell the
-`BiomeKey` its quart position resolves to, as `ChunkAccess.fillBiomesFromNoise` does. The chunk
-keeps those biomes; structure placement and carvers still ask the level stem's biome source, as in
+`BiomeKey` its quart position resolves to, as `ProtoChunk.fillNoiseBiomesFromNoise` does. The level
+then smooths the cells to one biome per block with the eight chunks around, so the method also runs for
+neighbours whose terrain is not being built. The chunk keeps those block biomes; structure placement and carvers still ask the level stem's biome source, as in
 vanilla. A generator that does not answer keeps the source's biomes.
 
 By default the generator gives terrain only: the level has no surface, carvers, structures or

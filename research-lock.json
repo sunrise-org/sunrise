@@ -1,7 +1,7 @@
 {
   "minecraft": {
     "version": "26.4",
-    "manifest_sha1": "3a6156214e8e872d28b5b9e8a0ec6d668db7508c",
+    "manifest_sha1": "939140a66838424aa7b3e2e2457bdfba2577f29c",
     "accepted_manifest_sha1": [],
     "accepted_manifest_note": "The Mojang launcher accepts only this version JSON hash and hashes listed here. Add a re-issued hash only after verifying its pinned content; sunrise-prepare and tools/lab.py also check the client and server jars, Java major and library digest.",
     "client_sha1": "4c2bf9e253762186ec9d85a4583ace96caa2a82e",

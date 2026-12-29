@@ -219,7 +219,7 @@ block, so a subclass counts (a waxed copper stair is a `Stair`) and a mod block 
 behaviour template belongs to that template's classes. It never reads tags: a pack that adds a block
 to `minecraft:stairs` does not make it a `Stair`. An unknown state answers `Ok(None)`; a host with no game
 behind it answers `Err(Unavailable)`. Plain glass panes are `IronBars` and not
-`StainedGlassPane`; vanilla 26.3 has no separate glass-pane class, so tell a plain pane from other bars by its
+`StainedGlassPane`; vanilla 26.4 has no separate glass-pane class, so tell a plain pane from other bars by its
 block key. Classes are added when a consumer needs one.
 
 ## Copper weathering and wax
@@ -291,8 +291,8 @@ answer was yes, so it can close a side and never open a wall; the answer is not 
 flows everywhere it is; `fluid_passage` answers for one step of one position, for any fluid.
 
 `FluidState::matches(constraints)` is a pure local check of carried vanilla fields. Unknown properties
-or noncanonical serialized values return false. A falling source remains a source; a flowing state
-of level 8 remains flowing. Empty constraints match any state. Validate separately for indexed errors.
+or noncanonical serialized values return false. A source matches `source` = `true` and `level` = `8`; a
+flowing state of level 8 is falling. Empty constraints match any state. Validate separately for indexed errors.
 Neither matching nor validation allocates, and reading the definition lends its properties without copying.
 Unresolved saved tank identities remain `FluidIdentity::Unresolved(handle)`, not world states or tank-only keys.
 

@@ -200,7 +200,7 @@ item key, call `ItemStack::item()` on the returned stack.
 `ScreenView::regions` lists what the same screen drew outside it. Each region is a `ScreenRegionKind`
 and a `rect`, `[x, y, width, height]` in GUI pixels from the window's top left, taken from the layout that draws it:
 
-| Kind | Present while | Rectangle (vanilla 26.3) |
+| Kind | Present while | Rectangle (vanilla 26.4) |
 |---|---|---|
 | `RecipeBook` | the recipe book is open beside the window (a window too narrow draws it over the container instead, and it isn't listed then) | its panel, 147 x 166, left of the container's |
 | `RecipeBookTabs` | the recipe book drew tabs | the box of the tabs it drew at `xPosTab` (30 pixels left of the book), 35 x 27 a tab, 27 apart, the selected one 2 further left, an animating one as squeezed; a registered book's tab arrows too |
@@ -802,7 +802,7 @@ pose changes do not move it.
 ## The End portal's starfield
 
 `GuiCanvas::end_portal([x, y, w, h])` inside `DrawContext::draw_gui` fills the rectangle with the starfield of
-vanilla 26.3's `RenderPipelines.END_PORTAL`, which `WinScreen` fills the End poem's background with: `end_sky.png`
+vanilla 26.4's `RenderPipelines.END_PORTAL`, which `WinScreen` fills the End poem's background with: `end_sky.png`
 under the 15 layers of `end_portal.png`, moving with the world's game time. The stars are projected from the
 screen, so they stay still as the rectangle, pose or scissor moves. It takes no colour and replaces what is under
 it; the pose and scissor apply as for `fill`.

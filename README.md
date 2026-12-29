@@ -23,7 +23,7 @@
 
 # Sunrise
 
-**Minecraft: Java Edition 26.3, rewritten in Rust.** Your worlds, the same rules and the same terrain as the Java game, checked against it by hundreds of differential tests, in one native program with no Java. Free, public source and unofficial: you play it with your own copy of Java Edition.
+**Minecraft: Java Edition 26.4, rewritten in Rust.** Your worlds, the same rules and the same terrain as the Java game, checked against it by hundreds of differential tests, in one native program with no Java. Free, public source and unofficial: you play it with your own copy of Java Edition.
 
 <p align="center">
   <img src="docs/media/readme/valley.webp" alt="A river valley with a plains village, savanna hills and a cherry grove, seen from above with a long view distance" width="100%">
@@ -92,11 +92,11 @@ Get **the Sunrise launcher** from [playsunrise.net/download](https://playsunrise
 - **Java mods** (Fabric, NeoForge, Forge) don't run: Sunrise has no Java. The launcher carries over the data and assets inside their jars, and imports modpacks (`.mrpack`, CurseForge zips, Prism instances) the same way ([modpacks](https://playsunrise.net/docs/modpacks)).
 - **Shader packs**: Iris/OptiFine-format packs (`shaders/` folders), under Sunrise Graphics → Shaders → Shader Packs ([pack format](docs/shaders.md)).
 
-Mods are off by default: a fresh install plays exactly like vanilla 26.3. The launcher's Mods page browses Sunrise's registry and Modrinth. [Mods](https://playsunrise.net/docs/mods) · [make a mod](docs/modding/src/introduction.md).
+Mods are off by default: a fresh install plays exactly like vanilla 26.4. The launcher's Mods page browses Sunrise's registry and Modrinth. [Mods](https://playsunrise.net/docs/mods) · [make a mod](docs/modding/src/introduction.md).
 
 ## Host a server
 
-The launcher's **Servers** page creates, starts, backs up and updates a server, and invites friends. On a VPS, `sunrise-server` installs with one command, needs no Java, and takes vanilla 26.3 and Sunrise players alike. [Host a server](https://playsunrise.net/docs/hosting) ([reference](docs/hosting.md)).
+The launcher's **Servers** page creates, starts, backs up and updates a server, and invites friends. On a VPS, `sunrise-server` installs with one command, needs no Java, and takes vanilla 26.4 and Sunrise players alike. [Host a server](https://playsunrise.net/docs/hosting) ([reference](docs/hosting.md)).
 
 ## Agent control
 
@@ -113,10 +113,10 @@ sunrise-ctl break -1 65 -3                              # mines it; replies with
 
 ## Build from source
 
-Needs Rust 1.90+, Python 3.11+, JDK 25, and on Linux `libasound2-dev libudev-dev`. `sunrise-prepare` builds the game's resources from **your own copy** of Java Edition 26.3 (checked against `research-lock.json`) and never downloads it:
+Needs Rust 1.90+, Python 3.11+, JDK 25, and on Linux `libasound2-dev libudev-dev`. `sunrise-prepare` builds the game's resources from **your own copy** of Java Edition 26.4 (checked against `research-lock.json`) and never downloads it:
 
-1. **Client:** play 26.3 once in the official launcher. Sunrise reads `~/.minecraft` (or `--minecraft-dir` / `SUNRISE_MINECRAFT_DIR`).
-2. **Server jar:** the 26.3 server jar (`downloads.server.url` in `versions/26.3/26.3.json`), passed once with `--server-jar` or `SUNRISE_SERVER_JAR`.
+1. **Client:** play 26.4 once in the official launcher. Sunrise reads `~/.minecraft` (or `--minecraft-dir` / `SUNRISE_MINECRAFT_DIR`).
+2. **Server jar:** the 26.4 server jar (`downloads.server.url` in `versions/26.4/26.4.json`), passed once with `--server-jar` or `SUNRISE_SERVER_JAR`.
 
 ```sh
 git clone https://github.com/sunrise-org/sunrise.git

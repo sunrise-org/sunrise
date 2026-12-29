@@ -41,7 +41,7 @@ Each takes `--root PATH` (default: the folder the program is in, else the neares
 ### `missing-extras --json`
 
 ```json
-{"format": 1, "resources": "/home/a/.local/share/sunrise/versions/nightly/.local/sunrise-client/26.3", "prepared": true,
+{"format": 1, "resources": "/home/a/.local/share/sunrise/versions/nightly/.local/sunrise-client/26.4", "prepared": true,
  "missing": [{"kind": "sounds", "what": "the sounds"}]}
 ```
 

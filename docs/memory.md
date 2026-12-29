@@ -86,7 +86,7 @@ Build it and read it:
 
 ```sh
 cargo build --profile fast -p sunrise-game --features alloc-census
-target/fast/sunrise-client --resources .local/sunrise-client/26.3 --world T &
+target/fast/sunrise-client --resources .local/sunrise-client/26.4 --world T &
 target/fast/sunrise-ctl memory | jq '.heap_by_tag_mb'
 ```
 
@@ -143,5 +143,5 @@ See [Graphics](graphics.md) for how the spans are used to chase a slow frame.
 
 ```sh
 cargo build --profile fast -p sunrise-game --features system-allocator
-heaptrack target/fast/sunrise-client --resources .local/sunrise-client/26.3 --world T
+heaptrack target/fast/sunrise-client --resources .local/sunrise-client/26.4 --world T
 ```
