@@ -727,6 +727,10 @@ impl<'r> BlockSurvivalRegistry<'r> {
     fn fluid_matches(&self, tag: usize, fluid: FluidState) -> bool {
         self.fluid_tags[tag].contains(fluid.kind())
     }
+    /// As [`Self::fluid_matches`], for a source block only.
+    fn fluid_source_matches(&self, tag: usize, fluid: FluidState) -> bool {
+        self.fluid_matches(tag, fluid) && fluid.is_source()
+    }
     /// `BlockState.canSurvive`: the block's Part first (even for a state with no rule here), then the rule.
     pub fn can_survive<W: SurvivalWorld>(
         &self,
@@ -1135,17 +1139,16 @@ impl<'r> BlockSurvivalRegistry<'r> {
                 self.may_place_on(world, state, neighbor, below, |world| {
                     let fluid_below = world.fluid_state(below).map_err(SurvivalError::World)?;
                     let fluid_here = world.fluid_state(position).map_err(SurvivalError::World)?;
-                    Ok(
-                        (self.fluid_matches(1, fluid_below) || self.lily_pad.contains(&neighbor))
-                            && fluid_here.kind() == FluidKind::Empty,
-                    )
+                    Ok((self.fluid_source_matches(1, fluid_below)
+                        || self.lily_pad.contains(&neighbor))
+                        && fluid_here.kind() == FluidKind::Empty)
                 })
             }
             Rule::Frogspawn => {
                 let below = relative(position, Direction::Down);
                 let fluid_below = world.fluid_state(below).map_err(SurvivalError::World)?;
                 let fluid_here = world.fluid_state(position).map_err(SurvivalError::World)?;
-                Ok((self.fluid_matches(2, fluid_below)
+                Ok((self.fluid_source_matches(2, fluid_below)
                     || self.frogspawn.contains(&self.read(world, below)?))
                     && fluid_here.kind() == FluidKind::Empty)
             }

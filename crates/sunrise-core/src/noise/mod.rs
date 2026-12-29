@@ -1,4 +1,4 @@
-//! Base noise samplers for the pinned 26.3 target.
+//! Base noise samplers for the pinned 26.4 target.
 //!
 //! Coordinates use double precision; Perlin interpolation and its derivatives
 //! use single precision. Keep operation order: algebraic rearrangement changes

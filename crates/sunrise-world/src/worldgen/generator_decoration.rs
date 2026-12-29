@@ -8,7 +8,6 @@ use super::generator_blocks::BlockBehavior;
 use super::{
     anchor::WorldGenerationContext,
     biome::BiomeId,
-    biome_chunk::BiomeRegion,
     biome_source::ResolvedBiomeSource,
     biome_temperature::BiomeTemperature,
     biome_weather::BiomeWeatherBindings,
@@ -24,13 +23,14 @@ use super::{
         ProtoChunk, WorkerState,
     },
     placement::{LayerBlock, PlacementContext, PlacementQueryError},
-    terrain::PreLightChunkStage,
+    terrain::{PreLightChunkStage, TerrainBlockStates, TerrainChunk},
     write_zone::GenerationWriteZone,
 };
 use crate::{
     block_collision::{DynamicCollisionWorld, ShulkerCollisionState},
     block_support::SupportType,
     block_survival::SurvivalWorld,
+    chunk_status::ChunkStatus,
     dynamic_support::DynamicSupportWorld,
     fluid::{FluidKind, FluidState},
     heightmap::{HeightmapState, HeightmapType},
@@ -45,7 +45,6 @@ use std::{
 use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::random::{LevelRandom, WorldgenRandom, XoroshiroRandom};
 use sunrise_core::{
-    biome::obfuscate_seed,
     geometry::{Axis, Direction, VoxelShape},
     position::{BlockPos, ChunkPos},
 };
@@ -398,9 +397,13 @@ impl Decoration {
         for chunk in region.iter_mut() {
             let empty = chunk.terrain.empty_standin();
             chunks.push(std::mem::replace(&mut chunk.terrain, empty));
-            biomes.push(chunk.biomes_arc());
+            biomes.push(chunk.block_biomes().clone());
         }
         let terrain = TerrainRegion::new(chunks, generation)
+            .and_then(|mut region| {
+                region.set_block_biomes(biomes)?;
+                Ok(region)
+            })
             .and_then(|region| region.with_block_bindings(&self.bindings))
             .map(|region| {
                 region
@@ -433,12 +436,8 @@ impl Decoration {
                 .as_ref()
                 .and_then(|r| r.blocks.as_ref()),
             region: terrain,
-            biomes: BiomeRegion::from_shared(biomes, obfuscate_seed(seed))
-                .map_err(|e| resource(e.to_string()))?,
             zone: GenerationWriteZone::new(center, FEATURES_WRITE_RADIUS),
             center,
-            uniform_biomes: vec![UNKNOWN_BIOME; 9 * (height / 16).max(0) as usize],
-            biome_quarts: region[4].biomes().quart_range(),
             decoration: self,
             temperatures: &mut worker.temperatures,
             behaviours: data.behaviours.as_deref(),
@@ -581,58 +580,22 @@ impl Decoration {
         }
         result.map_err(|e| GeneratorError::Stage("features", e.to_string()))?;
         stats.failed += structure_errors;
-        region[4]
-            .terrain
-            .set_generation_stage(PreLightChunkStage::Features);
+        complete_features(&mut region[4].terrain);
         region[4].set_decorated();
         Ok(stats)
     }
 }
 
-/// `a`, and `b` when it differs.
-fn span<T: PartialEq>(a: T, b: T) -> (T, Option<T>) {
-    let b = (a != b).then_some(b);
-    (a, b)
-}
-const UNKNOWN_BIOME: u32 = u32::MAX;
-const MIXED_BIOMES: u32 = u32::MAX - 1;
-impl World<'_> {
-    /// The biome of a biome section when all its quarts hold the same one
-    /// (and its chunk has biomes); `None` when mixed or outside the region.
-    fn uniform_section(&mut self, cx: i32, cz: i32, section: usize) -> Option<BiomeId> {
-        let (dx, dz) = (
-            i64::from(cx) - i64::from(self.center.x) + 1,
-            i64::from(cz) - i64::from(self.center.z) + 1,
-        );
-        if !(0..3).contains(&dx) || !(0..3).contains(&dz) {
-            return None;
-        }
-        let sections = self.uniform_biomes.len() / 9;
-        if section >= sections {
-            return None;
-        }
-        let slot = (dz * 3 + dx) as usize * sections + section;
-        if self.uniform_biomes[slot] == UNKNOWN_BIOME {
-            let chunk = ChunkPos::new(cx, cz);
-            let ready = self.region.chunk(cx, cz).is_ok_and(|c| {
-                c.highest_generated_status() >= crate::chunk_status::ChunkStatus::Biomes
-            });
-            let values = self
-                .biomes
-                .chunk(chunk)
-                .ok()
-                .and_then(|c| c.section(section));
-            self.uniform_biomes[slot] = match values {
-                Some(values) if ready && values.iter().all(|b| *b == values[0]) => values[0].0,
-                _ => MIXED_BIOMES,
-            };
-        }
-        match self.uniform_biomes[slot] {
-            MIXED_BIOMES => None,
-            id => Some(BiomeId(id)),
-        }
+/// Ends the FEATURES step of a chunk (`ChunkStep.completeChunkGeneration`), an upgrading one included:
+/// a proto chunk holds no stage past this one, whatever status its upgrade reaches.
+pub(super) fn complete_features<B: TerrainBlockStates>(chunk: &mut TerrainChunk<'_, B>) {
+    if chunk.generation_stage().status() < ChunkStatus::Features {
+        chunk.update_retrogen_status(ChunkStatus::Features);
+        chunk.set_generation_stage(PreLightChunkStage::Features);
     }
-    /// The region chunk slot of chunk `cx`, `cz` (as `uniform_section`).
+}
+impl World<'_> {
+    /// The region chunk slot of chunk `cx`, `cz`: X-major in Z rows.
     fn chunk_slot(&self, cx: i32, cz: i32) -> Option<usize> {
         let (dx, dz) = (
             i64::from(cx) - i64::from(self.center.x) + 1,
@@ -668,33 +631,11 @@ impl World<'_> {
         }
         self.floor_bounds[slot]
     }
-    /// BiomeManager.getBiome without the zoom when every quart it can pick
-    /// lies in biome sections of one and the same biome.
-    fn uniform_biome(&mut self, [x, y, z]: [i32; 3]) -> Option<BiomeId> {
-        let base = [x, y, z].map(|v| v.wrapping_sub(2) >> 2);
-        let (bottom, top) = self.biome_quarts;
-        let section = |q: i32| ((q.clamp(bottom, top) - bottom) >> 2) as usize;
-        // The chunks and sections holding the quarts base..=base + 1.
-        let (x0, x1) = span(base[0] >> 2, base[0].wrapping_add(1) >> 2);
-        let (z0, z1) = span(base[2] >> 2, base[2].wrapping_add(1) >> 2);
-        let (s0, s1) = span(section(base[1]), section(base[1].wrapping_add(1)));
-        let found = self.uniform_section(x0, z0, s0)?;
-        for cx in std::iter::once(x0).chain(x1) {
-            for cz in std::iter::once(z0).chain(z1) {
-                for s in std::iter::once(s0).chain(s1) {
-                    if self.uniform_section(cx, cz, s)? != found {
-                        return None;
-                    }
-                }
-            }
-        }
-        Some(found)
-    }
 }
 /// WorldGenRegion-style view: reads across the FEATURES `STRUCTURE_STARTS`
 /// dependency radius (8 chunks, warning outside the 3×3 write zone), writes
-/// within the FEATURES write radius (1 chunk), biome lookups through the
-/// 3×3 biome zoom.
+/// within the FEATURES write radius (1 chunk), biome lookups in the stored
+/// block biomes of the 3×3 chunks.
 struct World<'a> {
     full: Vec<ChunkPos>,
     dependencies: Option<&'a dyn DecorationDependencies>,
@@ -710,14 +651,8 @@ struct World<'a> {
     biome_names: &'a [Arc<str>],
     blocks: Option<&'a BlockBehavior>,
     region: TerrainRegion<'static, GenBlockStates>,
-    biomes: BiomeRegion<BiomeId>,
     zone: GenerationWriteZone,
     center: ChunkPos,
-    /// Per biome section of the nine chunks (chunk-major): its one biome id,
-    /// MIXED_BIOMES, or UNKNOWN_BIOME until first asked.
-    uniform_biomes: Vec<u32>,
-    /// The quart Ys biome lookups clamp to (`BiomeChunk::quart_range`).
-    biome_quarts: (i32, i32),
     decoration: &'a Decoration,
     temperatures: &'a mut [BiomeTemperature],
     behaviours: Option<&'a crate::level::Behaviours>,
@@ -727,7 +662,7 @@ struct World<'a> {
     shape_ticks: std::cell::RefCell<crate::level::Ticks>,
     /// `block_matches_tag`'s last tag and its states.
     last_tag: Option<(Box<str>, Option<Arc<BTreeSet<BlockStateId>>>)>, // LOOKUP
-    /// Per region chunk (X-major in Z rows, as `uniform_biomes`): a bound no
+    /// Per region chunk (`chunk_slot`): a bound no
     /// OCEAN_FLOOR_WG first-available height in it exceeds, once asked.
     /// Heightmaps change only through this world's writes, which raise it.
     floor_bounds: [Option<i32>; 9],
@@ -1038,51 +973,13 @@ impl DecorationWorld for World<'_> {
             .map_err(|_| RegionError::InvalidChunks)?
             >> 4)
     }
-    /// `BiomeRegion::present_in_chunk`: the distinct ids, ascending, from a
-    /// bitset instead of sorting every quart of the column.
+    /// Every biome of the chunk's palettes, used by a block or not.
     #[inline]
     fn chunk_biomes(&mut self, chunk: ChunkPos) -> Result<Vec<BiomeId>, RegionError> {
-        let biomes = self.biomes.chunk(chunk).map_err(RegionError::Biome)?;
-        // Ordinary registry ids fit in the stack array. Keep a spill for
-        // unusually large modded registries without changing the ascending
-        // iteration order of the bitset.
-        let mut seen = [0u64; 128];
-        let mut seen_spill = Vec::new();
-        let mut last = None;
-        let mut section = 0;
-        while let Some(values) = biomes.section(section) {
-            for &id in values {
-                if last == Some(id) {
-                    continue;
-                }
-                last = Some(id);
-                let word = id.0 as usize / 64;
-                if let Some(bits) = seen.get_mut(word) {
-                    *bits |= 1 << (id.0 % 64);
-                } else {
-                    let spill_word = word - seen.len();
-                    if seen_spill.len() <= spill_word {
-                        seen_spill.resize(spill_word + 1, 0);
-                    }
-                    seen_spill[spill_word] |= 1 << (id.0 % 64);
-                }
-            }
-            section += 1;
-        }
-        let count = seen
-            .iter()
-            .chain(seen_spill.iter())
-            .map(|bits| bits.count_ones() as usize)
-            .sum();
-        let mut out = Vec::with_capacity(count);
-        for (word, &bits) in seen.iter().chain(seen_spill.iter()).enumerate() {
-            let mut bits = bits;
-            while bits != 0 {
-                out.push(BiomeId(word as u32 * 64 + bits.trailing_zeros()));
-                bits &= bits - 1;
-            }
-        }
-        Ok(out)
+        Ok(self
+            .region
+            .block_biomes(chunk.x, chunk.z)?
+            .possible_biomes())
     }
     #[inline]
     fn set_currently_generating(&mut self, _: Option<FeatureIdentity>) -> Result<(), RegionError> {
@@ -1941,9 +1838,6 @@ impl PlacementContext for World<'_> {
     }
     #[inline]
     fn biome_identity(&mut self, position: [i32; 3]) -> Result<BiomeId, PlacementQueryError> {
-        if let Some(biome) = self.uniform_biome(position) {
-            return Ok(biome);
-        }
         let chunk = ChunkPos::new(position[0] >> 4, position[2] >> 4);
         if !self.zone.contains_chunk(chunk) && self.in_dependency_region(chunk) {
             // WorldGenRegion.getChunk(cx, cz, BIOMES, false): FEATURES direct dependencies
@@ -1951,11 +1845,7 @@ impl PlacementContext for World<'_> {
             return Err(RegionError::BiomesNotGenerated([chunk.x, chunk.z]).into());
         }
         self.region
-            .biome_at(
-                &self.biomes,
-                BlockPos::new(position[0], position[1], position[2]),
-            )
-            .copied()
+            .biome_at(BlockPos::new(position[0], position[1], position[2]))
             .map_err(Into::into)
     }
     #[inline]
@@ -2150,24 +2040,22 @@ fn set_feature_bit(bits: &mut Vec<u64>, feature: FeatureIdentity) {
     bits[word] |= 1 << (feature.0 % 64);
 }
 #[cfg(test)]
+mod biome_tests;
+#[cfg(test)]
 mod survival_part_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
-        chunk_status::ChunkStatus,
         registry::BlockRegistry,
-        retrogen::BelowZeroRetrogen,
-        worldgen::{
-            biome_chunk::BiomeChunk, generator::GenBlockState, tags::TagDefinitions,
-            terrain::TerrainChunk,
-        },
+        retrogen::RetroGen,
+        worldgen::{generator::GenBlockState, tags::TagDefinitions},
     };
     use sunrise_core::random::{LegacyRandom, RandomSource};
 
     /// Minimal feature blocks and the containers used in the loot table tests.
-    fn registry() -> &'static BlockRegistry {
+    pub(super) fn registry() -> &'static BlockRegistry {
         let names = [
             "minecraft:air",
             "minecraft:cave_air",
@@ -2251,7 +2139,6 @@ mod tests {
             top_layers: Vec::new(),
         };
         let mut chunks = Vec::new();
-        let mut biomes = Vec::new();
         for z in -1..=1 {
             for x in -1..=1 {
                 let pos = ChunkPos::new(x, z);
@@ -2259,11 +2146,9 @@ mod tests {
                     TerrainChunk::new(pos, -64, 128, registry, properties.clone()).unwrap();
                 chunk.set_generation_stage(PreLightChunkStage::Terrain);
                 chunks.push(chunk);
-                biomes.push(BiomeChunk::new(pos, -64, 128, BiomeId(0)).unwrap());
             }
         }
         let center = ChunkPos::new(0, 0);
-        let biome_quarts = biomes[4].quart_range();
         let mut random = LegacyRandom::new(0);
         let biome_keys = Arc::new(mod_api::__private::BiomeKeys::new(0, []));
         let mut world = World {
@@ -2281,11 +2166,8 @@ mod tests {
             monster_room_mobs: None,
             blocks: None,
             region: TerrainRegion::new(chunks, WorldGenerationContext::new(-64, 128, 0)).unwrap(),
-            biomes: BiomeRegion::new(biomes, obfuscate_seed(0)).unwrap(),
             zone: GenerationWriteZone::new(center, FEATURES_WRITE_RADIUS),
             center,
-            uniform_biomes: Vec::new(),
-            biome_quarts,
             decoration: &decoration,
             temperatures: &mut [],
             behaviours: None,
@@ -2296,12 +2178,12 @@ mod tests {
             shape_capture: Default::default(),
             ore_scratch: None,
         };
-        let retrogen = BelowZeroRetrogen::new(ChunkStatus::Features, Vec::new()).unwrap();
+        let retrogen = RetroGen::new(ChunkStatus::Features, Vec::new(), true, Vec::new()).unwrap();
         world
             .region
             .chunk_mut(1, 0)
             .unwrap()
-            .set_below_zero_retrogen(Some(retrogen.clone()));
+            .set_retrogen(Some(retrogen.clone()));
 
         // An upgrading target does not restrict the writes of a normal center.
         let neighbor = [16, 0, 0];
@@ -2327,7 +2209,7 @@ mod tests {
             .region
             .chunk_mut(0, 0)
             .unwrap()
-            .set_below_zero_retrogen(Some(retrogen));
+            .set_retrogen(Some(retrogen));
         let too_high = [0, 0, -1];
         assert!(!world.ensure_can_write(too_high).unwrap());
         assert!(!world.set_block(too_high, blocks.stone, 2).unwrap());
@@ -2408,7 +2290,6 @@ mod tests {
             top_layers: Vec::new(),
         };
         let mut chunks = Vec::new();
-        let mut biomes = Vec::new();
         for z in -1..=1 {
             for x in -1..=1 {
                 let pos = ChunkPos::new(x, z);
@@ -2416,11 +2297,9 @@ mod tests {
                     TerrainChunk::new(pos, -64, 128, registry, properties.clone()).unwrap();
                 chunk.set_generation_stage(PreLightChunkStage::Terrain);
                 chunks.push(chunk);
-                biomes.push(BiomeChunk::new(pos, -64, 128, BiomeId(0)).unwrap());
             }
         }
         let center = ChunkPos::new(0, 0);
-        let biome_quarts = biomes[4].quart_range();
         let mut random = LegacyRandom::new(0);
         let outer = OuterStub {
             resident: ChunkPos::new(3, 0),
@@ -2447,11 +2326,8 @@ mod tests {
             monster_room_mobs: None,
             blocks: None,
             region,
-            biomes: BiomeRegion::new(biomes, obfuscate_seed(0)).unwrap(),
             zone: GenerationWriteZone::new(center, FEATURES_WRITE_RADIUS),
             center,
-            uniform_biomes: Vec::new(),
-            biome_quarts,
             decoration: &decoration,
             temperatures: &mut [],
             behaviours: None,
@@ -2774,7 +2650,6 @@ mod tests {
             top_layers: Vec::new(),
         };
         let mut chunks = Vec::new();
-        let mut biomes = Vec::new();
         for z in -1..=1 {
             for x in -1..=1 {
                 let pos = ChunkPos::new(x, z);
@@ -2782,11 +2657,9 @@ mod tests {
                     TerrainChunk::new(pos, -64, 128, registry, properties.clone()).unwrap();
                 chunk.set_generation_stage(PreLightChunkStage::Terrain);
                 chunks.push(chunk);
-                biomes.push(BiomeChunk::new(pos, -64, 128, BiomeId(0)).unwrap());
             }
         }
         let center = ChunkPos::new(0, 0);
-        let biome_quarts = biomes[4].quart_range();
         let mut random = LegacyRandom::new(7);
         let biome_keys = Arc::new(mod_api::__private::BiomeKeys::new(0, []));
         let region = TerrainRegion::new(chunks, WorldGenerationContext::new(-64, 128, 0))
@@ -2808,11 +2681,8 @@ mod tests {
             monster_room_mobs: None,
             blocks: None,
             region,
-            biomes: BiomeRegion::new(biomes, obfuscate_seed(0)).unwrap(),
             zone: GenerationWriteZone::new(center, FEATURES_WRITE_RADIUS),
             center,
-            uniform_biomes: Vec::new(),
-            biome_quarts,
             decoration: &decoration,
             temperatures: &mut [],
             behaviours: None,

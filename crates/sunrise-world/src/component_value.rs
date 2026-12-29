@@ -1,11 +1,11 @@
 //! Immutable component codec values shared by item templates and protocol codecs.
 use sunrise_core::nbt::{Compound, JavaString, Tag, discard_tag, with_tree_stack};
-pub mod component;
 pub mod consume_effects;
 pub mod json;
 pub mod source;
 pub mod types;
 pub use source::from_component_tag;
+pub use sunrise_core::component_types as component;
 
 /// `ComponentSerialization.CODEC` collapses an unstyled literal with no siblings.
 /// Borrow the compact form so source and stream traversal share it.
@@ -349,13 +349,15 @@ impl Value {
             Self::Map(v) => {
                 // The compound's string keys identify the effective entries; don't
                 // project overwritten values (they need not have a saved form).
-                let entries = v
+                // Entries sharing a hash bucket keep their insertion order in the compound.
+                let mut entries = v
                     .iter()
                     .map(|(key, value)| match key {
                         Self::String(key) => Ok((key, value)),
                         _ => Err("component map key is not a string".to_owned()),
                     })
-                    .collect::<Result<std::collections::BTreeMap<_, _>, _>>()?;
+                    .collect::<Result<Vec<_>, _>>()?;
+                normalize_map(&mut entries, |(key, _)| *key);
                 Tag::Compound(collect_projected(
                     entries
                         .into_iter()
@@ -547,6 +549,18 @@ mod tests {
             duplicate.to_tag().unwrap(),
             Tag::compound([("a", Tag::Int(1))])
         );
+    }
+    #[test]
+    fn keys_sharing_a_hash_bucket_project_in_insertion_order() {
+        let entry = |key: &str| (Value::string(key), Value::Int(0));
+        for keys in [["uncertainty", "type"], ["type", "uncertainty"]] {
+            let mut entries: Vec<_> = keys.map(entry).into();
+            entries.push(entry(keys[0]));
+            let Tag::Compound(compound) = Value::Map(entries).to_tag().unwrap() else {
+                panic!("a map projects to a compound")
+            };
+            assert!(compound.keys().eq(keys.map(JavaString::from).iter()));
+        }
     }
     #[test]
     fn source_failure_does_not_destroy_stream_value() {

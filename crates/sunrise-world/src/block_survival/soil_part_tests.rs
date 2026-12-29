@@ -85,6 +85,8 @@ fn fixture() -> &'static Fixture {
                 ("sea_pickle", SeaPickle),
                 ("kelp", GrowingPlant),
                 ("kelp_plant", GrowingPlant),
+                ("lily_pad", LilyPad),
+                ("frogspawn", Frogspawn),
             ] {
                 add(n, None, 0, 0);
                 rules.insert(mc(n), r);
@@ -185,7 +187,10 @@ fn fixture() -> &'static Fixture {
                  supports_hanging_mangrove_propagule=mangrove_leaves supports_crops=farmland \
                  overrides_mushroom_light_requirement=mycelium",
             ),
-            &parse_tags("supports_sugar_cane_adjacently=water lava=lava"),
+            &parse_tags(
+                "supports_sugar_cane_adjacently=water lava=lava supports_lily_pad=water \
+                 supports_frogspawn=water",
+            ),
         )
         .unwrap();
         Fixture { registry, survival }
@@ -360,6 +365,21 @@ fn cactus_sugar_cane_and_bamboo_soil_rules() {
         assert!(!w.eval_on("stone", p, Unanswered) && w.eval(p, Answer(true)));
         w.assert_soil(p, "stone", BELOW, Direction::Up);
     }
+}
+
+#[test]
+fn lily_pads_and_frogspawn_need_a_water_source_and_sugar_cane_any_water() {
+    let flowing = FluidState::new(FluidKind::FlowingWater, 7, false);
+    for plant in [id("lily_pad"), id("frogspawn")] {
+        let mut w = SoilWorld::new();
+        w.fluids.insert(BELOW, FluidState::WATER);
+        assert!(w.eval(plant, Unanswered));
+        w.fluids.insert(BELOW, flowing);
+        assert!(!w.eval(plant, Unanswered));
+    }
+    let mut w = SoilWorld::on("sand");
+    w.fluids.insert([1, 0, 0], flowing);
+    assert!(w.eval(id("sugar_cane"), Unanswered));
 }
 
 #[test]

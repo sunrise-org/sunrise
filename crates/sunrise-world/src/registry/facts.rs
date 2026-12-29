@@ -198,7 +198,7 @@ mod tests {
     fn matches_the_tree_built_registry() {
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES")
             .filter(|root| !root.is_empty())
-            .expect("SUNRISE_TEST_RESOURCES must point to prepared 26.3 resources");
+            .expect("SUNRISE_TEST_RESOURCES must point to prepared 26.4 resources");
         let path = PathBuf::from(root).join("facts.json");
         let bytes = std::fs::read(&path).unwrap_or_else(|error| {
             panic!("read prepared facts.json at {}: {error}", path.display())

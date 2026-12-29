@@ -50,21 +50,24 @@ impl SwimmingWorld for World<'_> {
         self.query("water".into())?;
         Ok(self.water)
     }
+    fn is_in_swimmable_liquid(&mut self) -> io::Result<bool> {
+        self.is_in_water()
+    }
     fn is_under_water(&mut self) -> io::Result<bool> {
         self.query("under".into())?;
-        swimming::under_water(self)
+        Ok(self.eye)
     }
     fn is_passenger(&mut self) -> io::Result<bool> {
         self.query("passenger".into())?;
         Ok(self.passenger)
     }
-    fn was_eye_in_water(&self) -> bool {
+    fn eye_in_swimmable(&self) -> bool {
         self.eye
     }
     fn block_position(&self) -> BlockPos {
         self.position
     }
-    fn water_at(&mut self, p: BlockPos) -> io::Result<bool> {
+    fn swimmable_at(&mut self, p: BlockPos) -> io::Result<bool> {
         self.query(format!("fluid {} {} {}", p.x, p.y, p.z))?;
         Ok(self.f["water_mask"].as_u64().unwrap() & (1 << self.f["fluid"].as_u64().unwrap()) != 0)
     }

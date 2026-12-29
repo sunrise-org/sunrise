@@ -16,6 +16,13 @@ use sunrise_core::{
     nbt::{Compound, JavaString, Tag, discard_tag, with_tree_stack},
 };
 
+mod dispense_behavior;
+
+/// Decode a `minecraft:dispense_behavior` registry file: the list its component also takes inline.
+pub fn dispense_behaviors_from_json(v: &JsonValue) -> Result<Value, String> {
+    super::source::dispense_behavior::behaviors(&dispense_behavior::behaviors(v)?)
+}
+
 /// Failure encoding or decoding an `ItemStack` JSON document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JsonError {
@@ -1015,6 +1022,7 @@ fn prepare_component_json(
             "cooldown_group" => expect_string(v).map(Some),
             _ => Ok(None),
         }),
+        "dispense_behavior" => dispense_behavior::expect(v),
         "damage_resistant" => expect_record(v, |k, v| match k {
             "types" => expect_holder_set(v).map(Some),
             _ => Ok(None),

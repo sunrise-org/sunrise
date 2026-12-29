@@ -1,4 +1,8 @@
-use sunrise_core::position::ChunkPos;
+use std::sync::Arc;
+use sunrise_core::{
+    paletted::{PalettedContainer, Strategy},
+    position::{BlockPos, ChunkPos},
+};
 use {
     sunrise_core::nbt::Tag,
     sunrise_world::{
@@ -340,14 +344,14 @@ fn upgrade_height_rejects_mutations_before_callbacks_but_preserves_reads_and_tic
 
 #[test]
 fn live_center_upgrade_policy_observes_callback_transitions() {
-    use sunrise_world::{chunk_status::ChunkStatus, retrogen::BelowZeroRetrogen};
+    use sunrise_world::{chunk_status::ChunkStatus, retrogen::RetroGen};
     let registry = registry();
     let mut chunks = Vec::new();
     for x in 0..2 {
         let mut chunk =
             TerrainChunk::new(ChunkPos::new(x, 0), -64, 128, &registry, Properties).unwrap();
-        chunk.set_below_zero_retrogen(Some(
-            BelowZeroRetrogen::new(ChunkStatus::Features, vec![]).unwrap(),
+        chunk.set_retrogen(Some(
+            RetroGen::new(ChunkStatus::Features, vec![], true, vec![]).unwrap(),
         ));
         chunks.push(chunk);
     }
@@ -358,11 +362,15 @@ fn live_center_upgrade_policy_observes_callback_transitions() {
             calls.push((p, flags));
             let center = region.chunk_mut(0, 0)?;
             match flags {
-                1 => center.set_generation_stage(PreLightChunkStage::Features),
-                2 => center.set_below_zero_retrogen(Some(
-                    BelowZeroRetrogen::new(ChunkStatus::Full, vec![]).unwrap(),
+                1 => {
+                    let status = center.update_retrogen_status(ChunkStatus::Features);
+                    assert_eq!(status, ChunkStatus::Features);
+                    center.set_generation_stage(PreLightChunkStage::Features);
+                }
+                2 => center.set_retrogen(Some(
+                    RetroGen::new(ChunkStatus::Full, vec![], true, vec![]).unwrap(),
                 )),
-                3 => center.set_below_zero_retrogen(None),
+                3 => center.set_retrogen(None),
                 _ => {}
             }
             Ok(true)
@@ -396,24 +404,31 @@ fn live_center_upgrade_policy_observes_callback_transitions() {
 fn retained_upgrade_status_allows_old_biome_reads() {
     use sunrise_world::{
         chunk_status::ChunkStatus,
-        retrogen::BelowZeroRetrogen,
-        worldgen::biome_chunk::{BiomeChunk, BiomeRegion},
+        retrogen::RetroGen,
+        worldgen::{biome::BiomeId, biome_chunk::BlockBiomes},
     };
     let registry = registry();
     let position = ChunkPos::new(-1, 1);
-    let biomes =
-        BiomeRegion::new(vec![BiomeChunk::new(position, -64, 128, 7).unwrap()], 0).unwrap();
+    let mut sections = vec![PalettedContainer::new(Strategy::biomes(16), 7); 8];
+    // One block of the quart cell that starts at (-4, 0, 16).
+    sections[4].set(15, 9);
+    let biomes = Arc::new(BlockBiomes {
+        position,
+        min_y: -64,
+        sections,
+    });
     for stage in PreLightChunkStage::ALL {
         for target in ChunkStatus::ALL.into_iter().skip(1) {
             let mut chunk = TerrainChunk::new(position, -64, 128, &registry, Properties).unwrap();
             chunk.set_generation_stage(stage);
-            chunk.set_below_zero_retrogen(Some(BelowZeroRetrogen::new(target, vec![]).unwrap()));
+            chunk.set_retrogen(Some(RetroGen::new(target, vec![], true, vec![]).unwrap()));
             let mut region =
                 TerrainRegion::new(vec![chunk], WorldGenerationContext::new(-64, 128, 0)).unwrap();
-            for y in [i32::MIN, -16, 0, 15, i32::MAX] {
-                let result = region.noise_biome(&biomes, [-1, y, 4]);
+            region.set_block_biomes(vec![biomes.clone()]).unwrap();
+            for y in [i32::MIN, -16, 0, 1, 15, i32::MAX] {
+                let result = region.biome_at(BlockPos::new(-1, y, 16));
                 if stage.status() >= ChunkStatus::Biomes || target >= ChunkStatus::Biomes {
-                    assert_eq!(*result.unwrap(), 7);
+                    assert_eq!(result.unwrap(), BiomeId(if y == 0 { 9 } else { 7 }));
                 } else {
                     assert!(matches!(
                         result,
@@ -421,12 +436,9 @@ fn retained_upgrade_status_allows_old_biome_reads() {
                     ));
                 }
             }
-            region
-                .chunk_mut(-1, 1)
-                .unwrap()
-                .set_below_zero_retrogen(None);
+            region.chunk_mut(-1, 1).unwrap().set_retrogen(None);
             assert_eq!(
-                region.noise_biome(&biomes, [-1, 0, 4]).is_ok(),
+                region.biome_at(BlockPos::new(-1, 0, 16)).is_ok(),
                 stage.status() >= ChunkStatus::Biomes
             );
         }

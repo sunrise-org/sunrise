@@ -1,3 +1,4 @@
+use crate::support::ranges::damage_text;
 use serde_json::Value;
 use std::{
     fs,
@@ -22,13 +23,21 @@ fn snapshot(out: &mut dyn Write, s: &ItemUseStack<'_>) -> io::Result<()> {
         d.count(),
         s.max_stack_size(),
         d.max_damage(),
-        d.damage(),
+        damage_text(d.max_damage(), true, d.damage()),
         s.is_empty(),
         d.is_damageable(),
-        d.is_damaged(),
-        d.is_broken(),
-        d.next_damage_will_break(),
-        s.is_stackable(),
+        damage_text(d.max_damage(), d.is_damageable(), d.is_damaged()),
+        damage_text(d.max_damage(), d.is_damageable(), d.is_broken()),
+        damage_text(
+            d.max_damage(),
+            d.is_damageable(),
+            d.next_damage_will_break()
+        ),
+        damage_text(
+            d.max_damage(),
+            s.max_stack_size() > 1 && d.is_damageable(),
+            s.is_stackable()
+        ),
         s.use_duration(),
         s.use_on_release()
     )
@@ -53,8 +62,12 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "count" => s.count = v.as_i64().unwrap() as i32,
                 "set-damage" => {
                     let mut d = s.durability();
-                    d.set_damage(v.as_i64().unwrap() as i32);
-                    s.components.damage = d.damage;
+                    if d.max_damage() < 0 {
+                        writeln!(out, "op range")?;
+                    } else {
+                        d.set_damage(v.as_i64().unwrap() as i32);
+                        s.components.damage = d.damage;
+                    }
                 }
                 "damage" => s.components.damage = v.as_i64().map(|v| v as i32),
                 "max-damage" => s.components.max_damage = v.as_i64().map(|v| v as i32),

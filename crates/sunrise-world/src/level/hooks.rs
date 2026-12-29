@@ -1,6 +1,6 @@
 //! `neighborChanged`, `onPlace`, `affectNeighborsAfterRemoval` and
 //! `updateIndirectNeighbourShapes` for the overriding vanilla classes.
-use crate::registry::BlockStateId;
+use crate::{fluid::FluidKind, registry::BlockStateId};
 use sunrise_core::{geometry::Direction, position::BlockPos, random::RandomSource};
 use {
     super::{
@@ -498,7 +498,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             if b.is_block(bottom_state, b.block(state))
                 && b.table.text(bottom_state, p.half) == "lower"
             {
-                let replacement = if b.is_water_fluid(b.fluid(bottom_state).kind()) {
+                let replacement = if b.fluid(bottom_state).kind() == FluidKind::Water {
                     b.default_of(b.named.water)
                 } else {
                     b.air()

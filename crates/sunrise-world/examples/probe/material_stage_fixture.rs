@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use sunrise_core::{
-    biome::{BiomeZoom, obfuscate_seed},
+    biome::obfuscate_seed,
     carving::CarvingMask,
     density::{ConstantSampler, SamplerContext},
     noise::{DensityVolume, Noise},
@@ -29,7 +29,8 @@ use {
                 AquiferConfig, AquiferError, DisabledAquifer, GlobalFluidPicker, NoiseBasedAquifer,
                 RegistryAquiferBlockStates,
             },
-            biome_chunk::BiomeChunk,
+            biome::BiomeId,
+            biome_chunk::{BiomeChunk, BiomeRegion, BlockBiomes},
             biome_source::{BiomeSourceCatalog, BiomeSourceResolver},
             biome_temperature::{BiomeTemperature, BiomeTemperatureSettings},
             carver::{CarverCatalog, WorldCarver, generate_carving_mask},
@@ -84,13 +85,16 @@ impl TerrainBlockStates for Properties<'_> {
 fn n(v: &Value) -> i32 {
     v.as_i64().unwrap() as i32
 }
-type BiomeNeighborhood = BTreeMap<(i32, i32), BiomeChunk<Arc<str>>>;
+/// The chunk's biome of every block, upscaled from the noise biomes of its 3x3 neighbourhood.
+struct StoredBiomes {
+    names: Vec<Arc<str>>,
+    blocks: BlockBiomes,
+}
 type Temperatures = Arc<Mutex<BTreeMap<String, BiomeTemperature>>>;
 struct Surface<P: PositionalRandom> {
     noises: MaterialNoiseSources<P, MaterialSurface<P>>,
     choices: Vec<Arc<str>>,
-    zoom: Option<BiomeZoom>,
-    neighborhood: Option<BiomeNeighborhood>,
+    stored: Option<StoredBiomes>,
     possible: Option<BTreeSet<String>>,
     temperatures: Temperatures,
     trace: Arc<Mutex<Vec<String>>>,
@@ -112,28 +116,14 @@ impl<P: PositionalRandom> MaterialSurfaceQueries for Surface<P> {
         self.possible.clone()
     }
     fn biome(&mut self, p: BlockPos) -> Result<Option<Arc<str>>, MaterialRuleError> {
-        let [x, y, z] = self
-            .zoom
-            .map_or([p.x, p.y, p.z], |zoom| zoom.quart_at_block(p));
-        let hash = x
-            .wrapping_mul(31)
-            .wrapping_add(y.wrapping_mul(7))
-            .wrapping_add(z.wrapping_mul(17));
-        let name = if let Some(chunks) = &self.neighborhood {
-            chunks
-                .get(&(x >> 2, z >> 2))
-                .ok_or(MaterialRuleError::MissingBiome)?
-                .noise_biome([x, y, z])
-                .clone()
+        let name = if let Some(stored) = &self.stored {
+            stored.names[stored.blocks.biome(p.x, p.y, p.z).0 as usize].clone()
         } else {
+            let hash = (p.x.wrapping_mul(31))
+                .wrapping_add(p.y.wrapping_mul(7))
+                .wrapping_add(p.z.wrapping_mul(17));
             self.choices[hash.rem_euclid(self.choices.len() as i32) as usize].clone()
         };
-        if self.zoom.is_some() {
-            self.trace
-                .lock()
-                .unwrap()
-                .push(format!("quart {x} {y} {z} {name}"));
-        }
         self.trace
             .lock()
             .unwrap()
@@ -183,25 +173,21 @@ struct Data {
     source_catalog: BiomeSourceCatalog,
     temperatures: Temperatures,
 }
-fn biome_neighborhood(
+fn stored_biomes(
     f: &Value,
     resolver: Option<&mut BiomeSourceResolver<'_>>,
     out: &mut impl Write,
-) -> Result<Option<BiomeNeighborhood>, Box<dyn std::error::Error>> {
+) -> Result<Option<StoredBiomes>, Box<dyn std::error::Error>> {
     let Some(resolver) = resolver else {
         return Ok(None);
     };
     let (cx, cz, min, height) = (n(&f["cx"]), n(&f["cz"]), n(&f["min"]), n(&f["height"]));
-    let mut chunks = BTreeMap::new();
+    let mut names: Vec<Arc<str>> = vec!["minecraft:plains".into()];
+    let mut chunks = Vec::new();
     for dx in -1..=1 {
         for dz in -1..=1 {
             let (x, z) = (cx.wrapping_add(dx), cz.wrapping_add(dz));
-            let mut chunk = BiomeChunk::new(
-                ChunkPos::new(x, z),
-                min,
-                height,
-                Arc::<str>::from("minecraft:plains"),
-            )?;
+            let mut chunk = BiomeChunk::new(ChunkPos::new(x, z), min, height, BiomeId(0))?;
             let mut context = SamplerContext::cached();
             let volume = resolver.prepare_volume(
                 &mut context,
@@ -211,18 +197,26 @@ fn biome_neighborhood(
             chunk.fill(min, min + height - 1, |quart| {
                 resolver
                     .sample_prepared(&mut context, volume.as_ref(), quart)
-                    .map(Arc::from)
+                    .map(|name| {
+                        let known = names.iter().position(|known| &**known == name);
+                        BiomeId(known.unwrap_or_else(|| {
+                            names.push(name.into());
+                            names.len() - 1
+                        }) as u32)
+                    })
             })?;
             writeln!(out, "biomechunk {x} {z}")?;
             for section in 0..height as usize / 16 {
-                for name in chunk.section(section).unwrap() {
-                    writeln!(out, "stored {name}")?;
+                for id in chunk.section(section).unwrap() {
+                    writeln!(out, "stored {}", names[id.0 as usize])?;
                 }
             }
-            chunks.insert((x, z), chunk);
+            chunks.push(chunk);
         }
     }
-    Ok(Some(chunks))
+    let region = BiomeRegion::new(chunks, obfuscate_seed(f["seed"].as_i64().unwrap()))?;
+    let blocks = BlockBiomes::upscale(region.chunk(ChunkPos::new(cx, cz))?, &region)?;
+    Ok(Some(StoredBiomes { names, blocks }))
 }
 fn fixture<R: RandomSource>(
     f: &Value,
@@ -284,7 +278,7 @@ where
             router.as_ref().unwrap().get(RouterField::Erosion).as_ref(),
         )
     });
-    let neighborhood = biome_neighborhood(f, biome_resolver.as_mut(), out)?;
+    let stored = stored_biomes(f, biome_resolver.as_mut(), out)?;
     let sampler = |name: &str| -> Result<Arc<dyn Noise>, DecodeError> {
         let id = format!("minecraft:{name}");
         Ok(Arc::new(
@@ -301,11 +295,7 @@ where
     let trace = Arc::new(Mutex::new(Vec::new()));
     let mut surface = Surface {
         noises: MaterialNoiseSources::from_json(root.clone(), surface, &data.noises)?,
-        neighborhood,
-        zoom: f["biome_zoom"]
-            .as_bool()
-            .unwrap_or(false)
-            .then(|| BiomeZoom::new(obfuscate_seed(seed))),
+        stored,
         choices: f["biome_choices"]
             .as_array()
             .unwrap()
@@ -400,7 +390,6 @@ where
         let inputs = SurfaceInputs::<R, _> {
             generation: WorldGenerationContext::new(min, height, n(&f["sea"])),
             noise_volume: volume,
-            noise_density: None,
             root: root.clone(),
             surface: &mut surface,
             preliminary_surface: preliminary.clone(),
@@ -479,13 +468,7 @@ where
                 TopMaterialInputs::<R, _> {
                     generation,
                     root: root.clone(),
-                    surface: CarverSurface {
-                        surface: &mut surface,
-                        resolver,
-                        context: &mut biome_context,
-                        zoom: BiomeZoom::new(obfuscate_seed(seed)),
-                        trace: trace.clone(),
-                    },
+                    surface: &mut surface,
                     preliminary_surface: preliminary.clone(),
                     density_context: &mut context,
                 },
@@ -587,52 +570,6 @@ fn raw_biome(
         .unwrap()
         .push(format!("rawquart {x} {y} {z} {name}"));
     Ok(Arc::from(name))
-}
-struct CarverSurface<'a, 'b, P: PositionalRandom> {
-    surface: &'a mut Surface<P>,
-    resolver: &'a mut BiomeSourceResolver<'b>,
-    context: &'a mut SamplerContext,
-    zoom: BiomeZoom,
-    trace: Arc<Mutex<Vec<String>>>,
-}
-impl<P: PositionalRandom> MaterialSurfaceQueries for CarverSurface<'_, '_, P> {
-    fn surface_depth(&mut self, x: i32, z: i32) -> i32 {
-        self.surface.surface_depth(x, z)
-    }
-    fn surface_secondary(&mut self, x: i32, z: i32) -> f64 {
-        self.surface.surface_secondary(x, z)
-    }
-    fn band(&mut self, p: BlockPos) -> Result<BlockStateId, MaterialRuleError> {
-        self.surface.band(p)
-    }
-    fn bind_noise(&mut self, name: &str) -> Result<Arc<dyn Noise>, DecodeError> {
-        self.surface.bind_noise(name)
-    }
-    fn biome(&mut self, p: BlockPos) -> Result<Option<Arc<str>>, MaterialRuleError> {
-        raw_biome(
-            self.resolver,
-            self.context,
-            self.zoom.quart_at_block(p),
-            &self.trace,
-        )
-        .map(Some)
-    }
-    fn cold_enough_to_snow(
-        &mut self,
-        name: &str,
-        p: BlockPos,
-        sea: i32,
-    ) -> Result<bool, MaterialRuleError> {
-        self.surface.cold_enough_to_snow(name, p, sea)
-    }
-    fn melts_frozen_ocean(
-        &mut self,
-        name: &str,
-        p: BlockPos,
-        sea: i32,
-    ) -> Result<bool, MaterialRuleError> {
-        self.surface.melts_frozen_ocean(name, p, sea)
-    }
 }
 struct TracedAquifer<'a> {
     inner: &'a mut dyn TerrainAquifer,

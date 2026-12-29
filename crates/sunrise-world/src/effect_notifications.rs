@@ -7,47 +7,64 @@ use {
     },
     sunrise_core::java_hash_map::JavaKey,
 };
+/// An effect an entity type tag keeps off its members, in the order vanilla asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImmunityTag {
+pub enum EffectImmunity {
     Infested,
-    Oozing,
-    PoisonAndRegeneration,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RestrictedEffect {
-    Infested,
+    Freezing,
     Oozing,
     Regeneration,
     Poison,
+    Wither,
+    Weakness,
+}
+impl EffectImmunity {
+    pub const ALL: [Self; 7] = [
+        Self::Infested,
+        Self::Freezing,
+        Self::Oozing,
+        Self::Regeneration,
+        Self::Poison,
+        Self::Wither,
+        Self::Weakness,
+    ];
+    /// The immunity that governs `effect`, a vanilla id with or without its namespace.
+    pub fn of_effect(effect: &str) -> Option<Self> {
+        Some(match effect.strip_prefix("minecraft:").unwrap_or(effect) {
+            "infested" => Self::Infested,
+            "freezing" => Self::Freezing,
+            "oozing" => Self::Oozing,
+            "regeneration" => Self::Regeneration,
+            "poison" => Self::Poison,
+            "wither" => Self::Wither,
+            "weakness" => Self::Weakness,
+            _ => return None,
+        })
+    }
 }
 pub trait EligibilityWorld<H> {
     type Error;
     fn has_immunity_tag(
         &mut self,
         storage: &mut ActiveEffects<H>,
-        tag: ImmunityTag,
+        immunity: EffectImmunity,
     ) -> Result<bool, Self::Error>;
-    fn is_restricted_effect(&self, effect: &H, kind: RestrictedEffect) -> bool;
+    fn is_restricted_effect(&self, effect: &H, immunity: EffectImmunity) -> bool;
 }
 pub fn can_be_affected<H, W: EligibilityWorld<H>>(
     storage: &mut ActiveEffects<H>,
     instance: &EffectInstance<H>,
     world: &mut W,
 ) -> Result<bool, W::Error> {
-    // These branches are exclusive, even when the actor belongs to several tags.
-    if world.has_immunity_tag(storage, ImmunityTag::Infested)? {
-        Ok(!world.is_restricted_effect(&instance.read().effect, RestrictedEffect::Infested))
-    } else if world.has_immunity_tag(storage, ImmunityTag::Oozing)? {
-        Ok(!world.is_restricted_effect(&instance.read().effect, RestrictedEffect::Oozing))
-    } else if world.has_immunity_tag(storage, ImmunityTag::PoisonAndRegeneration)? {
-        let data = instance.read();
-        Ok(
-            !world.is_restricted_effect(&data.effect, RestrictedEffect::Regeneration)
-                && !world.is_restricted_effect(&data.effect, RestrictedEffect::Poison),
-        )
-    } else {
-        Ok(true)
+    // The effect is compared first, so only the tag that governs it is read.
+    for immunity in EffectImmunity::ALL {
+        if world.is_restricted_effect(&instance.read().effect, immunity)
+            && world.has_immunity_tag(storage, immunity)?
+        {
+            return Ok(false);
+        }
     }
+    Ok(true)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

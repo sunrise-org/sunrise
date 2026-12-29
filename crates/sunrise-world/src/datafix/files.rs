@@ -1,4 +1,4 @@
-//! Opening an older world as 26.3 does: the file fixes of `FileFixerUpper`
+//! Opening an older world as 26.4 does: the file fixes of `FileFixerUpper`
 //! (`net.minecraft.util.filefix`, from DataVersion 4772 on) that move the
 //! files into the 26.x layout, then level.dat brought to the current version,
 //! and the upgrades vanilla runs as it reads each file ([`upgrade_world`]
@@ -701,7 +701,7 @@ fn fix_world_files_deferred(
     Ok((loaded, Some(data)))
 }
 
-/// The world's generator settings as 26.3 reads them once the file fixes have run, without
+/// The world's generator settings as 26.4 reads them once the file fixes have run, without
 /// running them: for a world older than 4772 they come out of level.dat the way
 /// `LevelDatToSavedDataFileFix` moves them (`world_gen_settings.dat` is not there yet), for any
 /// other from the saved data file, brought to the current version. `None` when there are none.
@@ -1225,7 +1225,7 @@ pub fn upgrade_band(base: &Path, target: i32) -> io::Result<()> {
     Ok(())
 }
 
-/// Bring a whole world saved by 1.20 to 26.2 to the 26.3 format in place.
+/// Bring a whole world saved by 1.20 to 26.3 to the 26.4 format in place.
 pub fn upgrade_world(base: &Path) -> io::Result<i32> {
     upgrade_world_with(base, &UpgradeProgress::new())
 }

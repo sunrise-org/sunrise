@@ -1,4 +1,5 @@
 use crate::support::common::f32_bits;
+use crate::support::ranges::{catch_range, check_range};
 use serde_json::Value;
 use std::{
     fs,
@@ -64,16 +65,20 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let damage = single(&f["damage"]);
         let armor = single(&f["armor"]);
-        let result = if f["mode"] == "magic" {
-            Ok(combat_rules::after_magic(damage, armor))
-        } else {
-            combat_rules::after_armor(&mut w, damage, armor, single(&f["toughness"]))
-        };
+        let result = catch_range(|| {
+            if f["mode"] == "magic" {
+                Ok(combat_rules::after_magic(damage, armor))
+            } else {
+                check_range(f64::from(armor * 0.2), 20.0);
+                combat_rules::after_armor(&mut w, damage, armor, single(&f["toughness"]))
+            }
+        });
         match result {
-            Ok(v) => {
+            Some(Ok(v)) => {
                 writeln!(w.out, "value {:08x}\nresult ok", f32_bits(v))?;
             }
-            Err(_) => writeln!(w.out, "result error")?,
+            Some(Err(_)) => writeln!(w.out, "result error")?,
+            None => writeln!(w.out, "result range")?,
         }
         writeln!(w.out, "queries {}", w.calls)?;
     }

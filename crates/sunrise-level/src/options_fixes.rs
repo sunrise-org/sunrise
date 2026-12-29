@@ -1,4 +1,4 @@
-//! The `OPTIONS` data fixers of 26.3 (`DataFixTypes.OPTIONS`), applied to the
+//! The `OPTIONS` data fixers of 26.4 (`DataFixTypes.OPTIONS`), applied to the
 //! raw key/value strings of an `options.txt` older than the current version.
 use crate::fast_hash::FxHashMap;
 use sunrise_core::java_float_parse::{parse_java_double, parse_java_float};
@@ -254,8 +254,63 @@ pub fn update(raw: &mut Raw, version: i32) -> Result<(), FixFailed> {
             .to_owned()
         });
     }
-    if version < 4892 {
+    if version < 5117 {
         raw.insert("preferredGraphicsBackend".into(), "default".into());
     }
+    if version < 5121
+        && let Some(v) = raw.remove("key_key.socialInteractions")
+    {
+        raw.insert("key_key.otherPlayers".into(), v);
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn updated(version: i32, entries: &[(&str, &str)]) -> Vec<(String, String)> {
+        let mut raw: Raw = entries
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        update(&mut raw, version).unwrap();
+        let mut out: Vec<_> = raw.into_iter().collect();
+        out.sort();
+        out
+    }
+
+    /// Expected values: `DataFixers.getDataFixer()` of the 26.4 server jar on `References.OPTIONS`.
+    #[test]
+    fn options_of_26_3_reset_the_graphics_backend_and_rename_the_players_key() {
+        let old = [
+            ("key_key.socialInteractions", "key.keyboard.o"),
+            ("preferredGraphicsBackend", "vulkan"),
+        ];
+        let owned = |entries: &[(&str, &str)]| -> Vec<(String, String)> {
+            entries
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        for version in [4892, 5023, 5116] {
+            assert_eq!(
+                updated(version, &old),
+                owned(&[
+                    ("key_key.otherPlayers", "key.keyboard.o"),
+                    ("preferredGraphicsBackend", "default"),
+                ]),
+                "{version}"
+            );
+        }
+        assert_eq!(
+            updated(5117, &old),
+            owned(&[
+                ("key_key.otherPlayers", "key.keyboard.o"),
+                ("preferredGraphicsBackend", "vulkan"),
+            ])
+        );
+        assert_eq!(updated(5121, &old), owned(&old));
+        assert_eq!(updated(5136, &old), owned(&old));
+    }
 }

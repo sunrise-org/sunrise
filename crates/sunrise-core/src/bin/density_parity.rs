@@ -943,7 +943,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         graph_compiler.cache_count()
                     )?;
                 } else {
-                    let sampler = result?;
+                    // A refused graph leaves a NaN sampler so that later samplers keep their numbers.
+                    let Ok(sampler) = result else {
+                        samplers.push(Arc::new(ConstantSampler(f32::NAN)));
+                        writeln!(out, "graph-compile {} error", samplers.len() - 1)?;
+                        continue;
+                    };
                     let same = if mode == 0 {
                         -1
                     } else {

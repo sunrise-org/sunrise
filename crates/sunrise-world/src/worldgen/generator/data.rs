@@ -884,6 +884,15 @@ impl GeneratorData {
             .copied()
             .unwrap_or(false)
     }
+    /// `BiomeTags.GENERATED_IN_BELOW_ZERO_RETROGEN`: the biomes a below-zero upgrade puts over the old column's.
+    pub const GENERATED_IN_BELOW_ZERO_RETROGEN_TAG: &'static str =
+        "minecraft:generated_in_below_zero_retrogen";
+    /// Whether the bound data packs list `biome` in [`Self::GENERATED_IN_BELOW_ZERO_RETROGEN_TAG`].
+    pub fn is_generated_in_below_zero_retrogen(&self, biome: &str) -> bool {
+        self.biome_tags
+            .get(Self::GENERATED_IN_BELOW_ZERO_RETROGEN_TAG)
+            .is_some_and(|members| members.iter().any(|entry| entry == biome))
+    }
     pub fn biome_name(&self, id: BiomeId) -> &str {
         &self.biome_names[id.0 as usize]
     }

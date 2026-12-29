@@ -1,7 +1,9 @@
 //! Fixes of 1.20.2 to 1.20.6 (keys 3564 to 3833).
+use super::component_ids::component_fix;
 use super::dynamic::{
     as_double, as_float, as_int, as_number, as_str, as_string, empty_map, int_list, is_list,
-    namespaced, remove, rename, rename_and_fix, set, stream, string,
+    namespaced, namespaced_from_dot, pack_namespaced_with_dot, remove, rename, rename_and_fix, set,
+    stream, string,
 };
 use super::json;
 use super::schema::{Key, Ty, key};
@@ -909,17 +911,6 @@ fn player_head_profile(cx: &mut Cx) {
     });
 }
 
-/// `DataComponentRemainderFix`: one component of every component map.
-pub(super) fn component_fix(cx: &mut Cx, id: &str, new_id: &str, f: impl Fn(Tag) -> Option<Tag>) {
-    cx.each(Ty::DataComponents, |c| {
-        if let Some(component) = remove(c, id)
-            && let Some(new) = f(component)
-        {
-            set(c, new_id, new);
-        }
-    });
-}
-
 fn lodestone_compass_component(cx: &mut Cx) {
     component_fix(
         cx,
@@ -1067,31 +1058,15 @@ pub(super) fn unpack_objective(v: &mut Tag) {
     let Some(name) = as_str(v.get("CriteriaName")) else {
         return;
     };
-    let (ty, id) = match name.find(':') {
-        None => ("_special".to_owned(), name.clone()),
-        Some(colon) => match (
-            by_separator(&name[..colon]),
-            by_separator(&name[colon + 1..]),
-        ) {
-            (Some(t), Some(i)) => (t, i),
-            _ => ("_special".to_owned(), name.clone()),
-        },
+    let (ty, id) = match name.split_once(':') {
+        None => ("_special".to_owned(), name),
+        Some((ty, id)) => (namespaced_from_dot(ty), namespaced_from_dot(id)),
     };
     set(
         v,
         "CriteriaType",
         Tag::compound([("type", string(&ty)), ("id", string(&id))]),
     );
-}
-
-/// `Identifier.bySeparator(s, '.')`: namespace before the first dot.
-fn by_separator(s: &str) -> Option<String> {
-    let (ns, path) = match s.find('.') {
-        Some(i) => (&s[..i], &s[i + 1..]),
-        None => ("minecraft", s),
-    };
-    let ns = if ns.is_empty() { "minecraft" } else { ns };
-    super::identifier(&format!("{ns}:{path}")).map(|(n, p)| format!("{n}:{p}"))
 }
 
 /// `V1451_6.REPACK_OBJECTIVE_ID`.
@@ -1105,14 +1080,12 @@ pub(super) fn repack_objective(v: &mut Tag) {
     let name = if ty == "_special" {
         id
     } else {
-        format!("{}:{}", pack_with_dot(&ty), pack_with_dot(&id))
+        format!(
+            "{}:{}",
+            pack_namespaced_with_dot(&ty),
+            pack_namespaced_with_dot(&id)
+        )
     };
     set(v, "CriteriaName", string(&name));
     remove(v, "CriteriaType");
-}
-fn pack_with_dot(location: &str) -> String {
-    match super::identifier(location) {
-        Some((ns, path)) => format!("{ns}.{path}"),
-        None => location.to_owned(),
-    }
 }

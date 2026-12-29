@@ -290,6 +290,15 @@ pub(crate) fn grower(name: &str) -> Option<&'static TreeGrower> {
     GROWERS.iter().find(|g| g.name == name)
 }
 
+/// The grower of sapling `block`, whose exported grower has the shortest tree `shortest`.
+pub(crate) fn grower_of(block: &str, shortest: Option<&str>) -> Option<&'static TreeGrower> {
+    let name = block.strip_prefix("minecraft:")?;
+    let name = name
+        .strip_suffix("_sapling")
+        .or_else(|| name.strip_suffix("_propagule"))?;
+    grower(name).filter(|grower| grower.shortest == shortest)
+}
+
 /// `WeightedList.getRandom`: no draw for an empty list.
 fn weighted<R: RandomSource>(
     list: &'static [(&'static str, i32)],

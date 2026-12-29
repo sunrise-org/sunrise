@@ -1,6 +1,10 @@
 //! Simple rolling terrain used only until the vanilla overworld generator is
 //! bound (`--test-terrain`). Not vanilla generation.
-use crate::{chunk::Chunk, chunk::LevelShape, chunk_streamer::ChunkGenerator};
+use crate::{
+    chunk::{BIOME_STRATEGY, Chunk, LevelShape, NOISE_BIOME_STRATEGY, NoiseBiomes},
+    chunk_streamer::ChunkGenerator,
+};
+use sunrise_core::paletted::PalettedContainer;
 use sunrise_world::registry::BlockRegistry;
 
 pub struct TestTerrain {
@@ -70,6 +74,13 @@ fn hash(x: i32, z: i32) -> u32 {
 impl ChunkGenerator for TestTerrain {
     type Worker = ();
     fn worker(&self) {}
+    fn noise_biome_chunk(&self, _: i32, _: i32) -> Option<NoiseBiomes> {
+        let plains = PalettedContainer::new(NOISE_BIOME_STRATEGY, u32::from(self.plains));
+        Some(NoiseBiomes {
+            min_section: self.shape.min_section(),
+            sections: vec![plains; self.shape.section_count()],
+        })
+    }
     fn proto(&self, w: &mut (), x: i32, z: i32) -> Result<crate::chunk_streamer::Proto, String> {
         Ok(Box::new(self.generate(w, x, z)))
     }
@@ -88,10 +99,8 @@ impl TestTerrain {
     fn generate(&self, _: &mut (), cx: i32, cz: i32) -> Chunk {
         let mut chunk = Chunk::with_layout(cx, cz, self.shape.column());
         for s in &mut chunk.sections {
-            std::sync::Arc::make_mut(s).biomes = sunrise_core::paletted::PalettedContainer::new(
-                crate::chunk::BIOME_STRATEGY,
-                u32::from(self.plains),
-            );
+            std::sync::Arc::make_mut(s).biomes =
+                PalettedContainer::new(BIOME_STRATEGY, u32::from(self.plains));
         }
         for z in 0..16 {
             for x in 0..16 {

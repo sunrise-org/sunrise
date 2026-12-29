@@ -1,0 +1,586 @@
+((a)|(b))*\2	q	aa	0,2 0,1 0,1 -1,-1
+(?:(a)|b)*\1	x{U+D}	aba	0,3 0,1
+(?:(a)|b)*\1	q	ab	-
+(?:(a)|b)*\1		aa	0,2 0,1
+(?=(a+))a*b\1	say {U+1F600}	aaab	-
+(?=(a+))a*b\1	a{U+301}	baaab	-
+(?=(a+))a*b\1	x{U+D}	aabaa	0,5 0,2
+(?!(a))\1b	a{U+301}	b	-
+(?!(a))\1b	ab 	ab	-
+(|a)*b	ab 	aab	0,3 2,2
+(|a)*b	x{U+D}	b	0,1 0,0
+(|a){2,4}b	say {U+1F600}	aab	0,3 2,2
+(|a){2,4}b	say {U+1F600}	b	0,1 0,0
+((a)?)*\2	say {U+1F600}	a	-
+((a)?)*\2	a{U+301}	aa	0,2 1,1 0,1
+((a)?)*\2	ab 		-
+\R\n	say {U+1F600}	{U+D}{U+A}	0,2
+\R\R	say {U+1F600}	{U+D}{U+A}	0,2
+(?:\R\n)+	ab 	{U+D}{U+A}{U+D}{U+A}	0,4
+(?:\R){2}		{U+D}{U+A}	-
+\R?\n	x{U+D}	{U+D}{U+A}	-
+\R{1,2}\n	x{U+D}	{U+D}{U+A}{U+A}	0,3
+(?>\R)\n	x{U+D}	{U+D}{U+A}	-
+(?:(?=(a))b|a)\1	a{U+301}	aa	0,2 0,1
+(?:(?=(a))b|a)\1		ab	-
+(?:(?>(a))b|a)\1	q	aa	0,2 0,1
+(?:(?!(a))b|a)\1	say {U+1F600}	aa	0,2 0,1
+(?:(a)++b|a)\1	a{U+301}	aa	0,2 1,2
+(?:(a)?+b|a)\1	say {U+1F600}	aa	0,2 0,1
+(?:(?<=(a))x|b)\1	say {U+1F600}	ba	-
+(?:([ab])c)*\1	x{U+D}	acbcb	0,5 2,3
+(?:([ab])c)*\1		acbca	0,3 2,3
+(?:([ab])c)*?\1	x{U+D}	acbca	-
+(?:([ab])c){0,3}bc\1	x{U+D}	acbcbca	0,5 4,5
+([ab])*\1	say {U+1F600}	abab	-
+([ab])*\1		abb	0,3 1,2
+((a)|(b))*\2\3	a{U+301}	abab	0,4 1,2 0,1 1,2
+(?=(?:(a)|b){2})\1	ab 	ab	0,1 0,1
+(?=(?:(a)|b){2})..\1	q	aba	0,3 0,1
+(?=(?:(a)+|b)*)a*b\1		aaba	0,4 1,2
+(?=(?:(a)+c?|b){2,3})(?:a|b|c)+?\1	say {U+1F600}	aacaba	0,2 1,2
+a+(?<=a+b+)	x{U+D}	aab	-
+[ab]+(?<=a+b+)c	q	aabc	-
+[ab]+(?<=a+b)c	q	aabc	0,4
+[ab]+(?<=ba+)c	x{U+D}	baac	0,4
+[ab]+(?<=a+(?:b{2}))c	q	abbc	error
+[ab]+(?<=a+b{2})c	say {U+1F600}	abbc	error
+[ab]+(?<=a+bb)c	q	abbc	0,4
+[ab]+(?<=a+(?:b|bb))c		abbc	0,4
+[ab]+(?<=(?:a|b)b{2})c	say {U+1F600}	abbc	0,4
+.+(?<=a+b)c	q	aab{U+1F600}c	-
+.+(?<={U+1F600}+)c	x{U+D}	{U+1F600}{U+1F600}c	0,5
+.+(?<=.)c	q	{U+1F600}c	0,3
+.+(?<=.{2})c	a{U+301}	a{U+1F600}c	-
+.+(?<=.{2})c{U+1F600}?	q	a{U+1F600}c	0,4
+.+(?<!a.)c{U+1F600}?	a{U+301}	a{U+1F600}c	-
+..(?<=(.))\1		aaa	0,3 1,2
+.(?<=(.))\1	a{U+301}	{U+1F600}{U+1F600}	-
+.(?<=(.))x{U+1F600}?	ab 	{U+1F600}x	0,3 0,2
+[a&&[b]&c]	a{U+301}	a	0,1
+[a&&[b]&c]	q	b	-
+[a&&[b]&c]	x{U+D}	c	0,1
+[a&&[b]&c]	a{U+301}	&	0,1
+[a-cx&&]	q	x	error
+[a-cx&&]		a	error
+[xa-c&&]	say {U+1F600}	x	-
+[xa-c&&]	x{U+D}	b	0,1
+[a-c&&&&b]	q	b	0,1
+[a-c&&&&b]		a	-
+[a[bc]&&&&]	q	a	-
+[a[bc]&&&&]		b	0,1
+[&&[a]]	x{U+D}	a	0,1
+[&&a]	x{U+D}	a	0,1
+[&&&&a]	a{U+301}	a	error
+[&&&a]	x{U+D}	a	error
+[&&&&]	q	&	error
+[a&&b&&]	a{U+301}	b	-
+[a&&b&&]	x{U+D}	a	-
+[ab&&bc&&[b]d]	q	b	0,1
+[ab&&bc&&[b]d]	q	d	-
+[^ab&&[^b]c]	x{U+D}	c	0,1
+[a-f&&[b-d]e-g]		e	0,1
+[a-f&&[b-d]e-g]		g	-
+[ab&]	q	&	0,1
+[&ab]	q	&	0,1
+[a&&]	q	a	0,1
+[a&&&]	q	a	0,1
+[a&&&b]	a{U+301}	&	0,1
+[a&&&b]	a{U+301}	b	0,1
+[a&&^a]		^	-
+[[a]^a]	ab 	^	0,1
+[a[^b]&&[^c]]	say {U+1F600}	d	0,1
+[^^a]		^	-
+[\v-\x0e]	say {U+1F600}	{U+D}	0,1
+[\v-\x0e]	q	{U+E}	0,1
+[\v-z]	ab 	{U+B}	0,1
+[\v-z]		m	0,1
+[a\v-]	x{U+D}	-	0,1
+[\x{61}-\x{63}]	a{U+301}	b	0,1
+[\0141-\0143]	say {U+1F600}	b	0,1
+[\--a]	ab 	5	0,1
+[ -\v]	x{U+D}	 	error
+[a-\d]	a{U+301}	a	error
+[a-\Qc\E]		b	0,1
+[\Qa-c\E]	a{U+301}	-	0,1
+[\Qa\E-c]		b	0,1
+[a-[b]c]	x{U+D}	-	0,1
+[a-b-c]	q	-	0,1
+[a-b-c]	q	c	0,1
+[a-b-c-e]		d	0,1
+(?iu)[a-z]	ab 	{U+212A}	0,1
+(?iu)[a-z]	q	{U+17F}	0,1
+(?iu){U+DF}	ab 	{U+1E9E}	-
+(?iu)[{U+DF}]	ab 	{U+1E9E}	-
+(?iu)[{U+E5}]	x{U+D}	{U+212B}	0,1
+(?iu){U+E5}	a{U+301}	{U+212B}	0,1
+(?iu){U+E5}a	q	{U+212B}a	0,2
+(?iu){U+1F80}	q	{U+1F88}	0,1
+(?iu)ab{U+1F80}	q	ab{U+1F88}	0,3
+(?i)[{U+E9}]	q	{U+C9}	-
+(?iu)[{U+E9}]		{U+C9}	0,1
+(?iu)[{U+E0}-{U+FF}]	q	{U+178}	0,1
+(?i)[A-_]	q	z	0,1
+(?i)[X-c]	say {U+1F600}	a	0,1
+(?iU)\p{Lower}	x{U+D}	A	0,1
+(?U)\p{Lower}	q	{U+E9}	0,1
+(?U)\p{lower}		{U+E9}	0,1
+(?U)\p{Lu}	ab 	{U+C9}	0,1
+\p{IsLower}	q	{U+E9}	0,1
+(?i)\p{IsLower}	a{U+301}	{U+C9}	0,1
+(?x)( ?i:a)	q	A	0,1
+(?x)(? i:a)	ab 	A	0,1
+(?x)\p L		a	0,1
+(?x)\p{ L}	a{U+301}	a	0,1
+(?x)\p {L}	q	a	0,1
+(?x)\x 4 1	ab 	A	0,1
+(?x)\x{ 4 1 }	say {U+1F600}	A	0,1
+(?x)\u 0 0 4 1	say {U+1F600}	A	0,1
+(?x)a{ 2}	say {U+1F600}	aa	error
+(?x)a{2 , 3 } +	q	aaa	0,3
+(?x)a * +a	ab 	aa	-
+(?x)a#b{U+D}{U+A}c	ab 	ac	0,2
+(?x)a#b{U+2028}c	x{U+D}	ac	-
+(?xd)a#b{U+D}c{U+A}d	q	ad	0,2
+(?x)a#	say {U+1F600}	a	0,1
+(?x)[a#b{U+A}]		a	0,1
+(?x)[a#b{U+A}]	q	#	-
+(?x)[ ^a]	say {U+1F600}	^	0,1
+(?x)[^ a]	q	 	0,1
+(?x)(?<a b>x)	q	x	0,1 0,1
+(?x)(?<ab>x)\k <ab>	say {U+1F600}	xx	0,2 0,1
+(?x)\Q a#\E	a{U+301}	 a#	0,3
+(?x)(a) \1 0	ab 	aa0	0,3 0,1
+(?x)\07 7	say {U+1F600}	{U+7}	-
+(?x)a(?-x) b	x{U+D}	a b	0,3
+(?x: a )\ b	a{U+301}	a b	0,3
+(?x)a\ b	q	a b	0,3
+(?x)a\#b	q	a#b	0,3
+(?x)[a &&[ a]]	a{U+301}	a	0,1
+(?x)[a& & a]	ab 	a	0,1
+(?x)[a& & b]	a{U+301}	&	-
+(?x)a |  b	say {U+1F600}	b	0,1
+(?x)\uD83D \uDE00	ab 	{U+1F600}	0,2
+(?x)\uD83D #{U+A} x	a{U+301}	x	-
+\cA	q	{U+1}	0,1
+\c			error
+[\c]	q	{U+1D}	error
+[\c]]		{U+1D}	0,1
+\c(		h	0,1
+\c\	a{U+301}	{U+1C}	0,1
+\c\a	x{U+D}	{U+1C}a	0,2
+\Q\E	say {U+1F600}		0,0
+\Qa		a	0,1
+\Qa\	a{U+301}	a\	0,2
+\Q\Q\E	say {U+1F600}	\Q	0,2
+\Qa\\E	a{U+301}	a\	0,2
+a\Q1\E2		a12	0,3
+(a)\1\Q1\E	q	aa1	0,3 0,1
+(a)\Q1\E	x{U+D}	a1	0,2 0,1
+\x4\Q1\E	say {U+1F600}	A	error
+\Q12\E	x{U+D}	12	0,2
+\\Q		\Q	0,2
+\\\Q.\E	q	\.	0,2
+\Q{U+E9}{U+1F600}\E+	say {U+1F600}	{U+E9}{U+1F600}{U+1F600}	0,5
+\0\Q7\E	x{U+D}	{U+7}	error
+a|	ab 	a	0,1
+|a	x{U+D}	a	0,0
+||a	x{U+D}	a	0,0
+(|a)b	q	ab	0,2 0,1
+(a|)b	say {U+1F600}	b	0,1 0,0
+()*			0,0 -1,-1
+()*a	q	a	0,1 -1,-1
+()+a	q	a	0,1 0,0
+(){3}a	q	a	0,1 0,0
+(a|){3}	ab 	aa	0,2 2,2
+(|a){3}b	a{U+301}	aab	0,3 2,2
+(?:|a|b){2,3}?c	x{U+D}	abc	0,3
+(a|b*){3}c	q	abc	0,3 2,2
+(?:a*)*b	a{U+301}	aab	0,3
+(?:a*?)*?b	ab 	aab	0,3
+(?:a*)+b		aab	0,3
+(?:a|b)*?c	q	abc	0,3
+(?:a|b){2}?c	a{U+301}	abc	0,3
+(?:a|b){2,3}?c	x{U+D}	abac	0,4
+(a|b){0}c	a{U+301}	c	0,1 -1,-1
+(a){0}c	ab 	c	0,1 -1,-1
+(a){0}?c		c	0,1 -1,-1
+(a|b){0}?c	q	c	0,1 -1,-1
+(a|b)??c	a{U+301}	ac	0,2 0,1
+(a)??c	say {U+1F600}	ac	0,2 0,1
+(a|ab){2}+c	ab 	abac	-
+(a|ab){1,2}+c		abc	-
+(a|ab)?+c		abc	-
+(?:.){2}	x{U+D}	{U+1F600}a	0,3
+(?:.)*a	q	a{U+1F600}{U+1F600}a	0,6
+(.)*\1	say {U+1F600}	a{U+1F600}{U+1F600}	0,5 1,3
+(.)*\1	a{U+301}	{U+1F600}aa	0,4 2,3
+.*\uDE00	q	{U+1F600}	-
+\uDE00?	q	{U+1F600}	0,0
+(?i)({U+10400})\1	q	{U+10400}{U+10428}	-
+(?iu)({U+10400})\1	ab 	{U+10400}{U+10428}	0,4 0,2
+(?iu)({U+10400}a)\1b	say {U+1F600}	{U+10400}a{U+10428}Ab	0,7 0,3
+(?iu){U+10400}	a{U+301}	{U+10428}	0,2
+(?iu)x{U+10400}	say {U+1F600}	X{U+10428}	0,3
+\b{U+301}	x{U+D}	{U+301}	-
+a{U+301}\b	q	a{U+301}	0,2
+-{U+301}\b	x{U+D}	-{U+301}	-
+-\b{U+301}	say {U+1F600}	-{U+301}	-
+a{U+301}\B{U+301}	ab 	a{U+301}{U+301}	0,3
+(?U)a{U+301}\b	x{U+D}	a{U+301}	0,2
+\b{U+E9}	ab 	{U+E9}	-
+(?U)\b{U+E9}		{U+E9}	0,1
+{U+E9}{U+301}\b	say {U+1F600}	{U+E9}{U+301}	0,2
+\b{2}a	a{U+301}	a	0,1
+\b{g		a	error
+\b{gx}	ab 	a	error
+\b{,	ab 	a	error
+\b+a	ab 	a	0,1
+(?<a>a)(?<b>b)\k<b>\k<a>	a{U+301}	abba	0,4 0,1 1,2
+(?<a>\k<a>)	say {U+1F600}	a	-
+(?<a>a)|\k<a>	x{U+D}	b	-
+\1(a)		a	-
+(\1a)	say {U+1F600}	a	-
+(a\1)		a	-
+(a)\12	q	aa2	0,3 0,1
+(a)(b)\21	x{U+D}	abb1	0,4 0,1 1,2
+\11(a)	x{U+D}	1	-
+(?<a>a)(?i)\k<a>	q	aA	0,2 0,1
+(?U)(?-U)\w	say {U+1F600}	{U+E9}	-
+(?U)(?-U)(?i){U+E9}	q	{U+C9}	-
+(?U)(?i){U+E9}	x{U+D}	{U+C9}	0,1
+(?Ui-u){U+E9}	a{U+301}	{U+C9}	-
+(?i-i)A	say {U+1F600}	a	-
+(?-)a	a{U+301}	a	0,1
+(?--)a	ab 	a	error
+(?i-s-m)a	x{U+D}	a	error
+(?i)-a	say {U+1F600}	-A	0,2
+((?i)a)b	x{U+D}	AB	-
+((?i)a)b	a{U+301}	Ab	0,2 0,1
+(?i)a(?-i)b	ab 	AB	-
+(?i:a|b)c	q	Bc	0,2
+a(?i)*	ab 	a	error
+(?i)|a	x{U+D}	a	0,0
+(?:(?i))*	ab 	a	0,0
+(?c)a	say {U+1F600}	a	0,1
+(?c)(?<=([a]){2})	q	a	error
+(?c)(?<=(a){2})	q	a	-
+(?<=(\X){2})	x{U+D}	a	error
+(?c-c)[a]	q	a	0,1
+(?<=a|)b	ab 	b	0,1
+a(?<=^a|b)b	x{U+D}	ab	0,2
+(?<=(?=a+))a	a{U+301}	a	0,1
+(?<=(?<=a+)b)c	a{U+301}	abc	-
+ab(?<=(?<=a+)b)c	a{U+301}	abc	0,3
+(?<=\1)a	say {U+1F600}	a	error
+(?<=(?>a+))b	q	b	-
+(?<=a{2147483647})b	say {U+1F600}	b	-
+(?<=a{2147483647}a{2})b	x{U+D}	b	error
+(?<=aa{2147483647})b	q	b	error
+(?<=(?:aa){1073741824})b	x{U+D}	b	error
+(?<=(?:aa){2,1073741824}b)b	q	b	error
+(?<=(a|b)??)b	q	b	0,1 -1,-1
+(?<=(a|b)?+)b	ab 	b	-
+(?<=(a|b){2}+)b	q	b	-
+(?<=(a|b)++)b	say {U+1F600}	b	-
+(?<=(?:a){2,3})b	ab 	b	-
+(?<=(?:a{2}){2,3})b	say {U+1F600}	b	-
+(?<=(?:a{2,3}){2})b	ab 	b	error
+(?<=(?:a{2,3}){2}+)b	q	b	-
+(?<=(?:\R){2})b		b	-
+(?<=(?:(a))+)b	say {U+1F600}	b	-
+(?<=(?:(?>a|b)){2})b	ab 	b	error
+(?<=(?:(?=a|b)){2})b	a{U+301}	b	0,1
+(a{2147483648})	q	a	error
+a{2,1}		aa	error
+a{1,}{2}	x{U+D}	aa	0,2
+a{1}{2}{3}	q	aaaaaa	0,1
+x*{2}	a{U+301}	xx	0,2
+(x){2}{2}	q	xxxx	0,2 1,2
+{0}	q		0,0
+a|{2}b	q	b	0,1
+^{2}a	x{U+D}	a	0,1
+^*a	q	a	0,1
+(?=a){2}a	ab 	a	0,1
+(?=a)*a	ab 	a	0,1
+(?!a)+b	a{U+301}	b	0,1
+$*a	q	a	0,1
+a{0,1}+a		a	-
+a{0,1}?a	say {U+1F600}	a	0,1
+a{0,0}	x{U+D}	a	0,0
+a{1,1}?	q	a	0,1
+a{00000000000000000002}		aa	0,2
+^	ab 		0,0
+\Ga	q	a	0,1
+a\Gb	ab 	ab	-
+$	q	{U+D}{U+A}	0,0
+a$\r	x{U+D}	a{U+D}{U+A}	0,2
+a$\n	x{U+D}	a{U+D}{U+A}	-
+a\r$	ab 	a{U+D}{U+A}	-
+a$	a{U+301}	a{U+D}{U+A}b	-
+(?m)a$	q	a{U+D}{U+A}b	0,1
+(?m)a\r$	ab 	a{U+D}{U+A}	-
+(?m)a\r^\n	q	a{U+D}{U+A}	-
+(?m)a\r\n^b	ab 	a{U+D}{U+A}b	0,4
+(?md)a\r^	q	a{U+D}b	-
+(?d)a$	x{U+D}	a{U+D}{U+A}	-
+(?d)a\r$	x{U+D}	a{U+D}{U+A}	0,2
+a\Z	ab 	a{U+D}{U+A}	0,1
+a\Z\n		a{U+A}	0,2
+a\Z{U+85}		a{U+85}b	-
+\p{javaJavaIdentifierStart}+	a{U+301}	a$_{U+E9}1	0,4
+\p{SC=x}	q	a	error
+\p{InB asicLatin}	ab 	a	error
+\p{InGREEK_AND_COPTIC}		a	error
+\p{gc=Lu}	ab 	A	0,1
+\p{gc=lu}	a{U+301}	A	error
+\p{general_category=L}		A	0,1
+\p{=L}	x{U+D}	A	error
+\p{L=}	say {U+1F600}	A	error
+\p{IsLu}	x{U+D}	A	0,1
+\p{IsL}	q	A	0,1
+\p{isGreek}		a	error
+\pLu	say {U+1F600}	Au	0,2
+\p	ab 		error
+\p{L	a{U+301}	a	error
+\p{U+E9}	q	a	error
+\p{U+1F600}	a{U+301}	a	error
+\P{L}+	a{U+301}	12a	0,2
+[^\P{L}]	say {U+1F600}	a	0,1
+[\P{L}&&\D]	ab 	-	0,1
+\p{Is}	q	a	error
+\p{In}	x{U+D}	a	error
+\p{java}	q	a	error
+\N{SNOWMAN}	x{U+D}	{U+2603}	0,1
+[\N{SNOWMAN}]	a{U+301}	{U+2603}	0,1
+\N{SNOWMAN	x{U+D}	{U+2603}	error
+\N{}	x{U+D}	a	error
+\NSNOWMAN	say {U+1F600}	a	error
+\N{ snowman }		{U+2603}	0,1
+{U+0}	q	{U+0}	0,1
+a{U+0}b	q	a{U+0}b	0,3
+[{U+0}]	q	{U+0}	0,1
+\{U+0}	ab 	{U+0}	0,1
+{U+0}*a	a{U+301}	{U+0}a	0,2
+(?x)a#{U+0}b{U+A}c	q	ac	-
+\	q		error
+a\	x{U+D}	a	error
+[a\	a{U+301}	a	error
+(a\	say {U+1F600}	a	error
+[a-	q	a	error
+[a-\		a	error
+[a-z	ab 	a	error
+(?	x{U+D}	a	error
+(?<	q	a	error
+(?<=	q	a	error
+(?<=a	a{U+301}	a	error
+(?i	q	a	error
+(?i-	q	a	error
+\k<	x{U+D}	a	error
+\k	say {U+1F600}	a	error
+a{	x{U+D}	a	error
+a{1	q	a	error
+a{1,	x{U+D}	a	error
+\x{	a{U+301}	a	error
+\x	ab 	a	error
+\u	ab 	a	error
+\0	ab 	a	error
+\N	a{U+301}	a	error
+(?x)\	say {U+1F600}	a	error
+(?x)[a 	a{U+301}	a	error
+(?x)\p	say {U+1F600}	a	error
+(?x)\p{#	x{U+D}	a	error
+\Q\	ab 	\	0,1
+a\Q	say {U+1F600}	a	0,1
+(?x)\Q	x{U+D}		0,0
+(?x)(	q		error
+(?<n	x{U+D}	a	error
+[[		a	error
+[&&	say {U+1F600}	a	error
+[a&	q	a	error
+[a&&	q	a	error
+[a&&[	q	a	error
+[a&&[b]	ab 	a	error
+(?d)(?:.){1,}((?i)(?>\1(?:a{2}?\W*))|)	x{U+D}	{U+301}{U+C9}	0,2 2,2
+(?:(.*+){3}?\p{Lu}*(?!.(?d)\p{Alpha})*)(){2,3}(?d)	x{U+D}	{U+301}A{U+A}{U+301}{U+1F600}_{U+1F600}a	0,2 2,2 2,2
+(?i)(.{0,2}+){1,2}	q	aaaaaa	0,4 2,4
+(?iu)()^\D	say {U+1F600}	{U+A}	0,1 0,0
+(?U)([Ab])	x{U+D}	baaab	0,1 0,1
+(?U)((()(?i)\3+){3}?(?:\p{L}{1,2}?)|)\3	q	baa	0,1 0,1 0,0 0,0
+(?x)(?:$|(..[1\Waaa-c]))	x{U+D}	{U+E9}1baac	0,3 0,3
+(?m)aa|(((\1{1,2}(){0,2})*?\1(?>b{1,}+))\d){2}a{0,1}\4{2,3}	q	aab	0,2 -1,-1 -1,-1 -1,-1 -1,-1
+(?x)\D|(?:(?!\A))1(?<!(\s{1,2}b{0,1}b)?+[a])|	ab 	bb	0,1 -1,-1
+(?x)a(?i)(?:()|)	a{U+301}	aaabba	0,1 1,1
+\1{1,2}(\1\G(?=(?s))){2}+((?:\1b.){2})|.	q	{U+C9}aaba b	0,1 -1,-1 -1,-1
+((?=A\1){1,}?(?=(?:(?iu){1,}+(\R\A)*?)){1,2}?{U+E9}{2}?)?.	a{U+301}	_1	0,1 -1,-1 -1,-1
+((aa((?>)){1,}+){0,1}\p{L}[^\-]|(?>){1,}?)		aaabaa	0,4 0,4 0,2 2,2
+(?U)a|(a{2,3}?)\1{1,}?(?U)	q	aaaabaab	0,1 -1,-1
+(?i).|([\S[{U+E0}-{U+FF}&&\P{Lu}][&]](?i))(?<!a{3}?^){0}		babbba	0,1 -1,-1
+(){2,3}(?>(){0,1}\1?+.){2,3}	x{U+D}	baaabbba	0,3 0,0 2,2
+(?m).{2}+|(\A)	ab 	babbaaa	0,2 -1,-1
+(?U)(?:(..?)*)	ab 	b_{U+1F600}{U+1F600}c{U+301}	0,8 6,8
+(?iu)a[A{U+A}C ]{2}?()*+		aaab	0,3 3,3
+([\w ]){2}+	a{U+301}	abbbabb	0,2 1,2
+(a)?|(?:|\1|\1\1{2}?){0,1}[^&&\v\Sca]|\1*+		ab{U+D}{U+A}{U+1F600}	0,1 0,1
+^\1{0,2}+(a*|ab+.|\R{0}?){2,3}	a{U+301}	a	0,1 1,1
+(?d)((?i))(b\1(1{0}?){3}?){2}?(?:)	say {U+1F600}	bbbab	0,2 0,0 1,2 2,2
+(?s)(){2,3}.\w{0,2}+	say {U+1F600}	ab {U+E9}_a	0,2 0,0
+(?x)\uD83D{0,2}.|(?d)((?i)a{0,2}+)|	ab 	aa	0,1 -1,-1
+(?m)(b.|\G((b{0}+(?-i)(?:)){2}))	say {U+1F600}	baaaaaaa	0,2 0,2 -1,-1 -1,-1
+(?m)(.)	q	Aa{U+1F600}ac1 	0,1 0,1
+(?x)(((?>\B){3}?(({U+E9}a{0,2})\R)??(?>)|b))?	q	b	0,1 0,1 0,1 -1,-1 -1,-1
+(?i)(?:((){2}+.{0,1}?)?+.(A))\B{0,1}?(?>\3{0,1})	q	baaba	0,3 0,0 0,0 1,2
+.|$([a-cc]+)|.{2,3}+ab{0}	a{U+301}	aaba	0,1 -1,-1
+(?m)(\1{0,2}(?s)1?+)+?(\p{IsAlphabetic})(?m)	q	baabbbaa	0,1 0,0 0,1
+(?i)a{0,2}{U+1F600}|(\p{L}{0,2}(aaa(?>a))*(?m)|A\z{2,3})	q	aaabab	0,2 0,2 -1,-1
+(?s)\W{01}|(.)	a{U+301}	aa	0,1 0,1
+a{0,2}.+(.|(a))	q	aab	0,3 2,3 -1,-1
+a{0,1}a(?:(){1,2})	say {U+1F600}	ababbbbb	0,1 1,1
+(?i)(a{1,2}\B|\A+?).	a{U+301}	bb	0,1 0,0
+(?x)(?:(\B{0,2}(1{3}\1){0}?((?iu)(\p{Lu})(?m)){1,2}))	x{U+D}	ab	0,2 0,2 -1,-1 1,2 1,2
+(?d)((?:A)(\p{Lu}{0}+(){1,2}+|(?-i))b*+)|b	q	bb	0,1 -1,-1 -1,-1 -1,-1
+(?iu)(.){2,3}	q	aaabbba	0,3 2,3
+(?m)(.)b	q	bbaaaa	0,2 0,1
+(?m)\b(.(?d)(.{2,3}){3}|(?>\1(\3{0,2}.)){3})	x{U+D}	ababaab	0,7 0,7 5,7 -1,-1
+(?U)(?>\p{L})([aa\S\n^]{1,})	a{U+301}	ba	0,2 1,2
+(?x)(?:$|(..[1\Waaa-c]))	ab 	bc{U+D}{U+A}	0,3 0,3
+(?s)[[^\s&_]^c&&[)a\n_]]{2}(?>){1,}(){0,1}		aaba	0,2 2,2
+(?s)\z??(?=){0,1}?(\p{Alpha}{2}?|\1|ab{0}\p{L}{0,1}c{1,2})	x{U+D}	abaabab	0,2 0,2
+(?s)(?:().++(?d))	ab 	{U+E9}_A	0,3 0,0
+(?iu)([^A&&&&A-C\-])	say {U+1F600}	-{U+E9}b{U+C9}-1b	0,1 0,1
+(b\1)*[[[[^b &&&c]]ab]\p{L}[\][^b\]]]0-9]	say {U+1F600}	1a-1Aca	0,1 -1,-1
+(?x)\p{L}(\n{0,1}?\p{IsAlphabetic})	x{U+D}	bbba	0,2 1,2
+(?U)((?=).()){2}	x{U+D}	aaaa	0,2 1,2 2,2
+(?i)()(?-i)\p{L}{0,2}	q	aaabaab	0,2 0,0
+(?i)(b+)a{0,1}|(ba\n{0,2})|	x{U+D}	babab	0,2 0,1 -1,-1
+(?U)b((?:){1,}+)	ab 	bbbabb	0,1 1,1
+(?)(({U+1F600}).|\1){1,}|{U+1F600}|(.|\z)	a{U+301}	bbbbaaa	0,1 -1,-1 -1,-1 0,1
+(?i)(.{1,2}).	say {U+1F600}	a{U+C9}{U+A}a	0,2 0,1
+(?iu)(?:(((?<!c)\2+?))(?>\1*)){1,2}?\w{0,2}.|[^c]|b(?-i)	q	{U+301}{U+1F600}{U+E9}a	0,1 -1,-1 -1,-1
+(?i)((\A*(?:){1,2}+\2)|.{0,1})\1*+.{1,2}	x{U+D}	 -{U+301} bba{U+301}	0,3 0,1 -1,-1
+(?s)()ab	q	abaababa	0,2 0,0
+(?d)(?>a+(\1{0}+((?i)\w).))	say {U+1F600}	aaaabbba	0,6 4,6 4,5
+(?U)[\n^\s\Qa-\E\P{Lu}](|1|\b(?=\1(?-i)))*		bbbaa	0,1 1,1
+(?iu)(i)?+(?!()\{1,}?)a	x{U+D}	a	0,1 -1,-1 -1,-1
+(?s)c{0,2}?(?:.(.((?U)(a{U+E9})\B{3}?))?){1,}?\w	q	{U+C9}{U+1F600}_a{U+301}{U+D}{U+A}1a	0,4 -1,-1 -1,-1 -1,-1
+(?d)(.{1,})		aabaabba	0,8 0,8
+(?d)(^)??.	x{U+D}	1A{U+C9}a	0,1 -1,-1
+(?i)(aa(?>\Z+?)*)	q	aababba	0,2 0,2
+[{U+E0}-{U+FF}]?+(?>[^\n]{2}.){3}?.|(?:)(.*)|$?\1{0,1}?\D	say {U+1F600}	b	0,1 0,1
+(?iu)\1{0}+()=??\R{0}.||\1aab{3}?	say {U+1F600}	aa	0,1 0,0
+(?i).|([\S[{U+E0}-{U+FF}&&\P{Lu}][&]](?i))(?<!a{3}?^){0}	x{U+D}	aba	0,1 -1,-1
+(?i)(a(?>{U+E9}{0,2}\R{0,1})?[^\Qa-\E&&])*	a{U+301}	abaa	0,2 0,2
+(?i)(?>(((?:\1)\1){1,}\s){1,2}){0}?.{0,2}+		{U+E9}bb	0,2 -1,-1 -1,-1
+\Ra{U+E9}	q	{U+D}{U+A}{U+301}  a	-
+,(U){U+1F600}	q	aaaab	-
+(?iu)\1	ab 	-{U+A}{U+E9}{U+E9}	-
+(?U)\1{2}(?:)	q	babaaaba	-
+[\{Lu}c]a	x{U+D}	1a{U+D}{U+A}{U+D}-	-
+(]?iu})ab(.)aa		abbaaaaa	-
+!&	ab 	aabba	-
+(?m)b(?:aA\p{IsAlphabetic})+|{U+1F600}	q	bbbab	-
+(?x)[a-c]	q	{U+1F600}{U+C9}c{U+301}{U+D}	-
+(?m)\p{IsAlphabetic}{1,}+\Z	q	a{U+301}{U+D}{U+A}Aa{U+C9}	-
+(?iu).,.{1,}+	say {U+1F600}	aabbbbb	-
+(?m)^<	x{U+D}	b {U+301}a{U+E9}a{U+E9}_	-
+(?m)\1{1,}?	a{U+301}	aaba	-
+<\n(?:(?-i))	x{U+D}	aaaaaaab	-
+(?s)(?>)?a{3}?(?i)		babbb	-
+(s).{2}+a:	a{U+301}	1{U+A}{U+A}{U+E9}ab{U+1F600}{U+301}	-
+(?s)\1{3}?		aabaaaaa	-
+{U+1F600}+?c{0,1}+	ab 	ab{U+1F600}-b{U+1F600}	-
+(?U)-\1{0}?		abaaaba	-
+(?i)(?i)\1\p{L}	x{U+D}	abab	-
+\d	q	aaaaba	-
+(?i)(?i)(?:[^&A&&&_])\1{2,3}	ab 	aaaab	-
+.a	q	abbb	-
+(?d)(\R)	ab 	aabaa	-
+a{2,}b	say {U+1F600}	abbabbb	-
+(\p{Alpha}\Q!)	q	ababbab	error
+=({&&1-	a{U+301}	baaa	error
+?<Li)	say {U+1F600}	ab{U+D}{U+A}{U+D}{U+A}	error
+?\u00x)	x{U+D}	{U+301}	error
+(?{2,m)	ab 	bb	error
+(?i)(?i	say {U+1F600}	abaabbaa	error
+(?iu)\b\(?iu)	ab 		error
+(^){U+A}{2,<\p{.	a{U+301}	baabba	error
+(?\Q		baabaa	error
+(?=(?d)(?i))a?.{,}	q	baabb	error
+?i)\1{2,3}	ab 	aabbbabb	error
+(?U).*(?<=\1*b\1{2,3}?)\1	a{U+301}	{U+E9}{U+E9}a-a	error
+\LQ	x{U+D}	bbaba	error
+(?iu)\{3}(.{2}[a1][^c\-a])*|\	ab 	b	error
+(?s(?:\n{0,2}?.c){1,2}	ab 	aabaaaaa	error
+{?\N{>?x\c\x{\u00		abba	error
+(?x)(){1(?,-}	ab 	baaaaaab	error
+(?,s)1(?s)	q	baaaaa	error
+(?d)(?!a{0}?a	q	_{U+A}{U+301}	error
+?i)a+?}	q	{U+C9}{U+D}{U+D}{U+A}a	error
+?p&	a{U+301}	 {U+1F600}{U+D}{U+A}{U+D}{U+A}b {U+E9}	error
+(?iu)(?>\uD8\0D^)	x{U+D}	abaaa	error
+a*0&&(\c(?iu)){2}?	q	aaaabbb	error
+|<.\#[?\b{<	ab 	{U+C9}	error
+?Lx)\N{	ab 	aa	error
+\p{IsCOMMON}\p{sc=LATIN}\p{script=BOPOMOFO}\p{IsINHERITED}\p{sc=GREEK}\p{script=UNKNOWN}\p{IsCOPTIC}\p{sc=CYRILLIC}\p{script=ARMENIAN}\p{IsHEBREW}\p{sc=ARABIC}\p{script=SYRIAC}		{U+0}A{U+2EA}{U+300}{U+370}{U+378}{U+3E2}{U+400}{U+531}{U+591}{U+600}{U+700}	0,12
+\p{IsTHAANA}\p{sc=NKO}\p{script=SAMARITAN}\p{IsMANDAIC}\p{sc=DEVANAGARI}\p{script=BENGALI}\p{IsGURMUKHI}\p{sc=GUJARATI}\p{script=ORIYA}\p{IsTAMIL}\p{sc=TELUGU}\p{script=KANNADA}		{U+780}{U+7C0}{U+800}{U+840}{U+900}{U+980}{U+A01}{U+A81}{U+B01}{U+B82}{U+C00}{U+C80}	0,12
+\p{IsMALAYALAM}\p{sc=SINHALA}\p{script=THAI}\p{IsLAO}\p{sc=TIBETAN}\p{script=MYANMAR}\p{IsGEORGIAN}\p{sc=HANGUL}\p{script=ETHIOPIC}\p{IsCHEROKEE}\p{sc=CANADIAN_ABORIGINAL}\p{script=OGHAM}		{U+D00}{U+D81}{U+E01}{U+E81}{U+F00}{U+1000}{U+10A0}{U+1100}{U+1200}{U+13A0}{U+1400}{U+1680}	0,12
+\p{IsRUNIC}\p{sc=TAGALOG}\p{script=HANUNOO}\p{IsBUHID}\p{sc=TAGBANWA}\p{script=KHMER}\p{IsMONGOLIAN}\p{sc=LIMBU}\p{script=TAI_LE}\p{IsNEW_TAI_LUE}\p{sc=BUGINESE}\p{script=TAI_THAM}		{U+16A0}{U+1700}{U+1720}{U+1740}{U+1760}{U+1780}{U+1800}{U+1900}{U+1950}{U+1980}{U+1A00}{U+1A20}	0,12
+\p{IsBALINESE}\p{sc=SUNDANESE}\p{script=BATAK}\p{IsLEPCHA}\p{sc=OL_CHIKI}\p{script=BRAILLE}\p{IsGLAGOLITIC}\p{sc=TIFINAGH}\p{script=HAN}\p{IsHIRAGANA}\p{sc=KATAKANA}\p{script=YI}		{U+1B00}{U+1B80}{U+1BC0}{U+1C00}{U+1C50}{U+2800}{U+2C00}{U+2D30}{U+2E80}{U+3041}{U+30A1}{U+A000}	0,12
+\p{IsLISU}\p{sc=VAI}\p{script=BAMUM}\p{IsSYLOTI_NAGRI}\p{sc=PHAGS_PA}\p{script=SAURASHTRA}\p{IsKAYAH_LI}\p{sc=REJANG}\p{script=JAVANESE}\p{IsCHAM}\p{sc=TAI_VIET}\p{script=MEETEI_MAYEK}		{U+A4D0}{U+A500}{U+A6A0}{U+A800}{U+A840}{U+A880}{U+A900}{U+A930}{U+A980}{U+AA00}{U+AA80}{U+AAE0}	0,12
+\p{IsLINEAR_B}\p{sc=LYCIAN}\p{script=CARIAN}\p{IsOLD_ITALIC}\p{sc=GOTHIC}\p{script=OLD_PERMIC}\p{IsUGARITIC}\p{sc=OLD_PERSIAN}\p{script=DESERET}\p{IsSHAVIAN}\p{sc=OSMANYA}\p{script=OSAGE}		{U+10000}{U+10280}{U+102A0}{U+10300}{U+10330}{U+10350}{U+10380}{U+103A0}{U+10400}{U+10450}{U+10480}{U+104B0}	0,24
+\p{IsELBASAN}\p{sc=CAUCASIAN_ALBANIAN}\p{script=VITHKUQI}\p{IsTODHRI}\p{sc=LINEAR_A}\p{script=CYPRIOT}\p{IsIMPERIAL_ARAMAIC}\p{sc=PALMYRENE}\p{script=NABATAEAN}\p{IsHATRAN}\p{sc=PHOENICIAN}\p{script=LYDIAN}		{U+10500}{U+10530}{U+10570}{U+105C0}{U+10600}{U+10800}{U+10840}{U+10860}{U+10880}{U+108E0}{U+10900}{U+10920}	0,24
+\p{IsMEROITIC_HIEROGLYPHS}\p{sc=MEROITIC_CURSIVE}\p{script=KHAROSHTHI}\p{IsOLD_SOUTH_ARABIAN}\p{sc=OLD_NORTH_ARABIAN}\p{script=MANICHAEAN}\p{IsAVESTAN}\p{sc=INSCRIPTIONAL_PARTHIAN}\p{script=INSCRIPTIONAL_PAHLAVI}\p{IsPSALTER_PAHLAVI}\p{sc=OLD_TURKIC}\p{script=OLD_HUNGARIAN}		{U+10980}{U+109A0}{U+10A00}{U+10A60}{U+10A80}{U+10AC0}{U+10B00}{U+10B40}{U+10B60}{U+10B80}{U+10C00}{U+10C80}	0,24
+\p{IsHANIFI_ROHINGYA}\p{sc=GARAY}\p{script=YEZIDI}\p{IsOLD_SOGDIAN}\p{sc=SOGDIAN}\p{script=OLD_UYGHUR}\p{IsCHORASMIAN}\p{sc=ELYMAIC}\p{script=BRAHMI}\p{IsKAITHI}\p{sc=SORA_SOMPENG}\p{script=CHAKMA}		{U+10D00}{U+10D40}{U+10E80}{U+10F00}{U+10F30}{U+10F70}{U+10FB0}{U+10FE0}{U+11000}{U+11080}{U+110D0}{U+11100}	0,24
+\p{IsMAHAJANI}\p{sc=SHARADA}\p{script=KHOJKI}\p{IsMULTANI}\p{sc=KHUDAWADI}\p{script=GRANTHA}\p{IsTULU_TIGALARI}\p{sc=NEWA}\p{script=TIRHUTA}\p{IsSIDDHAM}\p{sc=MODI}\p{script=TAKRI}		{U+11150}{U+11180}{U+11200}{U+11280}{U+112B0}{U+11300}{U+11380}{U+11400}{U+11480}{U+11580}{U+11600}{U+11680}	0,24
+\p{IsAHOM}\p{sc=DOGRA}\p{script=WARANG_CITI}\p{IsDIVES_AKURU}\p{sc=NANDINAGARI}\p{script=ZANABAZAR_SQUARE}\p{IsSOYOMBO}\p{sc=PAU_CIN_HAU}\p{script=SUNUWAR}\p{IsBHAIKSUKI}\p{sc=MARCHEN}\p{script=MASARAM_GONDI}		{U+11700}{U+11800}{U+118A0}{U+11900}{U+119A0}{U+11A00}{U+11A50}{U+11AC0}{U+11BC0}{U+11C00}{U+11C70}{U+11D00}	0,24
+\p{IsGUNJALA_GONDI}\p{sc=MAKASAR}\p{script=KAWI}\p{IsCUNEIFORM}\p{sc=CYPRO_MINOAN}\p{script=EGYPTIAN_HIEROGLYPHS}\p{IsANATOLIAN_HIEROGLYPHS}\p{sc=GURUNG_KHEMA}\p{script=MRO}\p{IsTANGSA}\p{sc=BASSA_VAH}\p{script=PAHAWH_HMONG}		{U+11D60}{U+11EE0}{U+11F00}{U+12000}{U+12F90}{U+13000}{U+14400}{U+16100}{U+16A40}{U+16A70}{U+16AD0}{U+16B00}	0,24
+\p{IsKIRAT_RAI}\p{sc=MEDEFAIDRIN}\p{script=MIAO}\p{IsTANGUT}\p{sc=NUSHU}\p{script=KHITAN_SMALL_SCRIPT}\p{IsDUPLOYAN}\p{sc=SIGNWRITING}\p{script=NYIAKENG_PUACHUE_HMONG}\p{IsTOTO}\p{sc=WANCHO}\p{script=NAG_MUNDARI}		{U+16D40}{U+16E40}{U+16F00}{U+16FE0}{U+16FE1}{U+16FE4}{U+1BC00}{U+1D800}{U+1E100}{U+1E290}{U+1E2C0}{U+1E4D0}	0,24
+\p{IsOL_ONAL}\p{sc=MENDE_KIKAKUI}\p{script=ADLAM}		{U+1E5D0}{U+1E800}{U+1E900}	0,6
+\p{InBASIC_LATIN}\p{blk=LATIN_1_SUPPLEMENT}\p{block=LATIN_EXTENDED_A}\p{InLATIN_EXTENDED_B}\p{blk=IPA_EXTENSIONS}\p{block=SPACING_MODIFIER_LETTERS}\p{InCOMBINING_DIACRITICAL_MARKS}\p{blk=GREEK}\p{block=CYRILLIC}\p{InCYRILLIC_SUPPLEMENTARY}\p{blk=ARMENIAN}\p{block=HEBREW}		{U+0}{U+80}{U+100}{U+180}{U+250}{U+2B0}{U+300}{U+370}{U+400}{U+500}{U+530}{U+590}	0,12
+\p{InARABIC}\p{blk=SYRIAC}\p{block=ARABIC_SUPPLEMENT}\p{InTHAANA}\p{blk=NKO}\p{block=SAMARITAN}\p{InMANDAIC}\p{blk=SYRIAC_SUPPLEMENT}\p{block=ARABIC_EXTENDED_B}\p{InARABIC_EXTENDED_A}\p{blk=DEVANAGARI}\p{block=BENGALI}		{U+600}{U+700}{U+750}{U+780}{U+7C0}{U+800}{U+840}{U+860}{U+870}{U+8A0}{U+900}{U+980}	0,12
+\p{InGURMUKHI}\p{blk=GUJARATI}\p{block=ORIYA}\p{InTAMIL}\p{blk=TELUGU}\p{block=KANNADA}\p{InMALAYALAM}\p{blk=SINHALA}\p{block=THAI}\p{InLAO}\p{blk=TIBETAN}\p{block=MYANMAR}		{U+A00}{U+A80}{U+B00}{U+B80}{U+C00}{U+C80}{U+D00}{U+D80}{U+E00}{U+E80}{U+F00}{U+1000}	0,12
+\p{InGEORGIAN}\p{blk=HANGUL_JAMO}\p{block=ETHIOPIC}\p{InETHIOPIC_SUPPLEMENT}\p{blk=CHEROKEE}\p{block=UNIFIED_CANADIAN_ABORIGINAL_SYLLABICS}\p{InOGHAM}\p{blk=RUNIC}\p{block=TAGALOG}\p{InHANUNOO}\p{blk=BUHID}\p{block=TAGBANWA}		{U+10A0}{U+1100}{U+1200}{U+1380}{U+13A0}{U+1400}{U+1680}{U+16A0}{U+1700}{U+1720}{U+1740}{U+1760}	0,12
+\p{InKHMER}\p{blk=MONGOLIAN}\p{block=UNIFIED_CANADIAN_ABORIGINAL_SYLLABICS_EXTENDED}\p{InLIMBU}\p{blk=TAI_LE}\p{block=NEW_TAI_LUE}\p{InKHMER_SYMBOLS}\p{blk=BUGINESE}\p{block=TAI_THAM}\p{InCOMBINING_DIACRITICAL_MARKS_EXTENDED}\p{blk=BALINESE}\p{block=SUNDANESE}		{U+1780}{U+1800}{U+18B0}{U+1900}{U+1950}{U+1980}{U+19E0}{U+1A00}{U+1A20}{U+1AB0}{U+1B00}{U+1B80}	0,12
+\p{InBATAK}\p{blk=LEPCHA}\p{block=OL_CHIKI}\p{InCYRILLIC_EXTENDED_C}\p{blk=GEORGIAN_EXTENDED}\p{block=SUNDANESE_SUPPLEMENT}\p{InVEDIC_EXTENSIONS}\p{blk=PHONETIC_EXTENSIONS}\p{block=PHONETIC_EXTENSIONS_SUPPLEMENT}\p{InCOMBINING_DIACRITICAL_MARKS_SUPPLEMENT}\p{blk=LATIN_EXTENDED_ADDITIONAL}\p{block=GREEK_EXTENDED}		{U+1BC0}{U+1C00}{U+1C50}{U+1C80}{U+1C90}{U+1CC0}{U+1CD0}{U+1D00}{U+1D80}{U+1DC0}{U+1E00}{U+1F00}	0,12
+\p{InGENERAL_PUNCTUATION}\p{blk=SUPERSCRIPTS_AND_SUBSCRIPTS}\p{block=CURRENCY_SYMBOLS}\p{InCOMBINING_MARKS_FOR_SYMBOLS}\p{blk=LETTERLIKE_SYMBOLS}\p{block=NUMBER_FORMS}\p{InARROWS}\p{blk=MATHEMATICAL_OPERATORS}\p{block=MISCELLANEOUS_TECHNICAL}\p{InCONTROL_PICTURES}\p{blk=OPTICAL_CHARACTER_RECOGNITION}\p{block=ENCLOSED_ALPHANUMERICS}		{U+2000}{U+2070}{U+20A0}{U+20D0}{U+2100}{U+2150}{U+2190}{U+2200}{U+2300}{U+2400}{U+2440}{U+2460}	0,12
+\p{InBOX_DRAWING}\p{blk=BLOCK_ELEMENTS}\p{block=GEOMETRIC_SHAPES}\p{InMISCELLANEOUS_SYMBOLS}\p{blk=DINGBATS}\p{block=MISCELLANEOUS_MATHEMATICAL_SYMBOLS_A}\p{InSUPPLEMENTAL_ARROWS_A}\p{blk=BRAILLE_PATTERNS}\p{block=SUPPLEMENTAL_ARROWS_B}\p{InMISCELLANEOUS_MATHEMATICAL_SYMBOLS_B}\p{blk=SUPPLEMENTAL_MATHEMATICAL_OPERATORS}\p{block=MISCELLANEOUS_SYMBOLS_AND_ARROWS}		{U+2500}{U+2580}{U+25A0}{U+2600}{U+2700}{U+27C0}{U+27F0}{U+2800}{U+2900}{U+2980}{U+2A00}{U+2B00}	0,12
+\p{InGLAGOLITIC}\p{blk=LATIN_EXTENDED_C}\p{block=COPTIC}\p{InGEORGIAN_SUPPLEMENT}\p{blk=TIFINAGH}\p{block=ETHIOPIC_EXTENDED}\p{InCYRILLIC_EXTENDED_A}\p{blk=SUPPLEMENTAL_PUNCTUATION}\p{block=CJK_RADICALS_SUPPLEMENT}\p{InKANGXI_RADICALS}\p{blk=IDEOGRAPHIC_DESCRIPTION_CHARACTERS}\p{block=CJK_SYMBOLS_AND_PUNCTUATION}		{U+2C00}{U+2C60}{U+2C80}{U+2D00}{U+2D30}{U+2D80}{U+2DE0}{U+2E00}{U+2E80}{U+2F00}{U+2FF0}{U+3000}	0,12
+\p{InHIRAGANA}\p{blk=KATAKANA}\p{block=BOPOMOFO}\p{InHANGUL_COMPATIBILITY_JAMO}\p{blk=KANBUN}\p{block=BOPOMOFO_EXTENDED}\p{InCJK_STROKES}\p{blk=KATAKANA_PHONETIC_EXTENSIONS}\p{block=ENCLOSED_CJK_LETTERS_AND_MONTHS}\p{InCJK_COMPATIBILITY}\p{blk=CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A}\p{block=YIJING_HEXAGRAM_SYMBOLS}		{U+3040}{U+30A0}{U+3100}{U+3130}{U+3190}{U+31A0}{U+31C0}{U+31F0}{U+3200}{U+3300}{U+3400}{U+4DC0}	0,12
+\p{InCJK_UNIFIED_IDEOGRAPHS}\p{blk=YI_SYLLABLES}\p{block=YI_RADICALS}\p{InLISU}\p{blk=VAI}\p{block=CYRILLIC_EXTENDED_B}\p{InBAMUM}\p{blk=MODIFIER_TONE_LETTERS}\p{block=LATIN_EXTENDED_D}\p{InSYLOTI_NAGRI}\p{blk=COMMON_INDIC_NUMBER_FORMS}\p{block=PHAGS_PA}		{U+4E00}{U+A000}{U+A490}{U+A4D0}{U+A500}{U+A640}{U+A6A0}{U+A700}{U+A720}{U+A800}{U+A830}{U+A840}	0,12
+\p{InSAURASHTRA}\p{blk=DEVANAGARI_EXTENDED}\p{block=KAYAH_LI}\p{InREJANG}\p{blk=HANGUL_JAMO_EXTENDED_A}\p{block=JAVANESE}\p{InMYANMAR_EXTENDED_B}\p{blk=CHAM}\p{block=MYANMAR_EXTENDED_A}\p{InTAI_VIET}\p{blk=MEETEI_MAYEK_EXTENSIONS}\p{block=ETHIOPIC_EXTENDED_A}		{U+A880}{U+A8E0}{U+A900}{U+A930}{U+A960}{U+A980}{U+A9E0}{U+AA00}{U+AA60}{U+AA80}{U+AAE0}{U+AB00}	0,12
+\p{InLATIN_EXTENDED_E}\p{blk=CHEROKEE_SUPPLEMENT}\p{block=MEETEI_MAYEK}\p{InHANGUL_SYLLABLES}\p{blk=HANGUL_JAMO_EXTENDED_B}\p{block=PRIVATE_USE_AREA}\p{InCJK_COMPATIBILITY_IDEOGRAPHS}\p{blk=ALPHABETIC_PRESENTATION_FORMS}\p{block=ARABIC_PRESENTATION_FORMS_A}\p{InVARIATION_SELECTORS}\p{blk=VERTICAL_FORMS}\p{block=COMBINING_HALF_MARKS}		{U+AB30}{U+AB70}{U+ABC0}{U+AC00}{U+D7B0}{U+E000}{U+F900}{U+FB00}{U+FB50}{U+FE00}{U+FE10}{U+FE20}	0,12
+\p{InCJK_COMPATIBILITY_FORMS}\p{blk=SMALL_FORM_VARIANTS}\p{block=ARABIC_PRESENTATION_FORMS_B}\p{InHALFWIDTH_AND_FULLWIDTH_FORMS}\p{blk=SPECIALS}\p{block=LINEAR_B_SYLLABARY}\p{InLINEAR_B_IDEOGRAMS}\p{blk=AEGEAN_NUMBERS}\p{block=ANCIENT_GREEK_NUMBERS}\p{InANCIENT_SYMBOLS}\p{blk=PHAISTOS_DISC}\p{block=LYCIAN}		{U+FE30}{U+FE50}{U+FE70}{U+FF00}{U+FFF0}{U+10000}{U+10080}{U+10100}{U+10140}{U+10190}{U+101D0}{U+10280}	0,19
+\p{InCARIAN}\p{blk=COPTIC_EPACT_NUMBERS}\p{block=OLD_ITALIC}\p{InGOTHIC}\p{blk=OLD_PERMIC}\p{block=UGARITIC}\p{InOLD_PERSIAN}\p{blk=DESERET}\p{block=SHAVIAN}\p{InOSMANYA}\p{blk=OSAGE}\p{block=ELBASAN}		{U+102A0}{U+102E0}{U+10300}{U+10330}{U+10350}{U+10380}{U+103A0}{U+10400}{U+10450}{U+10480}{U+104B0}{U+10500}	0,24
+\p{InCAUCASIAN_ALBANIAN}\p{blk=VITHKUQI}\p{block=TODHRI}\p{InLINEAR_A}\p{blk=LATIN_EXTENDED_F}\p{block=CYPRIOT_SYLLABARY}\p{InIMPERIAL_ARAMAIC}\p{blk=PALMYRENE}\p{block=NABATAEAN}\p{InHATRAN}\p{blk=PHOENICIAN}\p{block=LYDIAN}		{U+10530}{U+10570}{U+105C0}{U+10600}{U+10780}{U+10800}{U+10840}{U+10860}{U+10880}{U+108E0}{U+10900}{U+10920}	0,24
+\p{InMEROITIC_HIEROGLYPHS}\p{blk=MEROITIC_CURSIVE}\p{block=KHAROSHTHI}\p{InOLD_SOUTH_ARABIAN}\p{blk=OLD_NORTH_ARABIAN}\p{block=MANICHAEAN}\p{InAVESTAN}\p{blk=INSCRIPTIONAL_PARTHIAN}\p{block=INSCRIPTIONAL_PAHLAVI}\p{InPSALTER_PAHLAVI}\p{blk=OLD_TURKIC}\p{block=OLD_HUNGARIAN}		{U+10980}{U+109A0}{U+10A00}{U+10A60}{U+10A80}{U+10AC0}{U+10B00}{U+10B40}{U+10B60}{U+10B80}{U+10C00}{U+10C80}	0,24
+\p{InHANIFI_ROHINGYA}\p{blk=GARAY}\p{block=RUMI_NUMERAL_SYMBOLS}\p{InYEZIDI}\p{blk=ARABIC_EXTENDED_C}\p{block=OLD_SOGDIAN}\p{InSOGDIAN}\p{blk=OLD_UYGHUR}\p{block=CHORASMIAN}\p{InELYMAIC}\p{blk=BRAHMI}\p{block=KAITHI}		{U+10D00}{U+10D40}{U+10E60}{U+10E80}{U+10EC0}{U+10F00}{U+10F30}{U+10F70}{U+10FB0}{U+10FE0}{U+11000}{U+11080}	0,24
+\p{InSORA_SOMPENG}\p{blk=CHAKMA}\p{block=MAHAJANI}\p{InSHARADA}\p{blk=SINHALA_ARCHAIC_NUMBERS}\p{block=KHOJKI}\p{InMULTANI}\p{blk=KHUDAWADI}\p{block=GRANTHA}\p{InTULU_TIGALARI}\p{blk=NEWA}\p{block=TIRHUTA}		{U+110D0}{U+11100}{U+11150}{U+11180}{U+111E0}{U+11200}{U+11280}{U+112B0}{U+11300}{U+11380}{U+11400}{U+11480}	0,24
+\p{InSIDDHAM}\p{blk=MODI}\p{block=MONGOLIAN_SUPPLEMENT}\p{InTAKRI}\p{blk=MYANMAR_EXTENDED_C}\p{block=AHOM}\p{InDOGRA}\p{blk=WARANG_CITI}\p{block=DIVES_AKURU}\p{InNANDINAGARI}\p{blk=ZANABAZAR_SQUARE}\p{block=SOYOMBO}		{U+11580}{U+11600}{U+11660}{U+11680}{U+116D0}{U+11700}{U+11800}{U+118A0}{U+11900}{U+119A0}{U+11A00}{U+11A50}	0,24
+\p{InUNIFIED_CANADIAN_ABORIGINAL_SYLLABICS_EXTENDED_A}\p{blk=PAU_CIN_HAU}\p{block=DEVANAGARI_EXTENDED_A}\p{InSUNUWAR}\p{blk=BHAIKSUKI}\p{block=MARCHEN}\p{InMASARAM_GONDI}\p{blk=GUNJALA_GONDI}\p{block=MAKASAR}\p{InKAWI}\p{blk=LISU_SUPPLEMENT}\p{block=TAMIL_SUPPLEMENT}		{U+11AB0}{U+11AC0}{U+11B00}{U+11BC0}{U+11C00}{U+11C70}{U+11D00}{U+11D60}{U+11EE0}{U+11F00}{U+11FB0}{U+11FC0}	0,24
+\p{InCUNEIFORM}\p{blk=CUNEIFORM_NUMBERS_AND_PUNCTUATION}\p{block=EARLY_DYNASTIC_CUNEIFORM}\p{InCYPRO_MINOAN}\p{blk=EGYPTIAN_HIEROGLYPHS}\p{block=EGYPTIAN_HIEROGLYPH_FORMAT_CONTROLS}\p{InEGYPTIAN_HIEROGLYPHS_EXTENDED_A}\p{blk=ANATOLIAN_HIEROGLYPHS}\p{block=GURUNG_KHEMA}\p{InBAMUM_SUPPLEMENT}\p{blk=MRO}\p{block=TANGSA}		{U+12000}{U+12400}{U+12480}{U+12F90}{U+13000}{U+13430}{U+13460}{U+14400}{U+16100}{U+16800}{U+16A40}{U+16A70}	0,24
+\p{InBASSA_VAH}\p{blk=PAHAWH_HMONG}\p{block=KIRAT_RAI}\p{InMEDEFAIDRIN}\p{blk=MIAO}\p{block=IDEOGRAPHIC_SYMBOLS_AND_PUNCTUATION}\p{InTANGUT}\p{blk=TANGUT_COMPONENTS}\p{block=KHITAN_SMALL_SCRIPT}\p{InTANGUT_SUPPLEMENT}\p{blk=KANA_EXTENDED_B}\p{block=KANA_SUPPLEMENT}		{U+16AD0}{U+16B00}{U+16D40}{U+16E40}{U+16F00}{U+16FE0}{U+17000}{U+18800}{U+18B00}{U+18D00}{U+1AFF0}{U+1B000}	0,24
+\p{InKANA_EXTENDED_A}\p{blk=SMALL_KANA_EXTENSION}\p{block=NUSHU}\p{InDUPLOYAN}\p{blk=SHORTHAND_FORMAT_CONTROLS}\p{block=SYMBOLS_FOR_LEGACY_COMPUTING_SUPPLEMENT}\p{InZNAMENNY_MUSICAL_NOTATION}\p{blk=BYZANTINE_MUSICAL_SYMBOLS}\p{block=MUSICAL_SYMBOLS}\p{InANCIENT_GREEK_MUSICAL_NOTATION}\p{blk=KAKTOVIK_NUMERALS}\p{block=MAYAN_NUMERALS}		{U+1B100}{U+1B130}{U+1B170}{U+1BC00}{U+1BCA0}{U+1CC00}{U+1CF00}{U+1D000}{U+1D100}{U+1D200}{U+1D2C0}{U+1D2E0}	0,24
+\p{InTAI_XUAN_JING_SYMBOLS}\p{blk=COUNTING_ROD_NUMERALS}\p{block=MATHEMATICAL_ALPHANUMERIC_SYMBOLS}\p{InSUTTON_SIGNWRITING}\p{blk=LATIN_EXTENDED_G}\p{block=GLAGOLITIC_SUPPLEMENT}\p{InCYRILLIC_EXTENDED_D}\p{blk=NYIAKENG_PUACHUE_HMONG}\p{block=TOTO}\p{InWANCHO}\p{blk=NAG_MUNDARI}\p{block=OL_ONAL}		{U+1D300}{U+1D360}{U+1D400}{U+1D800}{U+1DF00}{U+1E000}{U+1E030}{U+1E100}{U+1E290}{U+1E2C0}{U+1E4D0}{U+1E5D0}	0,24
+\p{InETHIOPIC_EXTENDED_B}\p{blk=MENDE_KIKAKUI}\p{block=ADLAM}\p{InINDIC_SIYAQ_NUMBERS}\p{blk=OTTOMAN_SIYAQ_NUMBERS}\p{block=ARABIC_MATHEMATICAL_ALPHABETIC_SYMBOLS}\p{InMAHJONG_TILES}\p{blk=DOMINO_TILES}\p{block=PLAYING_CARDS}\p{InENCLOSED_ALPHANUMERIC_SUPPLEMENT}\p{blk=ENCLOSED_IDEOGRAPHIC_SUPPLEMENT}\p{block=MISCELLANEOUS_SYMBOLS_AND_PICTOGRAPHS}		{U+1E7E0}{U+1E800}{U+1E900}{U+1EC70}{U+1ED00}{U+1EE00}{U+1F000}{U+1F030}{U+1F0A0}{U+1F100}{U+1F200}{U+1F300}	0,24
+\p{InEMOTICONS}\p{blk=ORNAMENTAL_DINGBATS}\p{block=TRANSPORT_AND_MAP_SYMBOLS}\p{InALCHEMICAL_SYMBOLS}\p{blk=GEOMETRIC_SHAPES_EXTENDED}\p{block=SUPPLEMENTAL_ARROWS_C}\p{InSUPPLEMENTAL_SYMBOLS_AND_PICTOGRAPHS}\p{blk=CHESS_SYMBOLS}\p{block=SYMBOLS_AND_PICTOGRAPHS_EXTENDED_A}\p{InSYMBOLS_FOR_LEGACY_COMPUTING}\p{blk=CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B}\p{block=CJK_UNIFIED_IDEOGRAPHS_EXTENSION_C}		{U+1F600}{U+1F650}{U+1F680}{U+1F700}{U+1F780}{U+1F800}{U+1F900}{U+1FA00}{U+1FA70}{U+1FB00}{U+20000}{U+2A700}	0,24
+\p{InCJK_UNIFIED_IDEOGRAPHS_EXTENSION_D}\p{blk=CJK_UNIFIED_IDEOGRAPHS_EXTENSION_E}\p{block=CJK_UNIFIED_IDEOGRAPHS_EXTENSION_F}\p{InCJK_UNIFIED_IDEOGRAPHS_EXTENSION_I}\p{blk=CJK_COMPATIBILITY_IDEOGRAPHS_SUPPLEMENT}\p{block=CJK_UNIFIED_IDEOGRAPHS_EXTENSION_G}\p{InCJK_UNIFIED_IDEOGRAPHS_EXTENSION_H}\p{blk=TAGS}\p{block=VARIATION_SELECTORS_SUPPLEMENT}\p{InSUPPLEMENTARY_PRIVATE_USE_AREA_A}\p{blk=SUPPLEMENTARY_PRIVATE_USE_AREA_B}		{U+2B740}{U+2B820}{U+2CEB0}{U+2EBF0}{U+2F800}{U+30000}{U+31350}{U+E0000}{U+E0100}{U+F0000}{U+100000}	0,22
+\p{IsCyrillic}+		{U+41F}{U+440}{U+438}{U+432}{U+435}{U+442} x	0,6
+[\p{IsLatin}\p{IsCyrillic}0-9_]{3,16}		a_{U+41F}{U+440}{U+438}{U+432}{U+435}{U+442}9!	0,9
+[a-z]+|\p{IsHan}+		abc	0,3
+[a-z]+|\p{IsHan}+		{U+6F22}{U+5B57}a	0,2
+\P{IsLatin}+		12{U+411}z	0,3
+[^\p{IsLatin}\s]+		12{U+411}z	0,3
+(?i)\p{IsLatn}\P{sc=grek}		aB	0,2
+\p{InLatin-1Supplement}\p{InLatin-1 Supplement}\p{blk=latin_1_supplement}		{U+E9}{U+E9}{U+E9}	0,3
+\p{InLATIN 1 SUPPLEMENT}		{U+E9}	error
+\p{InGREEK_AND_COPTIC}		{U+3B1}	error
+\p{InGreek}\p{InGreekandCoptic}		{U+3B1}{U+3B1}	0,2
+\p{InSURROGATES_AREA}		a	-
+\P{InSURROGATES_AREA}		a	0,1
+\p{IsOldItalic}		a	error
+\p{isLatin}		a	error
+\p{IsEmoji}\p{IsEmoji_Presentation}\p{IsEmoji_Modifier}\p{IsEmoji_Modifier_Base}\p{IsEmoji_Component}\p{IsExtended_Pictographic}		{U+A9}{U+1F600}{U+1F3FD}{U+1F44D}#{U+203C}	0,9
+\p{IsEmoji_Presentation}		{U+A9}	-
+\p{IsIdeographic}\p{javaIdeographic}\P{IsIdeographic}		{U+6F22}{U+3007}{U+3042}	0,3
+\p{javaMirrored}+		(<{U+226A}a	0,3
+\p{javaUnicodeIdentifierStart}\p{javaUnicodeIdentifierPart}+		{U+2118}{U+B7}{U+30FB}-	0,3

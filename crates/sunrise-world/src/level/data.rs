@@ -87,7 +87,6 @@ impl StateFacts {
 
 #[derive(Clone, Debug)]
 pub struct SetType {
-    pub name: Box<str>,
     pub can_open_by_hand: bool,
     pub can_open_by_wind_charge: bool,
     pub arrows: bool,
@@ -657,23 +656,55 @@ fn interned(cache: &mut FxHashMap<String, Arc<str>>, text: &str) -> Arc<str> {
         .clone()
 }
 
-fn set_type(value: &Value, cache: &mut FxHashMap<String, Arc<str>>) -> Option<SetType> {
-    let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or("");
-    Some(SetType {
-        name: value.get("name")?.as_str()?.into(),
-        can_open_by_hand: value.get("canOpenByHand")?.as_bool()?,
-        can_open_by_wind_charge: value.get("canOpenByWindCharge")?.as_bool()?,
-        arrows: value.get("canButtonBeActivatedByArrows")?.as_bool()?,
-        mobs_only: value.get("pressurePlateSensitivity")?.as_str()? == "MOBS",
-        door_open: interned(cache, text("doorOpen")),
-        door_close: interned(cache, text("doorClose")),
-        trapdoor_open: interned(cache, text("trapdoorOpen")),
-        trapdoor_close: interned(cache, text("trapdoorClose")),
-        plate_on: interned(cache, text("pressurePlateClickOn")),
-        plate_off: interned(cache, text("pressurePlateClickOff")),
-        button_on: interned(cache, text("buttonClickOn")),
-        button_off: interned(cache, text("buttonClickOff")),
+/// A block's exported `BlockSetType`; an incomplete one refuses the load.
+fn set_type(
+    block: &str,
+    value: &Value,
+    cache: &mut FxHashMap<String, Arc<str>>, // LOOKUP
+) -> io::Result<SetType> {
+    let missing = |key: &str| fail(&format!("{block}: block set type without {key}"));
+    let text = |key: &str| {
+        let text = value.get(key).and_then(Value::as_str);
+        text.ok_or_else(|| missing(key))
+    };
+    let flag = |key: &str| {
+        let flag = value.get(key).and_then(Value::as_bool);
+        flag.ok_or_else(|| missing(key))
+    };
+    let mut sound = |key: &str| text(key).map(|sound| interned(cache, sound));
+    Ok(SetType {
+        can_open_by_hand: flag("canOpenByHand")?,
+        can_open_by_wind_charge: flag("canOpenByWindCharge")?,
+        arrows: flag("canButtonBeActivatedByArrows")?,
+        mobs_only: text("pressurePlateSensitivity")? == "MOBS",
+        door_open: sound("doorOpen")?,
+        door_close: sound("doorClose")?,
+        trapdoor_open: sound("trapdoorOpen")?,
+        trapdoor_close: sound("trapdoorClose")?,
+        plate_on: sound("pressurePlateClickOn")?,
+        plate_off: sound("pressurePlateClickOff")?,
+        button_on: sound("buttonClickOn")?,
+        button_off: sound("buttonClickOff")?,
     })
+}
+
+/// How a block item places, by its class chain, the most derived class first.
+fn item_kind(item: &str, classes: &[&str]) -> io::Result<ItemKind> {
+    for &class in classes {
+        return Ok(match class {
+            "HangingSignItem" => ItemKind::HangingSign,
+            "StandingAndWallBlockItem" => ItemKind::StandingAndWall,
+            "DoubleHighBlockItem" => ItemKind::DoubleHigh,
+            "ScaffoldingBlockItem" => ItemKind::Scaffolding,
+            "PlaceOnFluidBlockItem" => ItemKind::PlaceOnWater,
+            "SolidBucketItem" => ItemKind::SolidBucket,
+            "BlockItem" => ItemKind::Block,
+            // They place as the class they extend.
+            "BannerItem" | "PlayerHeadItem" | "GameMasterBlockItem" => continue,
+            _ => return Err(fail(&format!("{item}: unknown block item class {class}"))),
+        });
+    }
+    Ok(ItemKind::Other)
 }
 
 /// Build the block-state registry from the resources' `facts.json` (the
@@ -896,11 +927,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
             .ok_or_else(|| fail("invalid exported fluid"))?;
         let amount = int(3) as u8;
         let falling = row.get(4).and_then(Value::as_bool).unwrap_or(false);
-        let fluid = FluidState::new(
-            exported_fluid_kind(exported_kind, amount, falling),
-            amount,
-            falling,
-        );
+        let fluid = FluidState::of_entry(exported_kind, amount, falling);
         let fluid = registry
             .state(BlockStateId(id as u32))
             .map(crate::fluid::mod_fluid_of_block)
@@ -986,11 +1013,12 @@ fn build_with_gameplay<G: GameplayStateSource>(
                 .and_then(|n| table.block_by_name(n))
         };
         let wood = field("type").filter(|t| t.get("setType").is_some());
-        let set_type = match wood {
-            Some(wood) => set_type(&wood["setType"], &mut strings),
-            None => field("type").and_then(|t| set_type(t, &mut strings)),
-        }
-        .map(Arc::new);
+        let set_type = wood
+            .map(|wood| &wood["setType"])
+            .or_else(|| field("type").filter(|t| t.is_object()))
+            .map(|exported| set_type(name, exported, &mut strings))
+            .transpose()?
+            .map(Arc::new);
         // LOOKUP
         let text = |value: Option<&Value>, strings: &mut FxHashMap<String, Arc<str>>| {
             value.and_then(Value::as_str).map(|s| interned(strings, s))
@@ -1032,13 +1060,17 @@ fn build_with_gameplay<G: GameplayStateSource>(
         let support_tag2 = field("fruitSupportBlocks")
             .and_then(Value::as_str)
             .and_then(tag);
+        let grower = field("treeGrower")
+            .map(|exported| {
+                // A content mod's sapling keeps the grower of the block it copies.
+                let block = exported["block"].as_str().unwrap_or(name);
+                super::growth::grower_of(block, exported["shortestTreeType"].as_str())
+                    .ok_or_else(|| fail(&format!("{name}: unknown tree grower {exported}")))
+            })
+            .transpose()?;
         let feature = field("feature")
             .and_then(Value::as_str)
-            .or_else(|| {
-                field("treeGrower")
-                    .and_then(|g| g.get("name"))
-                    .and_then(Value::as_str)
-            })
+            .or(grower.map(|grower| grower.name))
             .map(|s| interned(&mut strings, s));
         let growth_direction = match field("growthDirection").and_then(Value::as_str) {
             Some("DOWN") => Direction::Down,
@@ -1119,23 +1151,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
             .filter_map(Value::as_str)
             .collect();
         let has = |name: &str| classes.contains(&name);
-        let kind = if has("HangingSignItem") {
-            ItemKind::HangingSign
-        } else if has("StandingAndWallBlockItem") {
-            ItemKind::StandingAndWall
-        } else if has("DoubleHighBlockItem") {
-            ItemKind::DoubleHigh
-        } else if has("ScaffoldingBlockItem") {
-            ItemKind::Scaffolding
-        } else if has("PlaceOnWaterBlockItem") {
-            ItemKind::PlaceOnWater
-        } else if has("SolidBucketItem") {
-            ItemKind::SolidBucket
-        } else if has("BlockItem") {
-            ItemKind::Block
-        } else {
-            ItemKind::Other
-        };
+        let kind = item_kind(item, &classes)?;
         items.insert(
             item.clone(),
             ItemBinding {
@@ -1250,17 +1266,6 @@ fn instrument_index(name: &str) -> u8 {
         .iter()
         .position(|n| n.eq_ignore_ascii_case(name))
         .map_or(0, |i| i as u8)
-}
-
-/// 26.4 collapsed `flowing_water`/`water` and `flowing_lava`/`lava` in
-/// `BuiltInRegistries.FLUID`; preserve source vs flowing from `(amount, falling)`
-/// (`FlowingFluid`: only non-falling level-8 states are sources).
-fn exported_fluid_kind(exported_kind: FluidKind, amount: u8, falling: bool) -> FluidKind {
-    match exported_kind {
-        FluidKind::Water if amount != 8 || falling => FluidKind::FlowingWater,
-        FluidKind::Lava if amount != 8 || falling => FluidKind::FlowingLava,
-        other => other,
-    }
 }
 
 /// Resolve gameplay fluid tags with the shared namespace, path and convention rules.
@@ -1616,6 +1621,66 @@ impl GameplayStateSource for Value {
 }
 
 #[cfg(test)]
+mod exported_record_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_nameless_set_type_resolves_and_an_incomplete_one_refuses() {
+        let mut exported = json!({
+            "canOpenByHand": true,
+            "canOpenByWindCharge": true,
+            "canButtonBeActivatedByArrows": false,
+            "pressurePlateSensitivity": "MOBS",
+            "blockSoundSet": "minecraft:stone",
+        });
+        for sound in [
+            "doorOpen",
+            "doorClose",
+            "trapdoorOpen",
+            "trapdoorClose",
+            "pressurePlateClickOn",
+            "pressurePlateClickOff",
+            "buttonClickOn",
+            "buttonClickOff",
+        ] {
+            exported[sound] = json!(format!("test:{sound}"));
+        }
+        let mut strings = FxHashMap::default(); // LOOKUP
+        let set = set_type("test:door", &exported, &mut strings).unwrap();
+        assert!(set.can_open_by_hand && set.mobs_only && !set.arrows);
+        assert_eq!(&*set.button_on, "test:buttonClickOn");
+        exported.as_object_mut().unwrap().remove("doorOpen");
+        let refused = set_type("test:door", &exported, &mut strings).unwrap_err();
+        assert!(refused.to_string().contains("test:door"), "{refused}");
+        assert!(refused.to_string().contains("doorOpen"), "{refused}");
+    }
+
+    #[test]
+    fn a_sapling_finds_its_grower_by_block_and_shortest_tree() {
+        use super::super::growth::grower_of;
+        let name = |block, shortest| grower_of(block, shortest).map(|grower| grower.name);
+        let shortest = Some("minecraft:mangrove");
+        assert_eq!(
+            name("minecraft:mangrove_propagule", shortest),
+            Some("mangrove")
+        );
+        assert_eq!(name("minecraft:dark_oak_sapling", None), Some("dark_oak"));
+        assert_eq!(name("minecraft:dark_oak_sapling", shortest), None);
+        assert_eq!(name("minecraft:maple_sapling", None), None);
+    }
+
+    #[test]
+    fn block_items_place_by_their_most_derived_known_class() {
+        let kind = |classes: &[&str]| item_kind("test:item", classes);
+        assert!(kind(&["PlaceOnFluidBlockItem", "BlockItem"]).unwrap() == ItemKind::PlaceOnWater);
+        let banner = ["BannerItem", "StandingAndWallBlockItem", "BlockItem"];
+        assert!(kind(&banner).unwrap() == ItemKind::StandingAndWall);
+        assert!(kind(&["RenamedBlockItem", "BlockItem"]).is_err());
+    }
+}
+
+#[cfg(test)]
 mod fluid_tag_tests {
     use super::*;
 
@@ -1669,38 +1734,6 @@ mod fluid_tag_tests {
         assert_eq!(tags.supports_lily_pad, 4);
         assert_eq!(tags.bubble_column_can_occupy, 2);
         assert_eq!(tags.supports_sugar_cane_adjacently, 0);
-    }
-
-    #[test]
-    fn exported_fluid_kind_distinguishes_source_from_flowing() {
-        assert_eq!(
-            exported_fluid_kind(FluidKind::Water, 8, false),
-            FluidKind::Water
-        );
-        assert_eq!(
-            exported_fluid_kind(FluidKind::Water, 7, false),
-            FluidKind::FlowingWater
-        );
-        assert_eq!(
-            exported_fluid_kind(FluidKind::Water, 8, true),
-            FluidKind::FlowingWater
-        );
-        assert_eq!(
-            exported_fluid_kind(FluidKind::Lava, 8, false),
-            FluidKind::Lava
-        );
-        assert_eq!(
-            exported_fluid_kind(FluidKind::Lava, 6, false),
-            FluidKind::FlowingLava
-        );
-        assert_eq!(
-            exported_fluid_kind(FluidKind::Lava, 8, true),
-            FluidKind::FlowingLava
-        );
-        assert_eq!(
-            exported_fluid_kind(FluidKind::Empty, 0, false),
-            FluidKind::Empty
-        );
     }
 
     /// Decoded `Behaviours` honours an explicit `declared_redstone_conductor` override before shulker-box and error checks.
@@ -1773,7 +1806,29 @@ mod fluid_tag_tests {
                     facts_states.push(json!([name, false, false, "", name]));
                 }
                 nbt_states.push(Tag::Compound(entry));
-                behaviour_states.push(json!([0, state_flags, 0, 0, false, 0, 0, 0, "HARP"]));
+                // The exporter's fluid id, amount and `isFalling`.
+                let fluid = match name {
+                    "minecraft:water" => 1,
+                    "minecraft:lava" => 2,
+                    _ => 0,
+                };
+                let (amount, falling) = match level_prop {
+                    None => (0, false),
+                    Some(0) => (8, false),
+                    Some(level @ 1..=7) => (8 - level, false),
+                    Some(_) => (8, true),
+                };
+                behaviour_states.push(json!([
+                    0,
+                    state_flags,
+                    fluid,
+                    amount,
+                    falling,
+                    0,
+                    0,
+                    0,
+                    "HARP"
+                ]));
                 gameplay_states.push(json!({
                     "emission": 0,
                     "dampening": 0,
@@ -1943,6 +1998,18 @@ mod fluid_tag_tests {
             );
             assert!(!behaviours.is_redstone_conductor(error_false));
             assert_eq!(behaviours.state_redstone_conductor(error_unset), None);
+
+            // The cache keeps flowing states apart from sources of the same registry entry.
+            for (name, source, flowing) in [
+                ("minecraft:water", FluidKind::Water, FluidKind::FlowingWater),
+                ("minecraft:lava", FluidKind::Lava, FluidKind::FlowingLava),
+            ] {
+                let first = registry.default_state(name).unwrap().0;
+                let fluid = |level| behaviours.fluid(BlockStateId(first + level));
+                assert_eq!(fluid(0), FluidState::new(source, 8, false));
+                assert_eq!(fluid(3), FluidState::new(flowing, 5, false));
+                assert_eq!(fluid(8), FluidState::new(flowing, 8, true));
+            }
         }
     }
 }

@@ -25,7 +25,8 @@ pub struct ParticleOptions {
     /// RGB(A) for dust, spells, entity effects and tinted leaves.
     pub color: [f32; 4],
     /// `DustParticleOptions.scale`, `PowerParticleOption.power`, `SpellParticleOption.power`,
-    /// `SculkChargeParticleOptions.roll`, `ShriekParticleOption.delay`.
+    /// `SculkChargeParticleOptions.roll`, `ShriekParticleOption.delay`,
+    /// `WaterCurrentDownParticleOptions.radius`, `BubbleColumnUpParticleOptions.popChance`.
     pub scale: f32,
     /// `DustColorTransitionOptions.toColor` (`color` is the from colour).
     pub to_color: [f32; 3],
@@ -79,6 +80,8 @@ impl ParticleOptions {
             },
             P::Charge(roll) => Self::sculk_charge(roll),
             P::Shriek(delay) => Self::shriek(delay),
+            P::CurrentDown(radius) => Self::current_down(radius),
+            P::BubbleColumnUp(pop_chance) => Self::bubble_column_up(pop_chance),
             P::Geyser(ty, water, base) => Self::geyser_base(ty, water, base.unwrap_or(0.0)),
             P::Trail(pos, color, ticks) => Self::trail(pos, color as u32, ticks),
             P::Vibration(pos, ticks) => Self::vibration(
@@ -86,7 +89,7 @@ impl ParticleOptions {
                 pos.map(|v| f64::from(v) + 0.5),
                 ticks,
             ),
-            P::Item(_) | P::Block(..) | P::ElderGuardian => return None,
+            P::Item(_) | P::Block(..) => return None,
         })
     }
 
@@ -179,6 +182,20 @@ impl ParticleOptions {
         Self {
             scale: roll,
             ..Self::simple(ParticleType::SculkCharge)
+        }
+    }
+    /// `WaterCurrentDownParticleOptions(radius)`.
+    pub fn current_down(radius: f32) -> Self {
+        Self {
+            scale: radius,
+            ..Self::simple(ParticleType::CurrentDown)
+        }
+    }
+    /// `BubbleColumnUpParticleOptions(popChance)`.
+    pub fn bubble_column_up(pop_chance: f32) -> Self {
+        Self {
+            scale: pop_chance,
+            ..Self::simple(ParticleType::BubbleColumnUp)
         }
     }
     /// `ShriekParticleOption(delay)`.

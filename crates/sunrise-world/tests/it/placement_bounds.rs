@@ -26,6 +26,46 @@ fn negative_cuboid_extent_skips_empty_loops_even_with_huge_other_extents() {
     );
     assert!(result.is_ok());
 }
+#[test]
+fn a_cuboid_of_a_size_holds_that_many_blocks_and_its_outer_ones_are_edges() {
+    let origin = [5, 10, -7];
+    let placed = |size, include_edges, include_interior| {
+        let mut out = Vec::new();
+        PlacementModifier::Cuboid {
+            xz_size: IntProvider::Constant(size),
+            y_size: IntProvider::Constant(size),
+            include_edges,
+            include_interior,
+        }
+        .modify(
+            WorldGenerationContext::new(0, 16, 8),
+            &mut LegacyRandom::new(0),
+            origin,
+            |_, position| -> Result<(), ()> {
+                out.push(position);
+                Ok(())
+            },
+        )
+        .unwrap();
+        out
+    };
+    assert_eq!(placed(1, true, true), [origin]);
+    // X, then Y, then Z.
+    assert_eq!(
+        placed(2, true, true)[..5],
+        [
+            [5, 10, -7],
+            [5, 10, -6],
+            [5, 11, -7],
+            [5, 11, -6],
+            [6, 10, -7]
+        ]
+    );
+    assert_eq!(placed(3, true, true).len(), 27);
+    assert_eq!(placed(3, false, true).len(), 7);
+    assert_eq!(placed(3, false, false).len(), 6);
+}
+
 struct UnboundedColumn {
     reads: usize,
 }

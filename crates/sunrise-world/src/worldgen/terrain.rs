@@ -1,7 +1,8 @@
 //! Noise-stage chunk filling. Material rules, structures and chunk lifecycle are
 //! separate stages; this module does not produce a complete generated chunk.
-use super::aquifer::{
-    AquiferBlockStates, AquiferError, DisabledAquifer, FluidPicker, NoiseBasedAquifer,
+use super::{
+    aquifer::{AquiferBlockStates, AquiferError, DisabledAquifer, FluidPicker, NoiseBasedAquifer},
+    noise_cells::{NoiseCell, NoiseCells},
 };
 use crate::{
     chunk::{BlockSection, SectionColumnParts},
@@ -118,7 +119,7 @@ impl From<AquiferError> for TerrainError {
 /// fluid postprocessing offsets for the noise and surface generation stages.
 pub struct TerrainChunk<'r, B: TerrainBlockStates> {
     stage: PreLightChunkStage,
-    below_zero_retrogen: Option<crate::retrogen::BelowZeroRetrogen>,
+    retrogen: Option<crate::retrogen::RetroGen>,
     position: ChunkPos,
     blocks: TerrainBlocks<'r, B>,
     heightmaps: [Option<Heightmap>; 6],
@@ -135,15 +136,17 @@ pub enum PreLightChunkStage {
     Empty,
     StructureStarts,
     StructureReferences,
+    NoiseBiomes,
     Biomes,
     Terrain,
     Features,
 }
 impl PreLightChunkStage {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Empty,
         Self::StructureStarts,
         Self::StructureReferences,
+        Self::NoiseBiomes,
         Self::Biomes,
         Self::Terrain,
         Self::Features,
@@ -282,7 +285,7 @@ impl<'r, B: TerrainBlockStates> TerrainChunk<'r, B> {
             .collect::<io::Result<Vec<_>>>()?;
         Ok(Self {
             stage: PreLightChunkStage::Empty,
-            below_zero_retrogen: None,
+            retrogen: None,
             position,
             blocks: TerrainBlocks {
                 min_y,
@@ -307,7 +310,7 @@ impl<'r, B: TerrainBlockStates> TerrainChunk<'r, B> {
     {
         Self {
             stage: PreLightChunkStage::Empty,
-            below_zero_retrogen: None,
+            retrogen: None,
             position: self.position,
             blocks: TerrainBlocks {
                 min_y: self.blocks.min_y,
@@ -383,38 +386,43 @@ impl<'r, B: TerrainBlockStates> TerrainChunk<'r, B> {
     pub fn generation_stage(&self) -> PreLightChunkStage {
         self.stage
     }
-    /// Retained old terrain may already have completed stages that the new
-    /// below-zero generation has not reached. Biome reads use this status.
+    /// Retained old terrain may already have completed stages that the
+    /// upgrade has not reached. Biome reads use this status.
     pub fn highest_generated_status(&self) -> crate::chunk_status::ChunkStatus {
-        self.below_zero_retrogen
-            .as_ref()
-            .map_or(self.stage.status(), |data| {
-                self.stage.status().max(data.target_status())
-            })
+        self.retrogen.as_ref().map_or(self.stage.status(), |data| {
+            self.stage.status().max(data.target_status())
+        })
     }
     /// Changing status alone does not prime or clear any heightmaps. Native
-    /// persisted-status assignment also permits earlier statuses. Reaching an
-    /// installed upgrade target clears its metadata; save-dirty tracking is separate.
+    /// persisted-status assignment also permits earlier statuses, and leaves an
+    /// installed upgrade alone; save-dirty tracking is separate.
     pub fn set_generation_stage(&mut self, stage: PreLightChunkStage) {
         self.stage = stage;
-        if self
-            .below_zero_retrogen
-            .as_ref()
-            .is_some_and(|data| stage.status() >= data.target_status())
-        {
-            self.below_zero_retrogen = None;
+    }
+    /// `ProtoChunk.updateRetroGenStatus`: the status to persist after `status`; reaching the target drops the upgrade.
+    pub fn update_retrogen_status(
+        &mut self,
+        status: crate::chunk_status::ChunkStatus,
+    ) -> crate::chunk_status::ChunkStatus {
+        let Some(data) = &self.retrogen else {
+            return status;
+        };
+        let next = data.next_status(status);
+        if next >= data.target_status() {
+            self.retrogen = None;
         }
+        next
     }
-    pub fn below_zero_retrogen(&self) -> Option<&crate::retrogen::BelowZeroRetrogen> {
-        self.below_zero_retrogen.as_ref()
+    pub fn retrogen(&self) -> Option<&crate::retrogen::RetroGen> {
+        self.retrogen.as_ref()
     }
-    /// Installation alone does not compare the target with the current status.
-    /// A subsequent persisted-stage assignment performs completion cleanup.
-    pub fn set_below_zero_retrogen(&mut self, data: Option<crate::retrogen::BelowZeroRetrogen>) {
-        self.below_zero_retrogen = data;
+    /// Installation alone does not compare the target with the current status:
+    /// `update_retrogen_status` completes the upgrade.
+    pub fn set_retrogen(&mut self, data: Option<crate::retrogen::RetroGen>) {
+        self.retrogen = data;
     }
     pub fn is_upgrading(&self) -> bool {
-        self.below_zero_retrogen.is_some()
+        self.retrogen.is_some()
     }
     /// Generation minimum Y and height. Storage bounds remain unchanged.
     pub fn height_for_generation(&self) -> (i32, i32) {
@@ -810,6 +818,24 @@ impl<'r, B: TerrainBlockStates> TerrainChunk<'r, B> {
                 .push(((x & 15) | ((y & 15) << 4) | ((z & 15) << 8)) as u16);
         }
     }
+    /// Takes back the last mark of a fluid that a later step replaced.
+    pub(crate) fn unmark_postprocessing(&mut self, x: i32, y: i32, z: i32) {
+        if let Some(section) = self.blocks.section_index(y) {
+            let position = ((x & 15) | ((y & 15) << 4) | ((z & 15) << 8)) as u16;
+            let marks = &mut self.postprocessing[section];
+            if let Some(index) = marks.iter().rposition(|&mark| mark == position) {
+                marks.remove(index);
+            }
+        }
+    }
+    /// Orders the marks of the separate terrain steps as one walk over X, Z and descending Y leaves them.
+    pub(crate) fn sort_postprocessing_by_column(&mut self) {
+        for section in &mut self.postprocessing {
+            section.sort_by_key(|&position| {
+                (position & 15, position >> 8, 15 - ((position >> 4) & 15))
+            });
+        }
+    }
 }
 
 /// Evaluate final density in bulk, then visit Z/X/descending Y; failures retain exactly the earlier writes and aquifer/cache state.
@@ -829,10 +855,11 @@ pub fn fill_noise<B: TerrainBlockStates>(
         aquifer,
         solid_block,
         &mut Vec::new(),
+        None,
     )
 }
 
-/// [`fill_noise`] sampling into `scratch`, whose storage the caller keeps for the next fill.
+/// [`fill_noise`] into a kept `scratch`; without a `solid_block`, terrain is only recorded in `cells`.
 pub fn fill_noise_with_scratch<B: TerrainBlockStates>(
     chunk: &mut TerrainChunk<'_, B>,
     volume: DensityVolume,
@@ -841,10 +868,14 @@ pub fn fill_noise_with_scratch<B: TerrainBlockStates>(
     aquifer: &mut (impl TerrainAquifer + ?Sized),
     solid_block: Option<BlockStateId>,
     scratch: &mut Vec<f32>,
+    mut cells: Option<&mut NoiseCells>,
 ) -> Result<(), TerrainError> {
     // Zeroed: a sampler need not write every value of its buffer.
     scratch.clear();
     scratch.resize(volume.size(), 0.0);
+    if let Some(cells) = cells.as_deref_mut() {
+        cells.reset(volume.minimum()[1], volume.sizes()[1]);
+    }
     fill_noise_inner(
         chunk,
         volume,
@@ -854,6 +885,7 @@ pub fn fill_noise_with_scratch<B: TerrainBlockStates>(
         solid_block,
         scratch,
         true,
+        cells,
     )
 }
 
@@ -946,6 +978,7 @@ fn fill_noise_inner<B: TerrainBlockStates>(
     solid_block: Option<BlockStateId>,
     density: &mut [f32],
     whole_sections: bool,
+    mut cells: Option<&mut NoiseCells>,
 ) -> Result<(), TerrainError> {
     let [sx, sy, sz] = volume.sizes();
     let [bx, by, bz] = volume.minimum();
@@ -966,9 +999,6 @@ fn fill_noise_inner<B: TerrainBlockStates>(
         final_density.sample_volume(context, density, volume)?;
     }
     let air_above = aquifer.air_above_y();
-    // Vanilla 26.4 keeps positive density as an internal SOLID marker until
-    // material_rule evaluates it. Callers with no material state leave those
-    // cells in air; explicit solid states remain useful to isolated fill probes.
     let solid_runs = solid_block.is_some_and(|state| {
         state != chunk.blocks.air && !chunk.blocks.properties.heightmap_state(state).has_fluid()
     });
@@ -996,7 +1026,8 @@ fn fill_noise_inner<B: TerrainBlockStates>(
                 })
             };
             let world_x = bx.wrapping_add(x as i32);
-            let col_base = (x + z * sx) * sy;
+            let column = x + z * sx;
+            let col_base = column * sy;
             let col_density = &density[col_base..col_base + sy];
             // Heightmap updates at or below first-available - 2 are no-ops. In a
             // top-down vertical sweep, once an opaque block updates first-available
@@ -1014,22 +1045,26 @@ fn fill_noise_inner<B: TerrainBlockStates>(
                 y -= 1;
                 let world_y = by.wrapping_add(y as i32);
                 let value = col_density[y];
-                // Low-level probes with an explicit solid material can write a
-                // positive-density run at once. The 26.4 generator passes no
-                // material here: its SOLID marker is materialized by the later
-                // material-rule stage.
-                if solid_runs && value > 0.0 {
+                // The generator passes no material: the rule gives these cells their blocks later.
+                if value > 0.0 && (solid_runs || solid_block.is_none()) {
                     let mut run = 1usize;
                     while run <= y && col_density[y - run] > 0.0 {
                         run += 1;
                     }
                     aquifer.note_skipped();
+                    if let Some(cells) = cells.as_deref_mut() {
+                        cells.mark(column, y + 1 - run, run, NoiseCell::Solid);
+                    }
+                    let Some(solid_block) = solid_block else {
+                        y -= run - 1;
+                        continue;
+                    };
                     if let Err((error, top)) = chunk.fill_solid_run_except(
                         x as i32,
                         world_y,
                         z as i32,
                         run as i32,
-                        solid_block.expect("solid runs require a material state"),
+                        solid_block,
                         &solid_sections,
                     ) {
                         stopped = stop(error, top.wrapping_add(1));
@@ -1039,13 +1074,9 @@ fn fill_noise_inner<B: TerrainBlockStates>(
                         if matches!(bound, Ok(current) if world_y <= *current) {
                             continue;
                         }
-                        if let Err(error) = chunk.update_heightmap(
-                            kind,
-                            x as i32,
-                            world_y,
-                            z as i32,
-                            solid_block.expect("solid runs require a material state"),
-                        ) {
+                        if let Err(error) =
+                            chunk.update_heightmap(kind, x as i32, world_y, z as i32, solid_block)
+                        {
                             stopped = stop(error, world_y.wrapping_sub(run as i32 - 1));
                             break 'walk;
                         }
@@ -1058,14 +1089,13 @@ fn fill_noise_inner<B: TerrainBlockStates>(
                     y -= run - 1;
                     continue;
                 }
-                // Positive density is the 26.4 SOLID marker, not a block state.
-                // Air above the aquifer's skip/fluid level is also known without
-                // an aquifer call. Both paths clear the same pending-update flag.
-                let solid = value > 0.0;
-                if solid {
+                // Air above the aquifer's skip/fluid level is known without an aquifer
+                // call, as solid cells are. Both clear the same pending-update flag.
+                let state = if value > 0.0 {
                     aquifer.note_skipped();
-                }
-                let state = if solid {
+                    if let Some(cells) = cells.as_deref_mut() {
+                        cells.mark(column, y, 1, NoiseCell::Solid);
+                    }
                     solid_block
                 } else if let Some(limit) = air_above.filter(|&limit| world_y > limit) {
                     // Air above the aquifer's level, and so is the run of
@@ -1089,7 +1119,18 @@ fn fill_noise_inner<B: TerrainBlockStates>(
                         [world_x, world_y, world_z],
                         f64::from(value),
                     ) {
-                        Ok(state) => state.or(solid_block),
+                        Ok(state) => {
+                            if let Some(cells) = cells.as_deref_mut()
+                                && state != Some(chunk.blocks.air)
+                            {
+                                let cell = match state {
+                                    Some(_) => NoiseCell::Fluid,
+                                    None => NoiseCell::Solid,
+                                };
+                                cells.mark(column, y, 1, cell);
+                            }
+                            state.or(solid_block)
+                        }
                         Err(error) => {
                             stopped = stop(error.into(), world_y.wrapping_add(1));
                             break 'walk;
@@ -1224,6 +1265,56 @@ mod tests {
     }
 
     #[test]
+    fn pre_light_stages_match_the_persisted_statuses() {
+        for stage in PreLightChunkStage::ALL {
+            assert_eq!(
+                stage.name().replace('_', ""),
+                format!("{stage:?}").to_ascii_lowercase()
+            );
+            assert_eq!(PreLightChunkStage::ALL[stage as usize], stage);
+        }
+    }
+
+    #[test]
+    fn the_update_step_completes_an_upgrade_and_a_stage_assignment_does_not() {
+        use crate::{chunk_status::ChunkStatus, retrogen::RetroGen};
+        let registry = test_registry();
+        let mut chunk =
+            TerrainChunk::new(ChunkPos::new(0, 0), -64, 384, &registry, Properties).unwrap();
+        assert_eq!(
+            chunk.update_retrogen_status(ChunkStatus::Biomes),
+            ChunkStatus::Biomes
+        );
+        let upgrade = RetroGen::new(
+            ChunkStatus::Features,
+            vec![ChunkStatus::Biomes, ChunkStatus::Terrain],
+            false,
+            Vec::new(),
+        )
+        .unwrap();
+        chunk.set_retrogen(Some(upgrade.clone()));
+        chunk.set_generation_stage(PreLightChunkStage::Features);
+        assert_eq!(chunk.retrogen(), Some(&upgrade));
+        chunk.set_generation_stage(PreLightChunkStage::NoiseBiomes);
+        assert_eq!(chunk.highest_generated_status(), ChunkStatus::Features);
+        for (done, next) in [
+            (ChunkStatus::Empty, ChunkStatus::NoiseBiomes),
+            (ChunkStatus::Biomes, ChunkStatus::Biomes),
+        ] {
+            assert_eq!(chunk.update_retrogen_status(done), next);
+            assert!(chunk.is_upgrading());
+            assert_eq!(chunk.height_for_generation(), (-64, 64));
+        }
+        assert_eq!(
+            chunk.update_retrogen_status(ChunkStatus::Terrain),
+            ChunkStatus::Features
+        );
+        assert!(!chunk.is_upgrading());
+        assert_eq!(chunk.height_for_generation(), (-64, 384));
+        assert_eq!(chunk.highest_generated_status(), ChunkStatus::NoiseBiomes);
+    }
+
+    #[test]
     fn fill_noise_poisoned_scratch_does_not_leak() {
         let registry = test_registry();
         let volume = DensityVolume::new([16, 384, 16], [0, -64, 0], [1, 1, 1]).unwrap();
@@ -1256,6 +1347,7 @@ mod tests {
             &mut aquifer_poisoned,
             Some(BlockStateId(2)),
             &mut scratch,
+            None,
         )
         .unwrap();
 
@@ -1358,6 +1450,82 @@ mod tests {
             self.pending = false;
         }
     }
+    /// A barrier in column X 0, air in X 1, water in X 2.
+    struct Barrier;
+    impl TerrainAquifer for Barrier {
+        fn compute_substance(
+            &mut self,
+            _: &mut SamplerContext,
+            position: [i32; 3],
+            _: f64,
+        ) -> Result<Option<BlockStateId>, AquiferError> {
+            Ok(match position[0] {
+                0 => None,
+                2 => Some(BlockStateId(3)),
+                _ => Some(BlockStateId(0)),
+            })
+        }
+        fn should_schedule_fluid_update(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_barrier_the_aquifer_keeps_is_solid_at_a_negative_density() {
+        let registry = test_registry();
+        let volume = DensityVolume::new([16, 16, 16], [0, 0, 0], [1, 1, 1]).unwrap();
+        let mut chunk =
+            TerrainChunk::new(ChunkPos::new(0, 0), -64, 384, &registry, Properties).unwrap();
+        let mut densities = vec![-0.5; volume.size()];
+        // Terrain in the lower half of column X 1.
+        densities[16..24].fill(0.5);
+        let mut cells = NoiseCells::default();
+        fill_noise_with_scratch(
+            &mut chunk,
+            volume,
+            &Cells(densities),
+            &mut SamplerContext::sparse(),
+            &mut Barrier,
+            None,
+            &mut Vec::new(),
+            Some(&mut cells),
+        )
+        .unwrap();
+        assert_eq!(cells.column(0, 0), [NoiseCell::Solid; 16]);
+        assert_eq!(cells.column(1, 0)[..8], [NoiseCell::Solid; 8]);
+        assert_eq!(cells.column(1, 0)[8..], [NoiseCell::Air; 8]);
+        assert_eq!(cells.column(2, 0), [NoiseCell::Fluid; 16]);
+        assert_eq!(
+            [cells.top(0, 0), cells.top(1, 0), cells.top(3, 0)],
+            [16, 8, 0]
+        );
+        assert_eq!(chunk.block(0, 3, 0), BlockStateId(0));
+        assert_eq!(chunk.block(2, 3, 0), BlockStateId(3));
+    }
+
+    #[test]
+    fn marks_follow_one_column_walk_and_a_replaced_fluid_loses_its_mark() {
+        let registry = test_registry();
+        let mut chunk =
+            TerrainChunk::new(ChunkPos::new(0, 0), 0, 16, &registry, Properties).unwrap();
+        for (x, y, z) in [(1, 2, 0), (0, 1, 1), (1, 14, 0), (0, 15, 1), (3, 0, 0)] {
+            chunk.mark_postprocessing(x, y, z);
+        }
+        chunk.unmark_postprocessing(3, 0, 0);
+        chunk.unmark_postprocessing(4, 0, 0);
+        chunk.sort_postprocessing_by_column();
+        let packed = |x: u16, y: u16, z: u16| x | y << 4 | z << 8;
+        assert_eq!(
+            chunk.postprocessing()[0],
+            [
+                packed(0, 15, 1),
+                packed(0, 1, 1),
+                packed(1, 14, 0),
+                packed(1, 2, 0)
+            ]
+        );
+    }
+
     /// Positive up to a surface at index 152..158, with a non-positive cave at indexes 20..30 in every fifth column.
     fn layered_cells() -> Vec<f32> {
         let mut cells = Vec::with_capacity(16 * 384 * 16);
@@ -1433,6 +1601,7 @@ mod tests {
                 Some(default_block),
                 &mut density,
                 whole_sections,
+                None,
             )
             .unwrap();
             let pending = aquifer.should_schedule_fluid_update();
@@ -1501,6 +1670,7 @@ mod tests {
                 Some(BlockStateId(2)),
                 &mut vec![0.0; volume.size()],
                 false,
+                None,
             );
             assert!(matches!(
                 refused,

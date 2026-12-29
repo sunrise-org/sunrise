@@ -18,7 +18,7 @@ use sunrise_world::{
 use sunrise_world::{
     consumable::{ConsumeResult, ConsumptionWorld},
     food::FoodData,
-    food_properties::{ConsumptionSound, FoodConsumptionWorld, FoodProperties, SoundCategory},
+    food_properties::{FoodConsumptionWorld, FoodProperties},
 };
 use {
     sunrise_core::use_animation::UseAnimation,
@@ -230,7 +230,6 @@ impl<R: RandomSource> EmissionWorld for World<'_, R> {
 }
 impl<R: RandomSource> FoodConsumptionWorld for World<'_, R> {
     type Error = &'static str;
-    type Level = i32;
     type Sound = u8;
     type Random = usize;
     type Source = R;
@@ -241,9 +240,6 @@ impl<R: RandomSource> FoodConsumptionWorld for World<'_, R> {
     fn random_source(&mut self, r: usize) -> &mut R {
         &mut self.random[r]
     }
-    fn position(&self) -> Vec3 {
-        self.position
-    }
     fn is_player(&self) -> bool {
         n(&self.f, "actor") != 0
     }
@@ -251,21 +247,8 @@ impl<R: RandomSource> FoodConsumptionWorld for World<'_, R> {
         self.event("food-data".into())?;
         Ok(&mut self.food)
     }
-    fn play_sound(&mut self, s: ConsumptionSound<i32, u8>) -> Result<(), Self::Error> {
-        let category = match s.category {
-            SoundCategory::Neutral => 6,
-            SoundCategory::Players => 7,
-        };
-        self.event(format!(
-            "food-sound {} {} {category} {} {} {} {} {}",
-            s.level,
-            s.sound,
-            f64_bits(s.position.x),
-            f64_bits(s.position.y),
-            f64_bits(s.position.z),
-            fbits(s.volume),
-            fbits(s.pitch)
-        ))
+    fn play_sound(&mut self, sound: u8, volume: f32, pitch: f32) -> Result<(), Self::Error> {
+        EmissionWorld::play_sound(self, sound, volume, pitch)
     }
 }
 impl<R: RandomSource> ConsumptionWorld<u8, u8, Component, u8> for World<'_, R> {
@@ -305,12 +288,12 @@ impl<R: RandomSource> ConsumptionWorld<u8, u8, Component, u8> for World<'_, R> {
     }
     fn consume_listeners(
         &mut self,
-        level: i32,
+        _: i32,
         s: Stack,
         c: &Consumable<u8, u8>,
     ) -> Result<(), Self::Error> {
         if let Some(food) = ConsumptionWorld::food(self, &s) {
-            food.on_consume(self, level, c.sound, 1)?;
+            food.on_consume(self, c.sound, 1)?;
         }
         Ok(())
     }

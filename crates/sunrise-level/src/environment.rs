@@ -521,16 +521,14 @@ impl Environment {
         at: &Sample,
         clock: &dyn Fn(&str) -> i64,
     ) -> Option<Value> {
-        let biome = |_full_resolution: bool| at.biome;
-        let post_biome = |_full_resolution: bool| at.post_biome;
         let conditions = Conditions {
             rain: at.rain,
             thunder: at.thunder,
             blend: at.blend,
-            biome: &biome,
+            biome: at.biome,
             clock,
             post_blend: at.post_blend,
-            post_biome: Some(&post_biome),
+            post_biome: at.post_biome,
         };
         match (at.blend, at.biome) {
             (None, None) => self.system.dimension_value(attribute, &conditions),
@@ -705,7 +703,8 @@ mod tests {
 
     fn overworld() -> Option<Environment> {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client/26.3");
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         root.join("data/minecraft/timeline/day.json")
             .exists()
             .then(|| Environment::load(&ResourceSource::directory(root)).unwrap())

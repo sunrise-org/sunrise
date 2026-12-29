@@ -34,8 +34,8 @@ impl BlockMatch {
 pub enum Neighbour {
     /// One fluid, source and flowing form alike.
     Fluid(FluidKind),
-    /// The fluids a tag holds, each form as the tag lists it (`FluidState.is(TagKey)`): a tag of
-    /// source water alone does not match flowing water.
+    /// The fluids a tag holds (`FluidState.is(TagKey)`): water and lava match in every state, a
+    /// mod's source and flowing entries each only when the tag lists them.
     FluidTag(Arc<[FluidKind]>),
     Blocks(BlockMatch),
 }

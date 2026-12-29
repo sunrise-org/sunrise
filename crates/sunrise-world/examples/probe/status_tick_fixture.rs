@@ -153,10 +153,12 @@ impl BlendWorld<u8> for World<'_> {
     }
     fn duration_ticks(&mut self, e: u8, blending_in: bool, _: &Effect) -> Result<i32, Self::Error> {
         self.event(format!("blend-duration {e} {blending_in}"))?;
-        Ok(n(
+        let ticks = n(
             self.config(),
             if blending_in { "blend_in" } else { "blend_out" },
-        ))
+        );
+        // A negative duration inverts the bounds of the step's clamp.
+        if ticks < 0 { Err("range") } else { Ok(ticks) }
     }
 }
 fn run(f: Value, out: &mut dyn Write) {

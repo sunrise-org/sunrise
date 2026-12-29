@@ -419,10 +419,11 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 if let Some(c) = ticks.fluids.chunk(chunk) {
                     for t in c.queued() {
-                        let name = ["empty", "flowing_water", "water", "flowing_lava", "lava"]
-                            [t.kind.0 as usize];
+                        let name = sunrise_world::fluid::FluidKind::from_tick_id(t.kind.0)
+                            .expect("a queued fluid tick has a registered fluid")
+                            .name();
                         rows.push(format!(
-                            "ft {} minecraft:{} {} {}",
+                            "ft {} {} {} {}",
                             p(t.pos),
                             name,
                             t.trigger_tick - level.time,

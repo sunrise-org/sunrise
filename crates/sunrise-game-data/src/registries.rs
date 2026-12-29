@@ -85,6 +85,8 @@ pub struct Registries {
     pub stopwatches: Vec<String>,
     pub recipes: Vec<String>,
     pub sounds: Vec<String>,
+    /// The post effects the resource packs define, on a client only.
+    pub post_effects: Vec<String>,
     pub damage_types: Vec<String>,
     pub attributes: Vec<String>,
     pub loot_tables: Vec<String>,

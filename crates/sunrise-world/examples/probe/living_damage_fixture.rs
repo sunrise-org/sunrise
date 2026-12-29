@@ -1,4 +1,5 @@
 use crate::support::common::f32_bits;
+use crate::support::ranges::{catch_range, check_range, result_name};
 use serde_json::Value;
 use std::{
     fs,
@@ -130,7 +131,9 @@ impl HealthWorld for World<'_> {
     }
     fn max_absorption_attribute(&mut self) -> io::Result<f64> {
         self.query("max-absorption")?;
-        Ok(number(&self.state()["max_absorption"]))
+        let maximum = number(&self.state()["max_absorption"]);
+        check_range(0.0, f64::from(maximum as f32));
+        Ok(maximum)
     }
     fn store_health(&mut self, _: (), v: f32) -> io::Result<()> {
         DamageWorld::set_health(self, v)
@@ -165,17 +168,15 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         w.reset();
         let damage = single(&f["damage"]);
-        let result = living_damage::actually_hurt(
-            &mut w,
-            &mut DamageContainer::new(damage),
-            damage,
-            f["player"].as_bool().unwrap(),
-        );
-        writeln!(
-            w.out,
-            "result {}",
-            if result.is_ok() { "ok" } else { "error" }
-        )?;
+        let result = catch_range(|| {
+            living_damage::actually_hurt(
+                &mut w,
+                &mut DamageContainer::new(damage),
+                damage,
+                f["player"].as_bool().unwrap(),
+            )
+        });
+        writeln!(w.out, "result {}", result_name(&result))?;
         writeln!(
             w.out,
             "final {:08x} {:08x} {:08x} {:08x}",

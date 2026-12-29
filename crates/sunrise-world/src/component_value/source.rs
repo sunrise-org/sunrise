@@ -5,6 +5,9 @@ use super::{
 };
 use sunrise_core::nbt::Tag;
 
+pub(super) mod dispense_behavior;
+pub use dispense_behavior::references as dispense_behavior_references;
+
 type Result<T, E = String> = std::result::Result<T, E>;
 /// `Identifier.CODEC`: default the namespace, never substitute a registry entry.
 pub fn identifier(s: &str) -> Result<String> {
@@ -1365,6 +1368,7 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
             r.required("seconds", float)?;
             r.optional("cooldown_group", ident)
         })?,
+        "dispense_behavior" => dispense_behavior::decode(t)?,
         "damage_resistant" => record(t, |r| r.required("types", holder_set))?,
         "repairable" => record(t, |r| r.required("items", holder_set))?,
         "enchantable" => record(t, |r| r.required("value", int))?,

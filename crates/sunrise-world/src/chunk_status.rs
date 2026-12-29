@@ -13,6 +13,7 @@ pub enum ChunkStatus {
     Empty,
     StructureStarts,
     StructureReferences,
+    NoiseBiomes,
     Biomes,
     Terrain,
     Features,
@@ -29,10 +30,11 @@ impl ChunkStatus {
         HeightmapType::MotionBlocking,
         HeightmapType::MotionBlockingNoLeaves,
     ];
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Empty,
         Self::StructureStarts,
         Self::StructureReferences,
+        Self::NoiseBiomes,
         Self::Biomes,
         Self::Terrain,
         Self::Features,
@@ -47,11 +49,16 @@ impl ChunkStatus {
     pub fn parent(self) -> Self {
         Self::ALL[self.index().saturating_sub(1)]
     }
+    /// The status generated after this one; `None` for a full chunk.
+    pub fn next(self) -> Option<Self> {
+        Self::ALL.get(self.index() + 1).copied()
+    }
     pub fn name(self) -> &'static str {
         match self {
             Self::Empty => "minecraft:empty",
             Self::StructureStarts => "minecraft:structure_starts",
             Self::StructureReferences => "minecraft:structure_references",
+            Self::NoiseBiomes => "minecraft:noise_biomes",
             Self::Biomes => "minecraft:biomes",
             Self::Terrain => "minecraft:terrain",
             Self::Features => "minecraft:features",
@@ -98,6 +105,83 @@ impl ChunkStatus {
             &Self::FINAL_HEIGHTMAPS
         } else {
             &[HeightmapType::WorldSurfaceWg, HeightmapType::OceanFloorWg]
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ORDER: [&str; 11] = [
+        "minecraft:empty",
+        "minecraft:structure_starts",
+        "minecraft:structure_references",
+        "minecraft:noise_biomes",
+        "minecraft:biomes",
+        "minecraft:terrain",
+        "minecraft:features",
+        "minecraft:initialize_light",
+        "minecraft:light",
+        "minecraft:spawn",
+        "minecraft:full",
+    ];
+
+    #[test]
+    fn statuses_keep_the_26_4_order_and_names() {
+        assert_eq!(ChunkStatus::ALL.map(ChunkStatus::name), ORDER);
+        for (index, status) in ChunkStatus::ALL.into_iter().enumerate() {
+            assert_eq!(status.index(), index);
+            assert_eq!(status.next(), ChunkStatus::ALL.get(index + 1).copied());
+            assert_eq!(status.next().map_or(status, ChunkStatus::parent), status);
+        }
+        assert!(ChunkStatus::ALL.is_sorted());
+        assert_eq!(
+            ChunkStatus::StructureReferences.next(),
+            Some(ChunkStatus::NoiseBiomes)
+        );
+        assert_eq!(ChunkStatus::NoiseBiomes.next(), Some(ChunkStatus::Biomes));
+        assert_eq!(ChunkStatus::Full.next(), None);
+        assert_eq!(ChunkStatus::Empty.parent(), ChunkStatus::Empty);
+    }
+
+    #[test]
+    fn statuses_parse_with_or_without_the_vanilla_namespace() {
+        for status in ChunkStatus::ALL {
+            let path = status.name().strip_prefix("minecraft:").unwrap();
+            for name in [
+                status.name().to_owned(),
+                path.to_owned(),
+                format!(":{path}"),
+            ] {
+                assert_eq!(ChunkStatus::parse(&name).unwrap(), status);
+            }
+            assert_eq!(ChunkStatus::from_nbt(&status.to_nbt()).unwrap(), status);
+        }
+        for name in [
+            "",
+            "sunrise:noise_biomes",
+            "minecraft:noise",
+            "NOISE_BIOMES",
+        ] {
+            assert!(ChunkStatus::parse(name).is_err(), "{name}");
+            assert_eq!(ChunkStatus::by_name(name), ChunkStatus::Empty);
+        }
+        assert!(ChunkStatus::from_nbt(&Tag::Int(3)).is_err());
+    }
+
+    #[test]
+    fn noise_biomes_keep_the_worldgen_heightmaps() {
+        for status in ChunkStatus::ALL {
+            let maps = status.heightmaps();
+            if status < ChunkStatus::Terrain {
+                assert_eq!(
+                    maps,
+                    [HeightmapType::WorldSurfaceWg, HeightmapType::OceanFloorWg]
+                );
+            } else {
+                assert_eq!(maps, ChunkStatus::FINAL_HEIGHTMAPS);
+            }
         }
     }
 }

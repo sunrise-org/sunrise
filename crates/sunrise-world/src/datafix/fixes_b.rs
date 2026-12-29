@@ -1,10 +1,11 @@
 //! Fixes of 1.21 to 1.21.5 (keys 3938 to 4314), text components apart.
+use super::component_ids::component_fix;
 use super::dynamic::{
     as_bool, as_double, as_float, as_int, as_long, as_number, as_str, as_string, empty_map,
     is_empty_map, is_list, namespaced, or_empty_map, remove, rename, rename_and_fix, set, stream,
     string, update,
 };
-use super::fixes_a::{component_fix, dye_color, fix_inline_block_pos, translation_key};
+use super::fixes_a::{dye_color, fix_inline_block_pos, translation_key};
 use super::items::java_hash_order;
 use super::schema::{Key, Ty, key};
 use super::{Cx, FixFn, id_is, reread};

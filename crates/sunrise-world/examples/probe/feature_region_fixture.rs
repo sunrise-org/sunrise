@@ -1,7 +1,11 @@
-use crate::support::common::tag;
+use crate::support::{
+    chunk_upgrade::{complete_status, full_rerun},
+    common::tag,
+};
 use sunrise_core::random::{LegacyRandom, RandomSource, WorldgenRandom, XoroshiroRandom};
 use sunrise_world::worldgen::{
     anchor::WorldGenerationContext,
+    biome_chunk::BlockBiomes,
     block_feature::FeatureBlockBindings,
     feature::{FeatureBlocks, FeatureWorld},
     feature_graph::FeatureDefinition,
@@ -17,8 +21,12 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
+    sync::Arc,
 };
-use sunrise_core::position::ChunkPos;
+use sunrise_core::{
+    paletted::{PalettedContainer, Strategy},
+    position::{BlockPos, ChunkPos},
+};
 use {
     sunrise_core::nbt::Tag,
     sunrise_world::{
@@ -27,7 +35,7 @@ use {
         fluid::FluidKind,
         heightmap::{HeightmapState, HeightmapType},
         registry::{BlockRegistry, BlockStateId},
-        retrogen::BelowZeroRetrogen,
+        retrogen::RetroGen,
         worldgen::{
             tags::TagDefinitions,
             terrain::{PreLightChunkStage, TerrainBlockStates, TerrainChunk},
@@ -126,13 +134,15 @@ fn upgrade_lifecycle(
     states: &[State],
     out: &mut impl Write,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    use sunrise_world::worldgen::biome_chunk::{BiomeChunk, BiomeRegion};
-    let biomes = BiomeRegion::new(
-        (0..2)
-            .map(|x| BiomeChunk::new(ChunkPos::new(x, 0), -64, 128, ()).unwrap())
-            .collect(),
-        0,
-    )?;
+    let biomes = (0..2)
+        .map(|x| {
+            Arc::new(BlockBiomes {
+                position: ChunkPos::new(x, 0),
+                min_y: -64,
+                sections: vec![PalettedContainer::new(Strategy::biomes(16), 0); 8],
+            })
+        })
+        .collect::<Vec<_>>();
     let stone = registry.default_state("minecraft:stone").unwrap();
     for stage in PreLightChunkStage::ALL {
         for target in ChunkStatus::ALL.into_iter().skip(1) {
@@ -142,17 +152,18 @@ fn upgrade_lifecycle(
                 let mut chunk =
                     TerrainChunk::new(ChunkPos::new(x, 0), -64, 128, registry, Properties(states))?;
                 chunk.set_generation_stage(stage);
-                chunk.set_below_zero_retrogen(Some(BelowZeroRetrogen::new(target, vec![])?));
+                chunk.set_retrogen(Some(full_rerun(target)?));
                 chunks.push(chunk);
             }
             let mut region = TerrainRegion::new(chunks, WorldGenerationContext::new(-64, 128, 0))?;
+            region.set_block_biomes(biomes.clone())?;
             for pass in 0..2 {
                 for x in 0..2 {
                     writeln!(
                         out,
                         "lifecycle_status {pass} {x} {} {}",
                         region.chunk(x, 0)?.highest_generated_status().name(),
-                        region.noise_biome(&biomes, [x * 4, i32::MAX, 0]).is_ok()
+                        region.biome_at(BlockPos::new(x * 16, i32::MAX, 0)).is_ok()
                     )?;
                 }
                 if pass != 0 {
@@ -165,12 +176,10 @@ fn upgrade_lifecycle(
                  -> Result<bool, RegionError> {
                     let chunk = region.chunk_mut(0, 0)?;
                     match flags {
-                        1 => chunk.set_generation_stage(PreLightChunkStage::Features),
-                        2 => chunk.set_below_zero_retrogen(Some(
-                            BelowZeroRetrogen::new(target, vec![]).unwrap(),
-                        )),
-                        3 => chunk.set_below_zero_retrogen(None),
-                        4 => chunk.set_generation_stage(stage),
+                        1 => assert!(complete_status(chunk, ChunkStatus::Features)),
+                        2 => chunk.set_retrogen(Some(full_rerun(target).unwrap())),
+                        3 => chunk.set_retrogen(None),
+                        4 => assert!(complete_status(chunk, stage.status())),
                         _ => {}
                     }
                     Ok(true)
@@ -249,9 +258,12 @@ fn run(
         )
         .with_block_bindings(bindings)?;
     if f["upgrading"].as_bool().unwrap() {
-        region
-            .chunk_mut(0, 0)?
-            .set_below_zero_retrogen(Some(BelowZeroRetrogen::new(ChunkStatus::Features, vec![])?));
+        region.chunk_mut(0, 0)?.set_retrogen(Some(RetroGen::new(
+            ChunkStatus::Features,
+            Vec::new(),
+            true,
+            Vec::new(),
+        )?));
     }
     let blocks = FeatureBlocks::from_registry(registry)?;
     let features = f["features"]
@@ -562,7 +574,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             out,
             "zone {} {}",
             zone.contains_chunk(ChunkPos::new(x, z)),
-            zone.contains_block(sunrise_core::position::BlockPos::new(x, i32::MIN, z))
+            zone.contains_block(BlockPos::new(x, i32::MIN, z))
         )?;
     }
     let heights: Value = serde_json::from_str(&fs::read_to_string(dir.join("heights.json"))?)?;

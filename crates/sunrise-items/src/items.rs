@@ -857,8 +857,7 @@ pub struct Items {
     /// instead of hashing the tag and the block name.
     pub block_tag_flags: Arc<BlockTagFlags>,
     pub item_tags: HashMap<String, HashSet<String>>,
-    /// Fluid tag name -> member fluid names (`minecraft:water` holds `minecraft:water` and
-    /// `minecraft:flowing_water`).
+    /// Fluid tag name -> member fluid names (`minecraft:water` holds `minecraft:water`).
     pub fluid_tags: HashMap<String, HashSet<String>>,
     /// Item tags in vanilla's order (`TagLoader`: file order, nested tags in
     /// place, first occurrence kept), the order `TagSlotDisplay` resolves.
@@ -2117,9 +2116,8 @@ impl Items {
     }
     /// `TypedEntityData.getType(ItemStack)` for a boat or minecart item (26.4).
     /// A patched `minecraft:entity_data` replaces the prototype; `!minecraft:entity_data`
-    /// removes it (`None`); otherwise uses the item's default `minecraft:entity_data`
-    /// (falling back to the item id when `component_defaults` has no entry, e.g. in
-    /// synthetic registries without 26.4 `items.json`).
+    /// removes it (`None`); otherwise uses the item's default `minecraft:entity_data`.
+    /// An item without one names no entity, which is logged.
     pub fn vehicle_entity_data_type(&self, stack: &ItemStack) -> Option<String> {
         const ID: &str = "minecraft:entity_data";
         let entity_id = |tag: &Tag| -> Option<String> {
@@ -2147,7 +2145,8 @@ impl Items {
         {
             return entity_id(tag);
         }
-        Some(stack.item.to_string())
+        log::warn!("{} has no default {ID}: it places no entity", stack.item);
+        None
     }
     /// `item`'s `villager_food` nutrition (`DataComponents.VILLAGER_FOOD`) in
     /// this registry: 0 for an item without the component, `None` for an item
@@ -4953,9 +4952,35 @@ mod villager_food_tests {
 
     #[test]
     fn vehicle_entity_data_type_resolves_overrides_and_removals() {
-        let items = Items::default();
+        let entity_data = |id: &str| {
+            sunrise_core::nbt::Compound::from([(
+                "minecraft:entity_data".into(),
+                Tag::compound([("id", Tag::String(id.into()))]),
+            )])
+        };
+        let items = Items {
+            component_defaults: Arc::new(HashMap::from([
+                (
+                    "minecraft:oak_boat".into(),
+                    entity_data("minecraft:oak_boat"),
+                ),
+                ("test:raft".into(), entity_data("minecraft:bamboo_raft")),
+            ])),
+            ..Items::default()
+        };
 
-        // Default boat/minecart resolves to its item id.
+        // A default prototype names its entity, which need not be the item's own id.
+        assert_eq!(
+            items
+                .vehicle_entity_data_type(&ItemStack::new("test:raft", 1))
+                .as_deref(),
+            Some("minecraft:bamboo_raft")
+        );
+        assert_eq!(
+            items.vehicle_entity_data_type(&ItemStack::new("minecraft:birch_boat", 1)),
+            None,
+            "an item without the component is not guessed from its id"
+        );
         let oak = ItemStack::new("minecraft:oak_boat", 1);
         assert_eq!(
             items.vehicle_entity_data_type(&oak).as_deref(),

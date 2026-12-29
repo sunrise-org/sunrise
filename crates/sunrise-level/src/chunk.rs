@@ -291,8 +291,10 @@ impl Default for ColumnLayout {
     }
 }
 
-/// Biomes are 4x4x4 containers with 16-bit IDs, including saved placeholders.
+/// A section's biome per block, with 16-bit IDs, including saved placeholders.
 pub const BIOME_STRATEGY: Strategy = Strategy::biomes(16);
+/// The noise biome per 4x4x4 cell an unfinished chunk holds, with the same IDs.
+pub const NOISE_BIOME_STRATEGY: Strategy = Strategy::noise_biomes(16);
 
 /// Block states are `PalettedContainer`s over the registry: vanilla's 16-bit
 /// global palette, wider with enough content mods.
@@ -630,7 +632,7 @@ pub enum Outside<'a> {
 #[derive(Clone)]
 pub struct Section {
     pub blocks: PalettedContainer,
-    /// Biome table index per 4x4x4 cell, `(y << 2 | z) << 2 | x`.
+    /// Biome table index per block, in `index` order.
     pub biomes: PalettedContainer,
     pub light: Light,
 }
@@ -825,6 +827,8 @@ pub struct Chunk {
     /// Finished from a proto chunk just now, in any kind of world, not read
     /// from a save (`ChunkEvent.Load`'s `isNewChunk`).
     pub generated: bool,
+    /// Changed by its load (`ChunkAccess.markUnsaved`): it is saved again once it is in the world.
+    pub unsaved: bool,
     /// Block entities read from a save, moved into the world on arrival.
     pub block_entities: Vec<((i32, i32, i32), block_entity::BlockEntity)>,
     /// `CustomName` of the container block entities (shown as the screen title).
@@ -895,6 +899,7 @@ impl Chunk {
             light_loaded: false,
             fresh: false,
             generated: false,
+            unsaved: false,
             block_entities: Vec::new(),
             block_names: Vec::new(),
             structure_refs: Vec::new(),
@@ -1321,27 +1326,32 @@ impl Chunk {
             }
         }
     }
-    /// Biome table index at a block position (`ChunkAccess.getNoiseBiome` with
-    /// the quart y clamped to the column).
+    /// Biome table index of a block (`ChunkAccess.getBiome`), y clamped to the column.
     #[inline]
     pub fn biome(&self, x: i32, y: i32, z: i32) -> u16 {
-        self.biome_quart([x >> 2, y >> 2, z >> 2])
-    }
-    /// A biome at quart coordinates, with Y clamped before converting to a section index.
-    #[inline]
-    pub fn biome_quart(&self, [qx, qy, qz]: [i32; 3]) -> u16 {
-        let qy = (qy - (self.min_y >> 2)).clamp(0, self.sections.len() as i32 * 4 - 1);
-        self.sections[(qy >> 2) as usize]
+        let y = y.clamp(self.min_y, self.max_y() - 1);
+        self.sections[((y - self.min_y) >> 4) as usize]
             .biomes
-            .get(((qy & 3) << 4 | (qz & 3) << 2 | (qx & 3)) as usize) as u16
+            .get(index(x, y, z)) as u16
     }
-    /// Sets the biome of one quart cell (`qy` counts from the column's bottom).
+    /// Sets the biome of one block, which the column must hold.
+    pub fn set_biome(&mut self, x: i32, y: i32, z: i32, biome: u16) {
+        let section = self.section_index(y).expect("a block of the column");
+        Arc::make_mut(&mut self.sections[section])
+            .biomes
+            .set(index(x, y, z), u32::from(biome));
+    }
+    /// Sets the 4x4x4 blocks of one quart cell (`qy` counts from the column's bottom).
     pub fn set_biome_cell(&mut self, qx: i32, qy: i32, qz: i32, biome: u16) {
-        let section = Arc::make_mut(&mut self.sections[(qy >> 2) as usize]);
-        section.biomes.set(
-            ((qy & 3) << 4 | (qz & 3) << 2 | (qx & 3)) as usize,
-            u32::from(biome),
-        );
+        let biomes = &mut Arc::make_mut(&mut self.sections[(qy >> 2) as usize]).biomes;
+        for y in 0..4 {
+            for z in 0..4 {
+                for x in 0..4 {
+                    let block = index(qx * 4 + x, qy * 4 + y, qz * 4 + z);
+                    biomes.set(block, u32::from(biome));
+                }
+            }
+        }
     }
 }
 
@@ -1351,6 +1361,24 @@ pub type Region = [[Option<Arc<Chunk>>; 3]; 3];
 /// Borrows the chunks held by a [`Region`].
 pub fn borrow(region: &Region) -> [[Option<&Chunk>; 3]; 3] {
     std::array::from_fn(|z| std::array::from_fn(|x| region[z][x].as_deref()))
+}
+
+/// A column's noise biomes, 64 a section, as ids of the world's biome table.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NoiseBiomes {
+    /// The section coordinate of `sections[0]`.
+    pub min_section: i32,
+    /// `NOISE_BIOME_STRATEGY` containers, at least one, from the bottom up.
+    pub sections: Vec<PalettedContainer>,
+}
+impl NoiseBiomes {
+    /// The biome at a world quart, its Y clamped to the sections and its X and Z taken in the column.
+    pub fn get(&self, [qx, qy, qz]: [i32; 3]) -> u16 {
+        let bottom = self.min_section * 4;
+        let row = qy.clamp(bottom, bottom + self.sections.len() as i32 * 4 - 1) - bottom;
+        self.sections[(row >> 2) as usize].get(((row & 3) << 4 | (qz & 3) << 2 | (qx & 3)) as usize)
+            as u16
+    }
 }
 
 /// A proto chunk saved before it became final. Decoration writes into a
@@ -1367,6 +1395,8 @@ pub struct SavedProto {
     pub block_entities: Vec<Tag>,
     /// Entities placed by structures, with absolute `Pos`.
     pub entities: Vec<Tag>,
+    /// The noise biomes a chunk keeps until its features step, for the neighbours' biomes step.
+    pub noise_biomes: Option<NoiseBiomes>,
 }
 
 /// Original metadata for a container whose loot has not been accessed.
@@ -1809,6 +1839,54 @@ mod tests {
         assert_eq!(chunk.light(0, -65, 0), 0xF0);
         chunk.set_biome_cell(0, 130 * 4 + 3, 0, 9);
         assert_eq!(chunk.biome(0, 5000, 0), 9);
+    }
+
+    #[test]
+    fn biomes_are_kept_per_block() {
+        let mut chunk = Chunk::empty(-1, 2);
+        chunk.set_biome(-3, 70, 37, 4);
+        assert_eq!(chunk.biome(-3, 70, 37), 4);
+        for (x, y, z) in [(-4, 70, 37), (-3, 71, 37), (-3, 70, 36), (-3, 54, 37)] {
+            assert_eq!(chunk.biome(x, y, z), 0, "{x} {y} {z}");
+        }
+        chunk.set_biome(0, MIN_Y, 0, 5);
+        chunk.set_biome(0, MIN_Y + HEIGHT - 1, 0, 6);
+        assert_eq!(chunk.biome(0, i32::MIN, 0), 5);
+        assert_eq!(chunk.biome(0, i32::MAX, 0), 6);
+
+        // Quart 1 34 2 of the column holds its blocks 4..8, 72..76 and 8..12.
+        let mut chunk = Chunk::empty(0, 0);
+        chunk.set_biome_cell(1, 34, 2, 7);
+        for y in 64..80 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let inside =
+                        (4..8).contains(&x) && (72..76).contains(&y) && (8..12).contains(&z);
+                    assert_eq!(
+                        chunk.biome(x, y, z),
+                        if inside { 7 } else { 0 },
+                        "{x} {y} {z}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn noise_biomes_read_by_world_quart() {
+        let section = |first: u32| {
+            let values: Vec<u32> = (first..first + 64).collect();
+            PalettedContainer::from_values(NOISE_BIOME_STRATEGY, &values)
+        };
+        let noise = NoiseBiomes {
+            min_section: -1,
+            sections: vec![section(0), section(100)],
+        };
+        assert_eq!(noise.get([0, -4, 0]), 0);
+        assert_eq!(noise.get([1, -3, 2]), 16 + 8 + 1);
+        assert_eq!(noise.get([-3, 2, -2]), 100 + 32 + 8 + 1);
+        assert_eq!(noise.get([4, i32::MIN, 7]), 12);
+        assert_eq!(noise.get([3, i32::MAX, 0]), 100 + 48 + 3);
     }
 
     #[test]

@@ -91,6 +91,14 @@ impl<E> From<PlacementQueryError> for PlacementError<E> {
         Self::World(value)
     }
 }
+/// The `heightmap` field of a modifier or predicate.
+pub(super) fn heightmap(object: &Object) -> Result<HeightmapType, DecodeError> {
+    let name: String = serde_json::from_str(required(object, "heightmap")?.get())?;
+    HeightmapType::ALL
+        .into_iter()
+        .find(|kind| kind.name() == name)
+        .ok_or(DecodeError::Field("heightmap"))
+}
 impl PlacementModifier {
     pub fn from_json(json: &str) -> Result<Self, DecodeError> {
         Self::decode(json, 0, &mut 65536)
@@ -130,13 +138,7 @@ impl PlacementModifier {
             }
             Ok(value)
         };
-        let heightmap = || {
-            let name: String = serde_json::from_str(required(&object, "heightmap")?.get())?;
-            HeightmapType::ALL
-                .into_iter()
-                .find(|kind| kind.name() == name)
-                .ok_or(DecodeError::Field("heightmap"))
-        };
+        let heightmap = || heightmap(&object);
         match kind.as_str() {
             "minecraft:biome" => Ok(Self::Biome),
             "minecraft:block_predicate_filter" => {
@@ -444,19 +446,19 @@ impl PlacementModifier {
                 let ny = y_size.sample(random)?;
                 let nx = xz_size.sample(random)?;
                 let nz = xz_size.sample(random)?;
-                if nx < 0 || ny < 0 || nz < 0 {
+                if nx <= 0 || ny <= 0 || nz <= 0 {
                     return Ok(());
                 }
-                for dx in 0..=nx {
-                    for dy in 0..=ny {
-                        for dz in 0..=nz {
+                for dx in 0..nx {
+                    for dy in 0..ny {
+                        for dz in 0..nz {
                             if *remaining == 0 {
                                 return Err(PlacementError::WorkLimit);
                             }
                             *remaining -= 1;
-                            let bx = dx == 0 || dx == nx;
-                            let by = dy == 0 || dy == ny;
-                            let bz = dz == 0 || dz == nz;
+                            let bx = dx == 0 || dx == nx - 1;
+                            let by = dy == 0 || dy == ny - 1;
+                            let bz = dz == 0 || dz == nz - 1;
                             if !include_edges && (u8::from(bx) + u8::from(by) + u8::from(bz)) >= 2 {
                                 continue;
                             }

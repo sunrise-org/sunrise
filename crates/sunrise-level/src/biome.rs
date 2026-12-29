@@ -844,13 +844,13 @@ pub fn rgb(c: u32) -> [f32; 3] {
 /// `GaussianSampler.GAUSSIAN_SAMPLE_KERNEL`.
 const GAUSSIAN_KERNEL: [f64; 7] = [0.0, 1.0, 4.0, 6.0, 4.0, 1.0, 0.0];
 
-/// `EnvironmentAttributeProbe.tick`: `GaussianSampler.sample` over the noise
-/// biomes (quart cells) around `position`, in blocks. Each biome comes once
-/// with its summed weight, in the order it was first sampled, as
-/// `SpatialAttributeInterpolator` keeps them (zero weights included).
+/// `SpatialAttributeInterpolator.sampleBiomes`: `GaussianSampler.sample` over the
+/// biomes at the centre blocks of the 4x4x4 cells around `position`, in blocks.
+/// Each biome comes once with its summed weight, in the order it was first
+/// sampled, as the interpolator keeps them (zero weights included).
 pub fn gaussian_weights(
     position: [f64; 3],
-    mut biome_at_quart: impl FnMut(i32, i32, i32) -> u16,
+    mut biome_at: impl FnMut(i32, i32, i32) -> u16,
 ) -> Vec<(u16, f64)> {
     let p = position.map(|c| c * 0.25 - 0.5);
     let integral = p.map(|c| c.floor() as i32);
@@ -859,6 +859,11 @@ pub fn gaussian_weights(
         let (start, end) = (GAUSSIAN_KERNEL[i + 1], GAUSSIAN_KERNEL[i]);
         start + relative[axis] * (end - start)
     };
+    // Far outside the world the coordinates wrap, as Java's ints do.
+    let centre = |axis: usize, i: usize| {
+        let quart = integral[axis].wrapping_add(i as i32 - 2);
+        quart.wrapping_mul(4).wrapping_add(2)
+    };
     let mut weights: Vec<(u16, f64)> = Vec::new();
     for z in 0..6 {
         let wz = weight(2, z);
@@ -866,12 +871,7 @@ pub fn gaussian_weights(
             let wx = weight(0, x);
             for y in 0..6 {
                 let wy = weight(1, y);
-                // A position far outside the world's grid saturates at the edge of `i32`.
-                let biome = biome_at_quart(
-                    integral[0].saturating_add(x as i32 - 2),
-                    integral[1].saturating_add(y as i32 - 2),
-                    integral[2].saturating_add(z as i32 - 2),
-                );
+                let biome = biome_at(centre(0, x), centre(1, y), centre(2, z));
                 let w = wx * wy * wz;
                 match weights.iter_mut().find(|(b, _)| *b == biome) {
                     Some((_, total)) => *total += w,
@@ -1228,21 +1228,44 @@ mod blend_tests {
         assert_eq!(blend_rgb(&weights, |_| [0.2, 0.4, 0.6]), [0.2, 0.4, 0.6]);
     }
 
-    /// A camera far outside the representable quart grid samples without overflowing.
+    /// The 6x6x6 samples are the cells' centre blocks, z outermost and y innermost; past the
+    /// `i32` range their coordinates wrap.
     #[test]
-    fn a_position_beyond_the_grid_samples_the_edge_cells() {
-        for position in [[-1e30, 0.0, 1e30], [1e30, -1e30, 0.0]] {
-            let weights = gaussian_weights(position, |_, _, _| 4);
-            assert_eq!(weights.len(), 1);
-            assert_eq!(weights[0].0, 4);
-        }
+    fn samples_are_the_centre_blocks_of_the_cells() {
+        let samples = |position| {
+            let mut seen = Vec::new();
+            gaussian_weights(position, |x, y, z| {
+                seen.push([x, y, z]);
+                0
+            });
+            seen
+        };
+        let cells = |xs: [i32; 6], ys: [i32; 6], zs: [i32; 6]| -> Vec<[i32; 3]> {
+            zs.iter()
+                .flat_map(|&z| xs.iter().map(move |&x| (x, z)))
+                .flat_map(|(x, z)| ys.iter().map(move |&y| [x, y, z]))
+                .collect()
+        };
+        assert_eq!(
+            samples([10.3, 64.0, -7.9]),
+            cells(
+                [2, 6, 10, 14, 18, 22],
+                [54, 58, 62, 66, 70, 74],
+                [-18, -14, -10, -6, -2, 2],
+            )
+        );
+        let origin = [-10, -6, -2, 2, 6, 10];
+        assert_eq!(
+            samples([-1e30, 0.0, 1e30]),
+            cells([-6, -2, 2, 6, 10, 14], origin, origin)
+        );
     }
 
     #[test]
     fn colour_changes_gradually_across_a_boundary() {
-        // Biome 1 for quart x >= 0 (block x >= 0), biome 0 below.
+        // Biome 1 for block x >= 0, biome 0 below.
         let at = |x: f64| {
-            let w = gaussian_weights([x, 40.0, 0.0], |qx, _, _| u16::from(qx >= 0));
+            let w = gaussian_weights([x, 40.0, 0.0], |x, _, _| u16::from(x >= 0));
             blend_rgb(&w, |b| if b == 1 { [1.0, 0.0, 0.0] } else { [0.0; 3] })[0]
         };
         assert_eq!(at(-12.0), 0.0);

@@ -3,7 +3,8 @@
 //! neighbor updates, block entities, POIs or lighting.
 use super::{
     anchor::WorldGenerationContext,
-    biome_chunk::{BiomeRegion, BiomeRegionError},
+    biome::BiomeId,
+    biome_chunk::{BiomeRegionError, BlockBiomes},
     feature::FeatureWorld,
     placement::{LayerBlock, PlacementContext, PlacementQueryError},
     terrain::{TerrainBlockStates, TerrainChunk, TerrainError},
@@ -59,6 +60,8 @@ impl From<RegionError> for PlacementQueryError {
 pub struct TerrainRegion<'r, B: TerrainBlockStates> {
     /// Ordered by X then Z.
     chunks: Vec<TerrainChunk<'r, B>>,
+    /// The chunks' biomes in the same order, or none for a region that never reads them.
+    block_biomes: Vec<Arc<BlockBiomes>>,
     /// Each chunk's index in `chunks`: every block access looks one up.
     index: ChunkIndex,
     min_y: i32,
@@ -170,6 +173,7 @@ impl<'r, B: TerrainBlockStates> TerrainRegion<'r, B> {
         let index = ChunkIndex::new(&positions).ok_or(RegionError::InvalidChunks)?;
         Ok(Self {
             chunks,
+            block_biomes: Vec::new(),
             index,
             sea_level: generator.sea_level,
             game_time: 0,
@@ -203,6 +207,24 @@ impl<'r, B: TerrainBlockStates> TerrainRegion<'r, B> {
             tags: bindings.tags.clone(),
         });
         Ok(self)
+    }
+    /// Supply the block biomes of every chunk of the region, in any order.
+    pub fn set_block_biomes(
+        &mut self,
+        mut biomes: Vec<Arc<BlockBiomes>>,
+    ) -> Result<(), RegionError> {
+        biomes.sort_by_key(|b| (b.position.x, b.position.z));
+        let matched = biomes.len() == self.chunks.len()
+            && biomes.iter().zip(&self.chunks).all(|(biomes, chunk)| {
+                biomes.position == chunk.position()
+                    && biomes.min_y == self.min_y
+                    && biomes.sections.len() as i32 * 16 == self.height
+            });
+        if !matched {
+            return Err(RegionError::InvalidChunks);
+        }
+        self.block_biomes = biomes;
+        Ok(())
     }
     /// Supply the world seed (WorldGenLevel.getSeed) for seed-derived features.
     pub fn with_world_seed(mut self, seed: i64) -> Self {
@@ -315,30 +337,26 @@ impl<'r, B: TerrainBlockStates> TerrainRegion<'r, B> {
             .chunk(x >> 4, z >> 4)?
             .scan_column([x, y, z], step, limit, keep))
     }
-    /// Level-style biome lookup checks the selected chunk's generation status
-    /// before reading its palette. Raw biome storage remains independently
-    /// accessible for generation itself. Retained upgrade status permits reading
-    /// old biomes before the new generation reaches the biome stage.
-    pub fn biome_at<'b, T: Clone>(
-        &self,
-        biomes: &'b BiomeRegion<T>,
-        position: BlockPos,
-    ) -> Result<&'b T, RegionError> {
-        self.noise_biome(biomes, biomes.quart_at_block(position))
+    /// The block biomes supplied for a chunk, whatever its generation status.
+    pub fn block_biomes(&self, x: i32, z: i32) -> Result<&BlockBiomes, RegionError> {
+        let index = self.index(x, z).ok_or(RegionError::MissingChunk([x, z]))?;
+        let missing = || RegionError::Biome(BiomeRegionError::MissingChunk(ChunkPos::new(x, z)));
+        self.block_biomes
+            .get(index)
+            .map(|biomes| &**biomes)
+            .ok_or_else(missing)
     }
-    pub fn noise_biome<'b, T: Clone>(
-        &self,
-        biomes: &'b BiomeRegion<T>,
-        quart: [i32; 3],
-    ) -> Result<&'b T, RegionError> {
-        let chunk = self.chunk(quart[0] >> 2, quart[2] >> 2)?;
-        if chunk.highest_generated_status() < crate::chunk_status::ChunkStatus::Biomes {
-            return Err(RegionError::BiomesNotGenerated([
-                quart[0] >> 2,
-                quart[2] >> 2,
-            ]));
+    /// The stored biome of a block, read from the chunk it is in: Y clamps to the chunk's range.
+    /// A chunk that never reached the `biomes` status has none; one being upgraded keeps its old ones.
+    pub fn biome_at(&self, position: BlockPos) -> Result<BiomeId, RegionError> {
+        let (x, z) = (position.x >> 4, position.z >> 4);
+        let status = self.chunk(x, z)?.highest_generated_status();
+        if status < crate::chunk_status::ChunkStatus::Biomes {
+            return Err(RegionError::BiomesNotGenerated([x, z]));
         }
-        biomes.noise_biome(quart).map_err(RegionError::Biome)
+        Ok(self
+            .block_biomes(x, z)?
+            .biome(position.x, position.y, position.z))
     }
     /// Storage mutation only. World code must apply its write permissions,
     /// block-entity/POI effects and postprocessing around this operation.

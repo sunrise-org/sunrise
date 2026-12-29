@@ -273,6 +273,18 @@ impl FluidKind {
             _ => None,
         }
     }
+    /// The kind of this fluid's state whose `source` property is `source`.
+    pub const fn with_source(self, source: bool) -> Self {
+        match (self, source) {
+            (Self::Empty, _) => Self::Empty,
+            (Self::Water | Self::FlowingWater, true) => Self::Water,
+            (Self::Water | Self::FlowingWater, false) => Self::FlowingWater,
+            (Self::Lava | Self::FlowingLava, true) => Self::Lava,
+            (Self::Lava | Self::FlowingLava, false) => Self::FlowingLava,
+            (Self::Mod(fluid) | Self::ModFlowing(fluid), true) => Self::Mod(fluid),
+            (Self::Mod(fluid) | Self::ModFlowing(fluid), false) => Self::ModFlowing(fluid),
+        }
+    }
     pub const fn same_family(self, other: Self) -> bool {
         matches!(
             (self, other),
@@ -378,90 +390,75 @@ impl FluidState {
                 namespace
             }
         );
-        let kind =
-            FluidKind::from_name(&name).ok_or_else(|| invalid("unknown fluid identifier"))?;
+        let kind = FluidKind::from_name(&name)
+            .ok_or_else(|| invalid(format!("unknown fluid identifier {name}")))?;
         if kind == FluidKind::Empty {
             return Ok(Self::EMPTY);
         }
-        let vanilla = matches!(kind, FluidKind::Water | FluidKind::Lava);
-        let flowing = matches!(
-            kind,
-            FluidKind::FlowingWater | FluidKind::FlowingLava | FluidKind::ModFlowing(_)
-        );
-        let mut state = Self {
-            kind,
-            amount: if flowing { 1 } else { 8 },
-            falling: true,
+        let property = |name: &str| value.get("properties")?.get(name)?.as_str();
+        // A mod's flowing id defaults to a flowing state, every other fluid to its source.
+        let flowing_id = matches!(kind, FluidKind::ModFlowing(_));
+        let source = match property("source") {
+            Some("true") => true,
+            Some("false") => false,
+            _ => !flowing_id,
         };
-        if let Some(properties) = value
-            .get("properties")
-            .and_then(serde_json::Value::as_object)
-        {
-            if vanilla {
-                let source = properties
-                    .get("source")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(|value| match value {
-                        "true" => Some(true),
-                        "false" => Some(false),
-                        _ => None,
-                    })
-                    .unwrap_or(true);
-                state.amount = properties
-                    .get("level")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(crate::registry::java_integer)
-                    .filter(|v| (1..=8).contains(v))
-                    .unwrap_or(8) as u8;
-                state.kind = match (kind.same_family(FluidKind::Water), source) {
-                    (true, true) => FluidKind::Water,
-                    (true, false) => FluidKind::FlowingWater,
-                    (false, true) => FluidKind::Lava,
-                    (false, false) => FluidKind::FlowingLava,
-                };
-                state.falling = !source && state.amount == 8;
-            } else {
-                if let Some(value) = properties
-                    .get("falling")
-                    .and_then(serde_json::Value::as_str)
-                {
-                    match value {
-                        "true" => state.falling = true,
-                        "false" => state.falling = false,
-                        _ => {}
-                    }
-                }
-                if flowing
-                    && let Some(value) = properties
-                        .get("level")
-                        .and_then(serde_json::Value::as_str)
-                        .and_then(crate::registry::java_integer)
-                        .filter(|v| (1..=8).contains(v))
-                {
-                    state.amount = value as u8;
-                }
-            }
-        }
-        Ok(state)
+        let amount = property("level")
+            .and_then(crate::registry::java_integer)
+            .and_then(|level| u8::try_from(level).ok())
+            .filter(|level| (1..=8).contains(level))
+            .unwrap_or(if flowing_id { 1 } else { 8 });
+        Ok(Self {
+            kind: kind.with_source(source),
+            amount,
+            falling: Self::falls(source, amount),
+        })
+    }
+    /// The state's properties in name order; the empty fluid has none.
+    pub fn properties(self) -> Option<[(&'static str, String); 2]> {
+        (self.kind != FluidKind::Empty).then(|| {
+            [
+                ("level", self.amount.to_string()),
+                ("source", self.is_source().to_string()),
+            ]
+        })
     }
     pub fn to_json(self) -> io::Result<String> {
         let mut value = serde_json::json!({"id": self.kind.name()});
-        if self.kind != FluidKind::Empty {
-            let properties = if self.kind.mod_fluid().is_some() {
-                let mut properties = serde_json::json!({"falling": self.falling.to_string()});
-                if !self.is_source() {
-                    properties["level"] = self.amount.to_string().into();
-                }
-                properties
-            } else {
-                serde_json::json!({
-                    "source": self.is_source().to_string(),
-                    "level": self.amount.to_string()
-                })
-            };
-            value["properties"] = properties;
+        for (name, text) in self.properties().into_iter().flatten() {
+            value["properties"][name] = text.into();
         }
         serde_json::to_string(&value).map_err(|e| invalid(e.to_string()))
+    }
+    /// `FlowingFluid.isFalling`: only a full state that is no source falls.
+    const fn falls(source: bool, amount: u8) -> bool {
+        !source && amount == 8
+    }
+    /// The state a registry entry has at `amount`: a full one that does not fall is the source.
+    pub const fn of_entry(kind: FluidKind, amount: u8, falling: bool) -> Self {
+        Self::new(kind.with_source(amount == 8 && !falling), amount, falling)
+    }
+    /// The state with these parts, or none when no fluid can be in it. Vanilla's entries hold
+    /// both source and flowing states; a mod's two entries hold one form each.
+    pub fn checked(kind: FluidKind, amount: u8, falling: bool, source: bool) -> Option<Self> {
+        let kind = match kind.mod_fluid() {
+            Some(_) => kind,
+            None => kind.with_source(source),
+        };
+        let state = Self::new(kind, amount, falling);
+        let valid = match kind {
+            FluidKind::Empty => amount == 0,
+            _ => {
+                state.is_source() == source
+                    && falling == Self::falls(source, amount)
+                    && if source {
+                        amount == 8
+                    } else {
+                        (1..=8).contains(&amount)
+                    }
+            }
+        };
+        valid.then_some(state)
     }
     /// A fluid state from its parts; the empty fluid ignores amount and falling.
     pub const fn new(kind: FluidKind, amount: u8, falling: bool) -> Self {
@@ -579,24 +576,7 @@ impl FluidState {
             return Ok(Self::WATER);
         }
         match state.properties.get("waterlogged").map(String::as_str) {
-            Some("true") => {
-                // The pinned copper-grate blocks use falling source water.
-                let falling = matches!(
-                    state.name.as_str(),
-                    "minecraft:copper_grate"
-                        | "minecraft:exposed_copper_grate"
-                        | "minecraft:weathered_copper_grate"
-                        | "minecraft:oxidized_copper_grate"
-                        | "minecraft:waxed_copper_grate"
-                        | "minecraft:waxed_exposed_copper_grate"
-                        | "minecraft:waxed_weathered_copper_grate"
-                        | "minecraft:waxed_oxidized_copper_grate"
-                );
-                Ok(Self {
-                    falling,
-                    ..Self::WATER
-                })
-            }
+            Some("true") => Ok(Self::WATER),
             None | Some("false") => Ok(Self::EMPTY),
             _ => Err(invalid("invalid waterlogged block property")),
         }
@@ -706,286 +686,4 @@ impl From<(FluidKind, u8, bool)> for FluidState {
 }
 
 #[cfg(test)]
-mod mod_fluid_tests {
-    use super::*;
-
-    fn oil(id: &str, flowing_id: &str) -> ModFluid {
-        register_mod_fluid(ModFluidType {
-            id: id.into(),
-            flowing_id: flowing_id.into(),
-            block_id: id.into(),
-            bucket: Some(format!("{id}_bucket")),
-            rules: ModFluidRules {
-                tick_delay: 20,
-                drop_off: 2,
-                slope_find_distance: 2,
-                converts_to_source: false,
-            },
-        })
-        .unwrap()
-    }
-    /// #6039: a mod fluid whose liquid block has its own id is found by that block's name,
-    /// not by the fluid's, and the block's `level` gives source and flowing as water's does.
-    /// Registers into a table of its own, leaving the process's fluid table alone.
-    #[test]
-    fn a_liquid_block_with_its_own_id_names_its_fluid() {
-        let mut table = Vec::new();
-        let essence = register_in(
-            &mut table,
-            ModFluidType {
-                id: "blockname:essence_fluid".into(),
-                flowing_id: "blockname:flowing_essence_fluid".into(),
-                block_id: "blockname:essence_block".into(),
-                bucket: None,
-                rules: ModFluidRules {
-                    tick_delay: 5,
-                    drop_off: 1,
-                    slope_find_distance: 4,
-                    converts_to_source: false,
-                },
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            of_block_name_in(&table, "blockname:essence_block"),
-            Some(essence)
-        );
-        assert_eq!(of_block_name_in(&table, "blockname:essence_fluid"), None);
-        assert_eq!(named_in(&table, "blockname:essence_fluid"), Some(essence));
-        assert_eq!(named_in(&table, "blockname:essence_block"), None);
-        let block = |name: &str, level: &str| BlockState {
-            name: name.into(),
-            properties: [("level".to_owned(), level.to_owned())]
-                .into_iter()
-                .collect(),
-        };
-        let lookup = |name: &str| of_block_name_in(&table, name);
-        let source =
-            FluidState::from_block_with(&block("blockname:essence_block", "0"), lookup).unwrap();
-        assert_eq!(source.kind, FluidKind::Mod(essence));
-        let flowing =
-            FluidState::from_block_with(&block("blockname:essence_block", "3"), lookup).unwrap();
-        assert_eq!(flowing.kind, FluidKind::ModFlowing(essence));
-        let own_id =
-            FluidState::from_block_with(&block("blockname:essence_fluid", "0"), lookup).unwrap();
-        assert_eq!(
-            own_id.kind,
-            FluidKind::Empty,
-            "the fluid's own id is no liquid block"
-        );
-    }
-
-    #[test]
-    fn fluid_registration_refuses_collisions_and_capacity_atomically() {
-        let a = oil("refusal:oil", "refusal:flowing_oil").get();
-        let before = mod_fluids();
-        let mut collision = a.clone();
-        collision.id = a.flowing_id.clone();
-        collision.flowing_id = "refusal:flowing_flowing_oil".into();
-        assert_eq!(
-            register_mod_fluid(collision),
-            Err(ModFluidRegistrationError::NameCollision)
-        );
-        for (id, _) in before {
-            for kind in [FluidKind::Mod(id), FluidKind::ModFlowing(id)] {
-                assert_eq!(FluidKind::from_name(kind.name()), Some(kind));
-            }
-        }
-        // The last representable id is valid, and replacement works at capacity.
-        let mut almost_full = vec![a; usize::from(u16::MAX)];
-        let mut last = a.clone();
-        last.id = "refusal:last".into();
-        last.flowing_id = "refusal:flowing_last".into();
-        assert_eq!(
-            register_in(&mut almost_full, last.clone()),
-            Ok(ModFluid(u16::MAX))
-        );
-        assert_eq!(register_in(&mut almost_full, last), Ok(ModFluid(u16::MAX)));
-        // A full process-lifetime table, even if only one fluid is live now.
-        let mut table = vec![a; 65536];
-        let snapshot = table.clone();
-        let mut next = a.clone();
-        next.id = "refusal:new".into();
-        next.flowing_id = "refusal:flowing_new".into();
-        assert_eq!(
-            register_in(&mut table, next),
-            Err(ModFluidRegistrationError::Capacity)
-        );
-        assert_eq!(table, snapshot);
-        table.truncate(1);
-        assert_eq!(register_in(&mut table, a.clone()), Ok(ModFluid(0)));
-    }
-
-    #[test]
-    fn fluid_shape_cache_keeps_each_registry_entry_separate() {
-        use sunrise_core::position::BlockPos;
-        struct Above(FluidState);
-        impl FluidHeightWorld for Above {
-            type Error = std::convert::Infallible;
-            fn fluid(&mut self, _: [i32; 3]) -> Result<FluidState, Self::Error> {
-                Ok(self.0)
-            }
-            fn sturdy_down(&mut self, _: [i32; 3]) -> Result<bool, Self::Error> {
-                Ok(false)
-            }
-        }
-        let a = FluidState::new(FluidKind::Mod(oil("shape:a", "shape:flowing_a")), 8, false);
-        let b = FluidState::new(FluidKind::Mod(oil("shape:b", "shape:flowing_b")), 8, false);
-        let water = FluidState::new(FluidKind::Water, 8, false);
-        for order in [[a, water, b], [water, b, a], [b, a, water]] {
-            let mut cache = crate::fluid_shape::FluidShapeCache::default();
-            for state in order {
-                let above = if state == a { a } else { FluidState::EMPTY };
-                let expected = if state == a {
-                    1.0
-                } else {
-                    f64::from(8.0_f32 / 9.0)
-                };
-                let shape = cache
-                    .shape(&mut Above(above), state, BlockPos::new(0, 0, 0))
-                    .unwrap();
-                assert_eq!(
-                    shape.bounds().unwrap().max(sunrise_core::geometry::Axis::Y),
-                    expected
-                );
-            }
-        }
-    }
-
-    fn block(name: &str, level: u8) -> BlockState {
-        BlockState {
-            name: name.into(),
-            properties: [("level".to_string(), level.to_string())].into(),
-        }
-    }
-
-    #[test]
-    fn a_mod_fluids_block_states_read_as_vanilla_liquids_do() {
-        let fluid = oil("test:oil", "test:flowing_oil");
-        let source = FluidState::from_block(&block("test:oil", 0)).unwrap();
-        assert_eq!(source.kind(), FluidKind::Mod(fluid));
-        assert!(source.is_source());
-        let flowing = FluidState::from_block(&block("test:oil", 3)).unwrap();
-        assert_eq!(flowing.kind(), FluidKind::ModFlowing(fluid));
-        assert_eq!((flowing.amount(), flowing.falling()), (5, false));
-        let falling = FluidState::from_block(&block("test:oil", 8)).unwrap();
-        assert_eq!((falling.amount(), falling.falling()), (8, true));
-        assert_eq!(
-            FluidState::from_block(&block("test:other", 0)).unwrap(),
-            FluidState::EMPTY
-        );
-    }
-
-    #[test]
-    fn a_mod_fluid_is_its_own_family_and_in_no_vanilla_tag() {
-        let a = oil("test:a", "test:flowing_a");
-        let b = oil("test:b", "test:flowing_b");
-        assert!(FluidKind::Mod(a).same_family(FluidKind::ModFlowing(a)));
-        assert!(!FluidKind::Mod(a).same_family(FluidKind::Mod(b)));
-        assert!(!FluidKind::Mod(a).same_family(FluidKind::Water));
-        assert!(!FluidKind::Water.same_family(FluidKind::ModFlowing(a)));
-        assert_eq!(FluidKind::Mod(a).mask(), 0);
-    }
-
-    #[test]
-    fn vanilla_registry_ids_and_flowing_aliases_match_26_4() {
-        for (id, kind) in FluidKind::ALL.into_iter().enumerate() {
-            assert_eq!(kind.tick_id(), id as u32);
-            assert_eq!(kind.vanilla_index(), Some(id as u8));
-            assert_eq!(kind.mask(), 1 << id);
-            assert_eq!(FluidKind::from_tick_id(id as u32), Some(kind));
-        }
-        assert_eq!(
-            FluidKind::ALL,
-            [FluidKind::Empty, FluidKind::Water, FluidKind::Lava]
-        );
-        for (flowing, source, id, name) in [
-            (
-                FluidKind::FlowingWater,
-                FluidKind::Water,
-                1,
-                "minecraft:water",
-            ),
-            (FluidKind::FlowingLava, FluidKind::Lava, 2, "minecraft:lava"),
-        ] {
-            assert_eq!(flowing.name(), name);
-            assert_eq!(flowing.vanilla_index(), Some(id));
-            assert_eq!(flowing.tick_id(), id as u32);
-            assert_eq!(flowing.mask(), source.mask());
-            assert_eq!(FluidKind::from_name(name), Some(source));
-            assert_eq!(FluidKind::from_tick_id(id as u32), Some(source));
-        }
-        assert_eq!(FluidKind::from_name("minecraft:flowing_water"), None);
-        assert_eq!(FluidKind::from_name("minecraft:flowing_lava"), None);
-        let fluid = oil("test:round", "test:flowing_round");
-        for kind in [FluidKind::Mod(fluid), FluidKind::ModFlowing(fluid)] {
-            assert_eq!(FluidKind::from_name(kind.name()), Some(kind));
-            assert_eq!(FluidKind::from_tick_id(kind.tick_id()), Some(kind));
-            assert_eq!(kind.vanilla_index(), None);
-        }
-        assert_eq!(FluidKind::from_tick_id(u32::MAX), None);
-        assert_eq!(FluidKind::from_name("test:unregistered"), None);
-    }
-
-    #[test]
-    fn fluid_states_match_26_4_source_level_properties() {
-        let cases = [
-            (
-                r#"{"id":"minecraft:water","properties":{"source":"true","level":"8"}}"#,
-                FluidState::new(FluidKind::Water, 8, false),
-            ),
-            (
-                r#"{"id":"minecraft:water","properties":{"source":"false","level":"4"}}"#,
-                FluidState::new(FluidKind::FlowingWater, 4, false),
-            ),
-            (
-                r#"{"id":"minecraft:water","properties":{"source":"false","level":"8"}}"#,
-                FluidState::new(FluidKind::FlowingWater, 8, true),
-            ),
-            (
-                r#"{"id":"minecraft:lava","properties":{"source":"true","level":"8"}}"#,
-                FluidState::new(FluidKind::Lava, 8, false),
-            ),
-            (
-                r#"{"id":"minecraft:lava","properties":{"source":"false","level":"4"}}"#,
-                FluidState::new(FluidKind::FlowingLava, 4, false),
-            ),
-        ];
-        for (json, expected) in cases {
-            let decoded = FluidState::from_json(json).unwrap();
-            assert_eq!(decoded, expected);
-            let serialized: serde_json::Value =
-                serde_json::from_str(&decoded.to_json().unwrap()).unwrap();
-            let expected: serde_json::Value = serde_json::from_str(json).unwrap();
-            assert_eq!(serialized, expected);
-        }
-    }
-
-    #[test]
-    fn fluid_set_registry_membership_covers_both_flowing_states() {
-        let water = FluidSet::from_iter([FluidKind::Water]);
-        assert!(water.contains(FluidKind::Water));
-        assert!(water.contains(FluidKind::FlowingWater));
-        assert_eq!(water.indices(), [1]);
-
-        let lava = FluidSet::from_iter([FluidKind::FlowingLava]);
-        assert!(lava.contains(FluidKind::Lava));
-        assert!(lava.contains(FluidKind::FlowingLava));
-        assert_eq!(lava.indices(), [2]);
-    }
-
-    #[test]
-    fn registering_an_id_again_keeps_its_number_and_a_saved_state_decodes_by_name() {
-        let first = oil("test:again", "test:flowing_again");
-        assert_eq!(oil("test:again", "test:flowing_again"), first);
-        let state = FluidState::new(FluidKind::ModFlowing(first), 3, false);
-        let json = state.to_json().unwrap();
-        assert!(json.contains("test:flowing_again"));
-        assert_eq!(FluidState::from_json(&json).unwrap(), state);
-        let bytes = postcard::to_allocvec(&FluidKind::Mod(first)).unwrap();
-        assert_eq!(
-            postcard::from_bytes::<FluidKind>(&bytes).unwrap(),
-            FluidKind::Mod(first)
-        );
-    }
-}
+mod mod_fluid_tests;

@@ -1,9 +1,15 @@
 //! Resolved fluid holder sets bound to immutable vanilla block-state identities.
 use super::{DecodeError, density::identifier};
 use crate::{
-    fluid::{FluidKind, FluidSet, FluidStateTable},
+    fluid::{FluidKind, FluidSet, FluidState, FluidStateTable},
+    loot::{
+        access::BlockPropertyKind,
+        conditions::state_value_holds,
+        tree::{StatePropertyMatcher, StateValueMatcher},
+    },
     registry::{BlockRegistry, BlockStateId},
 };
+use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 #[derive(Clone)]
 pub struct FluidPredicateBindings {
@@ -64,19 +70,23 @@ impl FluidPredicateBindings {
     }
     /// A fluid holder set in any form `crate::holder_set` reads.
     pub fn resolve(&self, json: &str) -> Result<BoundFluidSet, DecodeError> {
-        let set: serde_json::Value = serde_json::from_str(json)?;
-        let mut fluids = FluidSet::default();
-        for index in crate::holder_set::resolve(&set, self).map_err(DecodeError::Registry)? {
-            fluids.insert_index(index);
-        }
+        let matcher = FluidMatcher::decode(&serde_json::from_str(json)?, None, &|tag| {
+            self.tag_keys.get(tag).map(Vec::as_slice)
+        })?;
         Ok(BoundFluidSet {
             table: self.table.clone(),
-            fluids: Arc::new(fluids),
+            matcher: Arc::new(matcher),
         })
     }
 }
+/// The members of a fluid tag, named by its canonical id without `#`.
+type FluidTagMembers<'a> = dyn Fn(&str) -> Option<&'a [String]> + 'a;
+
 /// Members are fluid registry indices (`FluidKind::registry_index`), mods' fluids included.
-impl crate::holder_set::HolderLookup for FluidPredicateBindings {
+struct FluidHolders<'s, 'a> {
+    tags: &'s FluidTagMembers<'a>,
+}
+impl crate::holder_set::HolderLookup for FluidHolders<'_, '_> {
     type Id = u32;
     fn what(&self) -> &str {
         "fluid"
@@ -91,23 +101,22 @@ impl crate::holder_set::HolderLookup for FluidPredicateBindings {
     }
     fn tag(&self, tag: &str) -> Result<Vec<u32>, String> {
         let tag = super::tags::identifier(tag).map_err(|e| e.to_string())?;
-        self.tags
-            .get(&tag)
-            .map(FluidSet::indices)
-            .ok_or_else(|| format!("unknown fluid tag {tag}"))
+        (self.tags)(&tag)
+            .ok_or_else(|| format!("unknown fluid tag {tag}"))?
+            .iter()
+            .map(|name| {
+                fluid(name)
+                    .map(FluidKind::registry_index)
+                    .map_err(|e| e.to_string())
+            })
+            .collect()
     }
     fn all(&self) -> Result<Vec<u32>, String> {
         Ok(FluidSet::every().indices())
     }
     fn entry_keys(&self) -> Option<Result<Vec<String>, String>> {
         // Vanilla registration order followed by each mod fluid's source and flowing ids.
-        let mut keys: Vec<String> = vec![
-            "minecraft:empty".into(),
-            "minecraft:flowing_water".into(),
-            "minecraft:water".into(),
-            "minecraft:flowing_lava".into(),
-            "minecraft:lava".into(),
-        ];
+        let mut keys: Vec<String> = FluidKind::ALL.map(|kind| kind.name().to_owned()).into();
         for (_, fluid) in crate::fluid::mod_fluids() {
             keys.push(fluid.id.clone());
             keys.push(fluid.flowing_id.clone());
@@ -119,7 +128,7 @@ impl crate::holder_set::HolderLookup for FluidPredicateBindings {
             Ok(tag) => tag,
             Err(err) => return Some(Err(err.to_string())),
         };
-        Some(Ok(self.tag_keys.get(&tag)?.clone()))
+        Some(Ok((self.tags)(&tag)?.to_vec()))
     }
 }
 fn fluid(name: &str) -> Result<FluidKind, DecodeError> {
@@ -127,17 +136,101 @@ fn fluid(name: &str) -> Result<FluidKind, DecodeError> {
         .ok_or_else(|| DecodeError::Registry(format!("unknown fluid {name}")))
 }
 
-/// A fluid set over one shared immutable state table with indexed lookup.
+/// `MatchingFluidsPredicate` without its offset: the fluids and the properties their state needs.
+#[derive(Clone, Debug)]
+pub struct FluidMatcher {
+    fluids: FluidSet,
+    state: Box<[StatePropertyMatcher]>,
+}
+impl FluidMatcher {
+    /// Decodes the predicate's `fluids` holder set and its optional `state` properties.
+    pub fn decode(
+        fluids: &Value,
+        state: Option<&Value>,
+        tags: &FluidTagMembers<'_>,
+    ) -> Result<Self, DecodeError> {
+        let mut set = FluidSet::default();
+        for index in crate::holder_set::resolve(fluids, &FluidHolders { tags })
+            .map_err(DecodeError::Registry)?
+        {
+            set.insert_index(index);
+        }
+        Ok(Self {
+            fluids: set,
+            state: state.map(state_matchers).transpose()?.unwrap_or_default(),
+        })
+    }
+    pub fn matches(&self, state: FluidState) -> bool {
+        self.fluids.contains(state.kind())
+            && self.state.iter().all(|matcher| {
+                fluid_property(state, &matcher.name)
+                    .is_some_and(|(kind, value)| state_value_holds(&matcher.value, kind, value))
+            })
+    }
+}
+
+fn state_matchers(value: &Value) -> Result<Box<[StatePropertyMatcher]>, DecodeError> {
+    const INVALID: DecodeError = DecodeError::Field("predicate fluid state");
+    let bound = |range: &serde_json::Map<String, Value>, name| match range.get(name) {
+        None => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str().into())),
+        Some(_) => Err(INVALID),
+    };
+    value
+        .as_object()
+        .ok_or(INVALID)?
+        .iter()
+        .map(|(name, value)| {
+            let value = match value {
+                Value::String(text) => StateValueMatcher::Exact(text.as_str().into()),
+                Value::Object(range) => StateValueMatcher::Range {
+                    min: bound(range, "min")?,
+                    max: bound(range, "max")?,
+                },
+                _ => return Err(INVALID),
+            };
+            Ok(StatePropertyMatcher {
+                name: name.as_str().into(),
+                value,
+            })
+        })
+        .collect()
+}
+
+/// A property of the state's fluid with the order of its value; none when the fluid lacks it.
+fn fluid_property(state: FluidState, name: &str) -> Option<(BlockPropertyKind<'static>, i64)> {
+    match name {
+        _ if state.kind() == FluidKind::Empty => None,
+        "level" => Some((
+            BlockPropertyKind::Integer { min: 1, max: 8 },
+            i64::from(state.amount()),
+        )),
+        "source" => Some((BlockPropertyKind::Boolean, i64::from(state.is_source()))),
+        _ => None,
+    }
+}
+
+/// A [`FluidMatcher`] over one shared immutable state table with indexed lookup.
 #[derive(Clone, Debug)]
 pub struct BoundFluidSet {
     table: Arc<FluidStateTable>,
-    fluids: Arc<FluidSet>,
+    matcher: Arc<FluidMatcher>,
 }
 impl BoundFluidSet {
+    /// This set narrowed to the states a `StatePropertiesPredicate` accepts.
+    pub(super) fn with_state(self, json: &str) -> Result<Self, DecodeError> {
+        Ok(Self {
+            table: self.table,
+            matcher: Arc::new(FluidMatcher {
+                fluids: self.matcher.fluids.clone(),
+                state: state_matchers(&serde_json::from_str(json)?)?,
+            }),
+        })
+    }
     pub fn contains(&self, state: BlockStateId) -> bool {
         self.table
             .get(state)
-            .is_some_and(|value| self.fluids.contains(value.kind()))
+            .is_some_and(|value| self.matcher.matches(value))
     }
 }
 
@@ -384,18 +477,14 @@ mod tests {
             },
         })
         .unwrap();
+        let members = |tag: &str| bindings.tag_keys.get(tag).map(Vec::as_slice);
+        let bindings = FluidHolders { tags: &members };
         let observed = bindings.entry_keys().unwrap().unwrap();
         assert_eq!(
-            &observed[..5],
-            [
-                "minecraft:empty",
-                "minecraft:flowing_water",
-                "minecraft:water",
-                "minecraft:flowing_lava",
-                "minecraft:lava",
-            ]
+            &observed[..3],
+            ["minecraft:empty", "minecraft:water", "minecraft:lava",]
         );
-        let mod_tail = &observed[5..];
+        let mod_tail = &observed[3..];
         assert_eq!(mod_tail.len() % 2, 0);
         let pair_pos = mod_tail.as_chunks::<2>().0.iter().position(|pair| {
             pair[0] == "test:order_probe_7383" && pair[1] == "test:flowing_order_probe_7383"
@@ -412,5 +501,87 @@ mod tests {
             vec!["minecraft:lava", "minecraft:water"]
         );
         assert!(bindings.defined_tag_keys("test:missing").is_none());
+    }
+
+    #[test]
+    fn matching_fluids_tests_state_properties_over_every_holder_set_form() {
+        let mut rows = Vec::new();
+        let mut defaults = BTreeMap::new();
+        for name in ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"] {
+            defaults.insert(name, rows.len());
+            rows.push(serde_json::json!([name, true, false, "",
+                {"id": name, "properties": {}}]));
+        }
+        // Block levels: the source, a flowing state of amount 5 and a falling one.
+        for name in ["minecraft:water", "minecraft:lava"] {
+            defaults.insert(name, rows.len());
+            for level in ["0", "3", "8"] {
+                rows.push(serde_json::json!([name, false, true, "",
+                    {"id": name, "properties": {"level": level}}]));
+            }
+        }
+        let registry = BlockRegistry::from_facts_json(
+            serde_json::json!({"states": rows, "defaults": defaults})
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
+        let tags = BTreeMap::from([(
+            "minecraft:lava".to_owned(),
+            vec!["minecraft:lava".to_owned()],
+        )]);
+        let blocks = FeatureBlockBindings::new(&registry, BTreeSet::new())
+            .and_then(|bindings| bindings.with_fluid_tags(&tags))
+            .unwrap();
+        let decode = |fluids: &str, state: &str| {
+            BlockPredicate::from_json_with_blocks(
+                &format!(r#"{{"type":"minecraft:matching_fluids","fluids":{fluids}{state}}}"#),
+                &blocks,
+            )
+        };
+        // Whether each of air, then water's and lava's source, flowing and falling states matches.
+        let matched = |fluids: &str, state: &str| {
+            let BlockPredicate::MatchingFluids { fluids, .. } = decode(fluids, state).unwrap()
+            else {
+                panic!("expected matching_fluids");
+            };
+            [0, 3, 4, 5, 6, 7, 8].map(|id| u8::from(fluids.contains(BlockStateId(id))))
+        };
+        let source = r#","state":{"source":"true"}"#;
+        let flowing = r#","state":{"source":"false"}"#;
+        assert_eq!(matched(r#""minecraft:water""#, ""), [0, 1, 1, 1, 0, 0, 0]);
+        assert_eq!(
+            matched(r#""minecraft:water""#, source),
+            [0, 1, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(matched(r#""water""#, flowing), [0, 0, 1, 1, 0, 0, 0]);
+        assert_eq!(matched(r#""lava""#, source), [0, 0, 0, 0, 1, 0, 0]);
+        assert_eq!(matched(r##""#lava""##, flowing), [0, 0, 0, 0, 0, 1, 1]);
+        assert_eq!(
+            matched(r#"["water","lava"]"#, source),
+            [0, 1, 0, 0, 1, 0, 0]
+        );
+        let water = |state| matched(r#""water""#, state);
+        assert_eq!(
+            water(r#","state":{"level":{"min":"5","max":"7"}}"#),
+            [0, 0, 1, 0, 0, 0, 0]
+        );
+        assert_eq!(water(r#","state":{}"#), [0, 1, 1, 1, 0, 0, 0]);
+        // An unknown property, a value outside it and the empty fluid's missing ones never match.
+        assert_eq!(water(r#","state":{"falling":"false"}"#), [0; 7]);
+        assert_eq!(water(r#","state":{"level":"9"}"#), [0; 7]);
+        assert_eq!(matched(r#""empty""#, source), [0; 7]);
+        assert_eq!(matched(r#""empty""#, ""), [1, 0, 0, 0, 0, 0, 0]);
+        for state in [
+            r#","state":"source""#,
+            r#","state":{"source":true}"#,
+            r#","state":{"level":{"min":1}}"#,
+        ] {
+            assert!(decode(r#""water""#, state).is_err(), "{state}");
+        }
+        for removed in ["flowing_water", "flowing_lava"] {
+            let error = decode(&format!(r#""minecraft:{removed}""#), "").unwrap_err();
+            assert!(error.to_string().contains(removed), "{error}");
+        }
     }
 }

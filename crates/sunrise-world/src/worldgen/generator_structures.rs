@@ -513,24 +513,43 @@ impl StructureState {
     }
     /// The starts a chunk saved (`structures.starts`), which vanilla loads with their pieces
     /// (`StructureStart.loadStaticStart`) so that the neighbours place the parts that cross
-    /// into them and the beardifier shapes the terrain around them. A jigsaw start (villages,
-    /// outposts, bastions, ancient cities, trial chambers, trail ruins) is loaded from its
-    /// saved pieces (`PoolPiece::from_saved`). Another structure's pieces have no loader yet:
-    /// it is the start this generator makes in the chunk when that one has the same name and the
-    /// same pieces' box (the same layout from the same seed), else the name and box alone (found
-    /// by `/locate` and maps, but not placed).
+    /// into them and the beardifier shapes the terrain around them. A start is loaded as a current
+    /// chunk's is (`read_saved_start`), or from its jigsaw and mod pieces alone. Without a loader
+    /// for its pieces it is the start this generator makes in the chunk when that one has the same
+    /// name and the same pieces' box (the same layout from the same seed), else the name and box
+    /// alone (found by `/locate` and maps, but not placed).
     fn saved_starts_at(
         &self,
         context: &mut impl super::structure::start::StartContext,
         chunk: ChunkPos,
     ) -> Starts {
         let saved = context.saved_starts(chunk);
+        let whole = (self.saved.get())
+            .filter(|_| !saved.is_empty())
+            .and_then(|source| source(chunk));
         let mut generated: Option<Vec<Arc<StructureStart>>> = None;
         let starts = saved
             .into_iter()
             .filter_map(|start| {
                 let index = (self.registry.structures.iter()).position(|s| s.name == start.name)?;
                 let def = &self.registry.structures[index];
+                let tag = whole
+                    .as_ref()
+                    .and_then(|starts| starts.get_str(&start.name));
+                if let Some(start) = tag.and_then(|tag| {
+                    let seed = context.seed();
+                    read_saved_start(
+                        index,
+                        def,
+                        chunk,
+                        tag,
+                        seed,
+                        &self.resources,
+                        &self.bindings,
+                    )
+                }) {
+                    return Some(Arc::new(start));
+                }
                 if !start.pieces.is_empty()
                     && let Some(pieces) = start
                         .pieces
@@ -960,8 +979,8 @@ fn pieces_box(pieces: &[Piece]) -> Option<[i32; 6]> {
     }
     union.map(|b| [b.min[0], b.min[1], b.min[2], b.max[0], b.max[1], b.max[2]])
 }
-/// `StructureStart.loadStaticStart` / `PiecesContainer.load`, restricted to complete supported
-/// starts. Unsupported or unreadable children leave the entire start to regeneration.
+/// `StructureStart.load` / `PiecesContainer.load`, restricted to complete supported starts. The
+/// structure is the one `tag` is saved under. Unsupported or unreadable children leave the entire start to regeneration.
 pub(super) fn read_saved_start(
     index: usize,
     def: &StructureDef,
@@ -972,9 +991,6 @@ pub(super) fn read_saved_start(
     bindings: &FeatureBlockBindings<'_>,
 ) -> Option<StructureStart> {
     use sunrise_core::nbt::Tag;
-    if !matches!(tag.get("id"), Some(Tag::String(id)) if id.to_string_lossy() == def.name) {
-        return None;
-    }
     let int = |key| super::structure::saved_legacy::int(tag, key);
     if ChunkPos::new(int("ChunkX"), int("ChunkZ")) != chunk {
         return None;
@@ -1212,6 +1228,13 @@ mod tests {
         let read = |tag: &Tag| read_saved_start(7, &def, chunk, tag, 1234, &resources, &bindings);
         let loaded = read(&tag).expect("complete jigsaw start");
         assert_eq!(loaded.save(), Some(tag.clone()));
+        // 26.4 saves no `id` in the start; an older start still has one.
+        assert_eq!(tag.get("id"), None);
+        let mut older = tag.clone();
+        if let Tag::Compound(start) = &mut older {
+            start.insert("id".into(), Tag::String("test:jigsaw".into()));
+        }
+        assert_eq!(read(&older).expect("older start").save(), Some(tag.clone()));
         assert_eq!(
             format!("{loaded:?}"),
             format!("{original:?}"),

@@ -1,13 +1,36 @@
-//! Text transport for native BiomeManager comparisons.
+//! Text transport for native biome zoom comparisons: `BiomeManager` lookups and whole upscaled chunks.
 use std::{
+    convert::Infallible,
     fs,
     io::{self, Write},
     path::Path,
 };
 use sunrise_core::{
-    biome::{BiomeZoom, noise_quart_at_block, noise_quart_at_position, obfuscate_seed},
-    position::BlockPos,
+    biome::{BiomeZoom, ChunkBiomeUpscaler, obfuscate_seed},
+    paletted::{PalettedContainer, Strategy},
+    position::{BlockPos, ChunkPos},
 };
+
+/// `section <index> <bits> <palette> <runs>`: ids in palette order, then `biome*blocks` runs in index order.
+fn write_section(
+    out: &mut impl Write,
+    index: usize,
+    section: &PalettedContainer,
+) -> io::Result<()> {
+    let (bits, palette, _) = section.to_wire();
+    let palette: Vec<_> = palette.iter().map(u32::to_string).collect();
+    write!(out, "section {index} {bits} {} ", palette.join(","))?;
+    let mut run = (section.get(0), 0);
+    for block in 0..section.strategy().entries() {
+        let biome = section.get(block);
+        if biome != run.0 {
+            write!(out, "{}*{},", run.0, run.1)?;
+            run = (biome, 0);
+        }
+        run.1 += 1;
+    }
+    writeln!(out, "{}*{}", run.0, run.1)
+}
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arg = std::env::args().nth(1).expect("private fixture directory");
     let dir = Path::new(&arg);
@@ -20,24 +43,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let seed: i64 = values.next().unwrap().parse()?;
                 let xyz: Vec<i32> = values.map(str::parse).collect::<Result<_, _>>()?;
                 let pos = BlockPos::new(xyz[0], xyz[1], xyz[2]);
-                let zoom = BiomeZoom::new(seed);
-                write!(out, "b")?;
-                for value in zoom
-                    .quart_at_block(pos)
-                    .into_iter()
-                    .chain(noise_quart_at_block(pos))
-                    .chain(zoom.quart_at_block(pos))
-                {
-                    write!(out, " {value}")?;
-                }
-                writeln!(out)?;
+                let [x, y, z] = BiomeZoom::new(seed).quart_at_block(pos);
+                writeln!(out, "b {x} {y} {z}")?;
             }
-            "p" => {
-                let bits: Vec<_> = values
-                    .map(|v| u64::from_str_radix(v, 16).map(f64::from_bits))
-                    .collect::<Result<_, _>>()?;
-                let xyz = noise_quart_at_position(bits.try_into().unwrap());
-                writeln!(out, "p {} {} {}", xyz[0], xyz[1], xyz[2])?;
+            "u" => {
+                let seed: i64 = values.next().unwrap().parse()?;
+                let n: Vec<i32> = values.map(str::parse).collect::<Result<_, _>>()?;
+                let [cx, cz, min_section, sections, salt, count, shift] = n[..] else {
+                    return Err("u seed cx cz min_section sections salt count shift".into());
+                };
+                writeln!(out, "u {cx} {cz}")?;
+                let (bottom, top) = (min_section * 4, (min_section + sections) * 4 - 1);
+                let noise = |[x, y, z]: [i32; 3]| {
+                    let y = y.clamp(bottom, top) >> shift;
+                    let hash = (x >> shift)
+                        .wrapping_mul(31)
+                        .wrapping_add(y.wrapping_mul(7))
+                        .wrapping_add((z >> shift).wrapping_mul(17))
+                        .wrapping_add(salt);
+                    Ok::<_, Infallible>(hash.rem_euclid(count) as u32)
+                };
+                let sections = sections as usize;
+                let mut upscaler = ChunkBiomeUpscaler::new(
+                    BiomeZoom::new(seed),
+                    ChunkPos::new(cx, cz),
+                    min_section,
+                    sections,
+                    noise,
+                )?;
+                for index in 0..sections {
+                    write_section(
+                        &mut out,
+                        index,
+                        &upscaler.section(index, Strategy::biomes(9)),
+                    )?;
+                }
             }
             _ => panic!("unknown fixture operation"),
         }

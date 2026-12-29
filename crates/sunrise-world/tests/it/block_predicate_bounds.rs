@@ -90,3 +90,42 @@ fn oversized_volume_keeps_early_exit_and_bounds_total_work() {
         Err(PlacementQueryError::WorkLimit)
     ));
 }
+
+#[test]
+fn below_heightmap_holds_under_the_first_free_block() {
+    /// Motion-blocking ground up to y 70 at 3 4, with leaves on it up to y 75.
+    struct Column;
+    impl PlacementContext for Column {
+        fn generation(&self) -> WorldGenerationContext {
+            WorldGenerationContext::new(-64, 384, 63)
+        }
+        fn min_y(&mut self) -> Result<i32, PlacementQueryError> {
+            Ok(-64)
+        }
+        fn height(
+            &mut self,
+            kind: HeightmapType,
+            x: i32,
+            z: i32,
+        ) -> Result<i32, PlacementQueryError> {
+            assert_eq!([x, z], [3, 4]);
+            Ok(match kind {
+                HeightmapType::MotionBlocking => 76,
+                HeightmapType::MotionBlockingNoLeaves => 71,
+                _ => panic!("{kind:?}"),
+            })
+        }
+    }
+    let below = |heightmap, y| {
+        let json = format!(r#"{{"type":"minecraft:below_heightmap","heightmap":"{heightmap}"}}"#);
+        BlockPredicate::from_json(&json)
+            .unwrap()
+            .test(&mut Column, [3, y, 4])
+            .unwrap()
+    };
+    assert!(below("MOTION_BLOCKING", 75));
+    assert!(!below("MOTION_BLOCKING", 76));
+    assert!(below("MOTION_BLOCKING_NO_LEAVES", 70));
+    assert!(!below("MOTION_BLOCKING_NO_LEAVES", 75));
+    assert!(BlockPredicate::from_json(r#"{"type":"minecraft:below_heightmap"}"#).is_err());
+}

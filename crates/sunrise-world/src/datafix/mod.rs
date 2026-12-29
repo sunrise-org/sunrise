@@ -1,6 +1,6 @@
 //! Vanilla's DataFixers (`net.minecraft.util.datafix`, DataVersion 99 on):
-//! the data of worlds saved by 1.8 to 26.2 brought to the 26.3 format exactly
-//! as 26.3 does when it reads them, and the file fixes it runs when it opens
+//! the data of worlds saved by 1.8 to 26.3 brought to the 26.4 format exactly
+//! as 26.4 does when it reads them, and the file fixes it runs when it opens
 //! such a world (`net.minecraft.util.filefix`).
 //!
 //! DataFixerUpper reads the data once with the schema of its version (running
@@ -14,8 +14,10 @@ mod advancement_criteria;
 mod block_state_data;
 mod chunk_flatten;
 mod chunk_leaves;
+mod component_ids;
 pub mod dynamic;
 pub mod files;
+mod fixes_26_4;
 mod fixes_a;
 mod fixes_b;
 mod fixes_c;
@@ -45,7 +47,10 @@ pub const CURRENT: i32 = crate::DATA_VERSION;
 /// server fix is, down to the saves of 1.8, which have no DataVersion (read as -1).
 pub const OLDEST_SUPPORTED: i32 = -1;
 
-/// `Identifier.tryParse` validity, as `NamespacedSchema.ensureNamespaced` uses it.
+/// `DataFixers.BLENDING_VERSION`: a chunk saved before it blends with new terrain.
+pub const BLENDING_VERSION: i32 = 5122;
+
+/// `Identifier.tryParse` validity.
 pub fn identifier(id: &str) -> Option<(String, String)> {
     let (ns, path) = match id.split_once(':') {
         Some((ns, path)) => (if ns.is_empty() { "minecraft" } else { ns }, path),
@@ -184,9 +189,15 @@ fn strip_last_read(v: &mut Tag) {
     }
 }
 
-/// The entity or block entity `id` field, namespaced.
+/// Whether the entity or block entity `id` field is `id`; the ids of before V704 have no namespace.
 pub(crate) fn id_is(v: &Tag, id: &str) -> bool {
-    as_str(v.get("id")).is_some_and(|s| dynamic::namespaced(&s) == id)
+    as_str(v.get("id")).is_some_and(|s| {
+        if id.contains(':') {
+            dynamic::namespaced(&s) == id
+        } else {
+            s == id
+        }
+    })
 }
 
 /// `createRenamer`: the id namespaced, looked up in a table.
@@ -215,6 +226,7 @@ fn fixes() -> Vec<(Key, FixFn)> {
     fixes_a::register(&mut out);
     fixes_b::register(&mut out);
     fixes_c::register(&mut out);
+    fixes_26_4::register(&mut out);
     // DataFixerBuilder sorts the fixes of equal keys by registration, the rest by key.
     out.sort_by_key(|(k, _)| *k);
     out
@@ -238,10 +250,11 @@ pub(crate) fn try_update(root: Ty, data: &mut Tag, from: i32, to: i32) -> tables
     let from_key = source_schema_key(from);
     let to_version = to as u32;
     // The data is read once with the schema of its version (its read hooks)...
+    item_read_hook(root, data, from_key)?;
     walk(root, data, from_key, Ty::BlockEntity, mark_read)?;
     walk(root, data, from_key, Ty::Entity, mark_read)?;
     schema::flat::mark_untyped(root, data, from_key)?;
-    read_hooks(root, data, from_key)?;
+    value_read_hooks(root, data, from_key)?;
     // ...then every fix above that key, up to the target version...
     let mut refreshed = from_key >= schema::flat::END;
     for (k, fix) in fixes() {
@@ -274,9 +287,16 @@ pub(crate) fn try_update(root: Ty, data: &mut Tag, from: i32, to: i32) -> tables
     Ok(())
 }
 
-/// The read hooks of the schema the data was saved with.
+/// The read hooks of the schema the data is read with.
 fn read_hooks(root: Ty, data: &mut Tag, k: Key) -> tables::Result {
-    walk(root, data, k, Ty::ItemStack, |stack| {
+    item_read_hook(root, data, k)?;
+    value_read_hooks(root, data, k)
+}
+
+/// The read hook of item stacks. It names the block entity or entity a stack holds, so it runs
+/// before anything in the stack is typed.
+fn item_read_hook(root: Ty, data: &mut Tag, k: Key) -> tables::Result {
+    schema::walk_read_hook(root, data, k, Ty::ItemStack, |stack| {
         if k < key(3818, 5) {
             items::add_names_at(stack, k)?;
         } else if let Tag::String(_) = stack {
@@ -284,7 +304,11 @@ fn read_hooks(root: Ty, data: &mut Tag, k: Key) -> tables::Result {
             *stack = Tag::compound([("id", stack.clone()), ("count", Tag::Int(1))]);
         }
         Ok(())
-    })?;
+    })
+}
+
+/// The read hooks of the values that hold no others.
+fn value_read_hooks(root: Ty, data: &mut Tag, k: Key) -> tables::Result {
     if k >= key(1451, 6) {
         walk(root, data, k, Ty::Objective, fixes_a::unpack_objective)?;
     }
@@ -300,7 +324,7 @@ fn read_hooks(root: Ty, data: &mut Tag, k: Key) -> tables::Result {
         }
     })?;
     // Namespaced name types read their strings with `ensureNamespaced`.
-    for ty in [Ty::Biome, Ty::EntityName, Ty::ItemName] {
+    for ty in [Ty::Biome, Ty::EntityName, Ty::FluidName, Ty::ItemName] {
         walk(root, data, k, ty, |name| {
             if let Some(n) = as_str(Some(name)) {
                 *name = string(&dynamic::namespaced(&n));
@@ -414,3 +438,5 @@ pub fn update_saved_data(ty: Ty, tag: &mut Tag) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_26_4;

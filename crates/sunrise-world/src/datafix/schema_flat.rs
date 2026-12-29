@@ -1,7 +1,7 @@
 //! The schemas of before 1.14 (keys below 1800): V99 to V1510 as far as the fixes
 //! of those versions look. [`Walker::legacy_children`] answers for the types whose
 //! shape differs from the general code of [`super`]; the other types fall through.
-use super::{Key, Ty, Walker, as_str, key, namespaced};
+use super::{Key, Pass, Ty, Walker, as_str, key, namespaced};
 use crate::datafix::tables;
 use std::sync::OnceLock;
 use sunrise_core::fast_hash::FxHashSet;
@@ -15,7 +15,7 @@ pub(in crate::datafix) const UNTYPED: &str = "\u{0}untyped";
 /// Mark the untyped entity trees of data read with the schema at `k`.
 pub(in crate::datafix) fn mark_untyped(root: Ty, data: &mut Tag, k: Key) -> tables::Result {
     if k < END {
-        super::walk_schema(root, data, k, Ty::BlockEntity, true, &mut |_| Ok(()))?;
+        super::walk_schema(root, data, k, Ty::BlockEntity, Pass::Mark, &mut |_| Ok(()))?;
     }
     Ok(())
 }
@@ -49,7 +49,7 @@ impl Walker<'_> {
             match self.check(|| entity_tree_known(tree, k)) {
                 Some(true) => {}
                 Some(false) => {
-                    if self.marking {
+                    if self.pass == Pass::Mark {
                         trees.iter_mut().for_each(mark);
                     }
                     return false;
@@ -86,7 +86,7 @@ impl Walker<'_> {
                             };
                             if known {
                                 self.walk(Ty::EntityTree, vehicle);
-                            } else if self.marking {
+                            } else if self.pass == Pass::Mark {
                                 mark(vehicle);
                             }
                         }
@@ -98,7 +98,7 @@ impl Walker<'_> {
                         }
                     }
                     self.walk(Ty::Entity, v);
-                } else if self.marking {
+                } else if self.pass == Pass::Mark {
                     mark(v);
                 }
                 true
@@ -184,7 +184,7 @@ impl Walker<'_> {
                 for tree in trees.iter_mut().flatten() {
                     self.walk(Ty::EntityTree, tree);
                 }
-            } else if self.marking {
+            } else if self.pass == Pass::Mark {
                 trees.iter_mut().flatten().for_each(|t| mark(t));
             }
         }
@@ -432,9 +432,6 @@ pub(super) fn legacy_block_entity_known(id: &str, k: Key) -> tables::Result<bool
 
 /// Whether `id` is an entity registered by the schema at `k` (V705 to V1510).
 fn legacy_entity_known(id: &str, k: Key) -> tables::Result<bool> {
-    if k < key(705, 0) {
-        return old_entity_known(id, k);
-    }
     static ERAS: OnceLock<[FxHashSet<String>; 5]> = OnceLock::new(); // LOOKUP
     let entities = tables::entities_v1460()?;
     let eras = ERAS.get_or_init(|| {
@@ -507,7 +504,13 @@ pub(in crate::datafix) fn entity_tree_known(tree: &Tag, k: Key) -> tables::Resul
     if tree.get(UNTYPED).is_some() {
         return Ok(false);
     }
-    legacy_entity_known(&namespaced(&as_str(tree.get("id")).unwrap_or_default()), k)
+    let id = as_str(tree.get("id")).unwrap_or_default();
+    // The ids of V99 to V704 are plain strings.
+    if k < key(705, 0) {
+        old_entity_known(&id, k)
+    } else {
+        legacy_entity_known(&namespaced(&id), k)
+    }
 }
 
 /// Whether `id` is an entity registered by the schemas V99 to V703 (CamelCase ids).

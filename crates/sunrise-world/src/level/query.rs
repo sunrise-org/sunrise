@@ -8,7 +8,10 @@ use super::{
     update::{above, below, rel},
 };
 use crate::block_support::SupportType;
-use crate::{fluid::FluidKind, registry::BlockStateId};
+use crate::{
+    fluid::{FluidKind, FluidState},
+    registry::BlockStateId,
+};
 use sunrise_core::{
     geometry::{Direction, Vec3, VoxelShape},
     position::BlockPos,
@@ -77,6 +80,10 @@ impl Behaviours {
     }
     pub(crate) fn fluid_in(&self, kind: FluidKind, mask: u8) -> bool {
         mask & kind.mask() != 0
+    }
+    /// As [`Self::fluid_in`], for a source block only.
+    pub(crate) fn fluid_source_in(&self, fluid: FluidState, mask: u8) -> bool {
+        self.fluid_in(fluid.kind(), mask) && fluid.is_source()
     }
     pub(crate) fn is_water_fluid(&self, kind: FluidKind) -> bool {
         self.fluid_in(kind, self.fluid_tags.water)

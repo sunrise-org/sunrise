@@ -373,14 +373,23 @@ fn state_property_holds(
                 block.definition.id()
             ))
         })?;
-    match &matcher.value {
-        StateValueMatcher::Exact(expected) => Ok(property_order(kind, expected) == Some(actual)),
+    Ok(state_value_holds(&matcher.value, kind, actual))
+}
+
+/// `ValueMatcher.match` of a value whose [`property_order`] is `actual`.
+pub(crate) fn state_value_holds(
+    matcher: &StateValueMatcher,
+    kind: BlockPropertyKind<'_>,
+    actual: i64,
+) -> bool {
+    match matcher {
+        StateValueMatcher::Exact(expected) => property_order(kind, expected) == Some(actual),
         StateValueMatcher::Range { min, max } => {
             let within = |bound: &Option<Box<str>>, holds: fn(i64, i64) -> bool| match bound {
                 None => true,
                 Some(text) => property_order(kind, text).is_some_and(|bound| holds(actual, bound)),
             };
-            Ok(within(min, |value, min| value >= min) && within(max, |value, max| value <= max))
+            within(min, |value, min| value >= min) && within(max, |value, max| value <= max)
         }
     }
 }

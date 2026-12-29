@@ -4,6 +4,7 @@ mod noise_based;
 use crate::registry::BlockStateId;
 use crate::worldgen::terrain::TerrainAquifer;
 pub use config::{AquiferConfig, AquiferField, AquiferSamplers};
+pub(super) use noise_based::WAY_BELOW_MIN_Y;
 pub use noise_based::{
     AquiferBlockStates, AquiferError, AquiferScratch, NoiseBasedAquifer, RegistryAquiferBlockStates,
 };

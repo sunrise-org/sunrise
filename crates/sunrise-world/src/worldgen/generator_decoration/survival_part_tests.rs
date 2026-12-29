@@ -14,13 +14,11 @@ use crate::{
     native_survival_hooks::{NativeSurvivalHooks, SurvivalHookMask, SurvivalRead, with_test_hooks},
     registry::BlockRegistry,
     worldgen::{
-        biome_chunk::BiomeChunk,
         block_predicate::BlockPredicate,
         generator::GenBlockState,
         simple_block::SimpleBlockFeature,
         state_provider::{StateProviderBindings, StateProviderCatalog},
         tags::TagDefinitions,
-        terrain::TerrainChunk,
     },
 };
 use std::{
@@ -113,7 +111,7 @@ const PLANTS: [(&str, &str); 7] = [
 ];
 
 /// Runs `test` over an empty End region of `registry`, survival read from `blocks` or else `behaviours`.
-fn with_region<T>(
+pub(super) fn with_region<T>(
     registry: &'static crate::registry::BlockRegistry,
     blocks: Option<&BlockBehavior>,
     behaviours: Option<&crate::level::Behaviours>,
@@ -154,18 +152,15 @@ fn with_region<T>(
         top_layers: Vec::new(),
     };
     let mut chunks = Vec::new();
-    let mut biomes = Vec::new();
     for z in -1..=1 {
         for x in -1..=1 {
             let pos = ChunkPos::new(x, z);
             let mut chunk = TerrainChunk::new(pos, -64, 128, registry, gen_states.clone()).unwrap();
             chunk.set_generation_stage(PreLightChunkStage::Terrain);
             chunks.push(chunk);
-            biomes.push(BiomeChunk::new(pos, -64, 128, BiomeId(0)).unwrap());
         }
     }
     let center = ChunkPos::new(0, 0);
-    let biome_quarts = biomes[4].quart_range();
     let mut random = LegacyRandom::new(0);
     test(&mut World {
         worldgen_session: 0,
@@ -184,11 +179,8 @@ fn with_region<T>(
         region: TerrainRegion::new(chunks, WorldGenerationContext::new(-64, 128, 0))
             .unwrap()
             .with_level_key(Some(LevelKey::END)),
-        biomes: BiomeRegion::new(biomes, obfuscate_seed(0)).unwrap(),
         zone: GenerationWriteZone::new(center, FEATURES_WRITE_RADIUS),
         center,
-        uniform_biomes: Vec::new(),
-        biome_quarts,
         decoration: &decoration,
         temperatures: &mut [],
         behaviours,

@@ -602,7 +602,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 Class::LilyPad => {
                     let fluid = self.fluid_at(ground_pos);
                     let above = self.fluid_at(above(ground_pos));
-                    (b.fluid_in(fluid.kind(), b.fluid_tags.supports_lily_pad)
+                    (b.fluid_source_in(fluid, b.fluid_tags.supports_lily_pad)
                         || b.in_set(ground, &t.supports_lily_pad))
                         && above.kind() == crate::fluid::FluidKind::Empty
                 }
@@ -638,7 +638,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         let b = self.b;
         let fluid = self.fluid_at(pos);
         let above = self.fluid_at(above(pos));
-        (b.fluid_in(fluid.kind(), b.fluid_tags.supports_frogspawn)
+        (b.fluid_source_in(fluid, b.fluid_tags.supports_frogspawn)
             || b.in_set(self.state(pos), &b.tags.supports_frogspawn))
             && above.kind() == crate::fluid::FluidKind::Empty
     }

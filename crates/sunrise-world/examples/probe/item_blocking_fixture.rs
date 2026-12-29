@@ -1,4 +1,5 @@
 use crate::support::common::f32_bits;
+use crate::support::ranges::{catch_range, check_range, rejects};
 use serde_json::Value;
 use std::{
     fs,
@@ -31,6 +32,7 @@ struct World<'a> {
     components: Vec<Component>,
     calls: i64,
     changed: bool,
+    resolving: bool,
 }
 impl World<'_> {
     fn state(&self) -> &Value {
@@ -53,15 +55,23 @@ impl TypeMatchWorld for World<'_> {
     type Error = io::Error;
     type Set = u64;
     fn source_in_set(&mut self, set: u64) -> io::Result<bool> {
+        // Stands for a reduction without types whose clamp to the damage throws.
+        if set == 0 {
+            check_range(0.0, single(&self.f["damage"]).into());
+        }
         self.event("type-holder")?;
         let id = self.state()["type"].as_u64().unwrap();
-        Ok(match set {
+        let matches = match set {
             1 => id == 0,
             2 => id == 1,
             3 => true,
             4 => false,
             _ => panic!("set"),
-        })
+        };
+        if matches && self.resolving {
+            check_range(0.0, single(&self.f["damage"]).into());
+        }
+        Ok(matches)
     }
 }
 impl ItemBlockingWorld for World<'_> {
@@ -111,6 +121,7 @@ impl ItemBlockingWorld for World<'_> {
     }
     fn resolve(&mut self, c: usize, damage: f32, angle: f64) -> io::Result<f32> {
         let rules = Arc::clone(&self.components[c].rules);
+        self.resolving = true;
         rules.resolve(self, damage, angle)
     }
     fn level(&mut self) -> io::Result<u64> {
@@ -157,6 +168,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut out = io::BufWriter::new(fs::File::create(dir.join("rust.txt"))?);
     for line in fs::read_to_string(dir.join("inputs.txt"))?.lines() {
         let f: Value = serde_json::from_str(line)?;
+        let damage = single(&f["damage"]);
+        let inverted = rejects(0.0, damage.into());
         let components = f["components"]
             .as_array()
             .unwrap()
@@ -183,7 +196,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 let set = r["set"].as_u64().unwrap();
                                 DamageReduction {
                                     horizontal_angle: single(&r["angle"]),
-                                    types: (set != 0).then_some(set),
+                                    types: (set != 0 || inverted).then_some(set),
                                     base: single(&r["base"]),
                                     factor: single(&r["factor"]),
                                 }
@@ -199,10 +212,13 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             components,
             calls: 0,
             changed: false,
+            resolving: false,
         };
-        match item_blocking::apply(&mut w, single(&f["damage"])) {
-            Ok(v) => writeln!(w.out, "blocked {:08x}\nresult ok", f32_bits(v))?,
-            Err(_) => writeln!(w.out, "result error")?,
+        match catch_range(|| item_blocking::apply(&mut w, damage)) {
+            Some(Ok(v)) if v > 0.0 => writeln!(w.out, "blocked {:08x}\nresult ok", f32_bits(v))?,
+            Some(Ok(_)) => writeln!(w.out, "blocked none\nresult ok")?,
+            Some(Err(_)) => writeln!(w.out, "result error")?,
+            None => writeln!(w.out, "result range")?,
         };
         writeln!(w.out, "queries {} {}", w.calls, w.changed)?;
         writeln!(w.out, "items 1 0 1 0")?;

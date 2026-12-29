@@ -19,12 +19,16 @@ use {
         registry::{BlockRegistry, BlockStateId},
         worldgen::{
             anchor::WorldGenerationContext,
+            aquifer::AquiferError,
             material_condition::{
                 MaterialCondition, MaterialRule, MaterialRuleError, MaterialSurfaceQueries,
             },
             material_extensions::{ExtensionBlocks, ExtensionNoises, MaterialExtensions},
-            material_stage::{SurfaceInputs, TopMaterialInputs, build_surface, top_material},
-            terrain::{TerrainBlockStates, TerrainChunk},
+            material_stage::{
+                SurfaceInputs, TopMaterialInputs, build_surface, build_surface_shared, top_material,
+            },
+            noise_cells::NoiseCells,
+            terrain::{TerrainAquifer, TerrainBlockStates, TerrainChunk, fill_noise_with_scratch},
         },
     },
 };
@@ -135,6 +139,173 @@ fn registry() -> BlockRegistry {
     .unwrap()
 }
 
+fn extensions() -> MaterialExtensions<<XoroshiroRandom as RandomSource>::Positional> {
+    MaterialExtensions::new(
+        XoroshiroRandom::new(0).fork_positional(),
+        ExtensionBlocks {
+            water: BlockStateId(3),
+            packed_ice: BlockStateId(2),
+            snow: BlockStateId(2),
+        },
+        ExtensionNoises {
+            badlands_surface: Arc::new(Zero),
+            badlands_pillar: Arc::new(Zero),
+            badlands_roof: Arc::new(Zero),
+            iceberg_surface: Arc::new(Zero),
+            iceberg_pillar: Arc::new(Zero),
+            iceberg_roof: Arc::new(Zero),
+        },
+        8,
+    )
+}
+fn inputs<'a>(
+    surface: &'a mut Surface,
+    density_context: &'a mut SamplerContext,
+) -> SurfaceInputs<'a, XoroshiroRandom, &'a mut Surface> {
+    SurfaceInputs {
+        generation: WorldGenerationContext::new(0, 16, 8),
+        noise_volume: DensityVolume::new([16; 3], [0; 3], [1; 3]).unwrap(),
+        root: XoroshiroRandom::new(0).fork_positional(),
+        surface,
+        preliminary_surface: Arc::new(ConstantSampler(0.)),
+        density_context,
+        write_min_y: 0,
+        write_max_y: 15,
+    }
+}
+
+/// Water below y 8 but for a barrier at y 3 to 5 of the column at 0 0.
+struct Barrier;
+impl TerrainAquifer for Barrier {
+    fn compute_substance(
+        &mut self,
+        _: &mut SamplerContext,
+        [x, y, z]: [i32; 3],
+        _: f64,
+    ) -> Result<Option<BlockStateId>, AquiferError> {
+        Ok(if [x, z] == [0, 0] && (3..=5).contains(&y) {
+            None
+        } else {
+            Some(BlockStateId(if y < 8 { 3 } else { 0 }))
+        })
+    }
+    fn should_schedule_fluid_update(&self) -> bool {
+        false
+    }
+}
+
+#[test]
+fn an_aquifer_barrier_gets_the_rules_block() {
+    let registry = registry();
+    let mut chunk = TerrainChunk::new(ChunkPos::new(0, 0), 0, 16, &registry, Properties).unwrap();
+    let mut context = SamplerContext::cached();
+    let mut cells = NoiseCells::default();
+    fill_noise_with_scratch(
+        &mut chunk,
+        DensityVolume::new([16; 3], [0; 3], [1; 3]).unwrap(),
+        &ConstantSampler(-0.5),
+        &mut context,
+        &mut Barrier,
+        None,
+        &mut Vec::new(),
+        Some(&mut cells),
+    )
+    .unwrap();
+    let mut surface = Surface {
+        calls: 0,
+        fail_at: None,
+    };
+    build_surface_shared(
+        &mut chunk,
+        &MaterialRule::Block(BlockStateId(2)),
+        &mut None,
+        inputs(&mut surface, &mut context),
+        &mut cells,
+        None,
+        &extensions(),
+    )
+    .unwrap();
+    let column = |x| -> [u32; 9] { std::array::from_fn(|y| chunk.block(x, y as i32, 0).0) };
+    assert_eq!(column(0), [3, 3, 3, 2, 2, 2, 3, 3, 0]);
+    assert_eq!(column(1), [3, 3, 3, 3, 3, 3, 3, 3, 0]);
+}
+
+#[test]
+fn blocks_the_rule_has_no_answer_for_stay() {
+    let registry = registry();
+    let mut chunk = TerrainChunk::new(ChunkPos::new(0, 0), 0, 16, &registry, Properties).unwrap();
+    chunk.set_block_raw(0, 5, 0, BlockStateId(2)).unwrap();
+    let mut surface = Surface {
+        calls: 0,
+        fail_at: None,
+    };
+    build_surface(
+        &mut chunk,
+        MaterialRule::Condition {
+            if_true: MaterialCondition::Biome(vec!["minecraft:desert".to_owned()]),
+            then_run: Box::new(MaterialRule::Block(BlockStateId(3))),
+        },
+        inputs(&mut surface, &mut SamplerContext::cached()),
+        &extensions(),
+    )
+    .unwrap();
+    assert_eq!(chunk.block(0, 5, 0), BlockStateId(2));
+}
+
+/// Answers whole volumes only, so a read outside the sampled volume fails.
+#[derive(Debug)]
+struct VolumesOnly;
+impl DensitySampler for VolumesOnly {
+    fn sample_value(&self, _: &mut SamplerContext, _: [i32; 3]) -> Result<f32, SampleError> {
+        Err(SampleError::RecursiveCache)
+    }
+    fn sample_volume(
+        &self,
+        _: &mut SamplerContext,
+        buffer: &mut [f32],
+        _: DensityVolume,
+    ) -> Result<(), SampleError> {
+        buffer.fill(0.);
+        Ok(())
+    }
+}
+
+#[test]
+fn vein_densities_are_sampled_up_to_the_highest_column() {
+    let registry = registry();
+    let mut chunk = TerrainChunk::new(ChunkPos::new(0, 0), 0, 48, &registry, Properties).unwrap();
+    // The last column is not the highest one.
+    for (x, z, y) in [(0, 0, 40), (15, 15, 2)] {
+        chunk.set_block_raw(x, y, z, BlockStateId(2)).unwrap();
+    }
+    let sampler: Arc<dyn DensitySampler> = Arc::new(VolumesOnly);
+    let mut surface = Surface {
+        calls: 0,
+        fail_at: None,
+    };
+    build_surface(
+        &mut chunk,
+        MaterialRule::OreVein {
+            ore: BlockStateId(3),
+            raw_ore: BlockStateId(3),
+            filler: BlockStateId(3),
+            raw_ore_chance: 0.5,
+            density: sampler.clone(),
+            richness: sampler.clone(),
+            filler_gap: sampler,
+            positive_y: [0, 47],
+        },
+        SurfaceInputs {
+            generation: WorldGenerationContext::new(0, 48, 8),
+            noise_volume: DensityVolume::new([16, 48, 16], [0; 3], [1; 3]).unwrap(),
+            write_max_y: 47,
+            ..inputs(&mut surface, &mut SamplerContext::cached())
+        },
+        &extensions(),
+    )
+    .unwrap();
+}
+
 #[test]
 fn density_context_survives_success_binding_failure_and_partial_chunk_failure() {
     let registry = registry();
@@ -151,23 +322,7 @@ fn density_context_survives_success_binding_failure_and_partial_chunk_failure() 
         );
         assert_eq!(cached.sample_value(&mut context, [100, 2, 3]).unwrap(), 42.);
         let root = XoroshiroRandom::new(0).fork_positional();
-        let extensions = MaterialExtensions::new(
-            root,
-            ExtensionBlocks {
-                water: BlockStateId(3),
-                packed_ice: BlockStateId(2),
-                snow: BlockStateId(2),
-            },
-            ExtensionNoises {
-                badlands_surface: Arc::new(Zero),
-                badlands_pillar: Arc::new(Zero),
-                badlands_roof: Arc::new(Zero),
-                iceberg_surface: Arc::new(Zero),
-                iceberg_pillar: Arc::new(Zero),
-                iceberg_roof: Arc::new(Zero),
-            },
-            8,
-        );
+        let extensions = extensions();
         let mut surface = Surface {
             calls: 0,
             fail_at: (scenario == 1).then_some(2),
@@ -192,7 +347,6 @@ fn density_context_survives_success_binding_failure_and_partial_chunk_failure() 
             SurfaceInputs::<XoroshiroRandom, _> {
                 generation: WorldGenerationContext::new(0, 16, 8),
                 noise_volume: DensityVolume::new([16; 3], [0; 3], [1; 3]).unwrap(),
-                noise_density: None,
                 root,
                 surface: &mut surface,
                 preliminary_surface: Arc::new(ConstantSampler(0.)),
