@@ -555,6 +555,7 @@ dependencies = [
  "sha2 0.10.9",
  "sunrise-addresses",
  "sunrise-attestation",
+ "sunrise-core",
  "sunrise-jar-fetch",
  "sunrise-mod-api-gen",
  "sunrise-mod-package",
@@ -4886,7 +4887,7 @@ dependencies = [
 name = "sunrise-command"
 version = "0.1.0"
 dependencies = [
- "regex",
+ "log",
  "sunrise-core",
  "sunrise-game-data",
  "sunrise-items",
@@ -5649,7 +5650,6 @@ dependencies = [
  "getrandom 0.3.4",
  "ipconfig",
  "log",
- "regex",
  "ring",
  "serde",
  "serde_json",

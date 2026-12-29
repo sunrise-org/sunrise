@@ -1,4 +1,4 @@
-//! Bit-for-bit verifier comparing Sunrise's `x25519` + `Cfb8` implementation against Vanilla 26.4 RC1's
+//! Bit-for-bit verifier comparing Sunrise's `x25519` + `Cfb8` implementation against Vanilla 26.4's
 //! `VanillaX25519CryptoOracle` JSON vector.
 use serde::Deserialize;
 use sunrise_protocol::{
@@ -112,5 +112,5 @@ fn main() {
         sb
     );
 
-    println!("X25519 parity verified bit-for-bit against Vanilla 26.4 RC1");
+    println!("X25519 parity verified bit-for-bit against Vanilla 26.4");
 }

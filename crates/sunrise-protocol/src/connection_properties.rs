@@ -1,7 +1,15 @@
 //! Connection query properties, server address parsing, and handshake intent
 //! host encoding/decoding (Vanilla 26.4 `QueryProperties`,
 //! `ServerConnectionDetails`, and `ServerAddress`).
-use crate::{Error, Result, packets::configuration::TransferProperty};
+use crate::{
+    Error, Result,
+    packets::{
+        configuration::{Transfer, TransferProperty},
+        handshake::MAX_HOST_LENGTH,
+    },
+};
+use std::collections::{HashMap, hash_map::Entry};
+use sunrise_core::java_hash_map::JavaHashMap;
 
 /// Key used to preserve the original DNS target (`host:port`) when SRV
 /// redirection or resolution rewrites the connected host/port.
@@ -49,25 +57,57 @@ impl QueryProperties {
         V: Into<String>,
     {
         let mut entries: Vec<(String, String)> = Vec::new();
+        let mut index: HashMap<String, usize> = HashMap::new(); // LOOKUP
         for (k, v) in pairs {
-            let k = k.into();
             let v = v.into();
-            if let Some(existing) = entries.iter_mut().find(|(ek, _)| *ek == k) {
-                existing.1 = v;
-            } else {
-                entries.push((k, v));
+            match index.entry(k.into()) {
+                Entry::Occupied(at) => entries[*at.get()].1 = v,
+                Entry::Vacant(at) => {
+                    entries.push((at.key().clone(), v));
+                    at.insert(entries.len() - 1);
+                }
             }
         }
         Self { entries }
     }
 
-    /// Build from `ClientboundTransferPacket` wire properties.
-    pub fn from_transfer_properties(properties: &[TransferProperty]) -> Self {
-        Self::from_pairs(
-            properties
-                .iter()
-                .map(|p| (p.key.as_str(), p.value.as_str())),
-        )
+    /// Build from `ClientboundTransferPacket` wire properties, which vanilla reads into a
+    /// `HashMap` (`ByteBufCodecs.map(HashMap::new, ..)`) whose order the next handshake keeps.
+    /// Without `_o`, which `remoteConnection` strips; refused, before any property is copied, when
+    /// the handshake's `host?query` is over its limit for a host of `host_units` characters.
+    pub fn from_transfer_properties(
+        properties: &[TransferProperty],
+        host_units: usize,
+    ) -> std::result::Result<Self, TransferRefusal> {
+        // `new HashMap(min(count, 65536))` rounds that capacity up to a power of two.
+        let capacity = properties.len().min(65536).next_power_of_two();
+        // ORDER: java.util.HashMap
+        let mut map: JavaHashMap<&str, &str> = JavaHashMap::with_expected_entries(capacity * 3 / 4);
+        for property in properties {
+            map.put(property.key.as_str(), property.value.as_str());
+        }
+        let length = (map.entries())
+            .filter(|(key, _)| **key != KEY_ORIGIN_ADDRESS)
+            .fold(host_units, |sum, (key, value)| {
+                let value = if value.is_empty() {
+                    0
+                } else {
+                    1 + url_encoded_len(value)
+                };
+                // One more for the `?` or `&` before it.
+                sum + 1 + url_encoded_len(key) + value
+            });
+        if length > MAX_HOST_LENGTH {
+            return Err(TransferRefusal::TooLong {
+                excess: length - MAX_HOST_LENGTH,
+            });
+        }
+        Ok(Self {
+            entries: (map.into_iter())
+                .filter(|(key, _)| *key != KEY_ORIGIN_ADDRESS)
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .collect(),
+        })
     }
 
     /// Convert to `ClientboundTransferPacket` wire properties.
@@ -144,6 +184,28 @@ impl QueryProperties {
     }
 }
 
+/// Why a transfer's target cannot be connected to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferRefusal {
+    /// `HostAndPort.fromParts` refuses the host or the port.
+    InvalidAddress,
+    /// `ClientIntentionPacket` cannot carry the host and its properties: characters over the limit.
+    TooLong { excess: usize },
+}
+
+impl std::fmt::Display for TransferRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidAddress => f.write_str("Invalid transfer address"),
+            Self::TooLong { excess } => write!(
+                f,
+                "String too big (was {} characters, max {MAX_HOST_LENGTH})",
+                MAX_HOST_LENGTH + excess
+            ),
+        }
+    }
+}
+
 /// Parsed server address with optional query properties (`ServerAddress`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServerAddress {
@@ -161,7 +223,22 @@ impl ServerAddress {
         }
     }
 
-    /// `ServerAddress.parseString`:
+    /// `handleTransfer`'s `new ServerAddress(host, port, QueryProperties.fromMap(properties))`.
+    pub fn from_transfer(transfer: &Transfer) -> std::result::Result<Self, TransferRefusal> {
+        let port = u16::try_from(transfer.port).map_err(|_| TransferRefusal::InvalidAddress)?;
+        let host = match transfer.host.strip_prefix('[') {
+            Some(rest) => (rest.strip_suffix(']')).filter(|host| host.contains(':')),
+            // One colon is a port, which `fromParts` takes separately; more are an IPv6 address.
+            None => Some(transfer.host.as_str()).filter(|host| host.matches(':').count() != 1),
+        }
+        .filter(|host| !host.is_empty())
+        .ok_or(TransferRefusal::InvalidAddress)?;
+        let units = host.encode_utf16().count();
+        let properties = QueryProperties::from_transfer_properties(&transfer.properties, units)?;
+        Ok(Self::new(host, port, properties))
+    }
+
+    /// A typed address with its connection properties:
     /// 1. Splits query properties after the last `?`.
     /// 2. Extracts `id@host` shorthand before the first `@` into `_id`.
     /// 3. Parses `host`, `host:port`, or `[v6]:port` (default port 25565).
@@ -317,16 +394,26 @@ impl ServerConnectionDetails {
     }
 }
 
-/// `java.net.URLEncoder.encode(s, StandardCharsets.UTF_8)`.
+/// A byte [`url_encode`] writes as one character: those `URLEncoder` keeps, and the space.
+fn is_one_character(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'*' | b' ')
+}
+
+/// The length of [`url_encode`]'s text, without building it.
+fn url_encoded_len(input: &str) -> usize {
+    (input.bytes())
+        .map(|b| if is_one_character(b) { 1 } else { 3 })
+        .sum()
+}
+
+/// Java's form encoding of the UTF-8 bytes.
 fn url_encode(input: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut out = String::with_capacity(input.len());
     for &b in input.as_bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'*' => {
-                out.push(b as char);
-            }
             b' ' => out.push('+'),
+            _ if is_one_character(b) => out.push(b as char),
             _ => {
                 out.push('%');
                 out.push(HEX[(b >> 4) as usize] as char);
@@ -337,7 +424,7 @@ fn url_encode(input: &str) -> String {
     out
 }
 
-/// `java.net.URLDecoder.decode(s, StandardCharsets.UTF_8)`.
+/// Java's form decoding into UTF-8.
 fn url_decode(input: &str) -> Result<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -369,7 +456,7 @@ fn url_decode(input: &str) -> Result<String> {
             }
         }
     }
-    String::from_utf8(out).map_err(|e| Error::new(format!("URLDecoder: Invalid UTF-8: {e}")))
+    Ok(crate::buf::java_utf8(&out))
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -407,6 +494,9 @@ mod tests {
         assert_eq!(props.entries().len(), 1);
         assert!(QueryProperties::from_string("k=%2").is_err());
         assert!(QueryProperties::from_string("k=%ZZ").is_err());
+        // Java decodes the bytes with replacement characters, it does not refuse them.
+        let malformed = QueryProperties::from_string("k=%FF").unwrap();
+        assert_eq!(malformed.get("k"), Some("\u{fffd}"));
     }
 
     #[test]
@@ -418,7 +508,7 @@ mod tests {
         assert_eq!(addr.properties.get("mode"), Some("mini"));
         assert_eq!(addr.properties.get("bare"), Some(""));
 
-        // `id@host` overwrites any `_id` from query string (matches `ServerAddress.parseString` order).
+        // `id@host` overwrites any `_id` from query string (vanilla's order).
         let override_id = ServerAddress::parse("from_at@example.org?_id=from_query").unwrap();
         assert_eq!(override_id.properties.get("_id"), Some("from_at"));
 
@@ -453,17 +543,8 @@ mod tests {
 
     #[test]
     fn transfer_properties_round_trip_through_query_properties() {
-        let wire = vec![
-            TransferProperty {
-                key: "_id".into(),
-                value: "arena-2".into(),
-            },
-            TransferProperty {
-                key: "token".into(),
-                value: "a/b=c".into(),
-            },
-        ];
-        let props = QueryProperties::from_transfer_properties(&wire);
+        let wire = properties(&[("_id", "arena-2"), ("token", "a/b=c")]);
+        let props = QueryProperties::from_transfer_properties(&wire, 0).unwrap();
         assert_eq!(props.to_transfer_properties(), wire);
         let details = ServerConnectionDetails::remote_connection(
             "transfer.example.org",
@@ -477,5 +558,118 @@ mod tests {
             wire_host,
             "transfer.example.org?_id=arena-2&token=a%2Fb%3Dc"
         );
+        for (host, target) in [
+            ("transfer.example.org", "transfer.example.org"),
+            ("[::1]", "::1"),
+        ] {
+            let transfer = transfer(host, 25570, wire.clone());
+            assert_eq!(
+                ServerAddress::from_transfer(&transfer),
+                Ok(ServerAddress::new(target, 25570, props.clone()))
+            );
+        }
+    }
+
+    fn properties(pairs: &[(&str, &str)]) -> Vec<TransferProperty> {
+        (pairs.iter())
+            .map(|&(key, value)| TransferProperty {
+                key: key.into(),
+                value: value.into(),
+            })
+            .collect()
+    }
+
+    fn transfer(host: &str, port: i32, properties: Vec<TransferProperty>) -> Transfer {
+        Transfer {
+            host: host.into(),
+            port,
+            properties,
+        }
+    }
+
+    /// Both strings are what the 26.4 jar's `QueryProperties` and `ServerConnectionDetails` print
+    /// for this packet: the `HashMap`'s order, the last value of a repeated key, `_o` at the end.
+    #[test]
+    fn a_transfers_properties_keep_javas_hash_map_order() {
+        let wire = properties(&[
+            ("token", "a/b=c"),
+            ("_id", "arena-2"),
+            ("mode", "x"),
+            ("token", "last"),
+            ("region", "eu west"),
+            ("bare", ""),
+            ("zeta", "1"),
+        ]);
+        let query = "mode=x&zeta=1&_id=arena-2&region=eu+west&bare&token=last";
+        let address =
+            ServerAddress::from_transfer(&transfer("play.example.org", 25565, wire)).unwrap();
+        assert_eq!(address.properties.as_string(), query);
+        assert_eq!(
+            address
+                .connection_details("backend.example.org", 25570)
+                .host_for_intent_packet(),
+            format!("backend.example.org?{query}&_o=play.example.org%3A25565")
+        );
+    }
+
+    #[test]
+    fn a_transfer_over_the_handshakes_limit_is_refused() {
+        // "h.io?k=" and "%C3%A9" before the padding.
+        let value = |n: usize| format!("é{}", "x".repeat(n));
+        let of = |n| {
+            let wire = properties(&[("k", &"y".repeat(5000)), ("k", &value(n))]);
+            ServerAddress::from_transfer(&transfer("h.io", 1, wire))
+        };
+        let fits = of(1024 - 13).unwrap();
+        let details = fits.connection_details("h.io", 1);
+        assert_eq!(details.host_for_intent_packet().len(), 1024);
+        assert_eq!(of(1024 - 12), Err(TransferRefusal::TooLong { excess: 1 }));
+        for (host, port) in [("a:1", 1), ("", 1), ("[a]", 1), ("a", 65536), ("a", -1)] {
+            assert_eq!(
+                ServerAddress::from_transfer(&transfer(host, port, Vec::new())),
+                Err(TransferRefusal::InvalidAddress)
+            );
+        }
+    }
+
+    /// `remoteConnection` strips the packet's `_o` before the handshake is written.
+    #[test]
+    fn a_transfers_own_origin_takes_no_room_in_the_handshake() {
+        let host = "h".repeat(MAX_HOST_LENGTH);
+        let of = |pairs: &[(&str, &str)]| {
+            ServerAddress::from_transfer(&transfer(&host, 1, properties(pairs)))
+        };
+        let spoofed = "o".repeat(5000);
+        let details = of(&[("_o", &spoofed)])
+            .unwrap()
+            .connection_details(&host, 1);
+        assert_eq!(details.host_for_intent_packet(), host);
+        // "?k=abc"
+        assert_eq!(
+            of(&[("_o", &spoofed), ("k", "abc")]),
+            Err(TransferRefusal::TooLong { excess: 6 })
+        );
+    }
+
+    /// An index lookup per property takes well under a second; a scan per property, minutes.
+    #[test]
+    fn a_packet_full_of_properties_is_indexed() {
+        let wire: Vec<_> = (0..200_000)
+            .map(|i| TransferProperty {
+                key: format!("{i:x}"),
+                value: String::new(),
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let pairs = wire.iter().map(|p| (p.key.as_str(), ""));
+        assert_eq!(
+            QueryProperties::from_pairs(pairs).entries().len(),
+            wire.len()
+        );
+        assert!(matches!(
+            QueryProperties::from_transfer_properties(&wire, 0),
+            Err(TransferRefusal::TooLong { .. })
+        ));
+        assert!(started.elapsed() < std::time::Duration::from_secs(20));
     }
 }

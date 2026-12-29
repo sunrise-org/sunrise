@@ -28,13 +28,14 @@ mod commands;
 mod hud;
 mod maps;
 mod merchant;
+mod player_action;
 mod players;
 mod waypoints;
 pub use advancements::{Advancement, AdvancementDisplay, SeenAdvancements, UpdateAdvancements};
 pub use advancements::{AwardStats, StatList};
 pub use commands::{
     ARGUMENT_TYPES, ArgumentProperties, CommandNode, CommandSuggestion, CommandSuggestions,
-    Commands,
+    Commands, CustomSuggestion,
 };
 pub use hud::{
     BossAction, BossEvent, NumberFormat, ResetScore, SetDisplayObjective, SetObjective,
@@ -42,6 +43,7 @@ pub use hud::{
 };
 pub use maps::{MapDecoration, MapItemData, MapPatch, MapPatchOpt};
 pub use merchant::{MerchantOffers, NetCost, NetOffer, Offers};
+pub use player_action::PlayerActionKind;
 pub use players::{ArgumentSignatures, FilterMask, Fixed3, PackedSignature, Signature};
 pub use players::{
     Chat, ChatAck, ChatCommandSigned, ChatSessionUpdate, DeleteChat, LastSeenUpdate, PlayerChat,
@@ -1411,10 +1413,8 @@ packet!(
 packet!(PickItemFromBlock { pos: [i32; 3] => Pos, include_data: bool => Bool });
 packet!(PickItemFromEntity { id: i32 => VarInt, include_data: bool => Bool });
 packet!(
-    /// ServerboundPlayerActionPacket.Action (26.4): 0 start destroy, 1 change destroy
-    /// direction, 2 abort, 3 stop destroy, 4 drop all, 5 drop item, 6 release
-    /// use item, 7 cancel use item, 8 swap offhand, 9 stab. Direction is the 3D data value.
-    PlayerAction { action: i32 => VarInt, pos: [i32; 3] => Pos, direction: u8 => UByte, sequence: i32 => VarInt }
+    /// ServerboundPlayerActionPacket. Direction is the 3D data value.
+    PlayerAction { action: PlayerActionKind => PlayerActionKind, pos: [i32; 3] => Pos, direction: u8 => UByte, sequence: i32 => VarInt }
 );
 packet!(
     /// ServerboundPlayerCommandPacket.Action: 0 stop sleeping, 1 start sprinting,

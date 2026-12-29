@@ -329,6 +329,7 @@ fn code_leaf<O: Ops>(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<O::
         kind::GLIDER | kind::WAXED => O::empty_map(),
         // Persistent codecs only: the stream form is the codec's NBT.
         kind::INTANGIBLE_PROJECTILE
+        | kind::DISPENSE_BEHAVIOR
         | kind::MAP_DECORATIONS
         | kind::DEBUG_STICK_STATE
         | kind::RECIPES
@@ -781,7 +782,7 @@ mod tests {
     /// The same for the components that tune an item's behaviour.
     #[test]
     fn gameplay_components_hash_as_vanilla_does() {
-        let cases: [(&str, i32, &str, i32); 52] = [
+        let cases: [(&str, i32, &str, i32); 44] = [
             (
                 "trim",
                 kind::TRIM,
@@ -832,19 +833,6 @@ mod tests {
             ),
             ("food", 23, "044020000001", 1478675052),
             ("food", 23, "010000000000", -72303299),
-            ("consumable", 24, "3fcccccd01bf050100", -982207288),
-            (
-                "consumable",
-                24,
-                "4040000002a30a00050001000064000101003f0000000102120203410000000104000d6d696e6563726166743a666f6f0140800000",
-                -1668265051,
-            ),
-            (
-                "consumable",
-                24,
-                "3fcccccd01000d6d696e6563726166743a626172000100",
-                1520278491,
-            ),
             ("use_remainder", 25, "ee07010000", -1449413585),
             (
                 "use_cooldown",
@@ -862,21 +850,6 @@ mod tests {
             ("tool", 28, "003f8000000101", 937295970),
             ("weapon", 29, "023fc00000", 896609515),
             ("weapon", 29, "0100000000", -982207288),
-            (
-                "equippable",
-                32,
-                "0448010e6d696e6563726166743a676f6c64011a6d696e6563726166743a6d6973632f70756d706b696e626c757201029a010001010001a80b",
-                -1318691560,
-            ),
-            ("equippable", 32, "00470000000101010000a80b", -352294351),
-            (
-                "equippable",
-                32,
-                "0547000001031e650100000100a80b",
-                696858640,
-            ),
-            ("equippable", 32, "0747000000010101000033", -1214114539),
-            ("equippable", 32, "06470000000101010000a80b", 1294431019),
             ("repairable", 33, "02fa07", -646002763),
             ("repairable", 33, "03fa07ee07", 1894900226),
             ("death_protection", 36, "0102", 1103435691),

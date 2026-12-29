@@ -509,25 +509,6 @@ impl ServerProperties {
         written
     }
 
-    /// `DedicatedServerProperties.acceptsConnectionId`: split `allowed-connection-ids`
-    /// on `,`, trim each token, omit empties, and match `id` exactly.
-    pub fn accepts_connection_id(&self, id: Option<&str>) -> bool {
-        let Some(id) = id else {
-            return false;
-        };
-        self.allowed_connection_ids
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .any(|allowed| allowed == id)
-    }
-
-    /// `DedicatedServer.acceptsConnection`: an empty `allowed-connection-ids`
-    /// allows every connection; otherwise `_id` must match an allowed entry.
-    pub fn accepts_connection(&self, id: Option<&str>) -> bool {
-        self.allowed_connection_ids.is_empty() || self.accepts_connection_id(id)
-    }
-
     /// MutableValue.update: change one key and re-read everything (the
     /// random defaults are drawn again only for keys still absent, which
     /// never happens after the first read).
@@ -536,6 +517,16 @@ impl ServerProperties {
         p.put(key, value);
         Self::new(p, &mut SystemEntropy::default())
     }
+}
+
+/// `DedicatedServerProperties.acceptsConnectionId`: `allowed-connection-ids` is split
+/// on `,`, each token trimmed and empties omitted, and one must be `id` exactly.
+pub fn accepts_connection_id(allowed_connection_ids: &str, id: &str) -> bool {
+    allowed_connection_ids
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .any(|allowed| allowed == id)
 }
 
 fn server_pack_info(
@@ -851,20 +842,14 @@ mod tests {
             default.raw.get("allowed-connection-ids").as_deref(),
             Some("")
         );
-        // Empty `allowed-connection-ids` allows every connection (even with no `_id`).
-        assert!(default.accepts_connection(None));
-        assert!(default.accepts_connection(Some("any")));
-        // `acceptsConnectionId` itself returns false when the list is empty.
-        assert!(!default.accepts_connection_id(None));
-        assert!(!default.accepts_connection_id(Some("any")));
 
         let mut raw = Properties::default();
         raw.put("allowed-connection-ids", " lobby-1 , , arena-2, ".into());
         let gated = ServerProperties::new(raw, &mut Fixed).unwrap();
-        assert!(gated.accepts_connection(Some("lobby-1")));
-        assert!(gated.accepts_connection(Some("arena-2")));
-        assert!(!gated.accepts_connection(Some("other")));
-        assert!(!gated.accepts_connection(Some("")));
-        assert!(!gated.accepts_connection(None));
+        let accepts = |id| accepts_connection_id(&gated.allowed_connection_ids, id);
+        assert!(accepts("lobby-1"));
+        assert!(accepts("arena-2"));
+        assert!(!accepts("other"));
+        assert!(!accepts(""));
     }
 }

@@ -883,7 +883,7 @@ fn serverbound_round_trips() {
         }),
         Serverbound::MovePlayerStatus(MovePlayerStatus { flags: 3 }),
         Serverbound::PlayerAction(PlayerAction {
-            action: 0,
+            action: PlayerActionKind::StartDestroyBlock,
             pos: [1, 2, 3],
             direction: 1,
             sequence: 7,
@@ -1050,44 +1050,99 @@ fn move_entity_deltas_decode_like_vec_delta_codec() {
     );
 }
 
+/// Each body is what the 26.4 server jar's `STREAM_CODEC` writes for the same packet.
+#[test]
+fn moved_and_blasted_entities_have_vanillas_wire_bytes() {
+    let sync = |path, on_ground| {
+        Clientbound::EntityPositionSync(EntityPositionSync {
+            id: 9,
+            path,
+            yaw: 15.0,
+            pitch: -5.0,
+            head_yaw: 30.0,
+            on_ground,
+        })
+    };
+    let explode = |center, block_count, particle, sound, block_particles| {
+        Clientbound::Explode(Explode {
+            center,
+            radius: 2.0,
+            block_count,
+            particle,
+            sound,
+            block_particles,
+        })
+    };
+    let particle = |id| Particle { id, data: None };
+    let steps = vec![([1.0, 2.0, 3.0], 4), ([-1.0, 2.5, 3.0], 200)];
+    let smoke = ExplosionParticle {
+        particle: particle(72),
+        scaling: 0.5,
+        speed: 0.25,
+        weight: 3,
+    };
+    for (packet, id, body) in [
+        (
+            sync(PositionPath::Linear([1.5, 64.0, -3.25]), true),
+            36,
+            "09003ff80000000000004050000000000000c00a00000000000041700000c0a0000041f0000001",
+        ),
+        (
+            sync(PositionPath::Stepped(steps, true), false),
+            36,
+            "0901023ff00000000000004000000000000000400800000000000004bff0000000000000\
+             40040000000000004008000000000000c8010141700000c0a0000041f0000000",
+        ),
+        (
+            explode([0.0, 64.0, 0.0], 0, None, None, vec![]),
+            37,
+            "0000000000000000405000000000000000000000000000004000000000000000000000",
+        ),
+        (
+            explode(
+                [0.5, 64.0, -8.0],
+                258,
+                Some(particle(30)),
+                Some((501, None)),
+                vec![smoke],
+            ),
+            37,
+            "3fe00000000000004050000000000000c0200000000000004000000000000102011e01f6\
+             0301483f0000003e80000003",
+        ),
+    ] {
+        let mut wire = vec![id];
+        wire.extend(unhex(body));
+        assert_eq!(packet.encode(), wire, "{packet:?}");
+        assert_eq!(Clientbound::decode(id.into(), &wire[1..]).unwrap(), packet);
+    }
+
+    // LpVec3 is lossy: the bytes are exact, what they read back as is within its step.
+    let motion = Clientbound::AddEntityMotion(AddEntityMotion {
+        id: 300,
+        impulse: [0.5, -1.25, 6.0],
+    });
+    let mut wire = vec![2];
+    wire.extend(unhex("ac02a62afffccaaa01"));
+    assert_eq!(motion.encode(), wire);
+    let Clientbound::AddEntityMotion(read) = Clientbound::decode(2, &wire[1..]).unwrap() else {
+        panic!("another packet");
+    };
+    assert_eq!(read.id, 300);
+    for (read, sent) in read.impulse.into_iter().zip([0.5, -1.25, 6.0]) {
+        assert!((read - sent).abs() < 6.0 / 16383.0, "{read} for {sent}");
+    }
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (text.as_bytes().as_chunks::<2>().0.iter())
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
 #[test]
 fn protocol_26_4_changed_codecs_wire_bytes() {
-    // 1. AddEntityMotion (Play Clientbound ID 2)
-    let impulse = Clientbound::AddEntityMotion(AddEntityMotion {
-        id: 5,
-        impulse: [0.0, 0.0, 0.0],
-    });
-    let wire = impulse.encode();
-    assert_eq!(
-        wire[0],
-        crate::ids::play::clientbound::ADD_ENTITY_MOTION as u8
-    );
-    assert_eq!(Clientbound::decode(2, &wire[1..]).unwrap(), impulse);
-
-    // 2. EntityPositionSync carries head_yaw between pitch and on_ground, and PositionPath::Stepped
-    //    carries trailing start_immediately bool.
-    let sync = Clientbound::EntityPositionSync(EntityPositionSync {
-        id: 9,
-        path: PositionPath::Stepped(vec![([1.0, 2.0, 3.0], 4)], true),
-        yaw: 15.0,
-        pitch: -5.0,
-        head_yaw: 30.0,
-        on_ground: true,
-    });
-    round_trip(sync, Clientbound::encode, Clientbound::decode);
-
-    // 3. Explode (26.4): optional particle, optional sound, no knockback, no play_sound.
-    let minimal_explode = Clientbound::Explode(Explode {
-        center: [0.0, 64.0, 0.0],
-        radius: 2.0,
-        block_count: 0,
-        particle: None,
-        sound: None,
-        block_particles: vec![],
-    });
-    round_trip(minimal_explode, Clientbound::encode, Clientbound::decode);
-
-    // 4. Commands custom suggestions (26.4 SerializableSuggestionTypes registry IDs 0..=4)
+    // 1. Commands custom suggestions (26.4 SerializableSuggestionTypes registry IDs 0..=4)
     //    and Configuration Clientbound ID 21.
     let cmds = Commands {
         nodes: vec![
@@ -1108,8 +1163,8 @@ fn protocol_26_4_changed_codecs_wire_bytes() {
                 children: vec![],
                 redirect: None,
                 name: "sound".into(),
-                parser: Some((0, vec![])),
-                suggestions: Some("minecraft:available_sounds".into()),
+                parser: Some((0, ArgumentProperties::None)),
+                suggestions: Some(CustomSuggestion::AvailableSounds),
             },
             CommandNode {
                 kind: 2,
@@ -1118,8 +1173,11 @@ fn protocol_26_4_changed_codecs_wire_bytes() {
                 children: vec![],
                 redirect: None,
                 name: "lit".into(),
-                parser: Some((0, vec![])),
-                suggestions: Some("minecraft:literal:alpha\x1fbeta".into()),
+                parser: Some((0, ArgumentProperties::None)),
+                suggestions: Some(CustomSuggestion::Literal(vec![
+                    "alpha".into(),
+                    "beta".into(),
+                ])),
             },
         ],
         root: 0,
@@ -1135,7 +1193,7 @@ fn protocol_26_4_changed_codecs_wire_bytes() {
         crate::packets::configuration::Clientbound::decode,
     );
 
-    // 5. Transfer carries properties map (26.4).
+    // 2. Transfer carries properties map (26.4).
     let transfer = crate::packets::configuration::Clientbound::Transfer(
         crate::packets::configuration::Transfer {
             host: "127.0.0.1".into(),
@@ -1152,7 +1210,7 @@ fn protocol_26_4_changed_codecs_wire_bytes() {
         crate::packets::configuration::Clientbound::decode,
     );
 
-    // 6. Malformed-packet rejection for changed 26.4 codecs:
+    // 3. Malformed-packet rejection for changed 26.4 codecs:
     //    - EntityPositionSync missing head_yaw (26.3 layout) must be rejected.
     let sync_wire = Clientbound::EntityPositionSync(EntityPositionSync {
         id: 1,

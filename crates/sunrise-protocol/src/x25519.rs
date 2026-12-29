@@ -1,7 +1,7 @@
-//! Minecraft 26.4 RC1 online-mode X25519 key exchange, HKDF-SHA256 session key derivation,
+//! Minecraft 26.4 online-mode X25519 key exchange, HKDF-SHA256 session key derivation,
 //! HMAC-SHA256 integrity & Mojang authentication digests, and directional AES-128-CFB8 IVs.
 //!
-//! Matches Vanilla 26.4 RC1's `SessionKeyExchange`, `SessionKeys`, and `StreamCryptoUtils`.
+//! Matches Vanilla 26.4's `SessionKeyExchange`, `SessionKeys`, and `StreamCryptoUtils`.
 use crate::{Error, Result};
 use ring::{
     agreement::{self, EphemeralPrivateKey, UnparsedPublicKey, X25519},
@@ -222,7 +222,8 @@ impl SessionKeys {
         ctx.update(&[DIGEST_SEPARATOR]);
         ctx.update(client_spki_der);
         let tag = ctx.sign();
-        base32hex_encode_25(&tag.as_ref()[..25])
+        let digest = tag.as_ref().first_chunk();
+        base32hex_encode_25(digest.expect("an HMAC-SHA256 tag has 32 bytes"))
     }
 
     /// Build the directional AES-128-CFB8 key + IV pair from the verified `integrity_digest`.
@@ -238,16 +239,13 @@ impl SessionKeys {
 }
 
 /// `StreamCryptoUtils.IVGenerator.generatePair`: seeds `java.util.Random` with
-/// `(long) Arrays.hashCode(integrity_digest)` and draws two 16-byte IVs via `Random.nextBytes`.
+/// the digest's Java array hash and draws two 16-byte IVs via `Random.nextBytes`.
 pub fn iv_pair(integrity_digest: &[u8; 32]) -> ([u8; 16], [u8; 16]) {
-    let mut hash: i32 = 1;
-    for &b in integrity_digest {
-        hash = hash.wrapping_mul(31).wrapping_add(i32::from(b as i8));
-    }
+    let hash = crate::secure_chat::java_hash(integrity_digest);
     let mut state: u64 = ((i64::from(hash) as u64) ^ 0x5DEECE66D) & ((1u64 << 48) - 1);
     let mut next_bytes = || -> [u8; 16] {
         let mut out = [0u8; 16];
-        for chunk in out.chunks_exact_mut(4) {
+        for chunk in out.as_chunks_mut::<4>().0 {
             state = (state.wrapping_mul(0x5DEECE66D).wrapping_add(0xB)) & ((1u64 << 48) - 1);
             let r = (state >> 16) as u32;
             chunk.copy_from_slice(&r.to_le_bytes());
@@ -258,11 +256,10 @@ pub fn iv_pair(integrity_digest: &[u8; 32]) -> ([u8; 16], [u8; 16]) {
 }
 
 /// Encode exactly 25 bytes (200 bits) as 40 uppercase RFC 4648 Base32hex characters (no padding).
-fn base32hex_encode_25(bytes: &[u8]) -> String {
+fn base32hex_encode_25(bytes: &[u8; 25]) -> String {
     const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
-    debug_assert_eq!(bytes.len(), 25);
     let mut out = String::with_capacity(40);
-    for chunk in bytes.chunks_exact(5) {
+    for chunk in bytes.as_chunks::<5>().0 {
         let v: u64 = (u64::from(chunk[0]) << 32)
             | (u64::from(chunk[1]) << 24)
             | (u64::from(chunk[2]) << 16)
@@ -338,6 +335,55 @@ mod tests {
             auth_client
                 .bytes()
                 .all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'V'))
+        );
+    }
+
+    fn unhex<const N: usize>(text: &str) -> [u8; N] {
+        assert_eq!(text.len(), 2 * N);
+        std::array::from_fn(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+    }
+
+    /// One run of `VanillaX25519CryptoOracle` against the 26.4 server jar
+    /// (`tools/test_x25519_crypto_parity.py` compares a fresh one).
+    #[test]
+    fn a_vanilla_exchange_gives_vanillas_keys_and_digests() {
+        const PROTOCOL: i32 = 778;
+        const SALT: i64 = 1_311_768_467_463_790_320;
+        let server_spki: [u8; 44] = unhex(
+            "302a300506032b656e032100c47ed0c56c18b6466703b3487e93b728be5dd75344a6cad44905b9ec48dcbf6f",
+        );
+        let client_spki: [u8; 44] = unhex(
+            "302a300506032b656e032100dd31ec242acef9ab8966939dcf8e2a5811bfa8d427633f0082318be5a3c2d35b",
+        );
+        let shared = unhex("45f2e806f00d8976c7e755555413f926532a599a5b9ebb709123a74e4fd02f10");
+        let keys =
+            SessionKeys::derive(&shared, SALT, PROTOCOL, DEFAULT_SERVER_ID, "Steve").unwrap();
+        let digest = |authenticate| {
+            keys.integrity_digest(
+                PROTOCOL,
+                SALT,
+                authenticate,
+                DEFAULT_SERVER_ID,
+                &server_spki,
+                "Steve",
+                &client_spki,
+            )
+        };
+        let signature = unhex("565f775694c701189725356a45c6b9841bd2cf9ee1c67e0cef82f540d6d3580c");
+        assert_eq!(digest(true), signature);
+        assert_ne!(digest(false), signature);
+        assert_eq!(
+            keys.auth_digest(&server_spki, &client_spki),
+            "EF95DB53BHN0F8I4RT4F023FLTL5S4NT7502GR99"
+        );
+        assert_eq!(
+            keys.cipher_pair(&signature),
+            SessionCipherPair {
+                server_to_client_key: unhex("b74bdc649ce19c599bd37f86293e39c3"),
+                server_to_client_iv: unhex("4c71986bee50a440ebc54b649a9fa6bd"),
+                client_to_server_key: unhex("d3b050075e7c988cd08d5d6487ef4b37"),
+                client_to_server_iv: unhex("b22bc372ce1a749e294e27c97b56a683"),
+            }
         );
     }
 

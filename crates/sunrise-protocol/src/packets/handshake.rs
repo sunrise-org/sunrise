@@ -9,9 +9,11 @@ pub const STATUS: i32 = 1;
 pub const LOGIN: i32 = 2;
 pub const TRANSFER: i32 = 3;
 
+/// `ClientIntentionPacket.MAX_HOST_LENGTH`: the host with its connection properties.
+pub const MAX_HOST_LENGTH: usize = 1024;
 packet!(Intention {
     protocol: i32 => VarInt,
-    host: String => StrN<1024>,
+    host: String => StrN<MAX_HOST_LENGTH>,
     port: u16 => UShort,
     intent: i32 => VarInt,
 });
@@ -41,24 +43,24 @@ mod tests {
         crate::packets::round_trip(p, Serverbound::encode, Serverbound::decode);
     }
 
-    /// `ClientIntentionPacket` reads the host with `ByteBufCodecs.stringUtf8(1024)` (26.4), and nothing may follow the intent.
+    /// `ClientIntentionPacket` reads and writes the host with `ByteBufCodecs.stringUtf8(1024)` (26.4), and nothing may follow the intent.
     #[test]
-    fn the_host_is_read_up_to_vanillas_1024() {
-        let encode = |host: String| {
+    fn the_host_is_read_and_written_up_to_vanillas_1024() {
+        let packet = |host: String| {
             Serverbound::Intention(Intention {
                 protocol: 777,
                 host,
                 port: 25565,
                 intent: LOGIN,
             })
-            .encode()
         };
+        let encode = |host: String| packet(host).encode();
         for host in [
             "a".repeat(1024),
             format!("{}🚀", "a".repeat(1022)),
             "entry.test\0suffix".into(),
         ] {
-            let body = encode(host.clone());
+            let body = packet(host.clone()).try_encode().unwrap();
             let Serverbound::Intention(decoded) =
                 Serverbound::decode(i32::from(body[0]), &body[1..]).unwrap()
             else {
@@ -67,6 +69,7 @@ mod tests {
             assert_eq!(decoded.host, host);
         }
         for host in ["a".repeat(1025), format!("{}🚀", "a".repeat(1023))] {
+            assert!(packet(host.clone()).try_encode().is_err());
             let body = encode(host);
             assert!(Serverbound::decode(i32::from(body[0]), &body[1..]).is_err());
         }

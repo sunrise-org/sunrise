@@ -1,4 +1,4 @@
-//! `sunrise-bots`: load-test bots for any Minecraft Java Edition 26.3 server, vanilla, Paper or Sunrise
+//! `sunrise-bots`: load-test bots for any Minecraft Java Edition 26.4 server, vanilla, Paper or Sunrise
 //! (docs/server.md, section 9). Each bot logs in offline, goes through configuration as vanilla's client
 //! does, answers keep-alives and pings, accepts teleports, acknowledges chunk batches, and moves at 20 Hz.
 //!
@@ -43,7 +43,7 @@ use sunrise_core::vanilla_bytes::Writer;
 use sunrise_protocol::{
     PROTOCOL_VERSION,
     buf::Reader,
-    connection::{ConnWriter, Connection, Counters},
+    connection::{ClientLoginOptions, ConnWriter, Connection, Counters},
     crypto::offline_uuid,
     entity_data, ids,
     item::Stack,
@@ -56,7 +56,7 @@ use sunrise_protocol::{
 };
 
 const HELP: &str = "\
-sunrise-bots: load-test bots for a Minecraft Java Edition 26.3 server (offline mode, creative)
+sunrise-bots: load-test bots for a Minecraft Java Edition 26.4 server (offline mode, creative)
 
   --server HOST:PORT     default 127.0.0.1:25565
   --bots N               default 10
@@ -881,9 +881,9 @@ fn raw(id: i32, write: impl FnOnce(&mut Writer)) -> Vec<u8> {
     w.data
 }
 
-/// Item ids of the pinned version (26.3's item registry).
+/// Item ids of the pinned version (26.4's item registry).
 const STONE: i32 = 1;
-const WRITABLE_BOOK: i32 = 1371;
+const WRITABLE_BOOK: i32 = 1396;
 
 /// The `i`th packet of a costly flood this tick, the bot at `pos`; none for other behaviours.
 fn costly(
@@ -921,7 +921,7 @@ fn costly(
                 })
             } else {
                 play::Serverbound::PlayerAction(play::PlayerAction {
-                    action: 0,
+                    action: play::PlayerActionKind::StartDestroyBlock,
                     pos: at,
                     direction: 1,
                     sequence,
@@ -978,7 +978,8 @@ fn join(o: &Options, name: &str) -> Result<Connection, String> {
             port: o.port,
             intent: handshake::LOGIN,
         })
-        .encode(),
+        .try_encode()
+        .map_err(err)?,
     )
     .map_err(err)?;
     c.send(
@@ -989,12 +990,25 @@ fn join(o: &Options, name: &str) -> Result<Connection, String> {
         .encode(),
     )
     .map_err(err)?;
+    let mut options = ClientLoginOptions::default();
     loop {
         let (id, body) = c.recv().map_err(err)?;
         match login::Clientbound::decode(id, &body).map_err(err)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-            login::Clientbound::LoginFinished(_) => {
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
+            login::Clientbound::ApplyOptions(p) => options
+                .apply(
+                    &mut c,
+                    p.options,
+                    &login::Serverbound::OptionsApplied(Empty),
+                )
+                .map_err(err)?,
+            login::Clientbound::LoginFinished(p) => {
+                options
+                    .apply(
+                        &mut c,
+                        p.options,
+                        &login::Serverbound::LoginAcknowledged(Empty),
+                    )
                     .map_err(err)?;
                 break;
             }
@@ -1020,7 +1034,7 @@ fn join(o: &Options, name: &str) -> Result<Connection, String> {
                     .encode(),
                 )
                 .map_err(err)?,
-            login::Clientbound::Unknown(..) => {}
+            login::Clientbound::Unknown(id, _) => return Err(format!("unknown login packet {id}")),
         }
     }
     configure(c, o.view_distance, o.brand.as_deref())

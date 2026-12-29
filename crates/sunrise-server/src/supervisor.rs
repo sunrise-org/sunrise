@@ -889,8 +889,7 @@ fn wait_stopped(shared: &Arc<Shared>, console: &mpsc::Receiver<String>) -> bool 
 }
 
 /// Forward one supervisor console line to the engine's stdin, rejecting commands entered before
-/// startup completes (`DedicatedServer.handleConsoleInputs` when `createCommandSourceStack()` is
-/// null).
+/// startup completes, as the engine's own console does.
 fn forward_console_line<W: Write>(
     shared: &Arc<Shared>,
     line: &str,

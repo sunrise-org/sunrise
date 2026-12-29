@@ -12,6 +12,8 @@ mod exact;
 mod gameplay;
 pub(crate) mod ops;
 mod raw;
+#[cfg(test)]
+mod vanilla_26_4_tests;
 use super::consume_effects::AdmissionLookup;
 use super::{
     Component, FireworkExplosion, Hashed, Stack, StackHashError, WirePatch, component as kind,

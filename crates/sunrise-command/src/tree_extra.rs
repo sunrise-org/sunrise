@@ -41,7 +41,8 @@ pub fn register(d: &mut Dispatcher, root: usize) {
     d.requires(pe, GAMEMASTERS);
     let add = d.literal(pe, "add");
     let t = d.argument(add, "targets", PLAYERS);
-    let id = d.argument(t, "posteffect", ArgType::Id("post_effects"));
+    let id = d.argument(t, "posteffect", ArgType::Id("none"));
+    d.suggests(id, super::Suggests::PostEffects);
     d.executes(id, "posteffect.add");
     let clear = d.literal(pe, "clear");
     let t = d.argument(clear, "targets", PLAYERS);
@@ -51,7 +52,8 @@ pub fn register(d: &mut Dispatcher, root: usize) {
     d.executes(t, "posteffect.list");
     let remove = d.literal(pe, "remove");
     let t = d.argument(remove, "targets", PLAYERS);
-    let id = d.argument(t, "posteffect", ArgType::Id("post_effects"));
+    let id = d.argument(t, "posteffect", ArgType::Id("none"));
+    d.suggests(id, super::Suggests::PostEffects);
     d.executes(id, "posteffect.remove");
 
     // FetchProfileCommand

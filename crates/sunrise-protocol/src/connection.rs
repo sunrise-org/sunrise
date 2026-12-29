@@ -17,7 +17,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod login_options;
 mod memory;
+pub use login_options::ClientLoginOptions;
 pub use memory::Pipe;
 
 /// What a connection runs over.
@@ -296,7 +298,8 @@ impl Connection {
     pub fn is_memory(&self) -> bool {
         matches!(self.reader.stream, Stream::Memory(_))
     }
-    /// ClientboundLoginCompressionPacket: negative thresholds disable compression.
+    /// Both directions at once, as a server does on `LoginAcknowledged`: a negative threshold
+    /// disables compression. A client logging in uses [`ClientLoginOptions`].
     pub fn set_compression(&mut self, threshold: i32) {
         let t = usize::try_from(threshold).ok();
         self.reader.threshold = t;

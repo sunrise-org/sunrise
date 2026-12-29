@@ -740,13 +740,26 @@ fn encode_leaf(kind: i32, v: &Value, w: &mut Writer, ids: &dyn Ids) -> Result<()
         // These codecs travel as their persistent NBT, including named registry references.
         kind::CUSTOM_DATA
         | kind::INTANGIBLE_PROJECTILE
-        | kind::DISPENSE_BEHAVIOR
         | kind::MAP_DECORATIONS
         | kind::DEBUG_STICK_STATE
         | kind::BUCKET_ENTITY_DATA
         | kind::RECIPES
         | kind::LOCK
         | kind::CONTAINER_LOOT => nbt(w, v)?,
+        kind::DISPENSE_BEHAVIOR => {
+            // The peer decodes these names with its own registries and drops the connection on a miss.
+            sunrise_world::component_value::source::dispense_behavior_references(
+                v,
+                &mut |registry, name| {
+                    ids.id(registry, name)
+                        .filter(|id| *id >= 0)
+                        .map(|_| ())
+                        .ok_or_else(|| format!("unknown {registry} entry {name}"))
+                },
+            )
+            .map_err(err)?;
+            nbt(w, v)?;
+        }
         kind::MAX_STACK_SIZE
         | kind::MAX_DAMAGE
         | kind::DAMAGE

@@ -1,10 +1,14 @@
 //! The command tree (`ClientboundCommandsPacket`) and server-supplied suggestions.
 use crate::{
     Result,
-    buf::{Codec, List, Opt, Reader, Str, TrustedComponent, VarInt},
+    buf::{Codec, Ident, List, Opt, Reader, Str, TrustedComponent, TrustedNbt, VarInt},
     packet,
 };
-use sunrise_core::{nbt::Tag, vanilla_bytes::Writer};
+use std::sync::Arc;
+use sunrise_core::{java_regex::Pattern, nbt::Tag, vanilla_bytes::Writer};
+
+mod custom_suggestion;
+pub use custom_suggestion::CustomSuggestion;
 
 packet!(
     /// One `ClientboundCommandSuggestionsPacket.Entry`: suggestion text and optional tooltip.
@@ -30,10 +34,10 @@ pub struct CommandNode {
     pub children: Vec<i32>,
     pub redirect: Option<i32>,
     pub name: String,
-    /// Argument parser registry id and its raw property bytes.
-    pub parser: Option<(i32, Vec<u8>)>,
-    /// Custom suggestion provider (`minecraft:ask_server`).
-    pub suggestions: Option<String>,
+    /// Argument parser registry id and its properties.
+    pub parser: Option<(i32, ArgumentProperties)>,
+    /// The argument's own suggestion provider, in place of its parser's suggestions.
+    pub suggestions: Option<CustomSuggestion>,
 }
 /// 26.4's command argument registry in protocol ID order, generated from the
 /// prepared vanilla registry report by `tools/generate_command_argument_types.py`.
@@ -44,7 +48,7 @@ pub static ARGUMENT_TYPES: std::sync::LazyLock<Vec<&'static str>> =
             .collect()
     });
 /// The properties of an argument parser (`ArgumentTypeInfo.Template`) as
-/// one of the 26.3 parsers decoded from the network.
+/// one of the 26.4 parsers decoded from the network.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ArgumentProperties {
     None,
@@ -87,10 +91,13 @@ pub enum ArgumentProperties {
     Registry(String),
     /// Vanilla 26.4 `PatternStringArgument` (`minecraft:pattern`).
     Pattern {
-        pattern: String,
-        error_message: Option<sunrise_core::nbt::Tag>,
+        pattern: Pattern,
+        error_message: Option<Arc<Tag>>,
     },
 }
+
+/// The size of 26.4's fixed `minecraft:context_key_set` registry.
+const CONTEXT_KEY_SETS: i32 = 32;
 
 impl ArgumentProperties {
     /// ArgumentTypeInfo.deserializeFromNetwork for parser `id`.
@@ -147,7 +154,7 @@ impl ArgumentProperties {
                 Self::Time { min, max }
             }
             "minecraft:resource" | "minecraft:resource_or_tag" | "minecraft:resource_selector" => {
-                Self::Registry(r.string(32767)?)
+                Self::Registry(Ident::read(r)?)
             }
             "minecraft:context_float_provider"
             | "minecraft:context_int_provider"
@@ -156,19 +163,19 @@ impl ArgumentProperties {
             | "minecraft:loot_table"
             | "minecraft:slot_source" => {
                 let id = r.varint()?;
-                if id < 0 {
-                    return Err(crate::Error::new("negative context-key-set registry ID"));
+                if !(0..CONTEXT_KEY_SETS).contains(&id) {
+                    return Err(crate::Error::new(format!(
+                        "unknown context key set id {id}"
+                    )));
                 }
                 Self::ContextKeySet(id)
             }
             "minecraft:pattern" => {
                 let pattern = r.string(32767)?;
-                if let Err(err) = regex::Regex::new(&pattern) {
-                    return Err(crate::Error::new(format!(
-                        "Invalid regex pattern '{pattern}': {err}"
-                    )));
-                }
-                let error_message = if r.bool()? { Some(r.nbt()?) } else { None };
+                let pattern = Pattern::new(&pattern).map_err(|err| {
+                    crate::Error::new(format!("Invalid regex pattern '{pattern}': {err}"))
+                })?;
+                let error_message = <Opt<TrustedNbt> as Codec<Option<Tag>>>::read(r)?.map(Arc::new);
                 Self::Pattern {
                     pattern,
                     error_message,
@@ -225,15 +232,71 @@ impl ArgumentProperties {
             }
         })
     }
-    /// Decodes a node's raw `parser` bytes.
+    /// The properties of parser `id` in `bytes`.
     pub fn decode(id: i32, bytes: &[u8]) -> Result<Self> {
         Self::read(&mut Reader::new(bytes), id)
     }
+    /// The bytes [`Self::write`] puts on the wire.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        self.write(&mut w);
+        w.data
+    }
+    /// The property bytes after the parser's registry id.
+    pub fn write(&self, w: &mut Writer) {
+        /// `MinMaxBounds.Bounds.createStreamCodec`: presence flags, then the bounds.
+        fn bounds<T: Copy>(
+            w: &mut Writer,
+            min: Option<T>,
+            max: Option<T>,
+            put: impl Fn(&mut Writer, T),
+        ) {
+            w.u8(u8::from(min.is_some()) | u8::from(max.is_some()) << 1);
+            for bound in [min, max].into_iter().flatten() {
+                put(w, bound);
+            }
+        }
+        match self {
+            Self::None => {}
+            Self::Integer { min, max } | Self::Time { min, max } => {
+                bounds(w, *min, *max, |w, v| w.i32(v));
+            }
+            Self::Long { min, max } => bounds(w, *min, *max, |w, v| w.i64(v)),
+            Self::Float { min, max } => bounds(w, *min, *max, |w, v| w.f32(v)),
+            Self::Double { min, max } => bounds(w, *min, *max, |w, v| w.f64(v)),
+            Self::Entity {
+                single,
+                players_only,
+            } => w.u8(u8::from(*single) | u8::from(*players_only) << 1),
+            Self::Vec2 { center } | Self::Vec3 { center } => w.bool(*center),
+            Self::ScoreHolder { multiple } => w.bool(*multiple),
+            Self::ContextKeySet(id) => w.varint(*id),
+            Self::Registry(name) => w.string(name),
+            Self::Pattern {
+                pattern,
+                error_message,
+            } => {
+                w.string(pattern.as_str());
+                w.bool(error_message.is_some());
+                if let Some(message) = error_message {
+                    <TrustedNbt as Codec<Tag>>::write(message, w);
+                }
+            }
+        }
+    }
 }
 
-/// Reads past an argument node's parser properties.
-fn read_argument_properties(r: &mut Reader, id: i32) -> Result<()> {
-    ArgumentProperties::read(r, id).map(|_| ())
+/// Reads an argument node's parser properties, checking the component a pattern may carry.
+fn read_argument_properties(r: &mut Reader, id: i32) -> Result<ArgumentProperties> {
+    let properties = ArgumentProperties::read(r, id)?;
+    if let ArgumentProperties::Pattern {
+        error_message: Some(message),
+        ..
+    } = &properties
+    {
+        TrustedComponent::validate_tag(message, r)?;
+    }
+    Ok(properties)
 }
 
 /// Whether following `edges` from any node never comes back to it. An index
@@ -295,39 +358,20 @@ impl Codec<Commands> for Commands {
             } else {
                 None
             };
-            let kind = flags & 3;
+            // Any type but literal and argument reads as a root (`ClientboundCommandsPacket.read`).
+            let kind = match flags & 3 {
+                kind @ (1 | 2) => kind,
+                _ => 0,
+            };
             let (mut name, mut parser, mut suggestions) = (String::new(), None, None);
             if kind >= 1 {
                 name = r.string(32767)?;
             }
             if kind == 2 {
                 let id = r.varint()?;
-                let start = r.position();
-                read_argument_properties(r, id)?;
-                parser = Some((id, r.since(start).to_vec()));
+                parser = Some((id, read_argument_properties(r, id)?));
                 if flags & 16 != 0 {
-                    // 26.4 `SerializableSuggestionTypes.STREAM_CODEC`: VarInt registry ID
-                    // (0 ask_server, 1 available_sounds, 2 summonable_entities, 3 post_effects,
-                    // 4 literal + List<Str>).
-                    suggestions = Some(match r.varint()? {
-                        0 => "minecraft:ask_server".to_owned(),
-                        1 => "minecraft:available_sounds".to_owned(),
-                        2 => "minecraft:summonable_entities".to_owned(),
-                        3 => "minecraft:post_effects".to_owned(),
-                        4 => {
-                            let count = r.count(r.remaining())?;
-                            let mut vals = Vec::with_capacity(count);
-                            for _ in 0..count {
-                                vals.push(r.string(32767)?);
-                            }
-                            format!("minecraft:literal:{}", vals.join("\x1f"))
-                        }
-                        other => {
-                            return Err(crate::Error::new(format!(
-                                "unknown command suggestion type id {other}"
-                            )));
-                        }
-                    });
+                    suggestions = Some(CustomSuggestion::read(r)?);
                 }
             }
             nodes.push(CommandNode {
@@ -369,7 +413,7 @@ impl Codec<Commands> for Commands {
             if n.redirect.is_some() {
                 flags |= 8;
             }
-            if n.suggestions.is_some() {
+            if n.kind == 2 && n.suggestions.is_some() {
                 flags |= 16;
             }
             if n.restricted {
@@ -385,31 +429,14 @@ impl Codec<Commands> for Commands {
                 w.string(&n.name);
             }
             if n.kind == 2 {
-                let (id, props) = n.parser.clone().unwrap_or((5, Vec::new()));
-                w.varint(id);
-                w.bytes(&props);
-                if let Some(s) = &n.suggestions {
-                    if let Some(rest) = s.strip_prefix("minecraft:literal:") {
-                        w.varint(4);
-                        if rest.is_empty() {
-                            w.varint(0);
-                        } else {
-                            let vals: Vec<&str> = rest.split('\x1f').collect();
-                            w.varint(vals.len() as i32);
-                            for v in vals {
-                                w.string(v);
-                            }
-                        }
-                    } else {
-                        let id = match s.as_str() {
-                            "minecraft:ask_server" => 0,
-                            "minecraft:available_sounds" => 1,
-                            "minecraft:summonable_entities" => 2,
-                            "minecraft:post_effects" => 3,
-                            _ => 0,
-                        };
-                        w.varint(id);
-                    }
+                let (id, props) = n
+                    .parser
+                    .as_ref()
+                    .expect("a command argument node must have a parser");
+                w.varint(*id);
+                props.write(w);
+                if let Some(suggestion) = &n.suggestions {
+                    CustomSuggestion::write(suggestion, w);
                 }
             }
         }

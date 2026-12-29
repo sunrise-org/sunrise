@@ -47,6 +47,14 @@ impl OwnedHeap for sunrise_core::identifier::Identifier {
         arc_allocation_bytes(DATA.size(), DATA.align()).saturating_add(self.as_str().len())
     }
 }
+impl OwnedHeap for sunrise_core::java_regex::Pattern {
+    /// The shared value, charged in full per reference as an `Arc` is, and its text.
+    #[inline]
+    fn owned_heap_bytes(&self) -> usize {
+        use sunrise_core::java_regex::PATTERN_DATA_LAYOUT as DATA;
+        arc_allocation_bytes(DATA.size(), DATA.align()).saturating_add(self.as_str().len())
+    }
+}
 impl<T: OwnedHeap> OwnedHeap for [T] {
     #[inline]
     fn owned_heap_bytes(&self) -> usize {

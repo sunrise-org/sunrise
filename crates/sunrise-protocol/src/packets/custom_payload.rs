@@ -1,6 +1,7 @@
 //! Directional discard-fallback limits for configuration and play custom payloads.
 //! Existing registered engine channels retain their own codec constraints.
 mod registry;
+pub mod vanilla_mod_list;
 pub use registry::{PayloadCodecs, PayloadFlow, PayloadProtocol};
 
 // Generated retained-allocation traversals; regenerate with protocol-retained-gen.
@@ -56,6 +57,8 @@ pub const CLIENTBOUND_LIMIT: usize = 1_048_576;
 pub const CAULDRON_ENTRIES_CHANNEL: &str = "sunrise:cauldron_entries";
 pub const CAULDRON_USE_CHANNEL: &str = "sunrise:cauldron_use";
 
+/// `BrandPayload` (`minecraft:brand`).
+pub const BRAND_CHANNEL: &str = "minecraft:brand";
 /// Vanilla 26.4 `ModListPayload` (`minecraft:mod_list`).
 pub const VANILLA_MOD_LIST_CHANNEL: &str = "minecraft:mod_list";
 /// Vanilla 26.4 `ModListPayload.createClient()` wire bytes: empty map (VarInt 0).
@@ -86,6 +89,7 @@ pub type ClientboundPlayPayload = PayloadCodec<true, true>;
 fn uses_registered_payload_codec(channel: &str, play: bool, clientbound: bool) -> bool {
     match channel {
         "minecraft:brand" => true,
+        // Vanilla registers it serverbound only: towards the client it is a discarded payload.
         VANILLA_MOD_LIST_CHANNEL => !clientbound,
         crate::mod_list::CHANNEL => !play && !clientbound,
         "sunrise:block_registry" => !play,
@@ -166,8 +170,8 @@ impl<const CLIENTBOUND: bool, const PLAY: bool> PayloadCodec<CLIENTBOUND, PLAY> 
         if PLAY && !CLIENTBOUND && channel == crate::viewed_levels::CHANNEL {
             return Err(Error::new(format!("{channel} is clientbound only in play")));
         }
-        if !CLIENTBOUND {
-            validate_vanilla_mod_list(channel, body)?;
+        if !CLIENTBOUND && channel == VANILLA_MOD_LIST_CHANNEL {
+            vanilla_mod_list::decode(body)?;
         }
         validate_brand(channel, body)
     }
@@ -211,39 +215,6 @@ fn validate_brand(channel: &str, body: &[u8]) -> Result<()> {
         if reader.remaining() != 0 {
             return Err(Error::new("brand payload has trailing bytes"));
         }
-    }
-    Ok(())
-}
-
-/// Validates vanilla 26.4 `ModListPayload.STREAM_CODEC`:
-/// `Map<Identifier, PropertyMap>` (max 8192 entries), where each `PropertyMap`
-/// is `Map<Identifier, String(128)>` (max 32 entries).
-fn validate_vanilla_mod_list(channel: &str, body: &[u8]) -> Result<()> {
-    if channel != VANILLA_MOD_LIST_CHANNEL {
-        return Ok(());
-    }
-    let mut reader = Reader::new(body);
-    let mod_count = reader.varint()?;
-    if mod_count < 0 || (mod_count as usize) > VANILLA_MOD_LIST_MAX_ENTRIES {
-        return Err(Error::new(format!(
-            "mod_list entry count {mod_count} out of range 0..={VANILLA_MOD_LIST_MAX_ENTRIES}"
-        )));
-    }
-    for _ in 0..mod_count {
-        let _mod_id = Ident::read(&mut reader)?;
-        let prop_count = reader.varint()?;
-        if prop_count < 0 || (prop_count as usize) > VANILLA_MOD_LIST_MAX_PROPERTIES {
-            return Err(Error::new(format!(
-                "mod_list property count {prop_count} out of range 0..={VANILLA_MOD_LIST_MAX_PROPERTIES}"
-            )));
-        }
-        for _ in 0..prop_count {
-            let _prop_id = Ident::read(&mut reader)?;
-            let _value = reader.string(VANILLA_MOD_LIST_MAX_VALUE_LEN)?;
-        }
-    }
-    if reader.remaining() != 0 {
-        return Err(Error::new("mod_list payload has trailing bytes"));
     }
     Ok(())
 }
@@ -349,55 +320,114 @@ mod tests {
         assert!(!is_reserved_channel("sunrise:not_registered"));
     }
 
+    /// Every path a mod list takes: decoded where its own codec replaces the discard cap
+    /// (serverbound), and held to the cap where vanilla has no codec for it (clientbound).
     #[test]
-    fn vanilla_mod_list_payload_validates_wire_format() {
-        // Empty ModListPayload.createClient() decodes in configuration and play (serverbound).
-        let mut empty = Writer::new();
-        empty.string(VANILLA_MOD_LIST_CHANNEL);
-        empty.bytes(VANILLA_MOD_LIST_EMPTY);
-        let decoded = ServerboundPayload::read(&mut Reader::new(&empty.data)).unwrap();
-        assert_eq!(decoded.channel, VANILLA_MOD_LIST_CHANNEL);
-        assert_eq!(decoded.data, VANILLA_MOD_LIST_EMPTY);
-        assert!(ServerboundPlayPayload::read(&mut Reader::new(&empty.data)).is_ok());
+    fn a_mod_list_is_never_unbounded_in_either_state_or_direction() {
+        type Decode = fn(&[u8]) -> Result<()>;
+        let serverbound: [Decode; 2] = [
+            |b| {
+                configuration::Serverbound::decode(
+                    ids::configuration::serverbound::CUSTOM_PAYLOAD,
+                    b,
+                )
+                .map(|_| ())
+            },
+            |b| play::Serverbound::decode(ids::play::serverbound::CUSTOM_PAYLOAD, b).map(|_| ()),
+        ];
+        let clientbound: [Decode; 2] = [
+            |b| {
+                configuration::Clientbound::decode(
+                    ids::configuration::clientbound::CUSTOM_PAYLOAD,
+                    b,
+                )
+                .map(|_| ())
+            },
+            |b| play::Clientbound::decode(ids::play::clientbound::CUSTOM_PAYLOAD, b).map(|_| ()),
+        ];
+        let body = |write: &dyn Fn(&mut Writer)| {
+            let mut w = Writer::new();
+            w.string(VANILLA_MOD_LIST_CHANNEL);
+            write(&mut w);
+            w.data
+        };
+        let one_mod = |w: &mut Writer, properties: i32| {
+            w.varint(1);
+            w.string("example:mod");
+            w.varint(properties);
+        };
+        let full = body(&|w| {
+            w.varint(VANILLA_MOD_LIST_MAX_ENTRIES as i32);
+            for id in 0..VANILLA_MOD_LIST_MAX_ENTRIES {
+                w.string(&format!("example:mod{id}"));
+                w.varint(1);
+                w.string("version");
+                w.string(&"é".repeat(VANILLA_MOD_LIST_MAX_VALUE_LEN));
+            }
+        });
+        assert!(full.len() > CLIENTBOUND_LIMIT);
+        let refused = [
+            ("empty body", body(&|_| {})),
+            ("negative count", body(&|w| w.varint(-1))),
+            ("hostile count", body(&|w| w.varint(i32::MAX))),
+            ("count over the bytes", body(&|w| w.varint(8192))),
+            ("too many mods", body(&|w| w.varint(8193))),
+            ("negative properties", body(&|w| one_mod(w, -1))),
+            ("too many properties", body(&|w| one_mod(w, 33))),
+            ("properties over the bytes", body(&|w| one_mod(w, 32))),
+            (
+                "bad identifier",
+                body(&|w| {
+                    w.varint(1);
+                    w.string("Not An Id");
+                    w.varint(0);
+                }),
+            ),
+            (
+                "long value",
+                body(&|w| {
+                    one_mod(w, 1);
+                    w.string("version");
+                    w.string(&"a".repeat(129));
+                }),
+            ),
+            (
+                "opaque bytes past the list",
+                body(&|w| {
+                    w.varint(0);
+                    w.bytes(&[0; 32_768]);
+                }),
+            ),
+            ("truncated", full[..full.len() - 1].to_vec()),
+        ];
+        for decode in serverbound {
+            assert!(decode(&body(&|w| w.varint(0))).is_ok());
+            assert!(decode(&full).is_ok());
+            for (what, bytes) in &refused {
+                assert!(decode(bytes).is_err(), "{what}");
+            }
+        }
+        for decode in clientbound {
+            let error = decode(&full).unwrap_err();
+            assert_eq!(error.payload_limit().unwrap().limit, CLIENTBOUND_LIMIT);
+        }
+    }
 
-        // Populated ModListPayload with valid identifiers and <=128-char value.
-        let mut populated = Writer::new();
-        populated.string(VANILLA_MOD_LIST_CHANNEL);
-        populated.varint(1);
-        populated.string("example:mod");
-        populated.varint(1);
-        populated.string("example:version");
-        populated.string("1.0.0");
-        assert!(ServerboundPayload::read(&mut Reader::new(&populated.data)).is_ok());
-
-        // Trailing bytes rejected.
-        let mut trailing = empty.data.clone();
-        trailing.push(0);
-        assert!(ServerboundPayload::read(&mut Reader::new(&trailing)).is_err());
-
-        // Oversized entry count (> 8192) rejected.
-        let mut too_many_mods = Writer::new();
-        too_many_mods.string(VANILLA_MOD_LIST_CHANNEL);
-        too_many_mods.varint((VANILLA_MOD_LIST_MAX_ENTRIES + 1) as i32);
-        assert!(ServerboundPayload::read(&mut Reader::new(&too_many_mods.data)).is_err());
-
-        // Oversized property count (> 32) rejected.
-        let mut too_many_props = Writer::new();
-        too_many_props.string(VANILLA_MOD_LIST_CHANNEL);
-        too_many_props.varint(1);
-        too_many_props.string("example:mod");
-        too_many_props.varint((VANILLA_MOD_LIST_MAX_PROPERTIES + 1) as i32);
-        assert!(ServerboundPayload::read(&mut Reader::new(&too_many_props.data)).is_err());
-
-        // Oversized property value (> 128 chars) rejected.
-        let mut long_value = Writer::new();
-        long_value.string(VANILLA_MOD_LIST_CHANNEL);
-        long_value.varint(1);
-        long_value.string("example:mod");
-        long_value.varint(1);
-        long_value.string("example:version");
-        long_value.string(&"a".repeat(VANILLA_MOD_LIST_MAX_VALUE_LEN + 1));
-        assert!(ServerboundPayload::read(&mut Reader::new(&long_value.data)).is_err());
+    #[test]
+    fn a_repeated_mod_or_property_keeps_its_last_value() {
+        let mut w = Writer::new();
+        w.varint(2);
+        for value in ["1", "2"] {
+            w.string("example:mod");
+            w.varint(2);
+            for suffix in ["a", "b"] {
+                w.string("version");
+                w.string(&format!("{value}{suffix}"));
+            }
+        }
+        let entries = vanilla_mod_list::decode(&w.data).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries["example:mod"]["minecraft:version"], "2b");
     }
 
     #[test]

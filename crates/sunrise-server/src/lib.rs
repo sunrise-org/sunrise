@@ -45,7 +45,7 @@ const VERSION: &str = match option_env!("SUNRISE_VERSION") {
 };
 
 const HELP: &str = "\
-sunrise-server: host a Sunrise (Minecraft Java Edition 26.3) server
+sunrise-server: host a Sunrise (Minecraft Java Edition 26.4) server
 
 Usage: sunrise-server [--dir DIR] <command>
 

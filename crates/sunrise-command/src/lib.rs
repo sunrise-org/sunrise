@@ -375,13 +375,17 @@ pub struct Node {
 pub enum Suggests {
     /// FunctionCommand.SUGGEST_FUNCTION: `#tags` and functions.
     Functions,
-    /// A fixed list (SharedSuggestionProvider.suggest).
-    Fixed(&'static [&'static str]),
+    /// `SuggestLiteralString`: a fixed list.
+    Literal(Vec<String>),
+    /// `SuggestAvailableSounds`: the sound events the source knows.
+    AvailableSounds,
+    /// `SuggestPostEffects`: the client's loaded post effects.
+    PostEffects,
     /// No candidates (providers over state an empty world lacks).
     Nothing,
     /// AdvancementCommands: the criteria of the parsed `advancement`.
     AdvancementCriteria,
-    /// SuggestionProviders.SUMMONABLE_ENTITIES (with the type names as tooltips).
+    /// `SuggestSummonableEntities` (with the type names as tooltips).
     SummonableEntities,
     /// TimeCommand.suggestTimeMarkers for the parsed `clock` (or the overworld clock).
     TimeMarkers,
@@ -819,6 +823,10 @@ pub fn merge_suggestions(input: &str, list: Vec<Suggestion>) -> (Range, Vec<Sugg
 }
 
 impl Suggests {
+    /// `SuggestLiteralString.suggestLiteral`.
+    pub fn literal(values: &[&str]) -> Self {
+        Self::Literal(values.iter().map(|&value| value.to_owned()).collect())
+    }
     /// The provider's candidates; `context` is the whole parse context
     /// (CommandContextBuilder.build), whose arguments some providers read.
     pub fn suggest(&self, builder: &mut SuggestionsBuilder, reg: &Registries, context: &Context) {
@@ -834,7 +842,11 @@ impl Suggests {
                 args::suggest_resources(builder, &reg.function_tags, "#");
                 args::suggest_resources(builder, &reg.functions, "");
             }
-            Suggests::Fixed(values) => builder.suggest_matching(values.iter().copied()),
+            Suggests::Literal(values) => {
+                builder.suggest_matching(values.iter().map(String::as_str))
+            }
+            Suggests::AvailableSounds => args::suggest_resources(builder, &reg.sounds, ""),
+            Suggests::PostEffects => args::suggest_resources(builder, &reg.post_effects, ""),
             Suggests::SummonableEntities => {
                 let contents = builder.remaining_lower();
                 for id in &reg.summonable {

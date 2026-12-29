@@ -1568,6 +1568,138 @@ fn time_argument_rounds_like_math_round_float() {
 }
 
 #[test]
+fn time_argument_matches_26_4_double_rounding_and_bounds() {
+    let reg = reg();
+    let dispatcher = vanilla::dispatcher();
+    let parse_ticks = |input: &str| {
+        let parsed = dispatcher.parse(input, &reg);
+        let (ctx, _) = parsed.executable().unwrap();
+        match ctx.args.iter().find(|a| a.name == "time").unwrap().value {
+            Arg::Int(t) => t,
+            ref other => panic!("{input}: {other:?}"),
+        }
+    };
+    let parse_err = |input: &str| {
+        dispatcher
+            .parse(input, &reg)
+            .executable()
+            .unwrap_err()
+            .message
+    };
+
+    // f64 precision vs f32: 0.49999999999999994 rounds to 0.5 in f32 (1), stays < 0.5 in f64 (0).
+    assert_eq!(parse_ticks("time set 0.49999999999999994t"), 0);
+    assert_eq!(parse_ticks("time set 0.5t"), 1);
+    // Negative ties round toward +infinity (-0.5 -> 0, just below -0.5 -> -1).
+    assert_eq!(parse_ticks("time add -0.5t"), 0);
+    assert_eq!(parse_ticks("time add -0.5000000000000001t"), -1);
+    assert_eq!(parse_ticks("time add -2.5t"), -2);
+
+    // Large values where f32 loses precision (2^24 + 1 becomes 2^24 in f32) stay exact in f64.
+    assert_eq!(parse_ticks("time set 16777217t"), 16_777_217);
+    assert_eq!(parse_ticks("time set 16777217.5t"), 16_777_218);
+
+    // d / s / t fractional boundaries.
+    assert_eq!(parse_ticks("time set 0.025s"), 1);
+    assert_eq!(parse_ticks("time add -0.025s"), 0);
+    assert_eq!(parse_ticks("time set 0.024s"), 0);
+    assert_eq!(parse_ticks("time add -0.026s"), -1);
+    assert_eq!(parse_ticks("time set 0.5d"), 12_000);
+    assert_eq!(parse_ticks("time set 0.00002d"), 0);
+    assert_eq!(parse_ticks("time set 0.000021d"), 1);
+    assert_eq!(parse_ticks("time add -0.000021d"), -1);
+
+    // i32::MAX / i32::MIN boundaries and long overflow saturation (TimeArgument.java).
+    assert_eq!(parse_ticks("time set 2147483647t"), i32::MAX);
+    assert_eq!(parse_ticks("time set 2147483647.4t"), i32::MAX);
+    assert_eq!(
+        parse_err("time add 2147483648t"),
+        Text::tr(
+            "argument.time.tick_count_too_high",
+            &[&i32::MAX, &2_147_483_648_i64]
+        )
+    );
+    assert_eq!(
+        parse_err("time add 2147483647.5t"),
+        Text::tr(
+            "argument.time.tick_count_too_high",
+            &[&i32::MAX, &2_147_483_648_i64]
+        )
+    );
+    assert_eq!(
+        parse_err("time add 90000d"),
+        Text::tr(
+            "argument.time.tick_count_too_high",
+            &[&i32::MAX, &2_160_000_000_i64]
+        )
+    );
+    assert_eq!(
+        parse_err("time add 1000000000000000000000000000000t"),
+        Text::tr("argument.time.tick_count_too_high", &[&i32::MAX, &i64::MAX])
+    );
+    assert_eq!(parse_ticks("time add -2147483648t"), i32::MIN);
+    assert_eq!(parse_ticks("time add -2147483648.5t"), i32::MIN);
+    assert_eq!(
+        parse_err("time add -2147483649t"),
+        Text::tr(
+            "argument.time.tick_count_too_low",
+            &[&i32::MIN, &-2_147_483_649_i64]
+        )
+    );
+    assert_eq!(
+        parse_err("time add -2147483648.6t"),
+        Text::tr(
+            "argument.time.tick_count_too_low",
+            &[&i32::MIN, &-2_147_483_649_i64]
+        )
+    );
+    assert_eq!(
+        parse_err("time add -1000000000000000000000000000000t"),
+        Text::tr("argument.time.tick_count_too_low", &[&i32::MIN, &i64::MIN])
+    );
+}
+
+#[test]
+fn schedule_time_argument_rejects_negative_and_parses_zero_and_positive_units() {
+    let reg = reg();
+    let dispatcher = vanilla::dispatcher();
+
+    for (input, expected_ticks) in [
+        ("schedule function a:b -1", -1),
+        ("schedule function a:b -1t", -1),
+        ("schedule function a:b -5t append", -5),
+        ("schedule function a:b -2s replace", -40),
+        ("schedule function a:b -1d append", -24000),
+        ("schedule function a:b -1d replace", -24000),
+    ] {
+        let e = dispatcher.parse(input, &reg).executable().unwrap_err();
+        assert_eq!(
+            e.message,
+            Text::tr("argument.time.tick_count_too_low", &[&0, &expected_ticks]),
+            "{input}"
+        );
+    }
+
+    for (input, expected_ticks) in [
+        ("schedule function a:b 0", 0),
+        ("schedule function a:b 0t append", 0),
+        ("schedule function a:b 0s replace", 0),
+        ("schedule function a:b 0d", 0),
+        ("schedule function a:b 1t", 1),
+        ("schedule function a:b 5s append", 100),
+        ("schedule function a:b 1d replace", 24000),
+    ] {
+        let parsed = dispatcher.parse(input, &reg);
+        let (ctx, id) = parsed.executable().unwrap();
+        assert_eq!(id, "schedule.function", "{input}");
+        match ctx.args.iter().find(|a| a.name == "time").unwrap().value {
+            Arg::Int(t) => assert_eq!(t, expected_ticks, "{input}"),
+            ref other => panic!("{input}: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn a_dedicated_servers_owners_can_stop_and_save_it() {
     // StopCommand, SaveAllCommand, SaveOffCommand and SaveOnCommand:
     // Commands.hasPermission(LEVEL_OWNERS), an admin (3) gets none of them.
@@ -2606,6 +2738,63 @@ fn text_bearing_item_components_refuse_transient_hover_stacks() {
             &parse.executable().unwrap_err(),
             component,
             "'minecraft:creative_slot_lock' is not a persistent component",
+        );
+    }
+}
+
+#[test]
+fn give_refuses_a_component_naming_an_unknown_registry_entry() {
+    let dispatcher = vanilla::dispatcher();
+    let shot = |sound: &str| {
+        format!(
+            r#"[{{type:"shoot_projectile",offset:[0,0,0],scale:1,uncertainty:1,power:1,sound:{{sound:"{sound}",volume:1,pitch:1}}}}]"#
+        )
+    };
+    let transform = |name: &str| format!(r#"[{{type:"transform_block",transformer:"{name}"}}]"#);
+    let quoted = |name: &str| format!("\"{name}\"");
+    for (component, registry, payload) in [
+        (
+            "minecraft:dispense_behavior",
+            "minecraft:dispense_behavior",
+            &quoted as &dyn Fn(&str) -> String,
+        ),
+        (
+            "minecraft:dispense_behavior",
+            "minecraft:block_transformer",
+            &transform,
+        ),
+        (
+            "minecraft:dispense_behavior",
+            "minecraft:sound_event",
+            &shot,
+        ),
+        (
+            "minecraft:block_transformer",
+            "minecraft:block_transformer",
+            &quoted,
+        ),
+    ] {
+        let mut registries = component_command_reg(component, true);
+        registries.by_registry.insert(
+            registry.into(),
+            RegistryIds {
+                ids: vec!["test:known".into()],
+                tags: Vec::new(),
+            },
+        );
+        let input = format!("give @s stone[{component}={}]", payload("test:known"));
+        assert!(
+            dispatcher.parse(&input, &registries).executable().is_ok(),
+            "{input}"
+        );
+        let input = format!("give @s stone[{component}={}]", payload("test:missing"));
+        assert_nonpersistent_command_error(
+            &dispatcher
+                .parse(&input, &registries)
+                .executable()
+                .unwrap_err(),
+            component,
+            &format!("Failed to get element test:missing from registry {registry}"),
         );
     }
 }
