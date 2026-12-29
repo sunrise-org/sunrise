@@ -96,9 +96,9 @@ pub enum PlayPacketRequest {
         sequence: i32,
     },
     /// Player action: 0 start destroy, 1 change direction, 2 abort, 3 stop,
-    /// 4 drop all, 5 drop one, 6 release use, 7 swap hands, 8 stab.
+    /// 4 drop all, 5 drop one, 6 release use, 7 cancel use, 8 swap hands, 9 stab.
     PlayerAction {
-        /// Vanilla `ServerboundPlayerActionPacket.Action` ordinal (0..=8).
+        /// Vanilla `ServerboundPlayerActionPacket.Action` ordinal (0..=9).
         action: i32,
         /// Target block coordinates representable in vanilla's packed block position.
         pos: [i32; 3],
@@ -108,7 +108,7 @@ pub enum PlayPacketRequest {
         sequence: i32,
     },
     /// Interact with an entity at a location, using main (0) or off (1) hand.
-    /// Vanilla 26.3 uses a separate attack packet; see [`Self::Attack`].
+    /// Vanilla 26.4 uses a separate attack packet; see [`Self::Attack`].
     Interact {
         /// Target entity network ID.
         entity: i32,
@@ -119,7 +119,7 @@ pub enum PlayPacketRequest {
         /// Whether the player is using secondary action (sneaking).
         sneaking: bool,
     },
-    /// The attack form of entity interaction. In 26.3 this carries only the entity ID.
+    /// The attack form of entity interaction. In 26.4 this carries only the entity ID.
     Attack {
         /// Target entity network ID.
         entity: i32,

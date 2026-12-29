@@ -57,7 +57,8 @@ public final class VanillaDispenserOracle {
             case 1009 -> data == 0 ? "minecraft:block.fire.extinguish" : data == 1 ? "minecraft:block.generic.extinguish_fire" : null;
             case 2001 -> {
                 BlockState state = Block.stateById(data);
-                yield state.isAir() ? null : state.getSoundType().getBreakSound().location().toString();
+                yield state.isAir() ? null : state.getSounds().flatMap(key -> ParityData.access.getOrThrow(key).value().breakSound())
+                    .map(sound -> sound.value().location().toString()).orElse(null);
             }
             default -> null;
         };
@@ -203,6 +204,7 @@ public final class VanillaDispenserOracle {
      */
     static List<String> mine(VanillaBlockUpdateOracle.World w, BlockPos pos, JsonObject op) throws Exception {
         Miner player = (Miner) VanillaBlockUpdateOracle.allocate.invoke(VanillaBlockUpdateOracle.unsafe, Miner.class);
+        dry(player);
         player.world = w;
         player.creative = op.has("creative") && op.get("creative").getAsBoolean();
         player.hand = stack(op.get("item").getAsString());
@@ -230,6 +232,11 @@ public final class VanillaDispenserOracle {
     }
 
     /** The player of a "mine" case: a survival `Clicker` whose selected inventory slot is its main hand. */
+    /** An allocated player skips Entity's constructor: it gets the fluid interaction of an entity touching no fluid. */
+    static void dry(net.minecraft.world.entity.Entity entity) throws Exception {
+        VanillaBlockUpdateOracle.set(net.minecraft.world.entity.Entity.class, entity, "fluidInteraction", new net.minecraft.world.entity.EntityFluidInteraction());
+    }
+
     static final class Miner extends net.minecraft.server.level.ServerPlayer {
         VanillaBlockUpdateOracle.World world;
         boolean creative;
@@ -351,6 +358,7 @@ public final class VanillaDispenserOracle {
     /** Native BlocksAttacks.hurtBlockingItem, with a server player and live item components. */
     static void blockingWear(VanillaBlockUpdateOracle.World world, JsonObject op, List<String> result) throws Exception {
         var player = (BlockingWearer) VanillaBlockUpdateOracle.allocate.invoke(VanillaBlockUpdateOracle.unsafe, BlockingWearer.class);
+        dry(player);
         player.world = world;
         player.creative = op.has("creative") && op.get("creative").getAsBoolean();
         var advancements = (net.minecraft.server.PlayerAdvancements) VanillaBlockUpdateOracle.allocate.invoke(
@@ -615,6 +623,7 @@ public final class VanillaDispenserOracle {
      */
     static List<String> use(VanillaBlockUpdateOracle.World w, BlockPos pos, JsonObject use) throws Exception {
         User player = (User) VanillaBlockUpdateOracle.allocate.invoke(VanillaBlockUpdateOracle.unsafe, User.class);
+        dry(player);
         player.world = w;
         player.creative = use.has("creative") && use.get("creative").getAsBoolean();
         player.hand = stack(use.get("item").getAsString());
@@ -733,6 +742,7 @@ public final class VanillaDispenserOracle {
             VanillaBlockUpdateOracle.Server.players = (Ops) VanillaBlockUpdateOracle.allocate.invoke(VanillaBlockUpdateOracle.unsafe, Ops.class);
         }
         Clicker player = (Clicker) VanillaBlockUpdateOracle.allocate.invoke(VanillaBlockUpdateOracle.unsafe, Clicker.class);
+        dry(player);
         player.world = w;
         player.creative = use.get("creative").getAsBoolean();
         player.sneaking = use.get("sneaking").getAsBoolean();
@@ -991,6 +1001,7 @@ public final class VanillaDispenserOracle {
             VanillaBlockUpdateOracle.Server.players = (Ops) VanillaBlockUpdateOracle.allocate.invoke(VanillaBlockUpdateOracle.unsafe, Ops.class);
         }
         Attacker player = (Attacker) VanillaBlockUpdateOracle.allocate.invoke(VanillaBlockUpdateOracle.unsafe, Attacker.class);
+        dry(player);
         player.world = w;
         player.creative = op.get("creative").getAsBoolean();
         player.fallFlying = op.get("fall_flying").getAsBoolean();

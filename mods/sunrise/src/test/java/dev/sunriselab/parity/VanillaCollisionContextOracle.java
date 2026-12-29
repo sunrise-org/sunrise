@@ -19,7 +19,7 @@ import net.minecraft.world.phys.shapes.*;
 public final class VanillaCollisionContextOracle {
     static { net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap(); }
     private static final Item[] ITEMS={Items.AIR,Items.STONE,Items.SCAFFOLDING,Items.POWDER_SNOW_BUCKET,Items.LEATHER_BOOTS};
-    private static final Fluid[] FLUIDS={Fluids.EMPTY,Fluids.FLOWING_WATER,Fluids.WATER,Fluids.FLOWING_LAVA,Fluids.LAVA};
+    private static final Fluid[] FLUIDS={Fluids.EMPTY,Fluids.WATER,Fluids.LAVA};
     private static final class Stop extends RuntimeException {}
     private static final class Trace {
         PrintWriter out;int calls,fail;
@@ -40,7 +40,7 @@ public final class VanillaCollisionContextOracle {
         @Override public boolean isDescending(){return descending;}
         @Override public ItemStack getMainHandItem(){return held;}
         @Override public boolean canStandOnFluid(FluidState state){
-            if(trace!=null)trace.query("stand 1 "+fluidIndex(state)+" "+state.getAmount()+" "+state.getValueOrElse(FlowingFluid.FALLING,false));
+            if(trace!=null)trace.query("stand 1 "+fluidIndex(state)+" "+state.getAmount()+" "+state.isFalling());
             calls++;lastFluid=-1;for(int i=0;i<FLUIDS.length;i++)if(state.getType()==FLUIDS[i])lastFluid=i;
             if(fail)throw new Stop();return stand;
         }

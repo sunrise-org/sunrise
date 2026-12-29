@@ -36,9 +36,11 @@ public final class VanillaLevelEnvironmentReadsOracle {
     private static ResourceKey<LevelStem> dimensionKey(String name) {
         return ResourceKey.create(Registries.LEVEL_STEM, Identifier.parse(name));
     }
-    /** Read the fixture palette through vanilla chunk storage and fuzzy biome zoom. */
+    /** Read the stored block biome of a loaded chunk; a block whose column is not loaded has none. */
     private static JsonElement biome(JsonObject input, DimensionType dimension) {
         var lookup = ParityData.access.lookupOrThrow(Registries.BIOME);
+        var palette = java.util.Arrays.stream(BIOMES).map(id -> (net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>)
+            lookup.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.parse(id)))).toList();
         var chunks = new HashMap<ChunkPos, ProtoChunk>();
         var factory = PalettedContainerFactory.create(ParityData.access);
         for (var column : input.getAsJsonArray("loaded")) {
@@ -46,18 +48,13 @@ public final class VanillaLevelEnvironmentReadsOracle {
             var pos = new ChunkPos(pair.get(0).getAsInt(), pair.get(1).getAsInt());
             var chunk = new ProtoChunk(pos, UpgradeData.EMPTY,
                 LevelHeightAccessor.create(dimension.minY(), dimension.height()), factory, null);
-            chunk.fillBiomesFromNoise((x, y, z) -> lookup.getOrThrow(ResourceKey.create(
-                Registries.BIOME, Identifier.parse(BIOMES[Math.floorMod(x * 31 + y * 7 + z * 17, BIOMES.length)]))));
             chunk.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.BIOMES);
+            chunk.fillBiomes((x, y, z) -> palette.get(Math.floorMod((x >> 2) * 31 + (y >> 2) * 7 + (z >> 2) * 17, BIOMES.length)));
             chunks.put(pos, chunk);
         }
-        var manager = new BiomeManager((x, y, z) -> {
-            var chunk = chunks.get(new ChunkPos(x >> 2, z >> 2));
-            return chunk == null ? null : chunk.getNoiseBiome(x, y, z);
-        }, input.get("zoom_seed").getAsLong());
         int[] p = position(input.getAsJsonArray("position"));
-        var result = manager.getBiome(new BlockPos(p[0], p[1], p[2]));
-        return result == null ? JsonNull.INSTANCE : new JsonPrimitive(result.unwrapKey().orElseThrow().identifier().toString());
+        var chunk = chunks.get(new ChunkPos(p[0] >> 4, p[2] >> 4));
+        return chunk == null ? JsonNull.INSTANCE : new JsonPrimitive(chunk.getBiome(p[0], p[1], p[2]).unwrapKey().orElseThrow().identifier().toString());
     }
     /** Invoke the collision-floor query on the fixture's two block states. */
     private static JsonElement floor(JsonObject input) {
@@ -105,8 +102,9 @@ public final class VanillaLevelEnvironmentReadsOracle {
     private static JsonElement search(JsonObject input, LevelStem stem) {
         var generator = (NoiseBasedChunkGenerator) stem.generator();
         var settings = generator.generatorSettings().value();
-        var random = RandomState.create(ParityData.access.lookupOrThrow(Registries.NOISE), input.get("seed").getAsLong(), settings);
         DimensionType dimension = stem.type().value();
+        var random = RandomState.createForGenerator(ParityData.access.lookupOrThrow(Registries.NOISE), input.get("seed").getAsLong(), generator,
+            LevelHeightAccessor.create(dimension.minY(), dimension.height()));
         LevelReader bounds = (LevelReader) Proxy.newProxyInstance(LevelReader.class.getClassLoader(), new Class<?>[]{LevelReader.class}, (proxy, method, args) -> {
             return switch (method.getName()) {
                 case "getMinY" -> dimension.minY();

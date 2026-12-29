@@ -17,7 +17,7 @@ import net.minecraft.util.crypto.SessionKeys;
 import net.minecraft.util.crypto.StreamCryptoUtils;
 
 /**
- * Authoritative Vanilla 26.4 RC1 X25519 key-exchange & stream-cipher oracle.
+ * Authoritative Vanilla 26.4 X25519 key-exchange & stream-cipher oracle.
  *
  * Generates real X25519 keypairs via JCA, derives SessionKeys through Vanilla's
  * SessionKeyExchange, computes integrityDigest, authDigest, IV pair, and directional

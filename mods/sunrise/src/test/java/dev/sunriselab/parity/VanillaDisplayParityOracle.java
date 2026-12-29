@@ -15,7 +15,7 @@ import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.math.Quadrant;
 import com.mojang.math.Transformation;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.util.UndashedUuid;
 import io.netty.buffer.Unpooled;
 import java.lang.reflect.*;
@@ -37,7 +37,7 @@ import net.minecraft.client.gui.font.glyphs.BakedSheetGlyph;
 import net.minecraft.client.gui.font.glyphs.SpecialGlyphs;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.SubmitNodeCollection;
@@ -232,7 +232,7 @@ public final class VanillaDisplayParityOracle {
         int blockLight = 0;
         int skyLight = 0;
 
-        StubClientLevel() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        StubClientLevel() { super(null, null, null, null, 0, 0, null, 0); }
 
         @Override public RegistryAccess registryAccess() { return ParityData.access; }
         @Override public net.minecraft.world.scores.Scoreboard getScoreboard() { return scoreboard; }
@@ -252,7 +252,7 @@ public final class VanillaDisplayParityOracle {
     }
 
     static final class StubCamera extends Camera {
-        @Override public net.minecraft.world.level.material.FogType getFluidInCamera() {
+        @Override public net.minecraft.world.level.material.FogType getFogType() {
             return net.minecraft.world.level.material.FogType.NONE;
         }
     }
@@ -298,6 +298,10 @@ public final class VanillaDisplayParityOracle {
         Options options = alloc(Options.class);
         OptionInstance<Boolean> entityShadowsOpt = OptionInstance.createBoolean("options.entityShadows", true);
         set(options, Options.class, "entityShadows", entityShadowsOpt);
+        // The third-person distance collides with the near plane of the field of view and the window.
+        OptionInstance<Integer> fov = alloc(OptionInstance.class);
+        set(fov, OptionInstance.class, "value", 70);
+        set(options, Options.class, "fov", fov);
         Minecraft mc = alloc(Minecraft.class);
         set(mc, Minecraft.class, "gameRenderer", gameRenderer);
         set(mc, Minecraft.class, "options", options);
@@ -621,6 +625,9 @@ public final class VanillaDisplayParityOracle {
             set(camera, Camera.class, "up", new Vector3f(0.0F, 1.0F, 0.0F));
             set(camera, Camera.class, "left", new Vector3f(1.0F, 0.0F, 0.0F));
             set(camera, Camera.class, "rotation", new Quaternionf());
+            var projection = new net.minecraft.client.renderer.Projection();
+            projection.setupPerspective(0.05F, 512.0F, 70.0F, 1280.0F, 720.0F);
+            set(camera, Camera.class, "projection", projection);
             set(camera, Camera.class, "eyeHeight", camEntity.getEyeHeight());
             set(camera, Camera.class, "eyeHeightOld", camEntity.getEyeHeight());
             set(camera, Camera.class, "attributeProbe", alloc(NoProbe.class));
@@ -777,16 +784,19 @@ public final class VanillaDisplayParityOracle {
 
         // Pipeline depth bias & sortOnUpload check
         JsonObject pipelines = new JsonObject();
-        DepthStencilState classicDs = RenderPipelines.TEXT_POLYGON_OFFSET.getDepthStencilState();
-        DepthStencilState oitDs = RenderPipelines.OIT_TEXT_POLYGON_OFFSET.accumulatePipeline().getDepthStencilState();
+        RenderPipeline textPipeline = RenderPipelines.text(new RenderPipelines.TextParameters(net.minecraft.client.renderer.pipeline.variant.TextRenderPipelineVariant.WORLD_POLYGON_OFFSET, null));
+        RenderPipeline oitTextPipeline = RenderPipelines.text(new RenderPipelines.TextParameters(net.minecraft.client.renderer.pipeline.variant.TextRenderPipelineVariant.WORLD_POLYGON_OFFSET,
+            net.minecraft.client.renderer.oit.OitStage.ACCUMULATE));
+        DepthStencilState classicDs = textPipeline.getDepthStencilState();
+        DepthStencilState oitDs = oitTextPipeline.getDepthStencilState();
         pipelines.addProperty("text_polygon_offset_write_depth", classicDs.writeDepth());
         pipelines.addProperty("text_polygon_offset_bias_scale_bits", fb(classicDs.depthBiasScaleFactor()));
         pipelines.addProperty("text_polygon_offset_bias_constant_bits", fb(classicDs.depthBiasConstant()));
-        pipelines.addProperty("text_polygon_offset_cull", RenderPipelines.TEXT_POLYGON_OFFSET.isCull());
+        pipelines.addProperty("text_polygon_offset_cull", textPipeline.isCull());
         pipelines.addProperty("oit_text_polygon_offset_write_depth", oitDs.writeDepth());
         pipelines.addProperty("oit_text_polygon_offset_bias_scale_bits", fb(oitDs.depthBiasScaleFactor()));
         pipelines.addProperty("oit_text_polygon_offset_bias_constant_bits", fb(oitDs.depthBiasConstant()));
-        pipelines.addProperty("oit_text_polygon_offset_cull", RenderPipelines.OIT_TEXT_POLYGON_OFFSET.accumulatePipeline().isCull());
+        pipelines.addProperty("oit_text_polygon_offset_cull", oitTextPipeline.isCull());
         RenderType textPoRt = net.minecraft.client.renderer.rendertype.RenderTypes.textPolygonOffset(Identifier.withDefaultNamespace("textures/font/ascii.png"));
         RenderType textStRt = net.minecraft.client.renderer.rendertype.RenderTypes.textSeeThrough(Identifier.withDefaultNamespace("textures/font/ascii.png"));
         pipelines.addProperty("rt_text_polygon_offset_sort_on_upload", textPoRt.sortOnUpload());
@@ -811,14 +821,19 @@ public final class VanillaDisplayParityOracle {
         return arr;
     }
 
+    /** The pipeline a render type draws with outside order-independent transparency. */
+    static RenderPipeline pipelineOf(RenderType type) throws Exception {
+        return (RenderPipeline) findField(RenderType.class, "nonOitPipeline").get(type);
+    }
+
     static JsonObject recordBlockDisplayRenderTypeAndCull() throws Exception {
         JsonObject out = new JsonObject();
         RenderType cutout = Sheets.cutoutBlockItemSheet();
         RenderType translucent = Sheets.translucentBlockItemSheet();
-        out.addProperty("cutout_cull", cutout.pipeline().isCull());
+        out.addProperty("cutout_cull", pipelineOf(cutout).isCull());
         out.addProperty("cutout_sort_on_upload", cutout.sortOnUpload());
         out.addProperty("cutout_has_blending", cutout.hasBlending());
-        out.addProperty("translucent_cull", translucent.pipeline().isCull());
+        out.addProperty("translucent_cull", pipelineOf(translucent).isCull());
         out.addProperty("translucent_sort_on_upload", translucent.sortOnUpload());
         out.addProperty("translucent_has_blending", translucent.hasBlending());
 
@@ -1229,7 +1244,7 @@ public final class VanillaDisplayParityOracle {
         tickEntity(td);
 
         List<FontDescription.PlayerSprite> sprites = new ArrayList<>();
-        td.textRenderState().text().visit((style, text) -> {
+        td.textRenderState().text().visitWithoutResult((style, text) -> {
             if (style.getFont() instanceof FontDescription.PlayerSprite ps) {
                 sprites.add(ps);
             }

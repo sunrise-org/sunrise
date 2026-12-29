@@ -105,7 +105,7 @@ public final class VanillaBlockEntityClientTickOracle {
         Map<BlockPos, BlockEntity> loaded;
         Map<BlockPos, BlockState> blocks;
         JsonArray events;
-        CaseLevel() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        CaseLevel() { super(null, null, null, null, 0, 0, null, 0); }
         @Override public RandomSource getRandom() { return random; }
         @Override public long getGameTime() { return gameTime; }
         @Override public List<AbstractClientPlayer> players() { return casePlayers; }

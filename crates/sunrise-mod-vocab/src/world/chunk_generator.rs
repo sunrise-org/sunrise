@@ -124,8 +124,10 @@ pub trait ChunkGenerator: Send + Sync + 'static {
     /// [`ChunkBiomes::fill_biomes_from_noise`], as a NeoForge generator overriding `createBiomes`
     /// does. The chunk keeps these biomes: its features, its surface and what a player sees read
     /// them. Structure placement and carvers still ask the level's biome source, as vanilla's
-    /// `ChunkGenerator` does. Deterministic and stateless, as `build_terrain`: a neighbour's biomes
-    /// are read from its own cells. By default the source's biomes stay.
+    /// `ChunkGenerator` does. The cells are noise biomes: the level smooths them to one biome per
+    /// block, reading the eight chunks around too, so this also runs for chunks whose terrain is
+    /// not being built, and a failure there fails the chunk that needed them. Deterministic and
+    /// stateless, as `build_terrain`. By default the source's biomes stay.
     fn create_biomes(&self, chunk: &mut dyn ChunkBiomes) {
         let _ = chunk;
     }

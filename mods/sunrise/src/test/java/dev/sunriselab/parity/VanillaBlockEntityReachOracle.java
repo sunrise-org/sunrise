@@ -84,6 +84,7 @@ public final class VanillaBlockEntityReachOracle {
         };
         var items = new net.minecraft.client.renderer.item.ItemModelResolver(null);
         var context = new BlockEntityRendererProvider.Context(null, null, items, null, models, font, sprites, null);
+        net.minecraft.client.core.registries.BuiltInClientRegistries.bootStrap();
         var renderers = BlockEntityRenderers.createEntityRenderers(context);
         // shouldRender(T, Vec3) erases to (BlockEntity, Vec3): called on each renderer, whatever its T.
         var shouldRender = BlockEntityRenderer.class.getMethod("shouldRender", BlockEntity.class, Vec3.class);

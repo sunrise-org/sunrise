@@ -331,7 +331,7 @@ public final class VanillaCameraParityOracle {
         Holder<Biome> defaultBiome;
 
         StubClientLevel() {
-            super(null, null, null, null, 0, 0, null, false, 0L, 0);
+            super(null, null, null, null, 0, 0, null, 0);
         }
 
         @Override public boolean isClientSide() { return true; }
@@ -382,7 +382,7 @@ public final class VanillaCameraParityOracle {
 
     static final class StubCamera extends Camera {
         FogType fluid = FogType.NONE;
-        @Override public FogType getFluidInCamera() { return fluid; }
+        @Override public FogType getFogType() { return fluid; }
     }
 
     static final class StubLocalPlayer extends LocalPlayer {
@@ -897,12 +897,26 @@ public final class VanillaCameraParityOracle {
         return out;
     }
 
+    /** The debug screen's facts as "Name: value" lines. */
+    record Lines(List<String> out) implements DebugScreenDisplayer {
+        @Override public void addPriorityLine(String line) { out.add(line); }
+        @Override public void addToGroup(net.minecraft.client.gui.components.debug.DebugGroup group, Collection<String> lines) { out.addAll(lines); }
+        @Override public void addToGroup(net.minecraft.client.gui.components.debug.DebugGroup group, String line) { out.add(line); }
+        @Override public void addFactToGroup(net.minecraft.client.gui.components.debug.DebugGroup group, String name,
+                java.util.function.Consumer<net.minecraft.client.gui.components.debug.DebugFact> builder) {
+            var fact = new net.minecraft.client.gui.components.debug.DebugFact();
+            builder.accept(fact);
+            out.add(name + ": " + fact.result().getString());
+        }
+        @Override public void addToGroup(net.minecraft.client.gui.components.debug.DebugGroup group,
+                net.minecraft.client.gui.components.debug.DebugCustomRenderer renderer) { throw new AssertionError("unexpected custom renderer"); }
+    }
+
     static JsonObject recordCameraConsumers() throws Exception {
         var out = new JsonObject();
         var bobHurt = method(GameRenderer.class, "bobHurt", CameraRenderState.class, PoseStack.class);
         var bobView = method(GameRenderer.class, "bobView", CameraRenderState.class, PoseStack.class);
         var shouldOutline = method(GameRenderer.class, "shouldRenderBlockOutline");
-        var shouldDarkDisc = method(SkyRenderer.class, "shouldRenderDarkDisc", float.class, ClientLevel.class);
         var updateVignette = method(Hud.class, "updateVignetteBrightness", Entity.class);
 
         // --- 1. Bob (bobHurt + bobView) ---
@@ -1078,24 +1092,23 @@ public final class VanillaCameraParityOracle {
             out.add("fog", fogObj);
         }
 
-        // --- 5. Dark disc (reads minecraft.player, NOT camera) ---
+        // --- 5. Sky occluder, which replaced 26.3's dark disc: the player's depth and the camera's fluid pick its angles ---
         {
+            var belowMinY = method(SkyRenderer.class, "isBelowMinY", float.class, ClientLevel.class);
+            var underwater = method(SkyRenderer.class, "isUnderwater", Camera.class);
             var lvl = newLevel();
             var sky = make(SkyRenderer.class);
-            var darkObj = new JsonObject();
-
-            var pLow = newPlayer(lvl, 1, 0.5, 50.0, 0.5);
-            minecraft.player = pLow;
-            darkObj.addProperty("player_below_horizon_dry", (boolean) shouldDarkDisc.invoke(sky, 1.0F, lvl));
-
-            pLow.underWaterFlag = true;
-            darkObj.addProperty("player_below_horizon_underwater", (boolean) shouldDarkDisc.invoke(sky, 1.0F, lvl));
-
-            var pHigh = newPlayer(lvl, 2, 0.5, 100.0, 0.5);
-            minecraft.player = pHigh;
-            darkObj.addProperty("player_above_horizon_dry", (boolean) shouldDarkDisc.invoke(sky, 1.0F, lvl));
-
-            out.add("dark_disc", darkObj);
+            var occluder = new JsonObject();
+            minecraft.player = newPlayer(lvl, 1, 0.5, lvl.getMinY() - 2.0, 0.5);
+            occluder.addProperty("player_below_min_y", (boolean) belowMinY.invoke(sky, 1.0F, lvl));
+            minecraft.player = newPlayer(lvl, 2, 0.5, 50.0, 0.5);
+            occluder.addProperty("player_above_min_y", (boolean) belowMinY.invoke(sky, 1.0F, lvl));
+            var cam = newCamera(lvl);
+            for (var fluid : new FogType[] {FogType.NONE, FogType.WATER, FogType.LAVA}) {
+                cam.fluid = fluid;
+                occluder.addProperty("camera_in_" + fluid.name().toLowerCase(java.util.Locale.ROOT), (boolean) underwater.invoke(sky, cam));
+            }
+            out.add("sky_occluder", occluder);
         }
 
         // --- 6. Vignette brightness & border distance from camera entity ---
@@ -1186,24 +1199,9 @@ public final class VanillaCameraParityOracle {
             List<String> posLines = new ArrayList<>();
             List<String> biomeLines = new ArrayList<>();
             List<String> lightLines = new ArrayList<>();
-            DebugScreenDisplayer collectPos = new DebugScreenDisplayer() {
-                @Override public void addPriorityLine(String s) { posLines.add(s); }
-                @Override public void addLine(String s) { posLines.add(s); }
-                @Override public void addToGroup(Identifier g, Collection<String> lines) { posLines.addAll(lines); }
-                @Override public void addToGroup(Identifier g, String s) { posLines.add(s); }
-            };
-            DebugScreenDisplayer collectBiome = new DebugScreenDisplayer() {
-                @Override public void addPriorityLine(String s) { biomeLines.add(s); }
-                @Override public void addLine(String s) { biomeLines.add(s); }
-                @Override public void addToGroup(Identifier g, Collection<String> lines) { biomeLines.addAll(lines); }
-                @Override public void addToGroup(Identifier g, String s) { biomeLines.add(s); }
-            };
-            DebugScreenDisplayer collectLight = new DebugScreenDisplayer() {
-                @Override public void addPriorityLine(String s) { lightLines.add(s); }
-                @Override public void addLine(String s) { lightLines.add(s); }
-                @Override public void addToGroup(Identifier g, Collection<String> lines) { lightLines.addAll(lines); }
-                @Override public void addToGroup(Identifier g, String s) { lightLines.add(s); }
-            };
+            var collectPos = new Lines(posLines);
+            var collectBiome = new Lines(biomeLines);
+            var collectLight = new Lines(lightLines);
             new DebugEntryPosition().display(collectPos, lvl, null, null);
             new DebugEntryBiome().display(collectBiome, lvl, null, null);
             new DebugEntryLight().display(collectLight, lvl, null, null);
@@ -1296,8 +1294,8 @@ public final class VanillaCameraParityOracle {
 
     static JsonObject recordCullFrustum() throws Exception {
         var out = new JsonObject();
-        var createCullProj = method(Camera.class, "createProjectionMatrixForCulling");
-        var prepareCull = method(Camera.class, "prepareCullFrustum", org.joml.Matrix4fc.class, Matrix4f.class, Vec3.class);
+        var createCull = method(Camera.class, "createCullFrustum");
+        var frustumMatrix = field(Frustum.class, "matrix");
         var setRotation = method(Camera.class, "setRotation", float.class, float.class);
         var setPosition = method(Camera.class, "setPosition", double.class, double.class, double.class);
 
@@ -1350,9 +1348,11 @@ public final class VanillaCameraParityOracle {
             setRotation.invoke(cam, tc.yaw, tc.pitch);
 
             Matrix4f viewRot = cam.getViewRotationMatrix(new Matrix4f());
-            Matrix4f cullProj = (Matrix4f) createCullProj.invoke(cam);
-            prepareCull.invoke(cam, viewRot, cullProj, cam.position());
-            Frustum frustum = cam.getCullFrustum();
+            Frustum frustum = (Frustum) createCull.invoke(cam);
+            // createCullFrustum keeps only the product, so the projection is rebuilt here and must give the same frustum.
+            Matrix4f cullProj = new Matrix4f().perspective(Math.max(tc.fov, tc.optionFov) * (float) (Math.PI / 180.0),
+                (float) win.getWidth() / win.getHeight(), 0.05F, tc.depthFar, false);
+            if (!frustumMatrix.get(new Frustum(viewRot, cullProj)).equals(frustumMatrix.get(frustum))) throw new AssertionError("culling projection changed");
 
             var row = new JsonObject();
             row.addProperty("name", tc.name);

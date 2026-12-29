@@ -10,8 +10,8 @@ mod tests {
     use std::sync::Arc;
 
     /// The load the game's recipe pass builds: API reader fixture, with the
-    /// tags the game ships in `worldgen/fluid_tags.json` — water holds the
-    /// flowing fluid too.
+    /// tags the game ships in `worldgen/fluid_tags.json`, water holding a
+    /// mod's brine too.
     fn load() -> TestReader {
         crate::__private::install(Default::default());
         crate::__private::install_parts(&[], &crate::__private::part_tests::rule_schema(), |_| {
@@ -22,9 +22,8 @@ mod tests {
             &[
                 "minecraft:empty",
                 "minecraft:water",
-                "minecraft:flowing_water",
+                "test:brine",
                 "minecraft:lava",
-                "minecraft:flowing_lava",
                 "minecraft:milk",
             ],
             &[],
@@ -33,10 +32,7 @@ mod tests {
         let mut tags = HashMap::new();
         tags.insert(
             "minecraft:water".to_owned(),
-            vec![
-                "minecraft:water".to_owned(),
-                "minecraft:flowing_water".to_owned(),
-            ],
+            vec!["minecraft:water".to_owned(), "test:brine".to_owned()],
         );
         tags.insert("c:lava".to_owned(), vec!["minecraft:lava".to_owned()]);
         tags.insert("fixture:empty".to_owned(), vec![]);
@@ -131,10 +127,10 @@ mod tests {
             tag.fluids(),
             [
                 stack("minecraft:water", 1).key().unwrap(),
-                stack("minecraft:flowing_water", 1).key().unwrap()
+                stack("test:brine", 1).key().unwrap()
             ]
         );
-        assert!(tag.test(&stack("minecraft:flowing_water", 1)));
+        assert!(tag.test(&stack("test:brine", 1)));
         assert!(!tag.test(&stack("minecraft:lava", 1)));
         assert!(parse(r##""#minecraft:unloaded""##).is_none());
     }
@@ -147,7 +143,7 @@ mod tests {
             list.fluids(),
             [
                 stack("minecraft:water", 1).key().unwrap(),
-                stack("minecraft:flowing_water", 1).key().unwrap(),
+                stack("test:brine", 1).key().unwrap(),
                 stack("minecraft:lava", 1).key().unwrap()
             ]
         );
@@ -173,14 +169,14 @@ mod tests {
         assert!(intersection.test(&stack("minecraft:water", 1)));
         assert!(!intersection.test(&stack("minecraft:lava", 1)));
         let difference = parse(
-            r##"{"type":"neoforge:difference","base":"#minecraft:water","subtracted":"minecraft:flowing_water"}"##,
+            r##"{"type":"neoforge:difference","base":"#minecraft:water","subtracted":"test:brine"}"##,
         )
         .unwrap();
         assert_eq!(
             difference.fluids(),
             [stack("minecraft:water", 1).key().unwrap()]
         );
-        assert!(!difference.test(&stack("minecraft:flowing_water", 1)));
+        assert!(!difference.test(&stack("test:brine", 1)));
         // A mod's own kind, an unknown minecraft kind and a kindless
         // object all fail the file.
         assert!(parse(r#"{"type":"mymod:hot","heat":9}"#).is_none());
@@ -339,13 +335,13 @@ mod tests {
             .unwrap();
         assert!(sentinel.test(&stack("minecraft:empty", 1)));
         let diff = parse(
-            r##"{"ingredient":{"type":"neoforge:difference","base":"#water","subtracted":"flowing_water"}}"##,
+            r##"{"ingredient":{"type":"neoforge:difference","base":"#water","subtracted":"test:brine"}}"##,
         )
         .unwrap()
         .unwrap();
         assert_eq!(diff.amount, 1000);
         assert!(diff.test(&stack("minecraft:water", 1000)));
-        assert!(!diff.test(&stack("minecraft:flowing_water", 1000)));
+        assert!(!diff.test(&stack("test:brine", 1000)));
     }
 
     #[test]

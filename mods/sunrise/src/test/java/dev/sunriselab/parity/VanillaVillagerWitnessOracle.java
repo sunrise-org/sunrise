@@ -92,7 +92,7 @@ public final class VanillaVillagerWitnessOracle {
     }
     static final class HurtLevel extends ServerLevel {
         List<String> trace;
-        HurtLevel() { super(null, null, null, null, null, null, false, 0L, List.of(), false); }
+        HurtLevel() { super(null, null, null, null, null, null, List.of(), false); }
         @Override public long getGameTime() { return 1L; }
         @Override public void broadcastEntityEvent(Entity entity, byte event) { trace.add("entity:" + event); }
         @Override public void broadcastDamageEvent(Entity entity, DamageSource source) { trace.add("damage"); }
@@ -101,6 +101,7 @@ public final class VanillaVillagerWitnessOracle {
         HurtLevel world;
         float health;
         HurtVillager() { super(EntityTypes.VILLAGER, null); }
+        @Override public boolean isSilent() { return false; }
         @Override public HurtLevel level() { return world; }
         @Override public boolean isAlive() { return health > 0.0F; }
         @Override public float getHealth() { return health; }

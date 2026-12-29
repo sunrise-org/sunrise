@@ -70,10 +70,12 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean shouldInformAdmins(){throw new UnsupportedOperationException();}
         @Override public boolean isSingleplayerOwner(net.minecraft.server.players.NameAndId p0){throw new UnsupportedOperationException();}
     }
+    private static RegistryAccess soundRegistries;
+    static RegistryAccess sounds(){if(soundRegistries==null)soundRegistries=VanillaBlockSoundSets.registries();return soundRegistries;}
     static final class ServerWorld extends net.minecraft.server.level.ServerLevel {
         Data d;ServerWorld(){super(null,null,null,null,null,null,List.of(),false);}
         @Override public GameRules getGameRules(){d.query("rules");return d.rules;}
-
+        @Override public RegistryAccess registryAccess(){return sounds();}
         @Override public boolean isClientSide(){d.query("client");return d.flag("client");}
         @Override public RandomSource getRandom(){d.query("random");return d.random;}
         @Override public DamageSources damageSources(){d.query("level-sources");return d.sources;}
@@ -88,6 +90,7 @@ public final class VanillaBlockLandingOracle {
     }
     static final class ClientWorld extends Level {
         Data d;ClientWorld(){super(null,null,null,null,false,0);}
+        @Override public RegistryAccess registryAccess(){return sounds();}
 
         @Override public boolean isClientSide(){d.query("client");return d.flag("client");}
         @Override public RandomSource getRandom(){d.query("random");return d.random;}
@@ -132,6 +135,7 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean causeFallDamage(double distance,float multiplier,DamageSource source){return d.damage(distance,multiplier,source);}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return d.flag("suppress");}
         @Override public DamageSources damageSources(){d.query("entity-sources");return d.sources;}
+        @Override public boolean isSilent(){return false;}
         @Override public void playSound(SoundEvent s,float volume,float pitch){d.entitySound(s,volume,pitch);}
     }
     static final class Living extends net.minecraft.world.entity.decoration.ArmorStand {
@@ -139,6 +143,7 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean causeFallDamage(double distance,float multiplier,DamageSource source){return d.damage(distance,multiplier,source);}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return d.flag("suppress");}
         @Override public DamageSources damageSources(){d.query("entity-sources");return d.sources;}
+        @Override public boolean isSilent(){return false;}
         @Override public void playSound(SoundEvent s,float volume,float pitch){d.entitySound(s,volume,pitch);}
         @Override public Fallsounds getFallSounds(){d.query("fall-sounds");return new Fallsounds(SoundEvents.GENERIC_SMALL_FALL,SoundEvents.GENERIC_BIG_FALL);}
     }
@@ -147,6 +152,7 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean causeFallDamage(double distance,float multiplier,DamageSource source){return d.damage(distance,multiplier,source);}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return d.flag("suppress");}
         @Override public DamageSources damageSources(){d.query("entity-sources");return d.sources;}
+        @Override public boolean isSilent(){return false;}
         @Override public void playSound(SoundEvent s,float volume,float pitch){d.entitySound(s,volume,pitch);}
         @Override public Fallsounds getFallSounds(){d.query("fall-sounds");return new Fallsounds(SoundEvents.GENERIC_SMALL_FALL,SoundEvents.GENERIC_BIG_FALL);}
         @Override public GameType gameMode(){return GameType.SURVIVAL;}
@@ -156,6 +162,7 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean causeFallDamage(double distance,float multiplier,DamageSource source){return d.damage(distance,multiplier,source);}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return d.flag("suppress");}
         @Override public DamageSources damageSources(){d.query("entity-sources");return d.sources;}
+        @Override public boolean isSilent(){return false;}
         @Override public void playSound(SoundEvent s,float volume,float pitch){d.entitySound(s,volume,pitch);}
         @Override public Fallsounds getFallSounds(){d.query("fall-sounds");return new Fallsounds(SoundEvents.GENERIC_SMALL_FALL,SoundEvents.GENERIC_BIG_FALL);}
     }
@@ -164,6 +171,7 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean causeFallDamage(double distance,float multiplier,DamageSource source){return d.damage(distance,multiplier,source);}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return d.flag("suppress");}
         @Override public DamageSources damageSources(){d.query("entity-sources");return d.sources;}
+        @Override public boolean isSilent(){return false;}
         @Override public void playSound(SoundEvent s,float volume,float pitch){d.entitySound(s,volume,pitch);}
         @Override public Fallsounds getFallSounds(){d.query("fall-sounds");return new Fallsounds(SoundEvents.GENERIC_SMALL_FALL,SoundEvents.GENERIC_BIG_FALL);}
     }
@@ -172,6 +180,7 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean causeFallDamage(double distance,float multiplier,DamageSource source){return d.damage(distance,multiplier,source);}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return d.flag("suppress");}
         @Override public DamageSources damageSources(){d.query("entity-sources");return d.sources;}
+        @Override public boolean isSilent(){return false;}
         @Override public void playSound(SoundEvent s,float volume,float pitch){d.entitySound(s,volume,pitch);}
         @Override public Fallsounds getFallSounds(){d.query("fall-sounds");return new Fallsounds(SoundEvents.GENERIC_SMALL_FALL,SoundEvents.GENERIC_BIG_FALL);}
     }
@@ -180,6 +189,7 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean causeFallDamage(double distance,float multiplier,DamageSource source){return d.damage(distance,multiplier,source);}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return d.flag("suppress");}
         @Override public DamageSources damageSources(){d.query("entity-sources");return d.sources;}
+        @Override public boolean isSilent(){return false;}
         @Override public void playSound(SoundEvent s,float volume,float pitch){d.entitySound(s,volume,pitch);}
     }
     static final class Tnt extends net.minecraft.world.entity.item.PrimedTnt {
@@ -187,6 +197,7 @@ public final class VanillaBlockLandingOracle {
         @Override public boolean causeFallDamage(double distance,float multiplier,DamageSource source){return d.damage(distance,multiplier,source);}
         @Override public boolean isSuppressingBounce(){d.query("suppress");return d.flag("suppress");}
         @Override public DamageSources damageSources(){d.query("entity-sources");return d.sources;}
+        @Override public boolean isSilent(){return false;}
         @Override public void playSound(SoundEvent s,float volume,float pitch){d.entitySound(s,volume,pitch);}
     }
     static final class Occupant extends Marker {

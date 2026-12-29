@@ -1,7 +1,7 @@
 //! Validate and freeze crafting-kind registrations.
 use super::*;
 
-/// Vanilla 26.3 `RecipeType` built-ins (`BuiltInRegistries.RECIPE_TYPE`).
+/// Vanilla 26.4 `RecipeType` built-ins (`BuiltInRegistries.RECIPE_TYPE`).
 const VANILLA_RECIPE_TYPES: &[&str] = &[
     "minecraft:crafting",
     "minecraft:smelting",

@@ -41,38 +41,58 @@ pub struct SectionVisibilityInput {
     cells: Box<[SectionCell]>,
     light: Box<[u8]>,
     biome_keys: Arc<[BiomeKey]>,
-    biomes: Box<[Option<u16>]>,
+    biomes: InputBiomes,
+}
+
+/// The stored biome slots of a [`SectionVisibilityInput`], `None` where the column is missing.
+/// `Cells` never holds one slot everywhere, so equal inputs compare equal.
+// no wire: the private storage of an in-process snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum InputBiomes {
+    Uniform(Option<u16>),
+    Cells(Box<[Option<u16>]>),
 }
 
 impl SectionVisibilityInput {
-    /// The game captures one raw state, packed light and raw biome slot per position in the halo.
+    /// The game captures one raw state and packed light per position in the halo, and the raw
+    /// biome slots: `uniform_biome` when every position holds that one, else `biome_at` each.
     /// The keys are shared with the registry that the mesh worker uses for these slots.
     // hidden: engine-only snapshot construction; listeners borrow the capture supplied by the game.
     #[doc(hidden)]
     pub fn capture(
         origin: [i32; 3],
-        mut cell_at: impl FnMut([i32; 3]) -> (SectionCell, u8, Option<u16>),
+        mut cell_at: impl FnMut([i32; 3]) -> (SectionCell, u8),
+        uniform_biome: Option<u16>,
+        biome_at: impl FnMut([i32; 3]) -> Option<u16>,
         biome_keys: Arc<[BiomeKey]>,
     ) -> Self {
         let mut cells = Vec::with_capacity(SECTION_INPUT_CELLS);
         let mut light = Vec::with_capacity(SECTION_INPUT_CELLS);
-        let mut biomes = Vec::with_capacity(SECTION_INPUT_CELLS);
-        for y in -1..=16 {
-            for z in -1..=16 {
-                for x in -1..=16 {
-                    let (cell, packed, raw_biome) = cell_at([x, y, z]);
-                    cells.push(cell);
-                    light.push(packed);
-                    biomes.push(raw_biome);
-                }
-            }
+        let positions = || {
+            (-1..=16).flat_map(|y| (-1..=16).flat_map(move |z| (-1..=16).map(move |x| [x, y, z])))
+        };
+        for at in positions() {
+            let (cell, packed) = cell_at(at);
+            cells.push(cell);
+            light.push(packed);
         }
+        let biomes = if uniform_biome.is_some() {
+            InputBiomes::Uniform(uniform_biome)
+        } else {
+            let mut slots = Vec::with_capacity(SECTION_INPUT_CELLS);
+            slots.extend(positions().map(biome_at));
+            if slots.iter().all(|slot| *slot == slots[0]) {
+                InputBiomes::Uniform(slots[0])
+            } else {
+                InputBiomes::Cells(slots.into_boxed_slice())
+            }
+        };
         Self {
             origin,
             cells: cells.into_boxed_slice(),
             light: light.into_boxed_slice(),
             biome_keys,
-            biomes: biomes.into_boxed_slice(),
+            biomes,
         }
     }
     /// The index of `local` (from the section's lowest corner), x fastest, then z, then y; each
@@ -94,14 +114,16 @@ impl SectionVisibilityInput {
         let packed = self.light[Self::index(local)?];
         Ok([packed >> 4, packed & 15])
     }
-    /// The registered key for the stored biome at `local`, before biome zoom and blending.
+    /// The registered key for the stored biome at `local`, before blending.
     /// Returns `Ok(None)` if the column is missing or the stored slot does not resolve to a
     /// registered biome (for example, a saved biome from an absent pack).
     pub fn biome(&self, local: [i32; 3]) -> Result<Option<&BiomeKey>, SectionVisibilityRefusal> {
-        Ok(
-            self.biomes[Self::index(local)?]
-                .and_then(|slot| self.biome_keys.get(usize::from(slot))),
-        )
+        let index = Self::index(local)?;
+        let slot = match &self.biomes {
+            InputBiomes::Uniform(slot) => *slot,
+            InputBiomes::Cells(slots) => slots[index],
+        };
+        Ok(slot.and_then(|slot| self.biome_keys.get(usize::from(slot))))
     }
     /// The position seed used for seeded block-model selection at `local`.
     pub fn model_seed(&self, [x, y, z]: [i32; 3]) -> Result<i64, SectionVisibilityRefusal> {
@@ -298,6 +320,37 @@ impl std::error::Error for SectionVisibilityRefusal {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_biome_over_the_input_is_kept_once_and_a_mixed_input_per_block() {
+        let keys: Arc<[BiomeKey]> = ["minecraft:plains", "minecraft:desert"]
+            .map(|name| BiomeKey::parse(name).unwrap())
+            .into();
+        let capture = |uniform, biome_at: &dyn Fn([i32; 3]) -> Option<u16>| {
+            SectionVisibilityInput::capture(
+                [0; 3],
+                |_| (SectionCell::Missing, 0),
+                uniform,
+                biome_at,
+                keys.clone(),
+            )
+        };
+        let uniform = capture(Some(1), &|_| panic!("the one biome is already known"));
+        assert_eq!(uniform.biomes, InputBiomes::Uniform(Some(1)));
+        assert_eq!(uniform.biome([-1, 16, 7]), Ok(Some(&keys[1])));
+        assert_eq!(uniform, capture(None, &|_| Some(1)));
+
+        let mixed = capture(None, &|at| {
+            (at[0] >= 0).then_some(u16::from(at == [5, 6, 7]))
+        });
+        assert_eq!(mixed.biome([5, 6, 7]), Ok(Some(&keys[1])));
+        assert_eq!(mixed.biome([4, 6, 7]), Ok(Some(&keys[0])));
+        assert_eq!(mixed.biome([-1, 6, 7]), Ok(None));
+        assert_eq!(
+            uniform.biome([17, 0, 0]),
+            Err(SectionVisibilityRefusal::OutsideInput)
+        );
+    }
 
     #[test]
     fn an_oversized_answer_stops_reading_at_the_first_extra_cell() {

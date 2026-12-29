@@ -95,14 +95,14 @@ mod tests {
         );
     }
 
-    /// Daily test (§6 & §13 Q1): every vanilla 26.3 core shader (expanded with its includes)
+    /// Daily test (§6 & §13 Q1): every vanilla 26.4 core shader (expanded with its includes)
     /// passes `guard::refusal` with comfortable margin under `MAX_EXPANDED_BYTES`.
     #[test]
     #[ignore = "daily"]
     fn vanilla_core_shaders_pass_guard_with_margin() {
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES")
             .map(std::path::PathBuf::from)
-            .expect("SUNRISE_TEST_RESOURCES must point to prepared 26.3 resources");
+            .expect("SUNRISE_TEST_RESOURCES must point to prepared 26.4 resources");
         let core_dir = root.join("assets/minecraft/shaders/core");
         let read = |id: &str| -> Result<Option<String>, String> {
             let Some((ns, rest)) = id.split_once(':') else {

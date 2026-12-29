@@ -116,13 +116,7 @@ public final class VanillaBlockEntityItemOracle {
             net.minecraft.tags.TagLoader.loadTagsForExistingRegistries(data, layers.getLayer(net.minecraft.server.RegistryLayer.STATIC))
                 .forEach(net.minecraft.core.Registry.PendingTags::apply);
         }
-        ItemModels.bootstrap();
-        net.minecraft.client.renderer.special.SpecialModelRenderers.bootstrap();
-        net.minecraft.client.color.item.ItemTintSources.bootstrap();
-        net.minecraft.client.renderer.item.properties.select.SelectItemModelProperties.bootstrap();
-        net.minecraft.client.renderer.item.properties.conditional.ConditionalItemModelProperties.bootstrap();
-        net.minecraft.client.renderer.item.properties.numeric.RangeSelectItemModelProperties.bootstrap();
-        net.minecraft.client.renderer.texture.atlas.SpriteSources.bootstrap();
+        net.minecraft.client.core.registries.BuiltInClientRegistries.bootStrap();
         var u = Class.forName("sun.misc.Unsafe");
         var uf = u.getDeclaredField("theUnsafe"); uf.setAccessible(true);
         VanillaItemModelOracle.unsafe = uf.get(null);

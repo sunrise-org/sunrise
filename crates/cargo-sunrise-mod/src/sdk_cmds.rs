@@ -769,9 +769,12 @@ fn check_mod_with_fetch(
     }
     if pipelines > 0 {
         let source = if prepared_resources.is_some() {
-            "prepared resources"
+            "prepared resources".to_owned()
         } else {
-            "Sunrise interface stubs (set SUNRISE_RESOURCES for prepared 26.3 includes)"
+            format!(
+                "Sunrise interface stubs (set SUNRISE_RESOURCES for prepared {} includes)",
+                sunrise_mod_package::sdk::GAME
+            )
         };
         println!(
             "{pipelines} GLSL render pipeline program(s) translate and validate as the game does ({source})."

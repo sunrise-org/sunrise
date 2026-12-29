@@ -138,13 +138,19 @@ public final class VanillaSoundRig {
             volumes.put(source, (OptionInstance<Double>) slider.invoke(options, "soundCategory." + source.getName(), source));
         }
         set(options, Options.class, "soundSourceVolumes", volumes);
-        manager.addListener((sound, event, range) -> {
+        manager.addListener((sound, event, range, loaded) -> {
             String subtitle = "-";
             if (event.getSubtitle() != null && event.getSubtitle().getContents() instanceof TranslatableContents t) subtitle = t.getKey();
             heard.add(String.format("notify %s %s %08x %s %016x %016x %016x", sound.getIdentifier(), subtitle, Float.floatToRawIntBits(range),
                 sound.isLooping(), Double.doubleToRawLongBits(sound.getX()), Double.doubleToRawLongBits(sound.getY()),
                 Double.doubleToRawLongBits(sound.getZ())));
         });
+    }
+
+    static String channels(SoundManager manager) {
+        var fact = new net.minecraft.client.gui.components.debug.DebugFact();
+        manager.fillChannelDebug(fact);
+        return fact.result().getString();
     }
 
     /** Set a sound source volume option without its change callback. */
@@ -199,6 +205,6 @@ public final class VanillaSoundRig {
     public void flush(PrintWriter out) {
         for (String h : heard) out.println(h);
         heard.clear();
-        out.println("  " + manager.getChannelDebugString());
+        out.println("  " + channels(manager));
     }
 }

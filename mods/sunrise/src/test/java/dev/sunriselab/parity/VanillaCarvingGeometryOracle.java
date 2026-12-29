@@ -31,7 +31,7 @@ public final class VanillaCarvingGeometryOracle {
                         out.println("skip "+bits(x)+" "+bits(y)+" "+bits(z)+" "+by+" "+skip);return skip;
                     });}catch(OutputFailure error){ok=false;}
                     out.println("ellipsoid "+(ok?"ok":"error")+" "+calls[0]);
-                    mask.visit((x,z,low,high)->out.println("column "+x+" "+z+" "+low+" "+high));
+                    VanillaCarvingMaskOracle.columns(mask,(x,z,low,high)->out.println("column "+x+" "+z+" "+low+" "+high));
                 }
             }
             for(String line:Files.readAllLines(dir.resolve("reach.txt"))) {

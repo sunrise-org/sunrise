@@ -1,0 +1,7 @@
+ids = [
+    "handle:BlockTransformPreview::new",
+    "type:BlockTransformPreview",
+    "type:BlockTransformPreview.sound",
+]
+why = "A 26.4 block transformer may leave out its sound. BlockTransformPreview::sound is None for one that plays none, and BlockTransformPreview::new takes the same Option. The type's Wire layout changes with the field."
+migrate = "Read preview.sound as an Option<String> and play nothing for None. Pass Some(sound) to BlockTransformPreview::new. Rebuild native mods against the new layout."

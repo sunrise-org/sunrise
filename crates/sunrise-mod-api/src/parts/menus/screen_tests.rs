@@ -1,6 +1,6 @@
 use super::*;
 
-/// Vanilla's 25 built-in menu types that already carry screens in `MenuScreens.SCREENS`.
+/// Vanilla's 26 built-in menu types that already carry screens in `MenuScreens.SCREENS`.
 const BUILTIN_MENU_SCREENS: &[&str] = &[
     "minecraft:generic_9x1",
     "minecraft:generic_9x2",
@@ -10,6 +10,7 @@ const BUILTIN_MENU_SCREENS: &[&str] = &[
     "minecraft:generic_9x6",
     "minecraft:generic_3x3",
     "minecraft:crafter_3x3",
+    "minecraft:jukebox",
     "minecraft:anvil",
     "minecraft:beacon",
     "minecraft:blast_furnace",

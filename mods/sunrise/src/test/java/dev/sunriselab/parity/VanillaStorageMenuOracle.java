@@ -27,10 +27,18 @@ import net.minecraft.world.level.block.state.BlockState;
  * its first slot accepts a shulker box (Slot.mayPlace).
  */
 public final class VanillaStorageMenuOracle {
+    /** A level with no block entities: 26.4 chests look for a jukebox below them. */
+    static final class Empty extends net.minecraft.server.level.ServerLevel {
+        Empty() { super(null, null, null, null, null, null, java.util.List.of(), false); }
+        @Override public BlockEntity getBlockEntity(BlockPos pos) { return null; }
+    }
+    static Empty level;
+
     static String menu(String id, Method createMenu) throws Exception {
         BlockState state = BuiltInRegistries.BLOCK.getValue(Identifier.parse(id)).defaultBlockState();
         BlockEntity entity = ((EntityBlock) state.getBlock()).newBlockEntity(BlockPos.ZERO, state);
         entity.setRemoved();
+        entity.setLevel(level);
         Inventory inventory = new Inventory(null, null);
         var menu = (AbstractContainerMenu) createMenu.invoke((BaseContainerBlockEntity) entity, 0, inventory);
         boolean accepts = menu.getSlot(0).mayPlace(new ItemStack(Items.SHULKER_BOX));
@@ -39,6 +47,9 @@ public final class VanillaStorageMenuOracle {
 
     public static void main(String[] args) throws Exception {
         ParityData.init();
+        var unsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+        unsafe.setAccessible(true);
+        level = (Empty) unsafe.get(null).getClass().getMethod("allocateInstance", Class.class).invoke(unsafe.get(null), Empty.class);
         Method createMenu = BaseContainerBlockEntity.class.getDeclaredMethod("createMenu", int.class, Inventory.class);
         createMenu.setAccessible(true);
         try (var out = new PrintWriter(Files.newBufferedWriter(Path.of(args[1]), StandardCharsets.UTF_8));

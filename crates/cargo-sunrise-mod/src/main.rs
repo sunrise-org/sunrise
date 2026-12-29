@@ -1714,8 +1714,8 @@ mod tests {
             .contains("is not a build")
         );
         let newer = "89abcdef0123456789abcdef0123456789abcdef";
-        // The resolved build is written as given: `nightly` is not resolved again.
-        repin(&path, &offline, "nightly", newer).unwrap();
+        // The resolved build is written as given: the Nightly tag is not resolved again.
+        repin(&path, &offline, &default_nightly_tag(), newer).unwrap();
         let manifest =
             Manifest::parse(&std::fs::read_to_string(path.join(MANIFEST)).unwrap()).unwrap();
         let native = manifest.native.unwrap();

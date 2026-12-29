@@ -59,10 +59,10 @@ public final class VanillaServerAddressOracle {
             int port = scenario.equals("explicit") ? 25566 : 25565;
             ServerRedirectHandler redirect = address ->
                 scenario.equals("redirect") && address.getPort() == 25565
-                    ? Optional.of(new ServerAddress("backend.example.org.", 25570))
+                    ? Optional.of(address.withHostAndPort("backend.example.org.", 25570))
                     : Optional.empty();
             var resolved = constructor.newInstance(addresses, redirect, allow)
-                .resolveAddress(new ServerAddress("play.example.org", port))
+                .resolveAddress(new ServerAddress("play.example.org", port, net.minecraft.network.QueryProperties.EMPTY))
                 .orElseThrow().asInetSocketAddress();
             System.out.println("server_address=" + scenario + ":" + resolved.getHostName()
                 + ":" + resolved.getPort());

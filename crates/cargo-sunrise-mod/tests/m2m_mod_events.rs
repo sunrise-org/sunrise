@@ -9,6 +9,9 @@
 //! Run 2 (`chemlib` not installed, `boiler` depends on it optionally): `boiler` loads and starts
 //! without its listeners.
 
+#[path = "support/stub_resources.rs"]
+mod stub_resources;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -142,12 +145,15 @@ fn server_profile() -> PathBuf {
         return path;
     }
     let local = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client");
-    for candidate in [local.join("26.3-server"), local.join("26.3")] {
+    for candidate in [
+        local.join(format!("{}-server", sunrise_core::VANILLA_VERSION)),
+        local.join(sunrise_core::VANILLA_VERSION),
+    ] {
         if candidate.join("sunrise-resources.json").is_file() {
             return candidate.canonicalize().unwrap();
         }
     }
-    panic!("set SUNRISE_TEST_SERVER_PROFILE to prepared 26.3 server resources");
+    panic!("set SUNRISE_TEST_SERVER_PROFILE to prepared server resources");
 }
 
 /// The `m2m_mod_events` lines of a game's output, in the order the game printed them.
@@ -169,17 +175,7 @@ fn two_separately_built_mods_cross_a_mod_event_in_a_real_game() {
 
     // `run --initSettings` only stages the game with the mods, so it takes stub resources.
     let stub_resources = root.join("stub-resources");
-    fs::create_dir(&stub_resources).unwrap();
-    for (name, json) in [
-        (
-            "sunrise-resources.json",
-            r#"{"schema":7,"minecraft":"26.3"}"#,
-        ),
-        ("sunrise-prepare.json", r#"{"output_version":9}"#),
-        ("registries.json", "{}"),
-    ] {
-        fs::write(stub_resources.join(name), json).unwrap();
-    }
+    stub_resources::write(&stub_resources);
 
     let tool = |dir: &Path, args: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_cargo-sunrise-mod"))

@@ -8,7 +8,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.serialization.JsonOps;
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
@@ -31,7 +31,7 @@ import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.ShaderDefines;
 import net.minecraft.client.renderer.Sheets;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -49,7 +49,9 @@ import net.minecraft.client.renderer.item.ItemModel;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemModels;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
-import net.minecraft.client.renderer.oit.OitPipelineSet;
+import net.minecraft.client.renderer.oit.OitStage;
+import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
+import net.minecraft.client.renderer.pipeline.variant.ItemRenderPipelineVariant;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -189,7 +191,7 @@ public final class VanillaItemGlintOracle {
         private static final net.minecraft.server.ServerScoreboard SCOREBOARD = new net.minecraft.server.ServerScoreboard(null);
 
         StubLevel() {
-            super(null, null, null, null, null, null, false, 0L, List.of(), false);
+            super(null, null, null, null, null, null, List.of(), false);
         }
 
         @Override
@@ -536,6 +538,11 @@ public final class VanillaItemGlintOracle {
         return (TextureTransform) getField(renderSetupOf(rt), RenderSetup.class, "textureTransform");
     }
 
+    @SuppressWarnings("unchecked")
+    static RenderPipeline pipelineOf(RenderSetup setup, OitStage stage) throws Exception {
+        return ((java.util.function.Function<OitStage, RenderPipeline>) getField(setup, RenderSetup.class, "pipelineProvider")).apply(stage);
+    }
+
     static Map<String, Object> describePipeline(RenderPipeline pipeline) {
         DepthStencilState ds = pipeline.getDepthStencilState();
         ColorTargetState ct = pipeline.getColorTargetStates().isEmpty() ? null : pipeline.getColorTargetStates().get(0);
@@ -564,11 +571,11 @@ public final class VanillaItemGlintOracle {
         );
     }
 
-    static Map<String, Object> describeOitSet(OitPipelineSet set) {
+    static Map<String, Object> describeOitSet(ItemRenderPipelineVariant variant) {
         return map(
-            "depth_bounds", describePipeline(set.depthBoundsPipeline()),
-            "transmittance", describePipeline(set.transmittancePipeline()),
-            "accumulate", describePipeline(set.accumulatePipeline())
+            "depth_bounds", describePipeline(RenderPipelines.item(new RenderPipelines.ItemParameters(variant, OitStage.DEPTH_BOUNDS))),
+            "transmittance", describePipeline(RenderPipelines.item(new RenderPipelines.ItemParameters(variant, OitStage.TRANSMITTANCE))),
+            "accumulate", describePipeline(RenderPipelines.item(new RenderPipelines.ItemParameters(variant, OitStage.ACCUMULATE)))
         );
     }
 
@@ -819,9 +826,9 @@ public final class VanillaItemGlintOracle {
                 quads.add(qm);
             }
             RenderSetup setup = renderSetupOf(submit.renderType());
-            RenderPipeline pipeline = (RenderPipeline) getField(setup, RenderSetup.class, "pipeline");
+            RenderPipeline pipeline = pipelineOf(setup, null);
             boolean forceSolidModelPhase = (boolean) getField(setup, RenderSetup.class, "forceSolidModelPhase");
-            boolean hasOit = getField(setup, RenderSetup.class, "oitPipelineSet") != null;
+            boolean hasOit = pipelineOf(setup, OitStage.ACCUMULATE) != null;
             out.add(
                 map(
                     "order", submit.order(),
@@ -844,13 +851,7 @@ public final class VanillaItemGlintOracle {
     public static void main(String[] args) throws Exception {
         Path outPath = Path.of(args[0]);
         ParityData.init();
-        ItemModels.bootstrap();
-        SpecialModelRenderers.bootstrap();
-        net.minecraft.client.color.item.ItemTintSources.bootstrap();
-        net.minecraft.client.renderer.item.properties.select.SelectItemModelProperties.bootstrap();
-        net.minecraft.client.renderer.item.properties.conditional.ConditionalItemModelProperties.bootstrap();
-        net.minecraft.client.renderer.item.properties.numeric.RangeSelectItemModelProperties.bootstrap();
-        SpriteSources.bootstrap();
+        net.minecraft.client.core.registries.BuiltInClientRegistries.bootStrap();
 
         Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
         Field theUnsafe = unsafeClass.getDeclaredField("theUnsafe");
@@ -1444,9 +1445,9 @@ public final class VanillaItemGlintOracle {
         RenderSetup bannerPatternSetup = renderSetupOf(bannerPatternRt);
         Map<String, Object> bannerPatternJson = map(
             "render_type", renderTypeName(bannerPatternRt),
-            "pipeline", describePipeline(RenderPipelines.BANNER_PATTERN),
+            "pipeline", describePipeline(RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.BANNER_PATTERN, null))),
             "force_solid_model_phase", (boolean) getField(bannerPatternSetup, RenderSetup.class, "forceSolidModelPhase"),
-            "has_oit", getField(bannerPatternSetup, RenderSetup.class, "oitPipelineSet") != null,
+            "has_oit", pipelineOf(bannerPatternSetup, OitStage.ACCUMULATE) != null,
             "alpha_8_src_rgba8", new int[] {255, 0, 0, 8},
             "base_dst_rgba8", new int[] {0, 200, 0, 255},
             "blended_rgba8", new int[] {
@@ -1459,9 +1460,9 @@ public final class VanillaItemGlintOracle {
 
         // 10. OIT translucent item foil pipelines (OIT_ITEM, OIT_ITEM_GLINT, OIT_ITEM_GLINT_SPECIAL).
         Map<String, Object> oitItemGlintJson = map(
-            "oit_item", describeOitSet(RenderPipelines.OIT_ITEM),
-            "oit_item_glint", describeOitSet(RenderPipelines.OIT_ITEM_GLINT),
-            "oit_item_glint_special", describeOitSet(RenderPipelines.OIT_ITEM_GLINT_SPECIAL)
+            "oit_item", describeOitSet(ItemRenderPipelineVariant.TRANSLUCENT),
+            "oit_item_glint", describeOitSet(ItemRenderPipelineVariant.TRANSLUCENT_GLINT),
+            "oit_item_glint_special", describeOitSet(ItemRenderPipelineVariant.TRANSLUCENT_GLINT_SPECIAL)
         );
 
         // 11. Physical GuiItemAtlas slot allocation and nonzero-slot decal rounding witness.

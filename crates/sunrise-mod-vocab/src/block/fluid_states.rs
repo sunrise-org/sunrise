@@ -20,8 +20,7 @@ pub enum FluidDefinition<'a> {
 }
 
 /// What a registered fluid is, apart from any level or entity. Vanilla reads the entity
-/// behaviours off `FluidTags.WATER` and `FluidTags.LAVA`, so `minecraft:flowing_water` answers as
-/// `minecraft:water`. Nothing can be done in the empty fluid and a tank-only fluid, their fall
+/// behaviours off `FluidTags.WATER` and `FluidTags.LAVA`. Nothing can be done in the empty fluid and a tank-only fluid, their fall
 /// modifier scales nothing and they drip nothing and never tick randomly.
 #[derive(Clone, Debug, PartialEq)]
 // exhaustive: the game builds it with a literal; mods only read it
@@ -170,19 +169,23 @@ mod tests {
         let source = FluidState {
             fluid: key,
             amount: 8,
-            falling: true,
+            falling: false,
             source: true,
         };
         let flowing = FluidState {
             source: false,
-            falling: false,
+            falling: true,
             ..source
         };
-        assert!(source.matches(&[StateConstraint::new("falling", "true")]));
-        assert!(!source.matches(&[StateConstraint::new("level", "8")]));
+        assert!(source.matches(&[
+            StateConstraint::new("level", "8"),
+            StateConstraint::new("source", "true")
+        ]));
+        assert!(!source.matches(&[StateConstraint::new("source", "false")]));
+        assert!(!source.matches(&[StateConstraint::new("falling", "false")]));
         assert!(flowing.matches(&[
             StateConstraint::new("level", "8"),
-            StateConstraint::new("falling", "false")
+            StateConstraint::new("source", "false")
         ]));
         for value in ["08", "+8", "9", "0"] {
             assert!(!flowing.matches(&[StateConstraint::new("level", value)]));
@@ -195,7 +198,7 @@ mod tests {
             ..source
         };
         assert!(empty.matches(&[]));
-        assert!(!empty.matches(&[StateConstraint::new("falling", "false")]));
+        assert!(!empty.matches(&[StateConstraint::new("source", "false")]));
         assert!(
             !FluidState {
                 amount: u8::MAX,

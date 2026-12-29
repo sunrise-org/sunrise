@@ -68,7 +68,6 @@ import net.minecraft.network.protocol.handshake.HandshakeProtocols;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 import net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket;
-import net.minecraft.network.protocol.login.ConnectionOptionsPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
 import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket;
@@ -320,16 +319,14 @@ public final class KnockbackClient {
             outbound = LoginProtocols.SERVERBOUND;
             inbound = LoginProtocols.CLIENTBOUND;
             send(new ServerboundHelloPacket(name, UUIDUtil.createOfflinePlayerUUID(name)));
-            int stagedThreshold = -1;
+            var login = new VanillaLoginOptions();
             while (true) {
                 Packet<?> p = read().packet;
                 if (p instanceof ClientboundSetupCompressionPacket c) {
-                    stagedThreshold = c.compressionThreshold();
+                    login.compression(c);
                 } else if (p instanceof ClientboundLoginFinishedPacket f) {
                     send(ServerboundLoginAcknowledgedPacket.INSTANCE);
-                    if (ConnectionOptionsPacket.isCompression(f.options()) && stagedThreshold >= 0) {
-                        threshold = stagedThreshold;
-                    }
+                    threshold = login.threshold(f.options(), threshold);
                     break;
                 } else if (p instanceof ClientboundLoginDisconnectPacket d) {
                     throw new IllegalStateException("login refused: " + d.reason().getString());

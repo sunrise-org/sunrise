@@ -30,7 +30,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class VanillaTurnOracle {
     static final class TargetLevel extends ServerLevel {
-        TargetLevel() { super(null, null, null, null, null, null, false, 0L, List.of(), false); }
+        TargetLevel() { super(null, null, null, null, null, null, List.of(), false); }
         Player target;
         @Override public Player getNearestPlayer(TargetingConditions conditions, LivingEntity source, double x, double y, double z) { return target; }
     }

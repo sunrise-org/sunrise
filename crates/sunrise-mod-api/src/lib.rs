@@ -1,6 +1,6 @@
 //! The Sunrise mod API: the one crate a Sunrise code mod depends on.
 //!
-//! Sunrise is Minecraft: Java Edition 26.3 written in Rust. A code mod is a Rust crate that implements
+//! Sunrise is Minecraft: Java Edition 26.4 written in Rust. A code mod is a Rust crate that implements
 //! [`Hooks`] and builds with the Sunrise mod SDK. Add this API to your mod's `Cargo.toml` as
 //! `sunrise-mod-api` (the library name is `mod_api`).
 //!

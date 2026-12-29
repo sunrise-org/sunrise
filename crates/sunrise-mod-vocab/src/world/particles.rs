@@ -32,7 +32,8 @@ pub struct ParticleOptions {
     /// its alpha; white, the default, leaves them as they are.
     pub color: [f32; 4],
     /// `DustParticleOptions.scale`, `PowerParticleOption.power`, `SpellParticleOption.power`,
-    /// `SculkChargeParticleOptions.roll`, `ShriekParticleOption.delay`.
+    /// `SculkChargeParticleOptions.roll`, `ShriekParticleOption.delay`,
+    /// the radius `current_down` circles at, or the chance of `bubble_column_up` to pop.
     pub scale: f32,
     /// `DustColorTransitionOptions.toColor` (`color` is the from colour).
     pub to_color: [f32; 3],

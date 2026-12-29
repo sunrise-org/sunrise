@@ -38,12 +38,6 @@ public final class VanillaSoundEventOracle {
         return String.format("%08x", Float.floatToRawIntBits(v));
     }
 
-    static String sentinel(Sound sound) {
-        if (sound == SoundManager.EMPTY_SOUND) return "empty";
-        if (sound == SoundManager.INTENTIONALLY_EMPTY_SOUND) return "intentionally_empty";
-        return "-";
-    }
-
     /** The real registry, prepared from an asset root. */
     @SuppressWarnings("unchecked")
     static SoundManager load(Path root) throws Exception {
@@ -80,12 +74,15 @@ public final class VanillaSoundEventOracle {
                 RandomSource random = RandomSource.create(seed);
                 var instance = new SimpleSoundInstance(Identifier.parse(f[0]), SoundSource.MASTER, volume, pitch, random, false, 0,
                     SoundInstance.Attenuation.LINEAR, 0.0, 0.0, 0.0, false);
-                WeighedSoundEvents event = instance.getOrResolve(manager);
-                Sound sound = instance.getSound();
                 StringBuilder sb = new StringBuilder(line);
-                if (event == null) {
-                    sb.append(" event=none");
-                } else {
+                if (!instance.resolveAndSelectSound(manager)) {
+                    // A missing event and an event without sounds both play nothing.
+                    out.println(sb.append(" unresolved next=").append(random.nextLong()));
+                    continue;
+                }
+                WeighedSoundEvents event = instance.getSoundEvent();
+                Sound sound = instance.getSound();
+                {
                     String subtitle = "-";
                     if (event.getSubtitle() != null && event.getSubtitle().getContents() instanceof TranslatableContents t) subtitle = t.getKey();
                     sb.append(" event weight=").append(event.getWeight()).append(" subtitle=").append(subtitle);
@@ -93,7 +90,6 @@ public final class VanillaSoundEventOracle {
                 float v = instance.getVolume();
                 float p = instance.getPitch();
                 sb.append(" sound=").append(sound.getLocation()).append(" path=").append(sound.getPath())
-                    .append(" sentinel=").append(sentinel(sound))
                     .append(" weight=").append(sound.getWeight())
                     .append(" type=").append(sound.getType().name())
                     .append(" stream=").append(sound.shouldStream())

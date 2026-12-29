@@ -1,6 +1,9 @@
 //! Shared scratch, SDK-invocation and dedicated-installation helpers for `own-sdk` daily tests.
 #![allow(dead_code)]
 
+#[path = "stub_resources.rs"]
+pub mod stub_resources;
+
 use serde_json::Value;
 use std::{
     fs,
@@ -26,17 +29,7 @@ impl OwnSdkScratch {
         let dir = tempfile::tempdir_in(target).unwrap();
         let root = dir.path().canonicalize().unwrap();
         let resources = root.join("resources");
-        fs::create_dir(&resources).unwrap();
-        for (name, json) in [
-            (
-                "sunrise-resources.json",
-                r#"{"schema":7,"minecraft":"26.3"}"#,
-            ),
-            ("sunrise-prepare.json", r#"{"output_version":9}"#),
-            ("registries.json", "{}"),
-        ] {
-            fs::write(resources.join(name), json).unwrap();
-        }
+        stub_resources::write(&resources);
         Self { _dir: dir, root }
     }
 
@@ -340,7 +333,7 @@ pub fn run_game(
 pub fn server_profile() -> PathBuf {
     let path = PathBuf::from(
         std::env::var_os("SUNRISE_TEST_SERVER_PROFILE")
-            .expect("set SUNRISE_TEST_SERVER_PROFILE to prepared 26.3 dedicated server resources"),
+            .expect("set SUNRISE_TEST_SERVER_PROFILE to prepared dedicated server resources"),
     );
     assert!(
         path.join("sunrise-resources.json").is_file(),

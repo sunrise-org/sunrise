@@ -60,7 +60,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.handshake.HandshakeProtocols;
-import net.minecraft.network.protocol.login.ClientboundLoginCompressionPacket;
+import net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
@@ -149,7 +149,7 @@ public final class LocatorBarClient {
     private static volatile boolean components;
     private static com.google.gson.JsonArray spans(net.minecraft.network.chat.Component message) {
         com.google.gson.JsonArray out = new com.google.gson.JsonArray();
-        message.visit((style, text) -> {
+        message.visitWithoutResult((style, text) -> {
             if (text.isEmpty()) {
                 return java.util.Optional.empty();
             }
@@ -674,16 +674,18 @@ public final class LocatorBarClient {
             send(new ClientIntentionPacket(SharedConstants.getProtocolVersion(), host, port, ClientIntent.LOGIN));
             outbound = LoginProtocols.SERVERBOUND;
             inbound = LoginProtocols.CLIENTBOUND;
+            var login = new VanillaLoginOptions();
             send(new ServerboundHelloPacket(name, UUIDUtil.createOfflinePlayerUUID(name)));
             while (true) {
                 Packet<?> p = read().packet;
-                if (p instanceof ClientboundLoginCompressionPacket c) {
-                    threshold = c.getCompressionThreshold();
+                if (p instanceof ClientboundSetupCompressionPacket c) {
+                    login.compression(c);
                 } else if (p instanceof ClientboundLoginFinishedPacket finished) {
                     profileUuid = finished.gameProfile().id();
                     profileName = finished.gameProfile().name();
                     if (advancements) record("adv-login " + profileName + " " + profileUuid);
                     send(ServerboundLoginAcknowledgedPacket.INSTANCE);
+                    threshold = login.threshold(finished.options(), threshold);
                     break;
                 } else if (p instanceof ClientboundLoginDisconnectPacket d) {
                     throw new IllegalStateException("login refused: " + d.reason().getString());

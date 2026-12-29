@@ -16,6 +16,9 @@
 //! Run 3: an unknown condition type on a worldgen file and on a dimension file fails the load,
 //! naming each file and the type.
 
+#[path = "support/stub_resources.rs"]
+mod stub_resources;
+
 use serde_json::Value;
 use std::{
     fs,
@@ -145,10 +148,12 @@ fn prepared_resources() -> PathBuf {
             return path;
         }
     }
-    let fallback = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3");
+    let fallback = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.local/sunrise-client")
+        .join(sunrise_core::VANILLA_VERSION);
     assert!(
         fallback.join("sunrise-resources.json").is_file(),
-        "set SUNRISE_TEST_SERVER_PROFILE or SUNRISE_TEST_RESOURCES to prepared 26.3 resources"
+        "set SUNRISE_TEST_SERVER_PROFILE or SUNRISE_TEST_RESOURCES to prepared resources"
     );
     fallback.canonicalize().unwrap()
 }
@@ -217,17 +222,7 @@ fn two_separately_built_mods_gate_all_data_loaders_with_load_conditions() {
     let root = scratch.path().canonicalize().unwrap();
 
     let stub_resources = root.join("stub-resources");
-    fs::create_dir(&stub_resources).unwrap();
-    for (name, json) in [
-        (
-            "sunrise-resources.json",
-            r#"{"schema":7,"minecraft":"26.3"}"#,
-        ),
-        ("sunrise-prepare.json", r#"{"output_version":9}"#),
-        ("registries.json", "{}"),
-    ] {
-        fs::write(stub_resources.join(name), json).unwrap();
-    }
+    stub_resources::write(&stub_resources);
 
     let tool = |dir: &Path, args: &[&str]| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_cargo-sunrise-mod"));

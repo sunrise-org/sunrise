@@ -66,9 +66,9 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.packs.resources.ResourceProvider;
 
 /**
- * Authoritative Vanilla 26.4 RC1 client-codec probe against a live Sunrise server.
+ * Authoritative Vanilla 26.4 client-codec probe against a live Sunrise server.
  *
- * Uses Vanilla 26.4 RC1's own HandshakeProtocols, LoginProtocols, ConfigurationProtocols,
+ * Uses Vanilla 26.4's own HandshakeProtocols, LoginProtocols, ConfigurationProtocols,
  * and GameProtocols codecs over real TCP with Zlib compression to verify Sunrise server
  * wire compatibility across Login, Configuration, and Play.
  */

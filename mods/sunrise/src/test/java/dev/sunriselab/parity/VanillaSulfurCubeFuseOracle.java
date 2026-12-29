@@ -16,7 +16,7 @@ import net.minecraft.world.entity.monster.cubemob.SulfurCube;
 // Original vanilla 26.3 sulfur cube server load/save/tick/sync and client MAX_FUSE/FROM_BUCKET/tickFuse oracle.
 public final class VanillaSulfurCubeFuseOracle {
     static final class Server extends ServerLevel {
-        Server() { super(null, null, null, null, null, null, false, 0L, java.util.List.of(), false); }
+        Server() { super(null, null, null, null, null, null, java.util.List.of(), false); }
         net.minecraft.server.MinecraftServer fake;
         @Override public net.minecraft.server.MinecraftServer getServer() { return fake; }
         net.minecraft.core.RegistryAccess registries;
@@ -30,7 +30,7 @@ public final class VanillaSulfurCubeFuseOracle {
 
     static final class Client extends ClientLevel {
         net.minecraft.core.RegistryAccess registries;
-        Client() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        Client() { super(null, null, null, null, 0, 0, null, 0); }
         @Override public boolean isClientSide() { return true; }
         @Override public net.minecraft.core.RegistryAccess registryAccess() { return registries; }
         @Override public net.minecraft.world.Difficulty getDifficulty() { return net.minecraft.world.Difficulty.NORMAL; }

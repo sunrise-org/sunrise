@@ -39,18 +39,20 @@ public final class VanillaRegistryCollisionScanOracle {
     static final class StepLevel extends net.minecraft.server.level.ServerLevel {
         Trace trace;StepBorder border;List<VoxelShape> entities;CollisionGetter world;CollisionContext context;LevelReader liquidWorld;Collection<Chunk> chunks;
         boolean filterEntities;
-        private StepLevel(){super(null,null,null,null,null,null,false,0L,List.of(),false);}
+        private StepLevel(){super(null,null,null,null,null,null,List.of(),false);}
         @Override public boolean containsAnyLiquid(AABB bounds){for(var c:chunks)c.liquidTrace=true;try{return liquidWorld.containsAnyLiquid(bounds);}finally{for(var c:chunks)c.liquidTrace=false;}}
         @Override public net.minecraft.world.level.border.WorldBorder getWorldBorder(){trace.query("border");return border;}
         @Override public List<VoxelShape> getEntityCollisions(net.minecraft.world.entity.Entity entity,AABB bounds){trace.query(boxText("entities",bounds));return filterEntities ? entities.stream().filter(s -> s.bounds().intersects(bounds.inflate(1.0e-7))).toList() : entities;}
         @Override public Iterable<VoxelShape> getBlockCollisions(net.minecraft.world.entity.Entity entity,AABB bounds){return ()->new BlockCollisions<VoxelShape>(world,context,bounds,false,(p,shape)->shape);}
     }
+    /** The border check reads the entity's position, which an allocated entity lacks. */
+    static void place(net.minecraft.world.entity.Entity entity){try{var position=net.minecraft.world.entity.Entity.class.getDeclaredField("position");position.setAccessible(true);position.set(entity,Vec3.ZERO);}catch(ReflectiveOperationException e){throw new AssertionError(e);}}
     static final class StepEntity extends net.minecraft.world.entity.decoration.ArmorStand {
         float step;boolean grounded;
         private StepEntity(){super(null,null);}
         @Override public float maxUpStep(){return step;}
         @Override public boolean onGround(){return grounded;}
-        void configure(StepLevel level,AABB bounds,float step,boolean grounded){setLevel(level);setBoundingBox(bounds);this.step=step;this.grounded=grounded;}
+        void configure(StepLevel level,AABB bounds,float step,boolean grounded){setLevel(level);place(this);setBoundingBox(bounds);this.step=step;this.grounded=grounded;}
     }
     static final class EdgePlayer extends net.minecraft.world.entity.player.Player {
         float step;boolean grounded,staying;
@@ -59,7 +61,7 @@ public final class VanillaRegistryCollisionScanOracle {
         @Override public float maxUpStep(){return step;}
         @Override public boolean onGround(){return grounded;}
         @Override protected boolean isStayingOnGroundSurface(){return staying;}
-        void configure(StepLevel level,AABB bounds,float step,boolean grounded,boolean staying){setLevel(level);setBoundingBox(bounds);this.step=step;this.grounded=grounded;this.staying=staying;}
+        void configure(StepLevel level,AABB bounds,float step,boolean grounded,boolean staying){setLevel(level);place(this);setBoundingBox(bounds);this.step=step;this.grounded=grounded;this.staying=staying;}
         Vec3 backoff(Vec3 delta,net.minecraft.world.entity.MoverType mover){return maybeBackOffFromEdge(delta,mover);}
     }
     static long key(int x,int z){return (long)x<<32|Integer.toUnsignedLong(z);}
@@ -69,7 +71,7 @@ public final class VanillaRegistryCollisionScanOracle {
         net.minecraft.SharedConstants.tryDetectVersion();net.minecraft.server.Bootstrap.bootStrap();Path dir=Path.of(args[1]);
         VanillaHeightmapOracle.bindTags(JsonParser.parseString(Files.readString(dir.resolve("tags.json"))).getAsJsonObject());
         Holder<Biome> biome=Holder.Reference.createStandAlone(new HolderOwner<Biome>(){},Biomes.PLAINS);var ids=new IdMapper<Holder<Biome>>();ids.add(biome);
-        factory=new PalettedContainerFactory(Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY),Blocks.AIR.defaultBlockState(),null,Strategy.createForBiomes(ids),biome,null);
+        factory=new PalettedContainerFactory(Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY),Blocks.AIR.defaultBlockState(),null,biome,Strategy.createForNoiseBiomes(ids),null,Strategy.createForBiomes(ids),null);
         var allocator=Class.forName("sun.misc.Unsafe");var access=allocator.getDeclaredField("theUnsafe");access.setAccessible(true);var unsafe=access.get(null);var allocate=allocator.getMethod("allocateInstance",Class.class);
         var animation=ShulkerBoxBlockEntity.class.getDeclaredField("animationStatus");animation.setAccessible(true);
         var progress=ShulkerBoxBlockEntity.class.getDeclaredField("progress");progress.setAccessible(true);var previous=ShulkerBoxBlockEntity.class.getDeclaredField("progressOld");previous.setAccessible(true);

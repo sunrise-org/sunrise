@@ -1,7 +1,7 @@
 package dev.sunriselab.parity;
 
 import com.google.gson.*;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.gui.GuiPipeline;
 import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -19,7 +19,6 @@ import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositione
 import net.minecraft.client.gui.screens.recipebook.*;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -45,7 +44,7 @@ import org.joml.Matrix3x2fStack;
 /**
  * Original oracle for the recipe book's drawing (RecipeBookComponent.extractRenderState,
  * its tooltips and GhostSlots.extractRenderState): the background, the real
- * search EditBox, RecipeBookTabButtons, the craftable filter CycleButton, a
+ * search EditBox, the tab bar's ItemTabButtons, the craftable filter CycleButton, a
  * RecipeBookPage of RecipeButtons over real RecipeCollections with its page
  * arrows and number, the OverlayRecipeComponent of a button and ghost slots,
  * each built as RecipeBookComponent.initVisuals and RecipeBookPage.init build
@@ -107,10 +106,27 @@ public final class VanillaRecipeBookScreenOracle {
         JsonArray draws = new JsonArray();
         Matrix3x2fStack stack = new Matrix3x2fStack(16);
         private Capture() { super(null, null, 0, 0); }
+        /** The frame's mouse position and time, which screens read from the extractor. */
+        int mouseX = -1, mouseY = -1;
+        @Override public int mouseX() { return mouseSuppressed ? -1 : mouseX; }
+        @Override public int mouseY() { return mouseSuppressed ? -1 : mouseY; }
+        boolean mouseSuppressed;
+        @Override public void extractWithoutMouse(Runnable extraction) {
+            boolean before = mouseSuppressed;
+            mouseSuppressed = true;
+            try { extraction.run(); } finally { mouseSuppressed = before; }
+        }
+        @Override public float partialTicks() { return 1.0F; }
+        @Override public net.minecraft.client.DeltaTracker deltaTracker() { return net.minecraft.client.DeltaTracker.ONE; }
         @Override public Matrix3x2fStack pose() { return stack; }
         @Override public void nextStratum() { add("stratum"); }
         @Override public void requestCursor(com.mojang.blaze3d.platform.cursor.CursorType type) { }
         @Override public boolean containsPointInScissor(int x, int y) { return true; }
+        @Override public void enableScissor(int x0, int y0, int x1, int y1) {
+            var o = add("scissor");
+            o.addProperty("x0", x0); o.addProperty("y0", y0); o.addProperty("x1", x1); o.addProperty("y1", y1);
+        }
+        @Override public void disableScissor() { add("noscissor"); }
         JsonObject add(String type) {
             var o = new JsonObject();
             o.addProperty("t", type);
@@ -120,7 +136,7 @@ public final class VanillaRecipeBookScreenOracle {
             draws.add(o);
             return o;
         }
-        @Override public void fill(RenderPipeline p, int x0, int y0, int x1, int y1, int color) {
+        @Override public void fill(GuiPipeline p, int x0, int y0, int x1, int y1, int color) {
             var o = add("fill");
             o.addProperty("x0", Math.min(x0, x1)); o.addProperty("y0", Math.min(y0, y1));
             o.addProperty("x1", Math.max(x0, x1)); o.addProperty("y1", Math.max(y0, y1));
@@ -130,12 +146,12 @@ public final class VanillaRecipeBookScreenOracle {
             var o = add("highlight");
             o.addProperty("x0", x0); o.addProperty("y0", y0); o.addProperty("x1", x1); o.addProperty("y1", y1);
         }
-        @Override public void blitSprite(RenderPipeline p, Identifier id, int x, int y, int w, int h, int color) {
+        @Override public void blitSprite(GuiPipeline p, Identifier id, int x, int y, int w, int h, int color) {
             var o = add("sprite");
             o.addProperty("id", id.getPath());
             o.addProperty("x", x); o.addProperty("y", y); o.addProperty("w", w); o.addProperty("h", h);
         }
-        @Override public void blit(RenderPipeline p, Identifier texture, int x, int y, float u, float v, int w, int h, int srcW, int srcH, int texW, int texH, int color) {
+        @Override public void blit(GuiPipeline p, Identifier texture, int x, int y, float u, float v, int w, int h, int srcW, int srcH, int texW, int texH, int color) {
             var o = add("blit");
             o.addProperty("texture", texture.getPath());
             o.addProperty("x", x); o.addProperty("y", y); o.addProperty("w", w); o.addProperty("h", h);
@@ -161,7 +177,7 @@ public final class VanillaRecipeBookScreenOracle {
         @Override public void fakeItem(ItemStack s, int x, int y, int seed) { item("fake", s, x, y); }
         @Override public void itemDecorations(Font font, ItemStack s, int x, int y, String count) { item("decorations", s, x, y); }
         @Override public void setTooltipForNextFrame(Font font, List<FormattedCharSequence> lines, Optional<TooltipComponent> image,
-                                                     ClientTooltipPositioner positioner, int x, int y, boolean replace, Identifier style) {
+                                                     ClientTooltipPositioner positioner, int x, int y, boolean replace, Identifier style, int linesBeforeExtraSpace) {
             var o = add("tooltip");
             var a = new JsonArray();
             for (var l : lines) a.add(runs(l));
@@ -199,6 +215,15 @@ public final class VanillaRecipeBookScreenOracle {
         return c;
     }
 
+    /** A collection with one selected recipe, which makes its category's tab visible. */
+    @SuppressWarnings("unchecked")
+    static RecipeCollection selected(RecipeManager recipes) throws Exception {
+        var entries = displays(recipes, "minecraft:stick");
+        var c = new RecipeCollection(entries);
+        ((Set<RecipeDisplayId>) field(RecipeCollection.class, "selected").get(c)).add(entries.getFirst().id());
+        return c;
+    }
+
     /** The widget's tooltip shows on this frame when hovered (its delay has passed). */
     static void settled(Object widget) throws Exception {
         var holder = (WidgetTooltipHolder) field(net.minecraft.client.gui.components.AbstractWidget.class, "tooltip").get(widget);
@@ -219,8 +244,8 @@ public final class VanillaRecipeBookScreenOracle {
         int index = c.get("index").getAsInt();
         SlotSelectTime time = () -> index;
         boolean filtering = c.get("filtering").getAsBoolean();
-        // RecipeBookComponent.extractRenderState.
-        g.blit(RenderPipelines.GUI_TEXTURED, (Identifier) field(RecipeBookComponent.class, "RECIPE_BOOK_LOCATION").get(null), xo, yo, 1.0F, 1.0F, 147, 166, 256, 256);
+        g.mouseX = mx;
+        g.mouseY = my;
         var s = c.getAsJsonObject("search");
         var search = new EditBox(mc.font, xo + 25, yo + 13, 81, 9 + 5, Component.translatable("itemGroup.search"));
         search.setMaxLength(50);
@@ -233,7 +258,6 @@ public final class VanillaRecipeBookScreenOracle {
         put(search, EditBox.class, "cursorPos", s.get("cursor").getAsInt());
         put(search, EditBox.class, "highlightPos", s.get("highlight").getAsInt());
         put(search, EditBox.class, "focusedTime", Util.getMillis() - s.get("blink").getAsLong());
-        search.extractRenderState(g, mx, my, 1.0F);
         Class<?> tabOwner = switch (type) {
             case "crafting" -> CraftingRecipeBookComponent.class;
             case "furnace" -> net.minecraft.client.gui.screens.inventory.FurnaceScreen.class;
@@ -242,39 +266,58 @@ public final class VanillaRecipeBookScreenOracle {
         };
         @SuppressWarnings("unchecked")
         var infos = (List<RecipeBookComponent.TabInfo>) field(tabOwner, "TABS").get(null);
-        // updateTabs: the visible tabs in order.
-        int n = 0;
-        for (var t : c.getAsJsonArray("tabs")) {
-            var tab = t.getAsJsonObject();
-            var button = new RecipeBookTabButton(0, 0, infos.get(tab.get("tab").getAsInt()), b -> {});
-            button.setPosition((width - 147) / 2 - xOffset - 30, (height - 166) / 2 + 3 + 27 * n++);
-            if (tab.get("selected").getAsBoolean()) button.select();
-            put(button, RecipeBookTabButton.class, "animationTime", tab.get("anim").getAsFloat());
-            button.extractRenderState(g, mx, my, 1.0F);
+        Component furnaceName = Component.translatable(switch (type) {
+            case "furnace" -> "gui.recipebook.toggleRecipes.smeltable";
+            case "blast_furnace" -> "gui.recipebook.toggleRecipes.blastable";
+            default -> "gui.recipebook.toggleRecipes.smokable";
+        });
+        RecipeBookComponent<?> component = furnace
+            ? new FurnaceRecipeBookComponent(alloc(net.minecraft.world.inventory.FurnaceMenu.class), furnaceName, infos)
+            : new CraftingRecipeBookComponent(alloc(net.minecraft.world.inventory.CraftingMenu.class));
+        put(component, RecipeBookComponent.class, "minecraft", mc);
+        put(component, RecipeBookComponent.class, "searchBox", search);
+        put(component, RecipeBookComponent.class, "time", index * 30.0F);
+        component.setPosition(xo, yo);
+        // updateTabs over a book whose categories hold recipes for the visible tabs only.
+        var book = new ClientRecipeBook();
+        var byTab = new HashMap<net.minecraft.world.item.crafting.ExtendedRecipeBookCategory, List<RecipeCollection>>();
+        var shown = new ArrayList<JsonObject>();
+        for (var t : c.getAsJsonArray("tabs")) shown.add(t.getAsJsonObject());
+        for (var tab : shown) byTab.put(infos.get(tab.get("tab").getAsInt()).category(), List.of(selected(recipes)));
+        put(book, ClientRecipeBook.class, "collectionsByTab", byTab);
+        put(component, RecipeBookComponent.class, "book", book);
+        Method updateTabs = RecipeBookComponent.class.getDeclaredMethod("updateTabs", boolean.class);
+        updateTabs.setAccessible(true);
+        var tabManager = field(RecipeBookComponent.class, "tabManager").get(component);
+        for (var tab : shown) {
+            if (tab.get("selected").getAsBoolean())
+                put(tabManager, net.minecraft.client.gui.components.tabs.TabManager.class, "currentTab", infos.get(tab.get("tab").getAsInt()));
         }
-        RecipeBookComponent<?> component = furnace ? alloc(FurnaceRecipeBookComponent.class) : alloc(CraftingRecipeBookComponent.class);
+        updateTabs.invoke(component, filtering);
+        var tabBar = (net.minecraft.client.gui.components.tabs.TabNavigationBar) field(RecipeBookComponent.class, "tabBar").get(component);
+        int n = 0;
+        for (var child : tabBar.children()) {
+            if (!(child instanceof net.minecraft.client.gui.components.ItemTabButton button)) continue;
+            put(button, net.minecraft.client.gui.components.ItemTabButton.class, "animationTime", shown.get(n++).get("anim").getAsFloat());
+            settled(button);
+        }
+        if (n != shown.size()) throw new AssertionError("the book shows " + n + " tabs of " + shown.size());
         Method name = RecipeBookComponent.class.getDeclaredMethod("getRecipeFilterName");
         name.setAccessible(true);
         Method sprites = RecipeBookComponent.class.getDeclaredMethod("getFilterButtonTextures");
         sprites.setAccessible(true);
-        if (furnace) put(component, FurnaceRecipeBookComponent.class, "recipeFilterName", Component.translatable(switch (type) {
-            case "furnace" -> "gui.recipebook.toggleRecipes.smeltable";
-            case "blast_furnace" -> "gui.recipebook.toggleRecipes.blastable";
-            default -> "gui.recipebook.toggleRecipes.smokable";
-        }));
         Component filterName = (Component) name.invoke(component);
         WidgetSprites filterSprites = (WidgetSprites) sprites.invoke(component);
         Component all = (Component) field(RecipeBookComponent.class, "ALL_RECIPES_TOOLTIP").get(null);
         var filter = CycleButton.booleanBuilder(filterName, all, filtering)
-            .withTooltip(f -> f ? Tooltip.create(filterName) : Tooltip.create(all))
-            .withSprite((b, f) -> filterSprites.get(f, b.isHoveredOrFocused()))
+            .withTooltip(f -> f ? Tooltip.create(filterName, null) : Tooltip.create(all, null))
+            .withSprite((b, f) -> filterSprites.get(f, b.isHighlighted()))
             .displayState(CycleButton.DisplayState.HIDE)
             .create(xo + 110, yo + 12, 26, 16, CommonComponents.EMPTY, (b, v) -> {});
         settled(filter);
-        filter.extractRenderState(g, mx, my, 1.0F);
         // RecipeBookPage.init and updateCollections.
-        var page = new RecipeBookPage(null, time, furnace);
-        page.init(mc, xo, yo);
+        var page = (RecipeBookPage) field(RecipeBookComponent.class, "recipeBookPage").get(component);
+        page.init(mc);
         List<RecipeCollection> collections = new ArrayList<>();
         for (var b : c.getAsJsonArray("collections")) collections.add(collection(recipes, b.getAsJsonObject()));
         put(page, RecipeBookPage.class, "currentPage", c.get("page").getAsInt());
@@ -284,17 +327,28 @@ public final class VanillaRecipeBookScreenOracle {
         var anims = c.getAsJsonArray("buttonAnims");
         for (int i = 0; i < anims.size(); i++) put(buttons.get(i), RecipeButton.class, "animationTime", anims.get(i).getAsFloat());
         for (String arrow : new String[] {"forwardButton", "backButton"}) settled(field(RecipeBookPage.class, arrow).get(page));
-        var overlay = (OverlayRecipeComponent) field(RecipeBookPage.class, "overlay").get(page);
+        // initVisuals' children in their drawing order.
+        @SuppressWarnings("unchecked")
+        var children = (List<net.minecraft.client.gui.components.AbstractWidget>) field(RecipeBookComponent.class, "children").get(component);
+        children.clear();
+        children.addAll(List.of(tabBar, search, filter, page));
+        var overlay = (OverlayRecipeComponent) field(RecipeBookComponent.class, "overlay").get(component);
         if (c.has("overlay")) {
-            // RecipeBookPage.mouseClicked: right click on a button.
+            // RecipeBookComponent.tryOpenOverlay: right click on a button.
             var button = buttons.get(c.get("overlay").getAsInt());
-            ContextMap context = SlotDisplayContext.fromLevel(mc.level);
-            overlay.init(button.getCollection(), context, filtering, button.getX(), button.getY(), xo + 147 / 2, yo + 13 + 166 / 2, button.getWidth());
+            overlay.init(button, SlotDisplayContext.fromLevel(mc.level), filtering, page.getX() + page.getWidth() / 2, page.getY() + page.getHeight() / 2);
+            page.setRecipeGridActive(false);
         }
-        page.extractRenderState(g, xo, yo, mx, my, 1.0F);
-        // RecipeBookPage.extractTooltip.
-        var hovered = (RecipeButton) field(RecipeBookPage.class, "hoveredButton").get(page);
-        if (hovered != null && !overlay.isVisible()) {
+        // The recipe button builds its item's tooltip: without a player it reads no level features or attributes.
+        var player = mc.player;
+        mc.player = null;
+        try { component.extractRenderState(g); } finally { mc.player = player; }
+        // The hovered button's tooltip.
+        for (var hovered : buttons) {
+            if (!hovered.isVisible() || !hovered.isHovered() || overlay.isVisible()) continue;
+            // The button drew its item's tooltip: the stack stands for it.
+            for (int i = g.draws.size() - 1; i >= 0; i--)
+                if (g.draws.get(i).getAsJsonObject().get("t").getAsString().equals("tooltip")) g.draws.remove(i);
             var o = g.add("item_tooltip");
             o.addProperty("id", id(hovered.getDisplayStack()));
             o.addProperty("more", !hovered.isOnlyOption());
@@ -307,7 +361,7 @@ public final class VanillaRecipeBookScreenOracle {
             int i = 0;
             for (var e : c.getAsJsonArray("ghost")) {
                 var gs = e.getAsJsonObject();
-                var slot = new Slot(container, i++, gs.get("x").getAsInt(), gs.get("y").getAsInt());
+                var slot = new Slot(container, i++, gs.get("x").getAsInt(), gs.get("y").getAsInt(), Slot.Section.INPUT);
                 List<SlotDisplay> items = new ArrayList<>();
                 for (var it : gs.getAsJsonArray("items")) items.add(new SlotDisplay.ItemStackSlotDisplay(new net.minecraft.world.item.ItemStackTemplate(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(Identifier.parse(it.getAsString())))));
                 SlotDisplay display = new SlotDisplay.Composite(items);
@@ -315,10 +369,7 @@ public final class VanillaRecipeBookScreenOracle {
                 set.setAccessible(true);
                 set.invoke(ghost, slot, context, display);
             }
-            g.pose().pushMatrix();
-            g.pose().translate(c.get("left").getAsInt(), c.get("top").getAsInt());
-            ghost.extractRenderState(g, mc, c.get("big").getAsBoolean());
-            g.pose().popMatrix();
+            ghost.extractRenderState(g, c.get("left").getAsInt(), c.get("top").getAsInt(), mc, c.get("big").getAsBoolean());
         }
         return g.draws;
     }
@@ -336,7 +387,9 @@ public final class VanillaRecipeBookScreenOracle {
         put(mc, Minecraft.class, "font", ParityFont.create(ParityFont.resources()));
         var level = alloc(ClientLevel.class);
         put(level, Level.class, "registryAccess", ParityData.access);
+        put(level, ClientLevel.class, "clientLevelData", new ClientLevel.ClientLevelData(net.minecraft.world.Difficulty.NORMAL, false, false));
         put(mc, Minecraft.class, "level", level);
+        put(mc, Minecraft.class, "options", new net.minecraft.client.Options(mc, Files.createTempDirectory("opts").toFile()));
         var player = alloc(LocalPlayer.class);
         put(player, LocalPlayer.class, "recipeBook", new ClientRecipeBook());
         put(mc, Minecraft.class, "player", player);

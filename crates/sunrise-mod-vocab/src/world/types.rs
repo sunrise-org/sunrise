@@ -54,9 +54,8 @@ impl FluidKey {
     pub fn is_in_tag(self, tags: &dyn Tags, tag: TagKey<FluidKey>) -> Option<bool> {
         tags.fluid_in_tag(self, tag)
     }
-    /// Whether this fluid and `other` are the same fluid (`Fluid.isSame`): a source and its
-    /// flowing form are, so `minecraft:water` and `minecraft:flowing_water` are the same, water
-    /// and lava not. False when either key has no world fluid or tables are unavailable.
+    /// Whether this fluid and `other` are the same fluid (`Fluid.isSame`): a mod fluid's
+    /// source and flowing entries are, water and lava not. False when either key has no world fluid or tables are unavailable.
     pub fn is_same(self, states: &BlockStates<'_>, other: FluidKey) -> bool {
         states.backend().fluid_is_same(self, other).unwrap_or(false)
     }
@@ -195,12 +194,12 @@ impl FluidState {
     pub fn is_in_tag(self, tags: &dyn Tags, tag: TagKey<FluidKey>) -> Option<bool> {
         self.fluid.is_in_tag(tags, tag)
     }
-    /// Match carried vanilla properties locally. Unknown names or noncanonical values
+    /// Match the carried `level` and `source` properties locally. Unknown names or noncanonical values
     /// do not match. Validate against `host.fluid_states()` separately for indexed errors.
     pub fn matches(self, constraints: &[StateConstraint]) -> bool {
         constraints.iter().all(|c| match c.name.as_str() {
-            "falling" if !self.is_empty() => c.value == if self.falling { "true" } else { "false" },
-            "level" if !self.is_empty() && !self.source => {
+            "source" if !self.is_empty() => c.value == if self.source { "true" } else { "false" },
+            "level" if !self.is_empty() => {
                 (1..=8).contains(&self.amount) && c.value.as_bytes() == [b'0' + self.amount]
             }
             _ => false,

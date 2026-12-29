@@ -12,6 +12,18 @@ public final class VanillaCarvingMaskOracle {
         catch(IndexOutOfBoundsException error){return false;}
     }
     private static final class VisitorFailure extends RuntimeException {}
+    /** The runs CarvingMask.visit gave the terrain step before 26.4 read columns directly. */
+    static void columns(CarvingMask mask,Columns out) {
+        for(int x=0;x<16;x++)for(int z=0;z<16;z++) {
+            var column=mask.getColumn(x,z);long y=mask.minY();
+            while(y<=mask.maxY()) {
+                if(!column.isCarved((int)y)){y++;continue;}
+                int low=(int)y;while(y<mask.maxY()&&column.isCarved((int)y+1))y++;
+                out.accept(x,z,low,(int)y);y++;
+            }
+        }
+    }
+    interface Columns {void accept(int x,int z,int low,int high);}
     public static void main(String[] args) throws Exception {
         Path dir=Path.of(args[1]);
         try(var out=new PrintWriter(Files.newBufferedWriter(dir.resolve(args[0]+".txt"),StandardCharsets.UTF_8))) {
@@ -32,7 +44,7 @@ public final class VanillaCarvingMaskOracle {
                         }
                         case "visit" -> {
                             int[] calls={0};boolean ok=true;
-                            try {mask.visit((x,z,low,high)->{
+                            try {columns(mask,(x,z,low,high)->{
                                 out.println("column "+x+" "+z+" "+low+" "+high);int previous=calls[0]++;
                                 var points=op.getAsJsonObject("add").get(Integer.toString(previous));
                                 if(points!=null)for(var q:points.getAsJsonArray())out.println("add "+(carve(mask,q.getAsJsonArray())?"ok":"error"));
@@ -40,7 +52,7 @@ public final class VanillaCarvingMaskOracle {
                             });}catch(VisitorFailure error){ok=false;}
                             out.println("visit "+(ok?"ok":"error")+" "+calls[0]);
                         }
-                        case "read" -> {mask.visit((x,z,low,high)->out.println("column "+x+" "+z+" "+low+" "+high));out.println("read");}
+                        case "read" -> {columns(mask,(x,z,low,high)->out.println("column "+x+" "+z+" "+low+" "+high));out.println("read");}
                         default -> throw new IllegalArgumentException("unknown operation");
                     }
                     out.println("empty "+mask.isEmpty());

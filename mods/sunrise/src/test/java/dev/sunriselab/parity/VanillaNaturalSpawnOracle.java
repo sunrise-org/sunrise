@@ -158,7 +158,7 @@ public final class VanillaNaturalSpawnOracle {
     }
 
     static final class Lvl extends ServerLevel {
-        Lvl() { super(null, null, null, null, null, null, false, 0L, List.of(), false); }
+        Lvl() { super(null, null, null, null, null, null, List.of(), false); }
         RegistryAccess registries;
         net.minecraft.server.MinecraftServer fake;
         @Override public net.minecraft.server.MinecraftServer getServer() { return fake; }
@@ -241,7 +241,8 @@ public final class VanillaNaturalSpawnOracle {
             return biome;
         }
         @Override public Holder<Biome> getBiome(BlockPos pos) { return biomeAt(pos.getX(), pos.getY(), pos.getZ()); }
-        @Override public BiomeManager getBiomeManager() { return biomeManager; }
+        @Override public Holder<Biome> getBiome(int x, int y, int z) { return biomeAt(x, y, z); }
+        @Override public Holder<Biome> getUncachedBiome(int x, int y, int z) { return biomeAt(x, y, z); }
         @Override public net.minecraft.world.attribute.EnvironmentAttributeSystem environmentAttributes() { return attributes; }
         @Override public WorldBorder getWorldBorder() { return border; }
         @Override public GameRules getGameRules() { return rules; }
@@ -440,7 +441,7 @@ public final class VanillaNaturalSpawnOracle {
         @Override public void fillStartsForStructure(Structure structure, LongSet references, Consumer<StructureStart> consumer) {
             for (long i : references) {
                 StructureStart start = level.starts.get((int) i).start();
-                if (start.isValid()) consumer.accept(start);
+                consumer.accept(start);
             }
         }
         @Override public List<StructureStart> startsForStructure(int sectionX, int sectionZ, Structure structure) {

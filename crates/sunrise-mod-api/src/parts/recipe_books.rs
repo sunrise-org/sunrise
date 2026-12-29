@@ -66,7 +66,7 @@ impl RecipeBooksRegistrar for PartRegistrar {
     }
 }
 
-/// Vanilla 26.3 `RecipeBookType` enum values.
+/// Vanilla 26.4 `RecipeBookType` enum values.
 const VANILLA_RECIPE_BOOK_TYPES: &[&str] = &[
     "minecraft:crafting",
     "minecraft:furnace",

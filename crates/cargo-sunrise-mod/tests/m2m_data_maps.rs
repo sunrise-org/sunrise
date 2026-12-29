@@ -343,17 +343,7 @@ fn two_separately_built_mods_share_data_maps_mergers_and_load_conditions() {
     let root = scratch.path().canonicalize().unwrap();
 
     let stub_resources = root.join("stub-resources");
-    fs::create_dir(&stub_resources).unwrap();
-    for (name, json) in [
-        (
-            "sunrise-resources.json",
-            r#"{"schema":7,"minecraft":"26.3"}"#,
-        ),
-        ("sunrise-prepare.json", r#"{"output_version":9}"#),
-        ("registries.json", "{}"),
-    ] {
-        fs::write(stub_resources.join(name), json).unwrap();
-    }
+    own_sdk::stub_resources::write(&stub_resources);
 
     let tool = |dir: &Path, args: &[&str]| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_cargo-sunrise-mod"));

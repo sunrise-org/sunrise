@@ -11,7 +11,6 @@ import java.io.EOFException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
-import java.math.BigInteger;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -39,10 +38,6 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
-import javax.crypto.Cipher;
-import javax.crypto.CipherInputStream;
-import javax.crypto.CipherOutputStream;
-import javax.crypto.SecretKey;
 import net.minecraft.SharedConstants;
 import net.minecraft.commands.arguments.ArgumentSignatures;
 import net.minecraft.core.UUIDUtil;
@@ -93,8 +88,10 @@ import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.handshake.HandshakeProtocols;
-import net.minecraft.network.protocol.login.ClientboundHelloPacket;
-import net.minecraft.network.protocol.login.ClientboundLoginCompressionPacket;
+import net.minecraft.network.protocol.login.ClientboundApplyOptionsPacket;
+import net.minecraft.network.protocol.login.ClientboundKeyPacket;
+import net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket;
+import net.minecraft.network.protocol.login.ServerboundOptionsAppliedPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
@@ -102,7 +99,7 @@ import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import net.minecraft.network.protocol.login.ServerboundKeyPacket;
 import net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket;
 import net.minecraft.server.level.ClientInformation;
-import net.minecraft.util.Crypt;
+import net.minecraft.util.crypto.SigningCryptoUtils;
 import net.minecraft.util.Signer;
 import net.minecraft.world.entity.player.ProfileKeyPair;
 import net.minecraft.world.entity.player.ProfilePublicKey;
@@ -305,6 +302,14 @@ public final class SecureChatClient {
             return c;
         }
 
+        /** Inbound options change before the answer goes out, outbound ones after it. */
+        private void apply(VanillaLoginOptions login, byte options, Packet<?> answer) throws Exception {
+            in = login.inbound(options, in);
+            send(answer);
+            out = login.outbound(options, out);
+            threshold = login.threshold(options, threshold);
+        }
+
         void connect(String host, int port, boolean signs, UUID keyOwner) throws Exception {
             socket = new Socket();
             socket.connect(new InetSocketAddress(host, port), 10_000);
@@ -316,23 +321,20 @@ public final class SecureChatClient {
             send(new ClientIntentionPacket(SharedConstants.getProtocolVersion(), host, port, ClientIntent.LOGIN));
             outbound = LoginProtocols.SERVERBOUND;
             inbound = LoginProtocols.CLIENTBOUND;
+            var login = new VanillaLoginOptions();
             send(new ServerboundHelloPacket(name, UUIDUtil.createOfflinePlayerUUID(name)));
             while (true) {
                 Packet<?> p = read();
-                if (p instanceof ClientboundHelloPacket hello) {
-                    // ClientHandshakePacketListenerImpl.handleHello: join through the session service.
-                    SecretKey secret = Crypt.generateSecretKey();
-                    String hash = new BigInteger(Crypt.digestData(hello.getServerId(), hello.getPublicKey(), secret)).toString(16);
-                    joinSession(hash);
-                    send(new ServerboundKeyPacket(secret, hello.getPublicKey(), hello.getChallenge()));
-                    in = new DataInputStream(new CipherInputStream(socket.getInputStream(), Crypt.getCipher(Cipher.DECRYPT_MODE, secret)));
-                    out = new CipherOutputStream(socket.getOutputStream(), Crypt.getCipher(Cipher.ENCRYPT_MODE, secret));
-                } else if (p instanceof ClientboundLoginCompressionPacket compression) {
-                    threshold = compression.getCompressionThreshold();
+                if (p instanceof ClientboundKeyPacket key) {
+                    send(login.key(name, key, this::joinSession));
+                } else if (p instanceof ClientboundApplyOptionsPacket options) {
+                    apply(login, options.options(), ServerboundOptionsAppliedPacket.INSTANCE);
+                } else if (p instanceof ClientboundSetupCompressionPacket compression) {
+                    login.compression(compression);
                 } else if (p instanceof ClientboundLoginFinishedPacket finished) {
                     id = finished.gameProfile().id();
                     record("logged in");
-                    send(ServerboundLoginAcknowledgedPacket.INSTANCE);
+                    apply(login, finished.options(), ServerboundLoginAcknowledgedPacket.INSTANCE);
                     break;
                 } else if (p instanceof ClientboundLoginDisconnectPacket d) {
                     record("refused " + json(d.reason()));
@@ -377,9 +379,9 @@ public final class SecureChatClient {
             // login packet is in (prepareKeyPair, setKeyPair).
             while (true) {
                 Packet<?> p = read();
-                if (p instanceof ClientboundLoginPacket login) {
-                    enforced = login.enforcesSecureChat();
-                    record("login online " + login.onlineMode() + " enforces " + login.enforcesSecureChat());
+                if (p instanceof ClientboundLoginPacket joined) {
+                    enforced = joined.enforcesSecureChat();
+                    record("login online " + joined.onlineMode() + " enforces " + joined.enforcesSecureChat());
                     if (signs) startSession(keyOwner == null ? id : keyOwner);
                     break;
                 }
@@ -442,7 +444,7 @@ public final class SecureChatClient {
         /** ClientPacketListener.sendChat. */
         void chat(String content) throws Exception {
             Instant now = Instant.now();
-            long salt = Crypt.SaltSupplier.getLong();
+            long salt = SigningCryptoUtils.SaltSupplier.getLong();
             LastSeenMessagesTracker.Update update = lastSeen.generateAndApplyUpdate();
             MessageSignature signature = encoder.pack(new SignedMessageBody(content, now, salt, update.lastSeen()));
             send(new ServerboundChatPacket(content, now, salt, Optional.ofNullable(signature), update.update()));
@@ -451,7 +453,7 @@ public final class SecureChatClient {
         /** A chat whose signature doesn't match its text. */
         void tamperedChat(String content) throws Exception {
             Instant now = Instant.now();
-            long salt = Crypt.SaltSupplier.getLong();
+            long salt = SigningCryptoUtils.SaltSupplier.getLong();
             LastSeenMessagesTracker.Update update = lastSeen.generateAndApplyUpdate();
             MessageSignature signature = encoder.pack(new SignedMessageBody(content + "!", now, salt, update.lastSeen()));
             send(new ServerboundChatPacket(content, now, salt, Optional.ofNullable(signature), update.update()));
@@ -460,7 +462,7 @@ public final class SecureChatClient {
         /** ClientPacketListener.sendCommand for a command with one message argument (none: no signatures). */
         void signedCommand(String command, String argument, String value) throws Exception {
             Instant now = Instant.now();
-            long salt = Crypt.SaltSupplier.getLong();
+            long salt = SigningCryptoUtils.SaltSupplier.getLong();
             LastSeenMessagesTracker.Update update = lastSeen.generateAndApplyUpdate();
             List<ArgumentSignatures.Entry> entries = new ArrayList<>();
             if (argument != null) {

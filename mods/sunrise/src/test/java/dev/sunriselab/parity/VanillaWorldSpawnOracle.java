@@ -50,7 +50,7 @@ public final class VanillaWorldSpawnOracle {
         try (var out = new PrintWriter(Files.newBufferedWriter(Path.of(args[0]), StandardCharsets.UTF_8))) {
             for (int i = 1; i < args.length; i++) {
                 long seed = Long.parseLong(args[i]);
-                var randomState = RandomState.create(world.lookupOrThrow(Registries.NOISE), seed, settings.value());
+                var randomState = RandomState.createForGenerator(world.lookupOrThrow(Registries.NOISE), seed, generator, net.minecraft.world.level.LevelHeightAccessor.create(-64, 384));
                 BlockPos spawn = NoiseSpawnFinder.findSpawnPosition(
                     settings.value().spawnTarget(), randomState.samplersWithContext(SamplerContext.builder().enableCaches().build()));
                 ChunkPos origin = generator.getOrigin(randomState);

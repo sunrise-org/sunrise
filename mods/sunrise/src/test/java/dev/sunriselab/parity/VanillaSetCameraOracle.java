@@ -20,7 +20,7 @@ public final class VanillaSetCameraOracle {
 
     static final class World extends ClientLevel {
         Map<Integer, Entity> entities;
-        World() { super(null, null, null, null, 0, 0, null, false, 0L, 0); }
+        World() { super(null, null, null, null, 0, 0, null, 0); }
         @Override public Entity getEntity(int id) { return entities.get(id); }
     }
 

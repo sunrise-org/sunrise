@@ -125,7 +125,7 @@ pub trait FeatureContext {
     fn block_in_tag(&mut self, pos: [i32; 3], tag: TagKey) -> Option<bool>;
     /// `WorldGenLevel.getBiome(pos)` (`LevelReader.getBiome`), as vanilla's
     /// `SnowAndFreezeFeature` reads it and NeoForge mods read it the same way: the biome the
-    /// level holds at `pos`, the noise biome of the quart the biome zoom picks for that block,
+    /// level stores for the block at `pos`, Y clamped to its height,
     /// the same read the game's own features make. `None` where the level can't be read, as
     /// [`block`](Self::block) answers: in decoration, outside the 3×3 chunks around the one
     /// being decorated. The key equals what [`KeysHost::biome`](crate::KeysHost::biome) returns

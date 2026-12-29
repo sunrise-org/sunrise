@@ -146,7 +146,7 @@ public final class VanillaCrosshairPickOracle {
         TransientEntitySectionManager<Entity> storage;
 
         StubClientLevel() {
-            super(null, null, null, null, 0, 0, null, false, 0L, 0);
+            super(null, null, null, null, 0, 0, null, 0);
         }
 
         void addTracked(Entity e) {

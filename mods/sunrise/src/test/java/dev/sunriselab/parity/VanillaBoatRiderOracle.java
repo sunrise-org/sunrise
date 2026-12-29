@@ -33,9 +33,10 @@ public final class VanillaBoatRiderOracle {
     }
     static class Lvl extends ServerLevel {
         int next, paddles;
-        Lvl(){super(null,null,null,null,null,null,false,0L,List.of(),false);}
+        Lvl(){super(null,null,null,null,null,null,List.of(),false);}
         @Override public boolean isClientSide(){return true;}
         @Override public int getNextEntityId(){return next++;}
+        @Override public boolean isRainingAt(BlockPos pos){return false;}
         @Override public void sendPacketToServer(Packet<?> p){if(p instanceof ServerboundPaddleBoatPacket) paddles++;}
         @Override public RegistryAccess registryAccess(){return ParityData.access;}
         @Override public BlockState getBlockState(BlockPos p){return Blocks.AIR.defaultBlockState();}
@@ -65,9 +66,15 @@ public final class VanillaBoatRiderOracle {
         @Override public boolean hasClientLoaded(){return true;}
         @Override public void send(Packet<?> p){if(p instanceof ServerboundMoveVehiclePacket)moves++;}
     }
+    /** Entity block contacts ask the level's server for debug subscribers. */
+    static void withServer(ServerLevel level)throws Exception {
+        var server=make(net.minecraft.server.dedicated.DedicatedServer.class);
+        field(net.minecraft.server.MinecraftServer.class,"debugSubscribers").set(server,new net.minecraft.util.debug.ServerDebugSubscribers(server));
+        field(ServerLevel.class,"server").set(level,server);
+    }
     public static void main(String[] args)throws Exception {
         ParityData.init(); VanillaVehicleContainerOracle.reflect();
-        Lvl l=make(Lvl.class); field(Level.class,"registryAccess").set(l,ParityData.access);
+        Lvl l=make(Lvl.class); field(Level.class,"registryAccess").set(l,ParityData.access);withServer(l);
         JsonArray out=new JsonArray();
         for(var element:JsonParser.parseString(Files.readString(Path.of(args[0]))).getAsJsonArray()){
             JsonObject c=element.getAsJsonObject();

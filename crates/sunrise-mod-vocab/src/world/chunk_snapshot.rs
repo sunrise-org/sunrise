@@ -30,11 +30,11 @@ pub trait ChunkSnapshotBackend: Send + Sync + 'static {
         lz: u8,
     ) -> Option<BlockState>;
     fn section_light(&self, section_index: usize, lx: u8, ly: u8, lz: u8) -> Option<(u8, u8)>;
-    fn section_biome_quart(&self, section_index: usize, qx: u8, qy: u8, qz: u8) -> Option<u32>;
+    fn section_biome(&self, section_index: usize, lx: u8, ly: u8, lz: u8) -> Option<u32>;
 }
 
-/// An immutable, thread-safe snapshot of a chunk column's blocks, 3D quart biomes, sky/block
-/// light, and heightmaps.
+/// An immutable, thread-safe snapshot of a chunk column's blocks, biomes (one per block),
+/// sky/block light, and heightmaps.
 ///
 /// `ChunkSnapshot` is `Send + Sync + 'static` and may be moved to background worker threads
 /// without holding a [`Host`](crate::Host). Edits to the live chunk after capture never affect
@@ -134,13 +134,12 @@ impl ChunkSnapshot {
     }
 
     /// Registered biome stored at chunk-local block coordinates `(lx, y, lz)` (`lx, lz` in
-    /// `0..16`, `y` in `min_y..min_y + height`), mapped to its 4x4x4 quart cell via vanilla's
-    /// `>> 2` shift (`ChunkAccess.getNoiseBiome`, before biome-manager zoom). Returns `None` if
-    /// out of bounds, or if the stored slot names no registered biome (a save placeholder for a
-    /// biome the world's registry lacks).
+    /// `0..16`, `y` in `min_y..min_y + height`), one biome per block. Returns `None` if out of
+    /// bounds, or if the stored slot names no registered biome (a save placeholder for a biome the
+    /// world's registry lacks).
     ///
     /// Equal keys name the same biome; parse a key once with [`BiomeKey::parse`] and compare it
-    /// against each cell off-thread, with no [`Host`](crate::Host).
+    /// against each answer off-thread, with no [`Host`](crate::Host).
     pub fn biome(&self, lx: u8, y: i32, lz: u8) -> Option<&BiomeKey> {
         self.backend
             .biome(lx, y, lz)
@@ -187,8 +186,8 @@ impl<'a> SectionSnapshot<'a> {
         self.backend.section_uniform_light(self.index)
     }
 
-    /// Uniform registered biome if every 4x4x4 quart cell in this section has the same biome.
-    /// `None` if the cells differ or the shared slot names no registered biome.
+    /// Uniform registered biome if every block in this section has the same biome.
+    /// `None` if the blocks differ or the shared slot names no registered biome.
     pub fn uniform_biome(&self) -> Option<&'a BiomeKey> {
         self.backend
             .section_uniform_biome(self.index)
@@ -207,12 +206,12 @@ impl<'a> SectionSnapshot<'a> {
         self.backend.section_light(self.index, lx, ly, lz)
     }
 
-    /// Registered biome stored at section-local quart coordinates `(qx, qy, qz)` (`0..4` on each
-    /// axis, 4 blocks per quart cell). Returns `None` if any coordinate is `>= 4`, or if the
-    /// stored slot names no registered biome.
-    pub fn biome_quart(&self, qx: u8, qy: u8, qz: u8) -> Option<&'a BiomeKey> {
+    /// Registered biome stored at section-local block coordinates `(lx, ly, lz)` (`0..16` on
+    /// each axis). Returns `None` if any coordinate is `>= 16`, or if the stored slot names no
+    /// registered biome.
+    pub fn biome(&self, lx: u8, ly: u8, lz: u8) -> Option<&'a BiomeKey> {
         self.backend
-            .section_biome_quart(self.index, qx, qy, qz)
+            .section_biome(self.index, lx, ly, lz)
             .and_then(|slot| self.backend.biome_key(slot))
     }
 }
@@ -275,8 +274,8 @@ mod tests {
         fn section_light(&self, _: usize, lx: u8, ly: u8, lz: u8) -> Option<(u8, u8)> {
             (lx < 16 && ly < 16 && lz < 16).then_some((15, 0))
         }
-        fn section_biome_quart(&self, _: usize, qx: u8, qy: u8, qz: u8) -> Option<u32> {
-            (qx < 4 && qy < 4 && qz < 4).then_some(7)
+        fn section_biome(&self, _: usize, lx: u8, ly: u8, lz: u8) -> Option<u32> {
+            (lx < 16 && ly < 16 && lz < 16).then_some(7)
         }
     }
 
@@ -302,8 +301,8 @@ mod tests {
         assert_eq!(sec1.section_y(), -3);
         assert!(sec1.is_empty());
         assert_eq!(sec1.uniform_biome(), Some(&desert));
-        assert_eq!(sec1.biome_quart(3, 3, 3), Some(&desert));
-        assert_eq!(sec1.biome_quart(4, 0, 0), None);
+        assert_eq!(sec1.biome(15, 15, 15), Some(&desert));
+        assert_eq!(sec1.biome(16, 0, 0), None);
         assert!(snap.section(2).is_none());
     }
 }
