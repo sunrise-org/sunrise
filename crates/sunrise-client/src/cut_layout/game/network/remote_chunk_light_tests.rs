@@ -66,7 +66,7 @@ fn column(
     let mut sections: Vec<_> = (0..lp.common.lv.world.layout().sections())
         .map(|_| Section {
             states: Paletted::from_values(&[air; 4096], Strategy::Blocks, 16),
-            biomes: Paletted::from_values(&[0; 64], Strategy::Biomes, 2),
+            biomes: Paletted::from_values(&[0; 4096], Strategy::Biomes, 2),
             non_empty: 0,
             fluids: 0,
         })

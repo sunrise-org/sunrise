@@ -58,6 +58,27 @@ impl crate::game::ClientGame<'_> {
 #[cfg(feature = "client")]
 #[cfg(any(test, feature = "test-support"))]
 impl crate::game::ClientGame<'_> {
+    /// Reads what a client sends right after `LoginAcknowledged`: its brand, mod list and information.
+    pub fn read_test_identity(mut recv: impl FnMut() -> sunrise_protocol::Result<(i32, Vec<u8>)>) {
+        use sunrise_protocol::packets::configuration::Serverbound;
+        let mut next = || {
+            let (id, body) = recv().unwrap();
+            Serverbound::decode(id, &body).unwrap()
+        };
+        for channel in ["minecraft:brand", "minecraft:mod_list"] {
+            let sent = next();
+            assert!(
+                matches!(&sent, Serverbound::CustomPayload(p) if p.channel == channel),
+                "{channel}: {sent:?}"
+            );
+        }
+        let sent = next();
+        assert!(
+            matches!(sent, Serverbound::ClientInformation(_)),
+            "{sent:?}"
+        );
+    }
+
     pub fn acknowledge_test_configuration(&mut self, lp: &mut crate::game::ClientTurn) {
         self.wait_for_test_remote_event(|event| matches!(event, Event::FinishConfiguration(_)));
         self.poll_remote_events(lp, true).unwrap();

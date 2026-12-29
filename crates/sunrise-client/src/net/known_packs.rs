@@ -67,3 +67,59 @@ pub(super) fn fill_known_entries(r: &mut cfg::RegistryData, resources: &Path) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sunrise_core::nbt::Tag;
+    use sunrise_protocol::registry::Dynamic;
+
+    /// 26.4's two new registries: known entries are filled, sent ones kept, ids and tags usable.
+    #[test]
+    fn block_sound_sets_and_dispense_behaviors_are_filled_and_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let mut registries = Dynamic::default();
+        for (kind, json) in [
+            ("block_sound_set", r#"{"volume": 0.3}"#),
+            ("dispense_behavior", r#"[{"type": "minecraft:drop_item"}]"#),
+        ] {
+            let dir = root.path().join("data/minecraft").join(kind);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("known.json"), json).unwrap();
+            let registry = format!("minecraft:{kind}");
+            let sent = Tag::List(vec![]);
+            let mut packet = cfg::RegistryData {
+                registry: registry.clone(),
+                entries: vec![
+                    cfg::RegistryEntry {
+                        id: "minecraft:known".into(),
+                        data: None,
+                    },
+                    cfg::RegistryEntry {
+                        id: "test:sent".into(),
+                        data: Some(sent.clone()),
+                    },
+                ],
+            };
+            fill_known_entries(&mut packet, root.path());
+            registries.add(packet);
+            registries.add_tags(&cfg::UpdateTags {
+                registries: vec![cfg::RegistryTags {
+                    registry: registry.clone(),
+                    tags: vec![cfg::TagEntry {
+                        name: "test:tag".into(),
+                        ids: vec![1],
+                    }],
+                }],
+            });
+            let (id, data) = registries.entry(&registry, 0).unwrap();
+            assert_eq!(id, "minecraft:known");
+            assert!(data.is_some(), "{registry}");
+            assert_eq!(
+                registries.entry(&registry, 1),
+                Some(("test:sent", Some(&sent)))
+            );
+            assert_eq!(registries.tags[&registry]["test:tag"], [1]);
+        }
+    }
+}

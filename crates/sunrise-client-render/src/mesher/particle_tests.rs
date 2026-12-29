@@ -4,8 +4,9 @@ use super::*;
 /// `colorAsTerrainParticle` (#1034: grass blocks crumbled as tinted grass tops).
 #[test]
 fn terrain_particles_use_the_particle_sprite_and_vanilla_tint_sources() {
-    let root =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.local/sunrise-client")
+        .join(sunrise_core::VANILLA_VERSION);
     if !root.join("sunrise-resources.json").exists() {
         return;
     }
@@ -42,17 +43,8 @@ fn terrain_particles_use_the_particle_sprite_and_vanilla_tint_sources() {
     let center = Chunk::empty(0, 0);
     let mut region = [[None; 3]; 3];
     region[1][1] = Some(&center);
-    let tint = |name| {
-        tables.terrain_particle_tint(
-            state(name),
-            [5, 70, 9],
-            &region,
-            &biomes,
-            BiomeZoom::new(0),
-            2,
-            false,
-        )
-    };
+    let tint =
+        |name| tables.terrain_particle_tint(state(name), [5, 70, 9], &region, &biomes, 2, false);
     // grassBlock() overrides colorAsTerrainParticle to -1: the dirt stays untinted.
     assert_eq!(tint("minecraft:grass_block"), None);
     assert!(tint("minecraft:short_grass").is_some());
@@ -68,8 +60,9 @@ fn terrain_particles_use_the_particle_sprite_and_vanilla_tint_sources() {
 /// as in the world, not left gray like its particles.
 #[test]
 fn block_tints_match_the_chunk_mesh_for_grass_blocks() {
-    let root =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.local/sunrise-client")
+        .join(sunrise_core::VANILLA_VERSION);
     if !root.join("sunrise-resources.json").exists() {
         return;
     }
@@ -90,17 +83,7 @@ fn block_tints_match_the_chunk_mesh_for_grass_blocks() {
     let center = Chunk::empty(0, 0);
     let mut region = [[None; 3]; 3];
     region[1][1] = Some(&center);
-    let tints = |name| {
-        tables.block_tints(
-            state(name),
-            [5, 70, 9],
-            &region,
-            &biomes,
-            BiomeZoom::new(0),
-            2,
-            false,
-        )
-    };
+    let tints = |name| tables.block_tints(state(name), [5, 70, 9], &region, &biomes, 2, false);
     let grass = tints("minecraft:grass_block");
     assert!(grass(0).is_some());
     assert_eq!(grass(-1), None);

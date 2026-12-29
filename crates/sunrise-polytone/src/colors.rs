@@ -67,7 +67,7 @@ pub struct FluidFogs {
 
 impl FluidFogs {
     /// Every `assets/<namespace>/polytone/fluid_modifiers/**.json` under a pack overlay root that
-    /// sets a fog field and targets `minecraft:water` or `minecraft:lava` (still or flowing). A
+    /// sets a fog field and targets `minecraft:water` or `minecraft:lava`. A
     /// colormap id or an expression isn't read (a warning names it).
     pub fn from_files(files: impl IntoIterator<Item = (String, String)>) -> Self {
         let mut fogs = Self::default();
@@ -119,11 +119,19 @@ impl FluidFogs {
             return;
         };
         let aims = |id: &str| targets.matches(id, |_| false);
-        if aims("minecraft:water") || aims("minecraft:flowing_water") {
-            self.water = Some(fog);
-        }
-        if aims("minecraft:lava") || aims("minecraft:flowing_lava") {
-            self.lava = Some(fog);
+        for (id, removed, slot) in [
+            (
+                "minecraft:water",
+                "minecraft:flowing_water",
+                &mut self.water,
+            ),
+            ("minecraft:lava", "minecraft:flowing_lava", &mut self.lava),
+        ] {
+            if aims(id) {
+                *slot = Some(fog);
+            } else if aims(removed) {
+                log::warn!("fluid modifier {relative}: {removed} was merged into {id}");
+            }
         }
     }
 }
@@ -482,9 +490,19 @@ mod tests {
     #[test]
     fn fluid_modifiers_give_water_and_lava_their_fog() {
         let fogs = FluidFogs::from_files([
-            ("assets/minecraft/polytone/fluid_modifiers/water.json".into(), r#"{"targets": ["minecraft:water", "minecraft:flowing_water"], "fog_colormap": "ff0000", "fog_radius": 0.3}"#.into()),
-            ("assets/minecraft/polytone/fluid_modifiers/lava.json".into(), r#"{"fog_fade": "0"}"#.into()),
-            ("assets/minecraft/polytone/fluid_modifiers/honey.json".into(), r#"{"colormap": "foliage_color"}"#.into()),
+            (
+                "assets/minecraft/polytone/fluid_modifiers/water.json".into(),
+                r#"{"targets": ["minecraft:water"], "fog_colormap": "ff0000", "fog_radius": 0.3}"#
+                    .into(),
+            ),
+            (
+                "assets/minecraft/polytone/fluid_modifiers/lava.json".into(),
+                r#"{"fog_fade": "0"}"#.into(),
+            ),
+            (
+                "assets/minecraft/polytone/fluid_modifiers/honey.json".into(),
+                r#"{"colormap": "foliage_color"}"#.into(),
+            ),
         ]);
         let fog = |color, radius, fade| {
             Some(FluidFog {
@@ -495,6 +513,11 @@ mod tests {
         };
         assert_eq!(fogs.water, fog(Some(0xff0000), 0.3, 1.0));
         assert_eq!(fogs.lava, fog(None, 1.0, 0.0));
+        let removed = FluidFogs::from_files([(
+            "assets/minecraft/polytone/fluid_modifiers/old.json".into(),
+            r#"{"targets": ["minecraft:flowing_water"], "fog_radius": 0.3}"#.into(),
+        )]);
+        assert_eq!(removed.water, None);
     }
 
     #[test]

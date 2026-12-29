@@ -60,7 +60,10 @@ fn load_witness_26_3() -> (i32, i32, Vec<WitnessCase>) {
         )
     });
     let witness: serde_json::Value = serde_json::from_str(&witness_text).unwrap();
-    assert_eq!(witness["minecraft"].as_str(), Some("26.3"));
+    assert_eq!(
+        witness["minecraft"].as_str(),
+        Some(sunrise_core::VANILLA_VERSION)
+    );
     let records = witness["records"].as_array().unwrap();
     let mut summoned: Vec<(String, String, u128, String, Vec3)> = Vec::new();
     let mut seen_uuids: HashSet<String> = HashSet::new();

@@ -714,6 +714,7 @@ impl crate::game::ClientGame<'_> {
                 .translation
                 .resources_changed(game.client.renderer.0.as_deref_mut());
             game.pack = pack;
+            game.refresh_post_effect_names();
             game.client.client_pack = client_pack;
             // The joined level's environment for the frame has the packs' layers over its type.
             game.build_level_environments();

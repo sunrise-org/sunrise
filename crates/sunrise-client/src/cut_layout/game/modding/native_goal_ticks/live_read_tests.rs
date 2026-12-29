@@ -127,7 +127,7 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
             other_base.yaw = 37.0;
             other_base.pitch = -12.0;
             other.attrs.max_health = 73.0;
-            other.add_effect(&mut other_synced, "minecraft:night_vision", 80, 1);
+            other.add_effect(&mut other_synced, None, "minecraft:night_vision", 80, 1);
             sunrise_sim::mobs::finalize::add_modifier(
                 &mut other,
                 sunrise_sim::mobs::finalize::Attr::MovementSpeed,

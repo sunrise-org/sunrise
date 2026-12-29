@@ -169,7 +169,9 @@ impl crate::game::ClientGame<'_> {
     ) {
         let path = match p.path {
             play::PositionPath::Linear(at) => Path::Linear(at),
-            play::PositionPath::Stepped(steps, _) => Path::Stepped(steps),
+            play::PositionPath::Stepped(steps, start_immediately) => {
+                Path::Stepped(steps, start_immediately)
+            }
         };
         let key = self.client.replicas.key_by_wire_i32(p.id);
         // handleEntityPositionSync: the position codec's base is set.
@@ -190,6 +192,7 @@ impl crate::game::ClientGame<'_> {
             )
         });
         if !authoritative {
+            self.lerp_head_to(p.id, p.head_yaw);
             self.remote_position_sync_and_file(lp, p.id, path, p.yaw, p.pitch, p.on_ground);
         }
     }
@@ -279,9 +282,11 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::RotateHead`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_rotate_head_packet(&mut self, p: play::RotateHead) {
-        // ClientPacketListener.handleRotateMob: lerpHeadTo(yHeadRot, 3).
-        let yaw = sunrise_protocol::buf::unpack_degrees(p.head_yaw);
-        if let Some(key) = self.client.replicas.key_by_wire_i32(p.id)
+        self.lerp_head_to(p.id, sunrise_protocol::buf::unpack_degrees(p.head_yaw));
+    }
+    /// `LivingEntity.lerpHeadTo`: the head reaches `yaw` in three ticks.
+    fn lerp_head_to(&mut self, id: i32, yaw: f32) {
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id)
             && let Some(pose) = self.client.replicas.live_pose_mut(key)
         {
             pose.head_step
@@ -373,7 +378,7 @@ impl crate::game::ClientGame<'_> {
             return Ok(());
         }
         if let Some(key) = self.client.replicas.key_by_wire_i32(p.id)
-            && let Some(base) = lp.common.lv.store.base(key)
+            && let Some(base) = self.client.replica_store.view().base(key)
         {
             let velocity = base.velocity.add_vector(impulse);
             if velocity.is_finite() {
@@ -683,3 +688,7 @@ use crate::game::client_side::remote_client::minecarts::CartLerpClientExt as _;
 use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+#[cfg(all(test, feature = "client"))]
+#[path = "packets_object_tests.rs"]
+mod tests;

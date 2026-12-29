@@ -77,7 +77,7 @@ fn seen_until(c: &mut Connection, count: usize) -> Vec<Seen> {
 #[cfg(any())]
 fn a_dedicated_server_sends_only_trackers_in_packet_order() {
     std::env::var_os("SUNRISE_TEST_RESOURCES")
-        .expect("missing SUNRISE_TEST_RESOURCES: a prepared 26.3 resource root");
+        .expect("missing SUNRISE_TEST_RESOURCES: a prepared 26.4 resource root");
     if super::super::native_entity_refs::tests::run_fresh_cases(
         NAME,
         "SUNRISE_ATTACHMENT_SYNC_CASES_CHILD",

@@ -20,7 +20,7 @@ fn tutorial_toast_bolds_only_the_rebound_key() {
                     game.client
                         .settings
                         .keys
-                        .set("key.socialInteractions", "key.keyboard.x");
+                        .set("key.otherPlayers", "key.keyboard.x");
                     for (hint, key) in [(Hint::OpenInventory, 'Z'), (Hint::SocialInteractions, 'X')]
                     {
                         let toast = game.tutorial_toast(lp, hint, None).unwrap();
@@ -75,7 +75,7 @@ fn social_toast_is_dismissed_only_by_the_multiplayer_key() {
                 };
                 game.set_screen(lp, Screen::Playing);
                 enqueue(game, lp);
-                game.queue_mapping_click("key.socialInteractions");
+                game.queue_mapping_click("key.otherPlayers");
                 game.handle_play_keybinds(lp);
                 assert!(game.client.screen == Screen::Playing);
                 assert!(wanted(game), "the unavailable key did not open the screen");
@@ -99,7 +99,7 @@ fn social_toast_is_dismissed_only_by_the_multiplayer_key() {
                 assert!(game.client.screen == Screen::Paused);
 
                 game.set_screen(lp, Screen::Playing);
-                game.queue_mapping_click("key.socialInteractions");
+                game.queue_mapping_click("key.otherPlayers");
                 game.handle_play_keybinds(lp);
                 assert!(game.client.screen == Screen::Social);
                 assert!(!wanted(game), "the multiplayer key must hide the toast");

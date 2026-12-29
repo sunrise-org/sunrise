@@ -115,7 +115,7 @@ pub(crate) mod render_tooltip_texture_tests {
             )
         });
         let witness: Witness = serde_json::from_str(&raw).unwrap();
-        assert_eq!(witness.minecraft_version, "26.3");
+        assert_eq!(witness.minecraft_version, sunrise_core::VANILLA_VERSION);
         assert!(!witness.cases.is_empty());
 
         let vertex_bits = |batch: &HudBatch| -> Vec<([u32; 2], [u32; 2], u32)> {

@@ -264,6 +264,7 @@ pub(in crate::game) mod tests {
                 &mut zombified_base,
                 &mut zombified_synced,
                 params,
+                None,
             );
             sunrise_sim::mobs::conversion::pig_thunder_hit(&mut pig, &mut zombified);
             assert_eq!(zombified.is_baby(), baby);

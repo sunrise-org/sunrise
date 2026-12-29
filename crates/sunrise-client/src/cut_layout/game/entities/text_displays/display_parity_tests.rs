@@ -34,7 +34,7 @@ fn parity_witness() -> serde_json::Value {
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("failed to read {path}: {e}"));
     let w: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(w["meta"]["game_version"], "26.3");
+    assert_eq!(w["meta"]["game_version"], sunrise_core::VANILLA_VERSION);
     w
 }
 

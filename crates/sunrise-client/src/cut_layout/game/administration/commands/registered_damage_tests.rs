@@ -867,7 +867,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
         // Reflected LargeFireball still returns true under Fire Resistance and on hurt cooldown.
         let (resist_id, resist_uuid) = spawn_ghast(game, lp, 20, 10.0);
         let resist_key = entity_key(lp, resist_id).unwrap();
-        game.with_mob_turn(lp, resist_key, |t| t.mob.add_effect(t.synced, "minecraft:fire_resistance", -1, 0));
+        game.with_mob_turn(lp, resist_key, |t| t.mob.add_effect(t.synced, None, "minecraft:fire_resistance", -1, 0));
         assert!(game.run_command(lp, &format!(
             "damage {resist_uuid} 1 minecraft:fireball by 00000056-0000-0000-0000-000000000002 from @p"
         )));

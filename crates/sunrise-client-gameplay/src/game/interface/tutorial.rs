@@ -284,7 +284,7 @@ impl crate::game::ClientGame<'_> {
             Hint::Move => vec![key("key.jump")],
             Hint::PunchTree => vec![key("key.attack")],
             Hint::OpenInventory => vec![key("key.inventory")],
-            Hint::SocialInteractions => vec![key("key.socialInteractions")],
+            Hint::SocialInteractions => vec![key("key.otherPlayers")],
             _ => vec![],
         };
         let mut description = Some(Text::translate_with_fallback(
@@ -455,6 +455,19 @@ use sunrise_gameplay_common::game::integrated_common::IntegratedCommonGameExt1 a
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
 
+/// Exact 26.4 GUI sprite identifier for each `TutorialToast.Icons` variant.
+pub(crate) fn hint_toast_sprite(hint: Hint) -> &'static str {
+    match hint {
+        Hint::Move => "toast/movement_keys",
+        Hint::Look => "toast/mouse",
+        Hint::FindTree | Hint::PunchTree => "toast/tree",
+        Hint::OpenInventory => "toast/recipe_book",
+        Hint::CraftPlanks => "toast/wooden_planks",
+        // 26.4 (`TutorialToast.Icons.SOCIAL_INTERACTIONS`): `PauseScreen.OTHER_PLAYERS_SPRITE`.
+        Hint::SocialInteractions => "pause_menu/other_players",
+    }
+}
+
 #[cfg(test)]
 mod tutorial_input_tests {
     use super::movement_keys_advance_tutorial;
@@ -492,18 +505,5 @@ mod tutorial_input_tests {
         ] {
             assert!(movement_keys_advance_tutorial(&keys));
         }
-    }
-}
-
-/// Exact 26.4 GUI sprite identifier for each `TutorialToast.Icons` variant.
-pub(crate) fn hint_toast_sprite(hint: Hint) -> &'static str {
-    match hint {
-        Hint::Move => "toast/movement_keys",
-        Hint::Look => "toast/mouse",
-        Hint::FindTree | Hint::PunchTree => "toast/tree",
-        Hint::OpenInventory => "toast/recipe_book",
-        Hint::CraftPlanks => "toast/wooden_planks",
-        // 26.4 (`TutorialToast.Icons.SOCIAL_INTERACTIONS`): `PauseScreen.OTHER_PLAYERS_SPRITE`.
-        Hint::SocialInteractions => "pause_menu/other_players",
     }
 }

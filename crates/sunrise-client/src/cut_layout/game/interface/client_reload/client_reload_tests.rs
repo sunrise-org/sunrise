@@ -730,7 +730,10 @@ fn client_reload_reads_real_assets_with_pack_overrides() {
     }
     std::fs::write(
         mod_dir.join("sunrise-mod.toml"),
-        "id = \"client_test\"\nname = \"Client test\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+        format!(
+            "game='{}'\nid = \"client_test\"\nname = \"Client test\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+            sunrise_core::VANILLA_VERSION
+        ),
     )
     .unwrap();
     std::fs::write(mod_dir.join(asset), b"mod").unwrap();

@@ -89,6 +89,10 @@ impl ParticleEngine {
             requests.push((options.clone(), p, v));
             return true;
         }
+        if options.ty == ParticleType::ElderGuardian {
+            self.elder_guardian();
+            return true;
+        }
         let seed = self.seeds.next_long();
         let made = match &options.typed_particle {
             Some((value, _)) => {

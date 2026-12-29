@@ -1,4 +1,4 @@
-// GPU-procedural instanced cloud vertex shaders appended to `entity.wgsl` and OIT cloud shaders.
+// GPU-procedural instanced cloud vertex shader appended to `entity.wgsl`.
 
 @group(1) @binding(2) var<storage, read> gpu_cloud_faces: array<vec2<u32>>;
 
@@ -48,29 +48,5 @@ fn expand_cloud_gpu_vertex(vid: u32, iid: u32) -> CloudGpuExpanded {
     out.clip = globals.view_proj * vec4<f32>(v.world, 1.0);
     out.color = cloud.colors[v.shade];
     out.fog_distance = length(v.world);
-    return out;
-}
-
-@vertex fn vs_cloud_gpu_oit(
-    @builtin(vertex_index) vid: u32,
-    @builtin(instance_index) iid: u32,
-) -> Out {
-    let v = expand_cloud_gpu_vertex(vid, iid);
-    var out: Out;
-    out.clip = globals.view_proj * vec4<f32>(v.world, 1.0);
-    out.proj = vec4<f32>(out.clip.xy * 0.5 + out.clip.w * 0.5, out.clip.zw);
-    out.uv = cloud.uv.xy;
-    let c = cloud.colors[v.shade];
-    out.color = c;
-    out.back_color = c;
-    out.fog_distance = vec2<f32>(length(v.world), 0.0);
-    out.overlay_color = vec4<f32>(1.0);
-    out.overlay = 4u;
-    out.wrap = vec2<f32>(0.0);
-    out.light_color = vec4<f32>(1.0);
-    out.weather_rect = vec4<f32>(0.0);
-    out.glint_uv = vec2<f32>(0.0);
-    out.cull = 0u;
-    out.tier = 0u;
     return out;
 }

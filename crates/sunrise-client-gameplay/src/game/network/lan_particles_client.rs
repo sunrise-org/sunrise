@@ -68,10 +68,9 @@ impl ClientGame<'_> {
                 * 0.7;
             // The packet's explosionSound: a wind charge's burst, a bed's
             // or anchor's blast, a modded sound.
-            let sound = self
-                .remote_sound_name(sound_holder)
-                .unwrap_or_else(|| "minecraft:entity.generic.explode".to_owned());
-            self.play_audio(lp, &sound, Some(p.center), 4.0, pitch);
+            if let Some(sound) = self.remote_sound_name(sound_holder) {
+                self.play_audio(lp, &sound, Some(p.center), 4.0, pitch);
+            }
         }
         if let Some(particle) = &p.particle
             && let Some(options) = self.received_particle(lp, particle, p.center)

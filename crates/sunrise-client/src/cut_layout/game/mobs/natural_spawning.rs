@@ -145,7 +145,7 @@ pub(crate) mod tests {
     /// An End chunk read back from a save holds the table's first biome (badlands) in the
     /// sections its widened column adds below Y 0 and above 255. Natural spawning reads the
     /// level's own range (`getMinY` 0, `getMaxY` 255) and biomes clamped to it
-    /// (`getNoiseBiome`): next to a floor at Y 0 every monster list is the End's, and an
+    /// (`getBiome`): next to a floor at Y 0 every monster list is the End's, and an
     /// empty column's surface is the floor (#15880).
     #[test]
     #[ignore = "daily"]
@@ -159,8 +159,7 @@ pub(crate) mod tests {
             game.adopt_level_dim(lp, Dim::End).unwrap();
             lp.common.lv.world.shape = LevelShape::END;
             let end = world_biomes!(game).id("minecraft:the_end");
-            // The column runs -64..320: quart rows 16..80 are the level's 0..256. The zoom
-            // reaches into the neighbours.
+            // The column runs -64..320: quart rows 16..80 are the level's 0..256.
             for (cx, cz) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
                 let mut chunk = Chunk::with_layout(cx, cz, LevelShape::END.column());
                 for qy in 16..80 {

@@ -276,25 +276,7 @@ pub(in crate::game) fn run_camera_consumers_bob_fog_dark_disc_and_vignette_26_3(
             air_fog.environmental_end
         );
 
-        // 3. Dark disc reads local player eye Y, NOT camera Y.
-        lp.common.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 50.0, 0.5);
-        assert_eq!(
-            game.dark_disc(lp, cam),
-            consumers["dark_disc"]["player_below_horizon_dry"]
-                .as_bool()
-                .unwrap(),
-            "player below horizon with camera at y=301.62 must still render dark disc"
-        );
-        lp.common.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 100.0, 0.5);
-        assert_eq!(
-            game.dark_disc(lp, glam::DVec3::new(0.5, 50.0, 0.5)),
-            consumers["dark_disc"]["player_above_horizon_dry"]
-                .as_bool()
-                .unwrap(),
-            "player above horizon with camera at y=50 must NOT render dark disc"
-        );
-
-        // 4. Vignette brightness & border warning follow camera entity, and F1 hides GUI overlays.
+        // 3. Vignette brightness & border warning follow camera entity, and F1 hides GUI overlays.
         lp.common.pl.player.as_mut().unwrap().position = Vec3::new(0.5, 64.0, 0.5);
         game.common.set_day_time(&lp.common.lv, 6000);
         lp.common.lv

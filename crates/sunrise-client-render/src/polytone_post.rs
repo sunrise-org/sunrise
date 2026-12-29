@@ -426,7 +426,8 @@ mod tests {
     }
 
     const LIGHTMAP: &str = "assets/minecraft/polytone/shader_modifiers/core/lightmap.json";
-    const SCREENQUAD: &str = "assets/minecraft/polytone/shader_modifiers/core/screenquad.json";
+    const SCREENTRIANGLE: &str =
+        "assets/minecraft/polytone/shader_modifiers/core/screentriangle.json";
 
     /// A lightmap pipeline's program whose vertex stage reads blocks `vertex` and whose
     /// fragment stage reads `fragment` (each `uniform Name { float v; };`, or `vec4` for one
@@ -503,7 +504,7 @@ mod tests {
                     r#"{"Both": "0.25", "Frag": "0.5", "Wide": "1"}"#.into(),
                 ),
                 (
-                    SCREENQUAD,
+                    SCREENTRIANGLE,
                     r#"{"Both": "0.75", "Vert": "0.125", "Unused": "1"}"#.into(),
                 ),
                 (

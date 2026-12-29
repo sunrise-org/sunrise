@@ -664,7 +664,10 @@ pub(crate) fn run_the_camera_entitys_effects_match_vanilla_frame_by_frame() {
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("reading {}: {e}", std::path::Path::new(&path).display()));
     let witness: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(witness["minecraft"].as_str(), Some("26.3"));
+    assert_eq!(
+        witness["minecraft"].as_str(),
+        Some(sunrise_core::VANILLA_VERSION)
+    );
     let cases = witness["cases"].as_array().unwrap();
     assert!(!cases.is_empty(), "the witness holds no case");
     let int = |v: &Value| i32::try_from(v.as_i64().unwrap()).unwrap();

@@ -7,7 +7,8 @@ fn biomes() -> Biomes {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/sunrise-client/26.3")
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         });
     Biomes::load(&sunrise_assets::resource_source::ResourceRoot::directory(
         root.to_path_buf(),
@@ -73,22 +74,14 @@ fn one_biome_shortcut_blends_like_the_full_square() {
             (&missing, name == "minecraft:plains"),
         ] {
             for base_y in [MIN_Y, 0, 304] {
-                for (radius, seed) in [(0, 0), (1, 42), (2, -7), (5, 1234), (7, i64::MAX)] {
-                    let new = || {
-                        Tints::new(
-                            region,
-                            &biomes,
-                            BiomeZoom::new(seed),
-                            radius,
-                            [cx, cz, base_y],
-                        )
-                    };
+                for radius in [0, 1, 2, 5, 7] {
+                    let new = || Tints::new(region, &biomes, radius, [cx, cz, base_y]);
                     let mut fast = new();
                     let mut full = new();
                     full.uniform = Some(None);
                     assert_eq!(
                         fast.uniform_biome().is_some(),
-                        one_biome,
+                        one_biome || radius == 0,
                         "{name} r{radius} y{base_y}"
                     );
                     for resolver in [
@@ -128,22 +121,19 @@ fn biome_blend_wraps_signed_block_coordinates() {
         ),
     ]);
     let desert = biomes.id("fixture:desert");
-    let zoom = BiomeZoom::new(42);
     let r = 3;
     for x in [i32::MIN + 1, i32::MAX] {
         let cx = x >> 4;
         let center = filled(cx, 0, desert);
         let mut region = [[None; 3]; 3];
         region[1][1] = Some(&center);
-        let mut tints = Tints::new(&region, &biomes, zoom, r, [cx, 0, 64]);
+        let mut tints = Tints::new(&region, &biomes, r, [cx, 0, 64]);
         let mut sum = [0u32; 3];
         let mut distinct = [false; 2];
-        for dz in -r..=r {
+        for _ in -r..=r {
             for dx in -r..=r {
                 let bx = x.wrapping_add(dx);
-                let bz = 8 + dz;
-                let q = zoom.quart_at_block(BlockPos::new(bx, 64, bz));
-                let inside = q[0] >> 2 == cx && q[2] >> 2 == 0;
+                let inside = bx >> 4 == cx;
                 distinct[usize::from(inside)] = true;
                 let c = if inside { 0x97_61_33 } else { 0x33_66_99 };
                 for (total, shift) in sum.iter_mut().zip([16, 8, 0]) {
@@ -155,6 +145,114 @@ fn biome_blend_wraps_signed_block_coordinates() {
         let n = ((2 * r + 1) * (2 * r + 1)) as u32;
         let expected = (sum[0] / n) << 16 | (sum[1] / n) << 8 | (sum[2] / n);
         assert_eq!(tints.get(Resolver::Grass, x & 15, 0, 8), expected);
+    }
+}
+
+/// The mean of the colours of the biomes stored in the square around section-local `(x, z)`, read
+/// block by block.
+fn reference(
+    region: &[[Option<&Chunk>; 3]; 3],
+    biomes: &Biomes,
+    resolver: Resolver,
+    radius: i32,
+    [x, y, z]: [i32; 3],
+) -> u32 {
+    let plains = biomes.id("minecraft:plains");
+    let mut sum = [0; 3];
+    for bz in z - radius..=z + radius {
+        for bx in x - radius..=x + radius {
+            let column = region[((bz + 16) / 16) as usize][((bx + 16) / 16) as usize];
+            let biome = column.map_or(plains, |c| c.biome(bx, y, bz));
+            let color = resolver.color(biomes, biome, bx, bz);
+            for (total, shift) in sum.iter_mut().zip([16, 8, 0]) {
+                *total += color >> shift & 255;
+            }
+        }
+    }
+    let n = ((2 * radius + 1) * (2 * radius + 1)) as u32;
+    (sum[0] / n) << 16 | (sum[1] / n) << 8 | (sum[2] / n)
+}
+
+#[test]
+fn a_tint_averages_the_biome_stored_for_every_block() {
+    let biomes = Biomes::from_jsons(&[
+        (
+            "minecraft:plains",
+            serde_json::json!({"effects": {"grass_color": 0x12_30_60, "foliage_color": 0x90_30_00, "water_color": 0x3F_76_E4}}),
+        ),
+        (
+            "minecraft:desert",
+            serde_json::json!({"effects": {"grass_color": 0xFA_60_0C, "foliage_color": 0x32_09_FF, "water_color": 0x32_A5_98}}),
+        ),
+    ]);
+    let (plains, desert) = (biomes.id("minecraft:plains"), biomes.id("minecraft:desert"));
+    let with = |cx, blocks: &[[i32; 3]]| {
+        let mut chunk = filled(cx, 0, plains);
+        for &[x, y, z] in blocks {
+            chunk.set_biome(cx * 16 + x, y, z, desert);
+        }
+        chunk
+    };
+    let plain = with(0, &[]);
+    // An oblique edge that never follows the quart cells.
+    let slope: Vec<[i32; 3]> = (0..16)
+        .flat_map(|z| (5 + z % 3..16).map(move |x| [x, 66, z]))
+        .collect();
+    let split = with(0, &slope);
+    let one_block = with(0, &[[6, 66, 9]]);
+    let east_edge = with(1, &[[0, 66, 5], [1, 66, 6]]);
+    let east_inner = with(1, &[[4, 66, 5]]);
+    let east_below = with(1, &[[0, 63, 5]]);
+    let west_edge = with(-1, &[[15, 66, 2]]);
+    let west_desert = filled(-1, 0, desert);
+    // Each case's west, centre and east column, and the radii whose squares hold one biome.
+    let cases: [(&str, [&Chunk; 3], &[i32]); 7] = [
+        ("a slope", [&plain, &split, &plain], &[]),
+        ("one block", [&plain, &one_block, &plain], &[]),
+        ("the east edge", [&plain, &plain, &east_edge], &[0]),
+        (
+            "four blocks into the east",
+            [&plain, &plain, &east_inner],
+            &[0, 2],
+        ),
+        (
+            "the section below",
+            [&plain, &plain, &east_below],
+            &[0, 2, 7],
+        ),
+        ("the west edge", [&west_edge, &plain, &plain], &[0]),
+        ("a desert column", [&west_desert, &plain, &plain], &[0]),
+    ];
+    for (case, [west, centre, east], uniform) in cases {
+        let region = [[None; 3], [Some(west), Some(centre), Some(east)], [None; 3]];
+        for radius in [0, 2, 7] {
+            let mut tints = Tints::new(&region, &biomes, radius, [0, 0, 64]);
+            assert_eq!(
+                tints.uniform_biome(),
+                uniform.contains(&radius).then_some(plains),
+                "{case}, radius {radius}"
+            );
+            for (resolver, query) in [
+                (Resolver::Grass, mod_api::ColorResolver::Grass),
+                (Resolver::Foliage, mod_api::ColorResolver::Foliage),
+                (Resolver::Water, mod_api::ColorResolver::Water),
+            ] {
+                for y in [65, 66] {
+                    for z in 0..16 {
+                        for x in 0..16 {
+                            let expected = reference(&region, &biomes, resolver, radius, [x, y, z]);
+                            let at = format!("{case}, {resolver:?}, radius {radius}, {x} {y} {z}");
+                            assert_eq!(tints.get(resolver, x, y - 64, z), expected, "{at}");
+                            assert_eq!(
+                                biome_tint([x, y, z], query, &region, &biomes, radius),
+                                0xFF00_0000 | expected,
+                                "{at}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -173,17 +271,15 @@ fn a_client_tint_query_blends_grass_and_foliage_across_a_biome_edge() {
     let west = filled(0, 0, biomes.id("minecraft:plains"));
     let east = filled(1, 0, biomes.id("minecraft:desert"));
     let region = [[None; 3], [None, Some(&west), Some(&east)], [None; 3]];
-    let zoom = BiomeZoom::new(42);
-    let mut mesher_tints = Tints::new(&region, &biomes, zoom, 1, [0, 0, 64]);
+    let mut mesher_tints = Tints::new(&region, &biomes, 1, [0, 0, 64]);
 
-    // With this seed, vanilla's BiomeManager selects six west and three east samples
-    // at [15, 64, 8]. Each channel is divided by nine, truncating the remainder.
+    // [15, 64, 8] averages six west and three east blocks, each channel's division truncating.
     for (resolver, expected) in [
         (mod_api::ColorResolver::Grass, 0xFF24_4044),
         (mod_api::ColorResolver::Foliage, 0xFF70_2355),
     ] {
         assert_eq!(
-            biome_tint([15, 64, 8], resolver, &region, &biomes, zoom, 1),
+            biome_tint([15, 64, 8], resolver, &region, &biomes, 1),
             expected
         );
         assert_eq!(
@@ -258,7 +354,7 @@ fn a_polytone_colormap_tints_by_biome_and_keeps_the_biome_colour_where_transpare
             .collect();
         let region: [[Option<&Chunk>; 3]; 3] =
             std::array::from_fn(|rz| std::array::from_fn(|rx| Some(&chunks[rz][rx])));
-        let mut tints = Tints::new(&region, &biomes, BiomeZoom::new(0), 0, [0, 0, 64]);
+        let mut tints = Tints::new(&region, &biomes, 0, [0, 0, 64]);
         tints.colormaps = &colormaps;
         tints.water_colormap = Some(0);
         assert_eq!(tints.water(3, 4, 5), expected, "biome {biome}");
@@ -321,7 +417,7 @@ fn a_biome_colormap_blends_over_a_biome_edge_as_the_vanilla_water_tint_does() {
     let mut edge_differs = false;
     for radius in [1, 3] {
         let tints = || {
-            let mut t = Tints::new(&region, &biomes, BiomeZoom::new(7), radius, [0, 0, 64]);
+            let mut t = Tints::new(&region, &biomes, radius, [0, 0, 64]);
             t.water_colormap = Some(0);
             t
         };
@@ -378,7 +474,7 @@ fn biome_colors_and_a_grass_block_colormap_replace_their_whole_biome_function() 
         .collect();
     let region: [[Option<&Chunk>; 3]; 3] =
         std::array::from_fn(|rz| std::array::from_fn(|rx| Some(&chunks[rz][rx])));
-    let mut tints = Tints::new(&region, &biomes, BiomeZoom::new(0), 0, [0, 0, 64]);
+    let mut tints = Tints::new(&region, &biomes, 0, [0, 0, 64]);
     tints.colormaps = &colormaps;
     tints.water_colormap = Some(1);
     assert_eq!(tints.water(3, 4, 5), 0x00_FF00);
@@ -454,7 +550,7 @@ fn colormap_tint_cost() {
     let start = std::time::Instant::now();
     let mut check = 0u64;
     for _ in 0..rounds {
-        let mut tints = Tints::new(&region, &biomes, BiomeZoom::new(0), RADIUS, [0, 0, 64]);
+        let mut tints = Tints::new(&region, &biomes, RADIUS, [0, 0, 64]);
         tints.colormaps = &colormaps;
         for y in 0..LAYERS {
             for z in 0..16 {

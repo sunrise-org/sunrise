@@ -167,7 +167,10 @@ fn load_conditions_recipe_reload_counts_and_failed_candidates_keep_old_recipes()
                 request.save_root = scratch.path().join("save");
                 let module = scratch.path().join("content");
                 std::fs::create_dir_all(module.join("data/testmod/tags/block")).unwrap();
-                std::fs::write(module.join("sunrise-mod.toml"), "id='testmod'\nname='Conditions fixture'\nversion='1'\napi='0.2'\nside='both'\ncapabilities=['registries']\n").unwrap();
+                std::fs::write(module.join("sunrise-mod.toml"), format!(
+                    "game='{}'\nid='testmod'\nname='Conditions fixture'\nversion='1'\napi='0.2'\nside='both'\ncapabilities=['registries']\n",
+                    sunrise_core::VANILLA_VERSION
+                )).unwrap();
                 std::fs::write(module.join("data/testmod/tags/block/flag.json"), r#"{"neoforge:conditions":[{"type":"testmod:flag","value":"content"}],"values":["minecraft:stone"]}"#).unwrap();
                 // Tags deliberately ignore load conditions. A recipe exercises
                 // the supported content-file gate alongside the five native files.

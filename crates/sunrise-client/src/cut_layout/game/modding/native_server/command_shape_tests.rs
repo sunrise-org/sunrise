@@ -152,16 +152,20 @@ fn bounded_numbers_reach_the_client_and_refuse_out_of_range() {
                         tree.nodes
                             .iter()
                             .find(|n| n.name == name)
-                            .and_then(|n| n.parser.clone())
+                            .and_then(|n| n.parser.as_ref())
+                            .map(|(id, properties)| (*id, properties.encode()))
                             .unwrap()
                     };
-                    // `brigadier:integer` and `brigadier:long` (protocol ids 3 and 4 of
+                    // `minecraft:integer` and `minecraft:long` (protocol ids 24 and 29 of
                     // `minecraft:command_argument_type`), then `serializeToNetwork`.
-                    assert_eq!(parser("amount"), (3, vec![3, 0, 0, 0, 0, 0, 0, 0x03, 0xE8]));
+                    assert_eq!(
+                        parser("amount"),
+                        (24, vec![3, 0, 0, 0, 0, 0, 0, 0x03, 0xE8])
+                    );
                     assert_eq!(
                         parser("total"),
                         (
-                            4,
+                            29,
                             vec![
                                 3, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFB, 0, 0, 0, 0x02,
                                 0x18, 0x71, 0x1A, 0x00

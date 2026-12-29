@@ -126,14 +126,20 @@ fn connect(port: u16, name: &str, known_pack: bool) -> Result<Bot, String> {
         .encode(),
     )
     .map_err(e)?;
+    let mut options = sunrise_protocol::connection::ClientLoginOptions::default();
     loop {
         let (id, payload) = c.recv().map_err(e)?;
         match login::Clientbound::decode(id, &payload).map_err(e)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
             login::Clientbound::LoginFinished(p) => {
                 assert_eq!(p.profile.name, name);
                 assert_eq!(p.profile.uuid, offline_uuid(name));
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+                options
+                    .apply(
+                        &mut c,
+                        p.options,
+                        &login::Serverbound::LoginAcknowledged(Empty),
+                    )
                     .map_err(e)?;
                 break;
             }
@@ -819,7 +825,7 @@ fn a_move_behind_a_dig_and_its_swing_waits_for_the_next_tick() {
     let inbox = s.hub.guests.inbox_mut(0).unwrap();
     inbox.push_back(InboxItem::Packet(
         S::PlayerAction(play::PlayerAction {
-            action: 0,
+            action: play::PlayerActionKind::StartDestroyBlock,
             pos: below,
             direction: 1,
             sequence: 1,
@@ -908,9 +914,10 @@ fn a_signed_in_hosts_lan_authenticates_guests_but_not_its_own_player() {
         .expect("sync data"),
     );
     let net = NetConfig {
-        online: Some(Arc::new(
-            OnlineMode::generate(false, Arc::new(|_, _, _| Ok(None))).unwrap(),
-        )),
+        online: Some(Arc::new(OnlineMode::new(
+            false,
+            Arc::new(|_, _, _| Ok(None)),
+        ))),
         announce: false,
         ..NetConfig::loopback(0, "Test - World".into(), 8)
     };
@@ -1561,15 +1568,17 @@ fn changed_biomes_reach_the_players_that_see_the_column() {
     assert_eq!(packet.chunks.len(), 1, "only the column the player sees");
     assert_eq!(packet.chunks[0].pos, [0, 0]);
     let sections = packet.chunks[0].biomes(24, 7).unwrap();
-    // Section 4 (y 0..16), cell (x 1, y 1, z 2).
-    assert_eq!(sections[4].get(1 << 4 | 2 << 2 | 1), 5);
-    assert_eq!(sections[4].get(0), 0);
-    assert!(
-        sections
-            .iter()
-            .enumerate()
-            .all(|(i, b)| i == 4 || b.get(25) == 0)
-    );
+    // Section 4 (y 0..16): the cell's blocks and no others.
+    let in_cell = |i: usize| {
+        let (x, y, z) = (i & 15, i >> 8, i >> 4 & 15);
+        (4..8).contains(&x) && (4..8).contains(&y) && (8..12).contains(&z)
+    };
+    for (s, biomes) in sections.iter().enumerate() {
+        for i in 0..4096 {
+            let expected = if s == 4 && in_cell(i) { 5 } else { 0 };
+            assert_eq!(biomes.get(i), expected, "section {s} block {i}");
+        }
+    }
 }
 
 #[test]

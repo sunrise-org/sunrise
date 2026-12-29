@@ -93,7 +93,7 @@ pub(crate) fn run_a_cloud_and_a_falling_block_save_the_rotation_they_were_loaded
         )
     });
     let witness: Witness = serde_json::from_str(&raw).expect("valid 26.3 rotation witness JSON");
-    assert_eq!(witness.minecraft, "26.3");
+    assert_eq!(witness.minecraft, sunrise_core::VANILLA_VERSION);
     assert!(!witness.cases.is_empty());
     assert!(!witness.merges.is_empty());
 

@@ -1,7 +1,7 @@
 //! `Minecraft.createTitle` and `updateTitle`: the window's title, as vanilla's reads.
 use super::Screen;
 
-/// `Minecraft* 26.3`: `ModCheck` reports a client that isn't Mojang's signed jar as modified.
+/// `Minecraft* 26.4`: `ModCheck` reports a client that isn't Mojang's signed jar as modified.
 pub(in crate::game) fn base() -> String {
     format!("Minecraft* {}", sunrise_core::VANILLA_VERSION)
 }

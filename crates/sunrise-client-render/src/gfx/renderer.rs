@@ -114,6 +114,8 @@ pub struct Renderer {
     pub(crate) core_lightmap: Option<core_lightmap::CoreLightmap>,
     /// A resource pack's `core/clouds`, which draws the clouds in place of the native ones.
     pub(crate) core_clouds: Option<core_clouds::CoreClouds>,
+    /// A resource pack's `core/blit_clouds`, in place of the native one.
+    pub(crate) core_clouds_blit: Option<core_clouds::blit::CoreBlit>,
     /// Polytone GPU particle types with their own shader, and this frame's batches of them.
     pub(crate) core_particles: core_particles::CoreParticles,
     /// Gizmo lines: opaque ones (`RenderTypes.lines`, which writes depth),

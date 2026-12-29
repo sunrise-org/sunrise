@@ -135,7 +135,7 @@ fn send_column(
                 non_empty,
                 fluids,
                 states: Paletted::from_values(&states, Strategy::Blocks, 16),
-                biomes: Paletted::from_values(&[0; 64], Strategy::Biomes, 2),
+                biomes: Paletted::from_values(&[0; 4096], Strategy::Biomes, 2),
             }
         })
         .collect();

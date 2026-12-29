@@ -28,7 +28,6 @@ fn client_clouds_fog_and_precipitation_follow_the_joined_level() {
         sunrise_gameplay_common::game::weather::precipitation_at(
             &lp.common.lv.world,
             world_biomes!(game),
-            game.client.streaming.biome_zoom,
             BlockPos::new(x, y, z),
             game.weather_sea_level(lp),
         )
@@ -140,13 +139,13 @@ fn client_clouds_fog_and_precipitation_follow_the_joined_level() {
                                 }
                             }
                             if index == 0 {
-                                // At this boundary 26.3 chooses desert (quart x=1 with seed 42),
-                                // not the raw quart's taiga (quart x=0).
-                                assert_eq!(chunk.biome(3, 100, 5), taiga);
+                                // One dry block inside a 4x4x4 cell of taiga.
+                                chunk.set_biome(2, 100, 5, desert);
                             }
                             lp.common.lv.world.chunks.insert((0, 0), Arc::new(chunk));
                             if index == 0 {
-                                assert_eq!(precipitation_at(game, lp, 3, 100, 5), None);
+                                assert_eq!(precipitation_at(game, lp, 2, 100, 5), None);
+                                assert!(precipitation_at(game, lp, 3, 100, 5).is_some());
                             }
 
                             // The same biome and two already sampled positions keep their first

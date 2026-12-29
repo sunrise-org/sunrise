@@ -2713,7 +2713,6 @@ mod tests {
     ) {
         use sunrise_assets::resource_source::{Resource, ResourceRoot};
         use sunrise_client::graphics::LeafCullingMode;
-        use sunrise_core::biome::BiomeZoom;
 
         let mut resources = None;
         let (mut game, _server) = client_with_pipe(&mut resources);
@@ -2769,7 +2768,6 @@ mod tests {
             tables: &tables,
             biomes: &biomes,
             visibility,
-            zoom: BiomeZoom::new(0),
             blend_radius: 0,
             smooth_lighting: false,
             cutout_leaves: false,

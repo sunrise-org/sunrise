@@ -55,6 +55,7 @@ pub fn renderer_shadow(kind: EntityTypeKey) -> Option<(f32, f32)> {
         | t::DROWNED
         | t::ENDERMAN
         | t::EVOKER
+        | t::FROSTBITE
         | t::GUARDIAN
         | t::HUSK
         | t::ILLUSIONER

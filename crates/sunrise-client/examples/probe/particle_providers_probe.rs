@@ -76,6 +76,8 @@ fn options(case: &Value) -> Option<ParticleOptions> {
             ..ParticleOptions::simple(ty)
         },
         ParticleType::SculkCharge => ParticleOptions::sculk_charge(scale),
+        ParticleType::CurrentDown => ParticleOptions::current_down(scale),
+        ParticleType::BubbleColumnUp => ParticleOptions::bubble_column_up(scale),
         ParticleType::Geyser | ParticleType::GeyserPlume => {
             ParticleOptions::geyser(ty, o["water_blocks"].as_i64()? as i32)
         }
@@ -167,7 +169,6 @@ pub fn main() -> Result<()> {
     );
     for (ty, item) in [
         (ParticleType::ItemSlime, "item_slime_ball"),
-        (ParticleType::ItemSnowball, "item_snowball"),
         (ParticleType::ItemCobweb, "item_cobweb"),
     ] {
         engine.item_sprites.insert(ty, vec![item.to_owned()]);

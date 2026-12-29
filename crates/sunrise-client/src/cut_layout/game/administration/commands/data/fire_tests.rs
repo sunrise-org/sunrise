@@ -99,8 +99,11 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::data::fire_
 
 pub(crate) fn parse_witness_26_3(witness: &str) -> Vec<WitnessRow<'_>> {
     assert!(
-        witness.starts_with("# vanilla 26.3 witness "),
-        "witness must be tagged with vanilla 26.3"
+        witness.starts_with(&format!(
+            "# vanilla {} witness ",
+            sunrise_core::VANILLA_VERSION
+        )),
+        "witness must be tagged with vanilla 26.4"
     );
     let mut lines = witness
         .lines()

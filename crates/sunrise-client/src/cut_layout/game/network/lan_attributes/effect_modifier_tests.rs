@@ -26,7 +26,7 @@ fn the_attribute_packet_carries_a_given_effect_modifier_once() {
         let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
         let mut given = Mob::new(pig.clone(), 0.0);
         let mut given_synced = MobSyncedWork::for_mob(&given, None);
-        given.add_effect(&mut given_synced, "minecraft:speed", -1, 1);
+        given.add_effect(&mut given_synced, None, "minecraft:speed", -1, 1);
         let mut loaded = Mob::new(pig, 0.0);
         let loaded_synced = MobSyncedWork::for_mob(&loaded, None);
         loaded.load_effect(StoredEffect::new("minecraft:speed", -1, 1));
@@ -79,7 +79,7 @@ fn a_babys_modifier_comes_before_a_given_effects_in_the_packet() {
         let mut base = standalone_base(&baby);
         let mut synced = MobSyncedWork::for_mob(&baby, None);
         sunrise_sim::mobs::finalize::set_baby(&mut baby, &mut base, &mut synced, true);
-        baby.add_effect(&mut synced, "minecraft:speed", -1, 1);
+        baby.add_effect(&mut synced, None, "minecraft:speed", -1, 1);
         let speed = game
             .motion
             .attributes()
@@ -118,7 +118,7 @@ fn a_dash_after_a_given_effect_comes_after_it_in_the_packet() {
         let kind = game.res.mob_types().get("minecraft:cat").unwrap().clone();
         let mut cat = Mob::new(kind, 0.0);
         let mut synced = MobSyncedWork::for_mob(&cat, None);
-        cat.add_effect(&mut synced, "minecraft:speed", -1, 1);
+        cat.add_effect(&mut synced, None, "minecraft:speed", -1, 1);
         synced.set_sprinting(true);
         let speed = game
             .motion
@@ -172,7 +172,7 @@ fn the_attribute_packet_carries_given_jump_boost_and_absorption_modifiers_once()
             ("minecraft:absorption", 1),
             ("minecraft:invisibility", 0),
         ] {
-            given.add_effect(&mut given_synced, effect, -1, amplifier);
+            given.add_effect(&mut given_synced, None, effect, -1, amplifier);
             loaded.load_effect(StoredEffect::new(effect, -1, amplifier));
         }
         let id = |name: &str| game.motion.attributes().id(name).unwrap().registry_id();
@@ -255,7 +255,7 @@ fn a_declared_baby_modifier_replaces_the_bonus_in_the_packet() {
         let mut synced = MobSyncedWork::for_mob(&baby, None);
         finalize::set_baby(&mut baby, &mut base, &mut synced, true);
         let grown = effect("testfx:grown").unwrap().id;
-        baby.add_effect(&mut synced, grown, -1, 0);
+        baby.add_effect(&mut synced, None, grown, -1, 0);
         let base = finalize::base_value(&baby, Attr::MovementSpeed);
         assert_eq!(baby.movement_speed(synced.read()), base + base * 0.1);
         let speed = game
@@ -316,7 +316,7 @@ fn an_undone_declared_baby_modifier_brings_the_bonus_back_in_the_packet() {
         let undo = baby
             .effect_modifier_undo(std::iter::once(grown))
             .expect("the effect names the baby bonus");
-        baby.add_effect(&mut synced, grown, -1, 0);
+        baby.add_effect(&mut synced, None, grown, -1, 0);
         baby.extra.effects = effects;
         undo.restore(&mut baby);
         let base = finalize::base_value(&baby, Attr::MovementSpeed);

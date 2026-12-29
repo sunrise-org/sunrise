@@ -152,7 +152,10 @@ fn interception_does_not_send_item_use_or_release_packets() {
                 assert!(lp.common.pl.using.is_none());
                 assert!(sent(&mut reader).iter().any(|packet| matches!(
                     packet,
-                    S::PlayerAction(play::PlayerAction { action: 6, .. })
+                    S::PlayerAction(play::PlayerAction {
+                        action: play::PlayerActionKind::ReleaseUseItem,
+                        ..
+                    })
                 )));
                 assert!(calls.take().is_empty());
 
@@ -210,7 +213,10 @@ fn interception_does_not_send_item_use_or_release_packets() {
                         S::UseItem(_)
                             | S::UseItemOn(_)
                             | S::Interact(_)
-                            | S::PlayerAction(play::PlayerAction { action: 6, .. })
+                            | S::PlayerAction(play::PlayerAction {
+                                action: play::PlayerActionKind::ReleaseUseItem,
+                                ..
+                            })
                     )),
                     "interception must never send use or release packets: {packets:?}"
                 );

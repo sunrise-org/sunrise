@@ -400,8 +400,7 @@ pub(crate) mod tests {
             login::Serverbound::decode(id, &body).unwrap(),
             login::Serverbound::LoginAcknowledged(_)
         ));
-        reader.recv().unwrap();
-        reader.recv().unwrap();
+        sunrise_client_gameplay::game::ClientGame::read_test_identity(|| reader.recv());
         writer
             .send(
                 &cfg::Clientbound::RegistryData(
@@ -417,10 +416,11 @@ pub(crate) mod tests {
             .unwrap();
         game.acknowledge_test_configuration(lp);
         let (id, body) = reader.recv().unwrap();
-        assert!(matches!(
-            cfg::Serverbound::decode(id, &body).unwrap(),
-            cfg::Serverbound::FinishConfiguration(_)
-        ));
+        let answer = cfg::Serverbound::decode(id, &body).unwrap();
+        assert!(
+            matches!(answer, cfg::Serverbound::FinishConfiguration(_)),
+            "{answer:?}"
+        );
         // The play listener's registries publish before any play packet a test then hands in.
         game.drain_test_remote_join(lp);
         (reader, writer)

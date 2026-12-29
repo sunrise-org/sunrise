@@ -910,7 +910,7 @@ fn a_reconfigured_client_sends_no_play_input_before_login() {
             game.remote_handle_input(lp);
             let packets = sent(&mut reader);
             assert!(
-                matches!(packets.first(), Some(S::PlayerAction(a)) if a.action == 0),
+                matches!(packets.first(), Some(S::PlayerAction(a)) if a.action == sunrise_protocol::packets::play::PlayerActionKind::StartDestroyBlock),
                 "the dig starts: {packets:?}"
             );
             assert!(game.client.remote.as_ref().unwrap().is_destroying);

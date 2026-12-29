@@ -77,12 +77,12 @@ impl ClientGame<'_> {
                         lp,
                         &sunrise_items::items::ItemStack::new("minecraft:apple", 1),
                     ),
-                    ParticleType::ItemSlime
-                    | ParticleType::ItemSnowball
-                    | ParticleType::ItemCobweb => {
+                    ParticleType::ItemSlime | ParticleType::ItemCobweb => {
                         self.ensure_item_particle_sprites(lp);
                         ParticleOptions::simple(ty)
                     }
+                    ParticleType::CurrentDown => ParticleOptions::current_down(0.5),
+                    ParticleType::BubbleColumnUp => ParticleOptions::bubble_column_up(0.5),
                     _ => ParticleOptions::simple(ty),
                 };
                 // ServerLevel.sendParticles: count 0 uses the delta as velocity.

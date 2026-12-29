@@ -204,7 +204,7 @@ pub(crate) fn vanilla_control_options() -> Vec<Opt> {
     options
 }
 
-/// `MouseSettingsScreen.options` in Java Edition 26.3, in vanilla order.
+/// `MouseSettingsScreen.options` in Java Edition 26.4, in vanilla order.
 pub(crate) const MOUSE_OPTIONS: &[Opt] = &[
     Opt::Sensitivity,
     Opt::WheelSensitivity,

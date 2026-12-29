@@ -1645,10 +1645,8 @@ fn renderer_parity_child() {
                 }
                 if oit_on {
                     assert!(
-                        renderer.oit.as_ref().is_some_and(|o| o
-                            .clouds_gpu(crate::gfx::oit::Stage::Accumulate)
-                            .is_some()),
-                        "OIT GPU cloud pipeline must be built and active"
+                        (renderer.oit.as_ref()).is_some_and(|o| o.clouds_views().is_some()),
+                        "Improved Transparency drew the clouds into their own target"
                     );
                 }
             }

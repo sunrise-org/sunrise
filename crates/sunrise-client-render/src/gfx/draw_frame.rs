@@ -1595,33 +1595,35 @@ impl Renderer {
         // A pack's core/clouds, decided before either mesh is prepared: its faces, or none and
         // the native mesh in this same frame.
         let pack_clouds = core_clouds::CloudsFrame {
-            pack_shader: self.core_clouds.as_ref().is_some_and(|c| c.classic()),
-            pack_oit_shader: (self.core_clouds.as_ref()).is_some_and(|c| c.improved_transparency()),
+            pack_shader: self.core_clouds.is_some(),
             clouds: frame.clouds.is_some(),
-            improved_transparency: oit_on,
             shader_pack: self.pack_post.as_ref().is_some_and(|p| p.1.is_some()),
             title: frame.title,
             cloud_marks: light_marks(self.output.frame.format, self.hdr.is_some())
                 && self.hdr.as_ref().is_some_and(|h| h.lighting),
         }
         .pack_draws();
+        let vanilla_blocks = || {
+            core_lines::uniforms(
+                pack.globals,
+                views.primary(),
+                pose,
+                jitter,
+                1.0,
+                fog_color,
+                pack.fog,
+            )
+        };
+        if let Some(blit) = (self.core_clouds_blit.as_ref()).filter(|_| oit_on) {
+            blit.prepare(&mut self.uploads, &mut encoder, &vanilla_blocks());
+        }
         let pack_cloud_quads = match (self.core_clouds.as_mut(), frame.clouds.as_ref()) {
-            (Some(core), Some(input)) if pack_clouds => {
-                let view = views.primary();
-                let vanilla = core_lines::uniforms(
-                    pack.globals,
-                    view,
-                    pose,
-                    jitter,
-                    1.0,
-                    fog_color,
-                    pack.fog,
-                );
-                core.prepare(
+            (Some(core), Some(input)) if pack_clouds => core
+                .prepare(
                     &self.device,
                     &mut self.uploads,
                     &mut encoder,
-                    &vanilla,
+                    &vanilla_blocks(),
                     input,
                 )
                 .map_err(|e| {
@@ -1632,8 +1634,7 @@ impl Renderer {
                         e.limit
                     )
                 })
-                .ok()
-            }
+                .ok(),
             _ => None,
         };
         let pack_hides_clouds = pack_post
@@ -2263,6 +2264,13 @@ impl Renderer {
                 .as_ref()
                 .and_then(|p| p.1.as_ref())
                 .is_some_and(|p| p.has_clouds());
+        let clouds_drawn = core_clouds::clouds_drawn(
+            pack_cloud_quads,
+            gpu_clouds_active,
+            cloud_quads,
+            pack_draws_clouds,
+        );
+        let fancy_clouds = frame.clouds.as_ref().is_some_and(|clouds| !clouds.fast);
         let pack_draws_outline = pack_post
             && self
                 .pack_post
@@ -2297,7 +2305,6 @@ impl Renderer {
                 .unwrap_or([self.config.width, self.config.height]);
             let (device, layout, sprites) =
                 (&self.device, &self.terrain_layout, self.terrain_sprites);
-            let clouds = [0, 1].map(|i| self.cloud_pipeline.get_bind_group_layout(i));
             let format = self.output.frame.format;
             let flat = self
                 .flat
@@ -2316,8 +2323,6 @@ impl Renderer {
                         layout,
                         flat.as_ref(),
                         [&features[0], &features[1], &features[2]],
-                        [&clouds[0], &clouds[1]],
-                        self.gpu_clouds.as_ref().map(|g| g.draw_layout()),
                         sprites,
                         format,
                     );
@@ -2333,19 +2338,13 @@ impl Renderer {
                 &self.queue,
                 size,
                 &views.primary().projection,
-                [
-                    water_mask_quads > 0,
-                    cloud_quads > 0 || gpu_clouds_active || pack_cloud_quads.is_some_and(|q| q > 0),
-                ],
+                [water_mask_quads > 0, clouds_drawn.is_some()],
             );
-            // A pack's clouds sample the targets just made.
-            if let (Some(core), Some(samples)) = (
-                self.core_clouds
-                    .as_mut()
-                    .filter(|_| pack_cloud_quads.is_some()),
-                self.oit.as_ref().and_then(|o| o.cloud_samples()),
-            ) {
-                core.bind_oit(&self.device, &samples);
+            // A pack's cloud blit samples the targets just made.
+            if let (Some(blit), Some(oit)) = (self.core_clouds_blit.as_mut(), self.oit.as_ref())
+                && let (Some(clouds), Some(samples)) = (oit.clouds_views(), oit.cloud_samples())
+            {
+                blit.bind(&self.device, clouds, &samples);
             }
             // So does a pack's translucent world text (`OIT_TEXT`).
             if let (Some(core), Some(samples)) = (
@@ -2353,6 +2352,12 @@ impl Renderer {
                 self.oit.as_ref().and_then(|o| o.cloud_samples()),
             ) {
                 core.bind_oit(&self.device, &samples);
+            }
+            // LevelRenderer.addCloudsPass, before the main pass as in vanilla.
+            if let (Some(drawn), Some(oit)) = (clouds_drawn, self.oit.as_ref())
+                && let Some(mut pass) = oit.clouds_pass(&mut encoder, self.own_timing.as_mut())
+            {
+                self.draw_clouds(&mut pass, drawn, fancy_clouds);
             }
         }
         laps.lap("r_world_pass");
@@ -3320,7 +3325,7 @@ impl Renderer {
                 // follows draws over its composite in a pass of its own.
                 flat if let Some(oit) = oit => {
                     drop(pass);
-                    // LevelRenderer.executeOitWaterMask and CloudRenderer.renderOit.
+                    // LevelRenderer.executeOitWaterMask.
                     let mask = |pass: &mut wgpu::RenderPass<'_>| {
                         pass.set_pipeline(&self.water_mask_pipeline);
                         pass.set_bind_group(0, &self.entity_group, &[]);
@@ -3336,26 +3341,13 @@ impl Renderer {
                             0..1,
                         );
                     };
-                    let clouds = |pass: &mut wgpu::RenderPass<'_>, stage: oit::Stage| {
-                        if let (Some(gpu), Some(pipeline)) = (
-                            self.gpu_clouds.as_ref().filter(|g| g.active()),
-                            oit.clouds_gpu(stage),
-                        ) {
-                            gpu.draw_oit(pass, pipeline, &self.entity_group);
-                            return;
-                        }
-                        if self.cloud_ranges.is_empty() {
-                            return;
-                        }
-                        pass.set_pipeline(oit.clouds(stage));
-                        pass.set_bind_group(0, &self.entity_group, &[]);
-                        pass.set_bind_group(1, &self.cloud_group, &[]);
-                        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-                        pass.set_vertex_buffer(0, self.cloud_buffer.slice(..));
-                        for range in &self.cloud_ranges {
-                            pass.draw_indexed(range.clone(), 0, 0..1);
-                        }
-                    };
+                    // LevelRenderer.blitClouds, with a pack's core/blit_clouds when it has one.
+                    let core_blit = self.core_clouds_blit.as_ref();
+                    let clouds =
+                        |pass: &mut wgpu::RenderPass<'_>, stage: oit::Stage| match core_blit {
+                            Some(blit) => blit.draw(pass, stage),
+                            None => oit.blit_clouds(pass, stage),
+                        };
                     // "Features, World Border, Weather": what follows the opaque
                     // world in the classic pass, one stage at a time.
                     let core_text = self.core_text.as_ref();
@@ -3482,26 +3474,9 @@ impl Renderer {
                             }
                         }
                     };
-                    // A pack's `OIT_CLOUDS` in their place.
-                    let pack_clouds = (self.core_clouds.as_ref())
-                        .zip(frame.clouds.as_ref())
-                        .filter(|_| pack_cloud_quads.is_some_and(|q| q > 0));
-                    let indices = &self.indices;
-                    let pack_clouds = pack_clouds.map(|(core, input)| {
-                        move |pass: &mut wgpu::RenderPass<'_>, stage: oit::Stage| {
-                            core.draw_oit(pass, stage, !input.fast, indices);
-                        }
-                    });
-                    let native_oit_clouds = if gpu_clouds_active { 1 } else { cloud_quads };
                     let mut extras = oit::Extras {
                         water_mask: (water_mask_quads > 0).then_some(&mask as _),
-                        clouds: core_clouds::oit_clouds::<
-                            dyn Fn(&mut wgpu::RenderPass<'_>, oit::Stage),
-                        >(
-                            pack_clouds.as_ref().map(|p| p as _),
-                            &clouds,
-                            native_oit_clouds,
-                        ),
+                        clouds: clouds_drawn.is_some().then_some(&clouds as _),
                         features: Some(&mut features),
                     };
                     // The draw closure below borrows all of `self`, so the timer is taken out.
@@ -3852,34 +3827,15 @@ impl Renderer {
                     0..1,
                 );
             }
-            // Under Improved Transparency a pack's clouds drew in its stages.
-            if let (Some(core), Some(input)) = (&self.core_clouds, frame.clouds.as_ref())
-                && pack_cloud_quads.is_some_and(|quads| {
-                    core_clouds::classic_pass_draws(quads, pack_draws_clouds, oit_on)
-                })
-            {
+            // Under Improved Transparency the clouds drew in a pass of their own.
+            if let Some(drawn) = clouds_drawn.filter(|_| !oit_on) {
                 pass.stage(self.own_timing.as_mut(), "clouds");
-                core.draw(&mut pass, !input.fast, &self.indices);
-                pass.set_bind_group(0, &self.group, &[]);
-            }
-            if gpu_clouds_active && !pack_draws_clouds && !oit_on {
-                if let Some(gpu) = &self.gpu_clouds {
-                    pass.stage(self.own_timing.as_mut(), "clouds");
-                    gpu.draw_classic(&mut pass, &self.entity_group);
+                self.draw_clouds(&mut pass, drawn, fancy_clouds);
+                if drawn == core_clouds::CloudsDrawn::Pack {
+                    pass.set_bind_group(0, &self.group, &[]);
+                } else {
                     self.mark_clouds(&mut pass, &self.cloud_ranges);
                 }
-            } else if core_clouds::classic_pass_draws(cloud_quads, pack_draws_clouds, oit_on)
-                && !self.cloud_ranges.is_empty()
-            {
-                pass.stage(self.own_timing.as_mut(), "clouds");
-                pass.set_pipeline(&self.cloud_pipeline);
-                pass.set_bind_group(0, &self.entity_group, &[]);
-                pass.set_bind_group(1, &self.cloud_group, &[]);
-                pass.set_vertex_buffer(0, self.cloud_buffer.slice(..));
-                for range in &self.cloud_ranges {
-                    pass.draw_indexed(range.clone(), 0, 0..1);
-                }
-                self.mark_clouds(&mut pass, &self.cloud_ranges);
             }
             // LevelRenderer.executeClassicTransparency: weather after translucent
             // terrain and clouds, so the water behind the rain is drawn first.

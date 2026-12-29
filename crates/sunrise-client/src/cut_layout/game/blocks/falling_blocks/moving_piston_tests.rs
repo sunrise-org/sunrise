@@ -74,7 +74,10 @@ pub(crate) fn run_a_falling_block_resting_in_a_moving_piston_cell_stays() {
             let mut lines = witness.lines().filter(|line| !line.trim().is_empty());
             let header: Value =
                 serde_json::from_str(lines.next().expect("witness header")).unwrap();
-            assert_eq!(header["minecraft"].as_str(), Some("26.3"));
+            assert_eq!(
+                header["minecraft"].as_str(),
+                Some(sunrise_core::VANILLA_VERSION)
+            );
 
             let mut current_id: Option<u32> = None;
             let mut checked = 0;

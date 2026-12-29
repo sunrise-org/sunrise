@@ -42,7 +42,7 @@ pub(crate) fn run_a_bolt_summoned_with_nbt_strikes_and_goes() {
     }
 
     let witness: Value = serde_json::from_str(&raw).expect("valid 26.3 witness JSON");
-    assert_eq!(witness["minecraft"], "26.3");
+    assert_eq!(witness["minecraft"], sunrise_core::VANILLA_VERSION);
     let steps = witness["steps"].as_array().unwrap();
     assert!(!steps.is_empty());
 

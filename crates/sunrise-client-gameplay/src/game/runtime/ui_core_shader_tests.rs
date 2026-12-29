@@ -1,6 +1,6 @@
 use sunrise_assets::resource_source::{Resource, ResourceSource};
 
-const SCREENQUAD: &str = "assets/minecraft/shaders/core/screenquad.vsh";
+const SCREENTRIANGLE: &str = "assets/minecraft/shaders/core/screentriangle.vsh";
 const LIGHTMAP: &str = "assets/minecraft/shaders/core/lightmap.fsh";
 
 /// A lightmap fragment stage writing `SkyFactor` in `channel`.
@@ -31,7 +31,7 @@ fn a_packs_lightmap_is_told_from_the_games_own_at_the_vanilla_folder() {
     let core = scratch.0.join("assets/minecraft/shaders/core");
     std::fs::create_dir_all(&core).unwrap();
     std::fs::write(
-        scratch.0.join(SCREENQUAD),
+        scratch.0.join(SCREENTRIANGLE),
         "#version 330\nlayout(location = 0) out vec2 texCoord;\nvoid main() {\n    \
          vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);\n    \
          gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n    texCoord = uv;\n}\n",
@@ -39,13 +39,13 @@ fn a_packs_lightmap_is_told_from_the_games_own_at_the_vanilla_folder() {
     .unwrap();
     std::fs::write(scratch.0.join(LIGHTMAP), lightmap_fsh("r")).unwrap();
     let vanilla = ResourceSource::directory(scratch.0.clone());
-    // The launch's stack: the game's screen quad, and the lightmap from `lightmap`.
+    // The launch's stack: the game's screen triangle, and the lightmap from `lightmap`.
     let stack = |lightmap: Resource| {
         ResourceSource::indexed(
             [
                 (
-                    SCREENQUAD.to_owned(),
-                    Resource::file(vanilla.clone(), SCREENQUAD.to_owned()),
+                    SCREENTRIANGLE.to_owned(),
+                    Resource::file(vanilla.clone(), SCREENTRIANGLE.to_owned()),
                 ),
                 (LIGHTMAP.to_owned(), lightmap),
             ]

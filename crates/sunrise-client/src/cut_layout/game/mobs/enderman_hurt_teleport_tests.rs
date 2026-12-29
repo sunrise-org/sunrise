@@ -222,7 +222,7 @@ fn an_infested_endermans_silverfish_come_out_where_it_was_hurt() {
         let hurt = |seed| {
             let mut mob = enderman(game, seed);
             let mut synced = MobSyncedWork::for_mob(&mob, None);
-            mob.add_effect(&mut synced, "minecraft:infested", 200, 0);
+            mob.add_effect(&mut synced, None, "minecraft:infested", 200, 0);
             let mut level = sunrise_sim::health::TestLevel::new(0);
             let mut base = EntityBase::new(
                 EntityId::new(1).unwrap(),

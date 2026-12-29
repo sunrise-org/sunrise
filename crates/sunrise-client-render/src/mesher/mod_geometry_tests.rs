@@ -262,7 +262,6 @@ impl World {
             tables,
             biomes: &self.biomes,
             visibility: self.visibility(),
-            zoom: BiomeZoom::new(0),
             blend_radius: 0,
             smooth_lighting: false,
             cutout_leaves: true,

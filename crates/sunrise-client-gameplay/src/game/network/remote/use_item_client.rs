@@ -64,7 +64,7 @@ impl crate::game::ClientGame<'_> {
                 self.brush_dust(lp, hit, offhand);
             }
             if hit.is_none() {
-                self.send_action(lp, 6);
+                self.send_action(lp, play::PlayerActionKind::ReleaseUseItem);
             }
             lp.common.pl.using = hit.and(Some((hand_slot, ticks + 1)));
             return;

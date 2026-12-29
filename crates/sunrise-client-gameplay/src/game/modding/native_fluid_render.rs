@@ -34,12 +34,10 @@ impl ResolvedFluidLook {
     }
 }
 
-/// Maps flowing fluid IDs to their source fluid ID so both share one still appearance.
+/// Maps a mod's flowing fluid ID to its source fluid ID so both share one still appearance.
 fn source_fluid_id_for(id: &str, kind: Option<sunrise_world::fluid::FluidKind>) -> &str {
     use sunrise_world::fluid::FluidKind;
     match kind {
-        Some(FluidKind::FlowingWater) => "minecraft:water",
-        Some(FluidKind::FlowingLava) => "minecraft:lava",
         Some(FluidKind::ModFlowing(fluid)) => fluid.get().id.as_str(),
         _ => id,
     }
@@ -115,7 +113,7 @@ impl crate::game::ClientGame<'_> {
     }
 }
 
-/// Resolves fluid `id` (mapping vanilla flowing IDs to their source) to its stitched blocks-atlas key, layer, tint, and `luminosity`; falls back to `missingno` when no look or atlas entry exists, or `None` for `minecraft:empty` or an unloaded atlas.
+/// Resolves fluid `id` to its stitched blocks-atlas key, layer, tint, and `luminosity`; falls back to `missingno` when no look or atlas entry exists, or `None` for `minecraft:empty` or an unloaded atlas.
 pub(super) fn fluid_box_look(
     id: &str,
     look: Option<&sunrise_mod_package::content::FluidLook>,
@@ -124,10 +122,8 @@ pub(super) fn fluid_box_look(
 ) -> Option<ResolvedFluidLook> {
     let (sprite, tint) = match id {
         "minecraft:empty" => return None,
-        "minecraft:water" | "minecraft:flowing_water" => {
-            ("minecraft:block/water_still", 0xFF3F_76E4)
-        }
-        "minecraft:lava" | "minecraft:flowing_lava" => ("minecraft:block/lava_still", 0xFFFF_FFFF),
+        "minecraft:water" => ("minecraft:block/water_still", 0xFF3F_76E4),
+        "minecraft:lava" => ("minecraft:block/lava_still", 0xFFFF_FFFF),
         _ => match look {
             Some(look) => (
                 look.sprite
@@ -502,23 +498,7 @@ mod tests {
             ))
         );
         assert_eq!(
-            api("minecraft:flowing_water", None, 0, &all_present),
-            Some(mod_api::FluidLook::new(
-                "block/water_still".into(),
-                0xFF3F_76E4,
-                0,
-            ))
-        );
-        assert_eq!(
             api("minecraft:lava", None, 15, &all_present),
-            Some(mod_api::FluidLook::new(
-                "block/lava_still".into(),
-                0xFFFF_FFFF,
-                15,
-            ))
-        );
-        assert_eq!(
-            api("minecraft:flowing_lava", None, 15, &all_present),
             Some(mod_api::FluidLook::new(
                 "block/lava_still".into(),
                 0xFFFF_FFFF,
@@ -627,17 +607,11 @@ mod tests {
                     sunrise_gameplay_common::game::execution_role::ExecutionRole::Client,
                     |game| {
                         let water_key = mod_api::__private::fluid_key("minecraft:water").unwrap();
-                        let flowing_water_key =
-                            mod_api::__private::fluid_key("minecraft:flowing_water").unwrap();
                         let lava_key = mod_api::__private::fluid_key("minecraft:lava").unwrap();
-                        let flowing_lava_key =
-                            mod_api::__private::fluid_key("minecraft:flowing_lava").unwrap();
                         let empty_key = mod_api::__private::fluid_key("minecraft:empty").unwrap();
 
                         let water = FluidStack::new(water_key, 1000);
-                        let flowing_water = FluidStack::new(flowing_water_key, 1000);
                         let lava = FluidStack::new(lava_key, 250);
-                        let flowing_lava = FluidStack::new(flowing_lava_key, 250);
                         let zero_water = FluidStack::new(water_key, 0);
                         let empty = FluidStack::new(empty_key, 1000);
                         let unresolved = FluidStack {
@@ -654,10 +628,6 @@ mod tests {
                                 water_look,
                                 FluidLook::new("block/water_still".into(), 0xFF3F_76E4, 0)
                             );
-                            assert_eq!(
-                                ClientRenderClientHost::fluid_look(&host, &flowing_water),
-                                Some(water_look.clone())
-                            );
                             assert!(
                                 ClientRenderClientHost::texture_sprites(
                                     &host,
@@ -672,10 +642,6 @@ mod tests {
                             assert_eq!(
                                 lava_look,
                                 FluidLook::new("block/lava_still".into(), 0xFFFF_FFFF, 15)
-                            );
-                            assert_eq!(
-                                ClientRenderClientHost::fluid_look(&host, &flowing_lava),
-                                Some(lava_look.clone())
                             );
                             assert_eq!(ClientReloadHost::fluid_look(&host, &lava), Some(lava_look));
 

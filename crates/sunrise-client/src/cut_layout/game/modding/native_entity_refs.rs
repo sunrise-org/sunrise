@@ -765,11 +765,9 @@ pub(crate) mod tests {
                 let target = usize::from(current == 0);
                 let name = world_biomes!(game).list[target].name.clone();
                 assert!(game.level_set_biome(lp, level, [0, 64, 0], &name));
-                assert_eq!(
-                    usize::from(lp.common.lv.world.chunks[&(0, 0)].biome(3, 67, 3)),
-                    target,
-                    "the whole 4x4x4 cell changed"
-                );
+                let biome = |x| usize::from(lp.common.lv.world.chunks[&(0, 0)].biome(x, 64, 0));
+                assert_eq!(biome(0), target);
+                assert_eq!(biome(1), current, "only the named block changed");
                 assert!(lp.common.lv.world.modified.contains(&(0, 0)));
                 assert!(
                     !game.level_set_biome(lp, level, [0, 64, 0], &name),

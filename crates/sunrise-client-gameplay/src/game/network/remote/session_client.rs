@@ -8,7 +8,7 @@ use crate::game::client_side::{
 use mod_api::{__private::entity_types as vt, EntityId};
 use sunrise_core::{LevelKey, geometry::Aabb};
 use sunrise_level::environment::Environment;
-use sunrise_protocol::packets::configuration::Transfer;
+use sunrise_protocol::{connection_properties::ServerAddress, packets::configuration::Transfer};
 use sunrise_sim::{
     lan::{
         playerdata::uuid_ints,
@@ -229,7 +229,7 @@ impl crate::game::ClientGame<'_> {
         list_name: Option<&str>,
     ) -> Result<()> {
         let opening =
-            self.open_remote_session(address, name, local, cookies, lan, true, list_name)?;
+            self.open_remote_session(address, None, name, local, cookies, lan, true, list_name)?;
         self.install_remote_session(lp, opening, lan, realm)
     }
     /// Switch to a (possibly new) dimension: a fresh client level.
@@ -409,8 +409,6 @@ impl crate::game::ClientGame<'_> {
             );
             streaming.remote = true;
             streaming.radius = self.client.streaming.radius;
-            // 26.4 removed `seed` from `CommonPlayerSpawnInfo`.
-            streaming.biome_zoom = sunrise_core::biome::BiomeZoom::new(0);
             self.client.streaming = streaming;
             lp.common.lv.bodies.clear();
             self.clear_remote_objects(lp);
@@ -763,6 +761,7 @@ impl crate::game::ClientGame<'_> {
         };
         self.common.ui.registries = Default::default();
         self.build_registries();
+        self.refresh_post_effect_names();
         self.common.ui.registries.permission = 0;
         self.client.chat_ui.chat.clear();
         self.set_screen(lp, Screen::Playing);
@@ -893,6 +892,7 @@ impl crate::game::ClientGame<'_> {
         // suggestions need before receiving the server's command tree.
         self.common.ui.registries = Default::default();
         self.build_registries();
+        self.refresh_post_effect_names();
         self.common.ui.registries.permission = 0;
         self.client.chat_ui.chat.clear();
         self.set_screen(lp, Screen::Playing);
@@ -969,6 +969,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn open_remote_session(
         &mut self,
         address: &str,
+        target: sunrise_client_lib::net::TransferTarget,
         name: &str,
         local: Option<sunrise_protocol::connection::Pipe>,
         cookies: Option<sunrise_client_lib::net::Cookies>,
@@ -1011,6 +1012,7 @@ impl crate::game::ClientGame<'_> {
             ),
             (None, Some(cookies)) => Session::connect_transferred(
                 address,
+                target,
                 name,
                 auth.clone(),
                 info.clone(),
@@ -1109,11 +1111,32 @@ impl crate::game::ClientGame<'_> {
         if remote.session.address == "local" {
             return Ok(None);
         }
-        let address = format!("{}:{}", transfer.host, transfer.port);
+        let target = ServerAddress::from_transfer(&transfer);
+        // The address the player reads: the refused properties of a transfer are left out of it.
+        let address = match &target {
+            Ok(target) => target.format_address(),
+            Err(refusal) => {
+                log::warn!(
+                    "Sunrise: transfer to {}:{}: {refusal}",
+                    transfer.host.escape_debug(),
+                    transfer.port
+                );
+                format!("{}:{}", transfer.host, transfer.port)
+            }
+        };
         let name = remote.session.name.clone();
         let cookies = remote.session.cookies.clone();
-        self.open_remote_session(&address, &name, None, Some(cookies), false, false, None)
-            .map(Some)
+        self.open_remote_session(
+            &address,
+            Some(target),
+            &name,
+            None,
+            Some(cookies),
+            false,
+            false,
+            None,
+        )
+        .map(Some)
     }
     /// The environment attributes of the level the player is in, from its synchronized dimension
     /// type, as `EnvironmentAttributeSystem.addDimensionLayer` takes `level.dimensionType()`'s

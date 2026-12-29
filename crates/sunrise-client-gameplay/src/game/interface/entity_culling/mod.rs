@@ -476,7 +476,9 @@ mod precheck_envelope_tests {
 
     #[test]
     fn vanilla_models_and_animations_stay_inside_the_precheck_envelope() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         if !root.join("entity-models.json").exists() {
             eprintln!("no prepared resources: skipped model coverage");
             return;

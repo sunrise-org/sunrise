@@ -103,7 +103,7 @@ impl ChunkFormat {
             }
         }
         let biomes: Vec<_> = sections.iter().map(|s| &s.biomes).collect();
-        self.put_biomes(&mut chunk, &biomes);
+        self.put_biomes(&mut chunk, &biomes)?;
         // ClientPacketListener.applyLightData: the column keeps the light
         // the server sent; nothing is relit.
         let layers = self.light(&p.light);
@@ -117,48 +117,78 @@ impl ChunkFormat {
     /// The dimension's sections' biome containers (in the server's
     /// registry) into the column's sections. Sections outside the
     /// dimension's range take its nearest biomes (the column's top or bottom
-    /// cell layer repeated).
-    fn put_biomes(&self, chunk: &mut Chunk, biomes: &[&Paletted]) {
-        if biomes.is_empty() {
-            return;
-        }
-        let offset = (self.min_y - self.column.min_y()).div_euclid(16);
-        // Biome table index per quart cell of the dimension's own sections.
-        // 26.4 sends 16x16x16 biomes per section (`Strategy.createForBiomes`); sample the
-        // center of each 4x4x4 quart cell into Sunrise's internal 4x4x4 biome container.
-        let biome_cells: Vec<[u32; 64]> = biomes
+    /// block layer repeated).
+    fn put_biomes(&self, chunk: &mut Chunk, biomes: &[&Paletted]) -> Result<(), String> {
+        let mut unknown = Vec::new();
+        let sections = biomes
             .iter()
-            .map(|b| {
-                std::array::from_fn(|j| {
-                    let qy = j >> 4;
-                    let qz = (j >> 2) & 3;
-                    let qx = j & 3;
-                    let wire_idx =
-                        (((qy << 2) + 2) << 8) | (((qz << 2) + 2) << 4) | ((qx << 2) + 2);
-                    u32::from(
-                        self.biome_map
-                            .get(b.get(wire_idx) as usize)
-                            .copied()
-                            .unwrap_or(0),
-                    )
-                })
-            })
-            .collect();
-        let last = biome_cells.len() - 1;
-        for si in 0..self.column.sections() as i32 {
-            let i = si - offset;
-            let cells = if (0..biome_cells.len() as i32).contains(&i) {
-                biome_cells[i as usize]
-            } else {
-                let (edge, layer) = if i < 0 { (0, 0) } else { (last, 3) };
-                std::array::from_fn(|j| biome_cells[edge][layer * 16 + j % 16])
-            };
-            let mut container = PalettedContainer::from_values(BIOME_STRATEGY, &cells);
-            if let Some(v) = container.uniform() {
-                container = PalettedContainer::new(BIOME_STRATEGY, v);
-            }
-            Arc::make_mut(&mut chunk.sections[si as usize]).biomes = container;
+            .map(|b| self.biomes(b, &mut unknown))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !unknown.is_empty() {
+            log::warn!(
+                "Sunrise: chunk {} {}: biome ids {unknown:?} are not in the server's registry of {}; \
+                 the first biome plays there",
+                chunk.x,
+                chunk.z,
+                self.biome_map.len()
+            );
         }
+        let (Some(first), Some(last)) = (sections.first(), sections.last()) else {
+            return Ok(());
+        };
+        let offset = (self.min_y - self.column.min_y()).div_euclid(16);
+        let end = offset + sections.len() as i32;
+        let column = self.column.sections() as i32;
+        let below = (offset > 0).then(|| repeated_layer(first, 0));
+        let above = (end < column).then(|| repeated_layer(last, 15));
+        let mut put = |si: i32, biomes: PalettedContainer| {
+            Arc::make_mut(&mut chunk.sections[si as usize]).biomes = biomes;
+        };
+        if let Some(below) = below {
+            for si in 0..offset.min(column) {
+                put(si, below.clone());
+            }
+        }
+        if let Some(above) = above {
+            for si in end.max(0)..column {
+                put(si, above.clone());
+            }
+        }
+        for (si, biomes) in (offset..).zip(sections) {
+            if (0..column).contains(&si) {
+                put(si, biomes);
+            }
+        }
+        Ok(())
+    }
+
+    /// One section's biomes as sent, in our biome table: the palette is mapped and the stored
+    /// indices kept. An id the server's registry lacks plays as our first biome and is added to
+    /// `unknown`.
+    fn biomes(&self, sent: &Paletted, unknown: &mut Vec<u32>) -> Result<PalettedContainer, String> {
+        // A global section is as wide as the server's registry.
+        let strategy = if BIOME_STRATEGY.wire_has_palette(sent.bits) {
+            BIOME_STRATEGY
+        } else {
+            Strategy::biomes(sent.bits)
+        };
+        let palette = sent.palette.iter().map(|&p| p as u32).collect();
+        let words = sent.data.iter().map(|&w| w as u64).collect();
+        let biomes = PalettedContainer::from_wire(strategy, sent.bits, palette, words)
+            .map_err(|e| e.to_string())?
+            .map_values(BIOME_STRATEGY, |id| match self.biome_map.get(id as usize) {
+                Some(&ours) => u32::from(ours),
+                None => {
+                    if !unknown.contains(&id) {
+                        unknown.push(id);
+                    }
+                    0
+                }
+            });
+        Ok(match biomes.uniform() {
+            Some(v) => PalettedContainer::new(BIOME_STRATEGY, v),
+            None => biomes,
+        })
     }
 
     /// `LevelChunk.replaceBiomes`: each of the dimension's sections reads
@@ -171,8 +201,7 @@ impl ChunkFormat {
         let biomes = data
             .biomes(self.sections, self.biome_bits)
             .map_err(|e| e.to_string())?;
-        self.put_biomes(chunk, &biomes.iter().collect::<Vec<_>>());
-        Ok(())
+        self.put_biomes(chunk, &biomes.iter().collect::<Vec<_>>())
     }
 
     /// `ClientPacketListener.readSectionList`: the sky and block layers of a
@@ -192,6 +221,20 @@ impl ChunkFormat {
         }
         layers
     }
+}
+
+/// A section whose sixteen block layers are all layer `y` of `biomes`.
+fn repeated_layer(biomes: &PalettedContainer, y: usize) -> PalettedContainer {
+    if let Some(v) = biomes.uniform() {
+        return PalettedContainer::new(BIOME_STRATEGY, v);
+    }
+    let mut values = [0u32; 4096];
+    let (layer, rest) = values.split_at_mut(256);
+    biomes.get_run(y * 256, layer);
+    for other in rest.as_chunks_mut::<256>().0 {
+        other.copy_from_slice(layer);
+    }
+    PalettedContainer::from_values(BIOME_STRATEGY, &values)
 }
 
 /// `ClientboundSectionBlocksUpdatePacket.runUpdates`: each changed block's position (the

@@ -817,14 +817,14 @@ impl crate::game::ClientGame<'_> {
             eye[2].floor() as i32,
         ];
         let rain = self.weather_levels(lp, 1.0).0;
+        let biomes = world_biomes!(self);
         let biome = lp
             .common
             .lv
             .world
-            .chunks
-            .get(&(b[0] >> 4, b[2] >> 4))
-            .map_or(0, |c| c.biome(b[0], b[1], b[2]));
-        let rains = world_biomes!(self).get(biome).precipitation;
+            .biome_at(b[0], b[1], b[2])
+            .unwrap_or_else(|| biomes.id("minecraft:plains"));
+        let rains = biomes.get(biome).precipitation;
         (rain, lp.common.lv.world.light(b[0], b[1], b[2]) >> 4, rains)
     }
     /// Under `SUNRISE_STILL` a frozen client's rain fog sits at its level, as the rain does: it
@@ -937,7 +937,6 @@ impl crate::game::ClientGame<'_> {
             .map(|e| e.map(|v| v.floor() as i32));
         let mut sampling = block.map(AnimateSampling::new);
         let sea_level = self.weather_sea_level(lp);
-        let biome_zoom = self.client.streaming.biome_zoom;
         loop {
             let client_pack = &self.client.client_pack;
             let marker_options = |state| {
@@ -971,10 +970,8 @@ impl crate::game::ClientGame<'_> {
             };
             let day_time = self.common.day_time(&lp.common.lv);
             let ambient_particles = |[x, y, z]: [i32; 3]| {
-                // AMBIENT_PARTICLES isn't spatially interpolated and reads the noise biome.
-                let biome = world
-                    .noise_biome(x, y, z)
-                    .map(|id| &biomes.get(id).attributes);
+                // AMBIENT_PARTICLES isn't spatially interpolated: the block's own biome.
+                let biome = world.biome_at(x, y, z).map(|id| &biomes.get(id).attributes);
                 let sample = sunrise_level::environment::Sample {
                     day_time,
                     rain,
@@ -994,13 +991,8 @@ impl crate::game::ClientGame<'_> {
             let raining_at = |p: [i32; 3]| {
                 raining
                     && motion_blocking_height(world, properties, p[0], p[2]) <= p[1]
-                    && precipitation_at(
-                        world,
-                        biomes,
-                        biome_zoom,
-                        BlockPos::new(p[0], p[1], p[2]),
-                        sea_level,
-                    ) == Some(false)
+                    && precipitation_at(world, biomes, BlockPos::new(p[0], p[1], p[2]), sea_level)
+                        == Some(false)
             };
             let height_no_leaves =
                 |p: [i32; 3]| motion_blocking_no_leaves(world, properties, p[0], p[2]);
@@ -1092,7 +1084,6 @@ impl crate::game::ClientGame<'_> {
         let override_limiter = match particle {
             PersistentOptions::Block(ty, _) => ty.override_limiter(),
             PersistentOptions::Item(_) => ParticleType::Item.override_limiter(),
-            PersistentOptions::ElderGuardian => true,
             _ => unreachable!("directly drawable ambient options are handled by sampling"),
         };
         if !self
@@ -1112,10 +1103,6 @@ impl crate::game::ClientGame<'_> {
             PersistentOptions::Item(tag) => sunrise_items::item_nbt::item_from_nbt(tag)
                 .filter(|stack| self.items().get(&stack.item).is_some())
                 .map(|stack| self.item_particle(lp, &stack)),
-            PersistentOptions::ElderGuardian => {
-                self.client.particles.0.elder_guardian();
-                return;
-            }
             _ => unreachable!(),
         };
         if let Some(options) = options {
@@ -1319,7 +1306,6 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
     let facts = game.common.res.facts();
     let biomes = world_biomes!(game.common);
     let sea_level = game.weather_sea_level(lp);
-    let biome_zoom = game.client.streaming.biome_zoom;
     let weather_block = cam_pos.map(|v| v.floor() as i32);
     // ClientLevel.tickWeatherEffects: rain splashes around the camera, and the rain sound.
     let mut random = sunrise_level::random_source::seeded_client(
@@ -1344,14 +1330,7 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
         let Some(top) = splash_height(world, properties, x, weather_block[1], z) else {
             continue;
         };
-        if precipitation_at(
-            world,
-            biomes,
-            biome_zoom,
-            BlockPos::new(x, top, z),
-            sea_level,
-        ) != Some(false)
-        {
+        if precipitation_at(world, biomes, BlockPos::new(x, top, z), sea_level) != Some(false) {
             continue;
         }
         let below = top.wrapping_sub(1);

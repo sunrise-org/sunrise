@@ -36,7 +36,7 @@ fn a_spear_jab_sends_only_its_stab() {
             while let Ok((id, bytes)) = peer.recv() {
                 match play::Serverbound::decode(id, &bytes) {
                     Ok(play::Serverbound::PlayerAction(a)) => {
-                        sent.push(format!("action {}", a.action))
+                        sent.push(format!("action {:?}", a.action))
                     }
                     Ok(
                         play::Serverbound::MovePlayerPos(_)
@@ -46,7 +46,7 @@ fn a_spear_jab_sends_only_its_stab() {
                     _ => {}
                 }
             }
-            assert_eq!(sent, ["action 8"]);
+            assert_eq!(sent, ["action Stab"]);
         });
     });
 }

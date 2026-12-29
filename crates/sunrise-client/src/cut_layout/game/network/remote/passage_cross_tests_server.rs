@@ -92,7 +92,7 @@ fn a_window_crosses_and_keeps_its_velocity_through_the_acceptance() {
             )));
             assert!(answers.iter().any(|p| matches!(
                 p,
-                S::PlayerAction(a) if a.action == 2 && a.pos == [3, 64, 3]
+                S::PlayerAction(a) if a.action == sunrise_protocol::packets::play::PlayerActionKind::AbortDestroyBlock && a.pos == [3, 64, 3]
             )));
             // Answered, the next crossing is the window's to try: this one is too far now.
             assert_eq!(

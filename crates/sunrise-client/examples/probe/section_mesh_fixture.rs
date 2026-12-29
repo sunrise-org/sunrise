@@ -20,7 +20,6 @@ use sunrise_client::{
     mesher::{EMISSION_BITS, FLUID_FACE_BITS, MeshTables, Mesher, OPAQUE_LAYER, TerrainVertex},
     models,
 };
-use sunrise_core::biome::BiomeZoom;
 use sunrise_world::registry::BlockStateId;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -99,11 +98,10 @@ fn scene(
             values[index(x, y, z)] = packed(int(&cell[3])?, int(&cell[4])?);
         }
     }
-    let (mut zoom, mut blend_radius) = (BiomeZoom::new(0), 2);
+    let mut blend_radius = 2;
     let smooth_lighting = row["smooth"].as_bool().unwrap_or(true);
     let cutout_leaves = row["cutout_leaves"].as_bool().unwrap_or(true);
     if let Some(field) = row.get("biomes") {
-        zoom = BiomeZoom::new(field["seed"].as_i64().ok_or("missing biome seed")?);
         blend_radius = int(&field["radius"])?;
         let default = biomes.id(field["default"].as_str().ok_or("missing default biome")?);
         for chunk in &mut chunks {
@@ -136,7 +134,6 @@ fn scene(
         tables,
         biomes: &*biomes,
         visibility: tables.visibility.clone(),
-        zoom,
         blend_radius,
         smooth_lighting,
         cutout_leaves,

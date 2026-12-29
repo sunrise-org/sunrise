@@ -75,7 +75,7 @@ impl crate::game::ClientGame<'_> {
         self.send(
             lp,
             S::PlayerAction(play::PlayerAction {
-                action: 2,
+                action: play::PlayerActionKind::AbortDestroyBlock,
                 pos,
                 direction: 0,
                 sequence: 0,

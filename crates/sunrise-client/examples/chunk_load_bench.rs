@@ -4,7 +4,7 @@
 //! change to generation or meshing shows as time per column and per section.
 //!
 //!     cargo run --release -p sunrise-client --example chunk_load_bench -- \
-//!         .local/sunrise-client/26.3 [--seed 1234] [--center CX CZ] [--radius 8]
+//!         .local/sunrise-client/<version> [--seed 1234] [--center CX CZ] [--radius 8]
 //!         [--threads N] [--rounds 3] [--mesh-threads N] [--json out.json]
 //!
 //! The default centre is the village of `tools/perf_bench.py`. The generation
@@ -42,7 +42,6 @@ use sunrise_client::{
     vanillagen::VanillaTerrain,
     world::World,
 };
-use sunrise_core::biome::{BiomeZoom, obfuscate_seed};
 use sunrise_world::native_load_context::DataLoadOrigin;
 use sunrise_world::registry::BlockStateId;
 
@@ -162,7 +161,7 @@ fn main() -> Result<(), Error> {
         })
         .flat_map(|region| (0..HEIGHT / 16).map(move |sy| (region.clone(), sy)))
         .collect();
-    let one = mesh_rounds(&context, seed, &regions, rounds)?;
+    let one = mesh_rounds(&context, &regions, rounds)?;
     let mut sorted = one.per_section.clone();
     sorted.sort_unstable();
     let pct = |p: f64| {
@@ -201,7 +200,7 @@ fn main() -> Result<(), Error> {
     // Every worker meshing at once: the throughput a world being explored gets,
     // memory bandwidth and the allocator included.
     let mesh_threads: usize = flag(&args, "--mesh-threads", threads);
-    let parallel = mesh_parallel(&context, seed, &regions, mesh_threads)?;
+    let parallel = mesh_parallel(&context, &regions, mesh_threads)?;
     println!(
         "{mesh_threads} threads meshed {} sections in {:.1} ms of wall time: {:.0} sections/s",
         regions.len(),
@@ -239,13 +238,12 @@ fn main() -> Result<(), Error> {
     Ok(())
 }
 
-fn mesher<'a>(context: &'a WorkerContext, seed: i64) -> Mesher<'a> {
+fn mesher<'a>(context: &'a WorkerContext) -> Mesher<'a> {
     Mesher {
         nether_shading: false,
         shader_pack_lighting: false,
         separate_ao: false,
         shader_pack: false,
-        zoom: BiomeZoom::new(obfuscate_seed(seed)),
         blend_radius: 2,
         smooth_lighting: true,
         cutout_leaves: true,
@@ -276,11 +274,10 @@ struct Rounds {
 /// and the solid quads sorted by side.
 fn mesh_rounds(
     context: &WorkerContext,
-    seed: i64,
     regions: &[(Region, i32)],
     rounds: usize,
 ) -> Result<Rounds, Error> {
-    let mut mesher = mesher(context, seed);
+    let mut mesher = mesher(context);
     let mut scratch = MeshScratch::default();
     let mut recycled = SectionMesh::default();
     let mut per_section = vec![Duration::MAX; regions.len()];
@@ -314,7 +311,6 @@ fn mesh_rounds(
 /// Wall time for `threads` workers to mesh every section once between them.
 fn mesh_parallel(
     context: &WorkerContext,
-    seed: i64,
     regions: &[(Region, i32)],
     threads: usize,
 ) -> Result<Duration, Error> {
@@ -323,7 +319,7 @@ fn mesh_parallel(
     thread::scope(|scope| {
         for _ in 0..threads.max(1) {
             scope.spawn(|| {
-                let mut mesher = mesher(context, seed);
+                let mut mesher = mesher(context);
                 let mut scratch = MeshScratch::default();
                 let mut recycled = SectionMesh::default();
                 loop {

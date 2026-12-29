@@ -157,8 +157,8 @@ impl ClientGame<'_> {
         let pitch = 0.8 + lp.common.lv.world.random.get_mut().next_float() * 0.4;
         self.play_audio_unshared(lp, &sound, Some(at), 0.8, pitch);
     }
-    /// The slime ball, snowball and cobweb models behind `item_slime`,
-    /// `item_snowball` and `item_cobweb`, resolved on first use.
+    /// The slime ball and cobweb models behind `item_slime` and `item_cobweb`,
+    /// resolved on first use.
     pub(in crate::game::client_side) fn ensure_item_particle_sprites(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -168,7 +168,6 @@ impl ClientGame<'_> {
         }
         for (ty, item) in [
             (ParticleType::ItemSlime, "minecraft:slime_ball"),
-            (ParticleType::ItemSnowball, "minecraft:snowball"),
             (ParticleType::ItemCobweb, "minecraft:cobweb"),
         ] {
             let sprites = self

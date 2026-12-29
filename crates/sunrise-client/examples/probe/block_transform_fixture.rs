@@ -95,7 +95,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 out += &format!(
                     "{index}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
                     describe(&state),
-                    t.sound,
+                    t.sound.as_deref().unwrap_or("-"),
                     t.particle,
                     t.loot.as_deref().unwrap_or("-"),
                     t.drop_strategy,

@@ -2641,20 +2641,21 @@ pub(crate) mod tests {
 
                 // The melee goal's own reach: beside it, yes; a stride away, no.
                 // The freeze tick's decision, and a freeze-immune wearable on it.
-                // A zombie's type is in the vanilla water-breathing tag.
+                // A zombie's type is in the vanilla water-breathing and freeze immunity tags.
                 {
                     let host: &dyn Host =
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                     assert_eq!(near.in_melee_range(host, beside), Some(true));
                     assert_eq!(near.in_melee_range(host, far), Some(false));
-                    assert_eq!(near.can_freeze(host), Some(true));
+                    assert_eq!(near.can_freeze(host), Some(false));
+                    assert_eq!(sleeper.can_freeze(host), Some(true));
                     assert_eq!(near.can_breathe_underwater(host), Some(true));
                 }
                 lp.common
                     .lv
                     .bodies
                     .mobs
-                    .get_mut(near_key)
+                    .get_mut(sleeper_key)
                     .unwrap()
                     .extra
                     .equipment
@@ -2668,7 +2669,7 @@ pub(crate) mod tests {
                 {
                     let host: &dyn Host =
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
-                    assert_eq!(near.can_freeze(host), Some(false));
+                    assert_eq!(sleeper.can_freeze(host), Some(false));
                 }
 
                 // A player's own answers: alive and awake, freezable, drowning.

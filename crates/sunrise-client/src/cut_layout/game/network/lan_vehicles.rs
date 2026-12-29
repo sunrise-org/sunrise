@@ -565,7 +565,7 @@ pub(crate) mod controller_tests {
                 let horse_key = entity_key(lp, horse).unwrap();
                 game.with_mob_synced(lp, horse_key, |w| w.set_health(1.0));
                 game.with_mob_turn(lp, horse_key, |t| {
-                    t.mob.add_effect(t.synced, "minecraft:poison", 25, 0);
+                    t.mob.add_effect(t.synced, None, "minecraft:poison", 25, 0);
                     t.mob
                         .extra
                         .set_main_hand_stack(Some(sunrise_items::items::ItemStack::new(

@@ -5,7 +5,7 @@
 //! cannot overtake an earlier world update or teleport acknowledgement.
 //! Online-mode servers need the Microsoft account the launcher signed in
 //! (crate::auth): the login joins the server through the session service and
-//! encrypts the connection (ClientHandshakePacketListenerImpl.handleHello).
+//! encrypts the connection (ClientHandshakePacketListenerImpl.handleKey).
 use crate::auth::AuthSession;
 mod client_inbox;
 
@@ -81,6 +81,8 @@ use configuration::{Action as ConfigurationAction, Configuration};
 mod held_packets;
 pub use crate::raw_payloads::ingress;
 mod known_packs;
+mod login_state;
+use login_state::LoginState;
 mod play_bundle;
 use known_packs::{fill_known_entries, select_known_packs};
 pub use play_bundle::{BundleMember, BundleStep, CompletedBundle};
@@ -103,12 +105,14 @@ use std::{
 use sunrise_protocol::{
     PROTOCOL_VERSION,
     buf::Reader,
-    connection::{ConnReader, Connection, Counters},
+    connection::{ClientLoginOptions, ConnReader, Connection, Counters},
+    connection_properties::{
+        QueryProperties, ServerAddress, ServerConnectionDetails, TransferRefusal,
+    },
     crypto::offline_uuid,
     item::{Names, NoNames},
     packets::{Empty, configuration as cfg, handshake, login, play},
     registry::Dynamic,
-    servers::parse_address,
     text::{Language, plain, plain_with, translatable},
 };
 use {
@@ -348,7 +352,9 @@ impl Event {
             Self::ShowDialog { dialog, registries } => dialog
                 .owned_heap_bytes()
                 .saturating_add(dynamic(registries)),
-            Self::Transfer(task) => size_of::<TransferTask>() + task.packet.host.capacity(),
+            Self::Transfer(task) => {
+                size_of::<TransferTask>().saturating_add(task.packet.owned_heap_bytes())
+            }
             Self::ServerLinks(links) => links.owned_heap_bytes(),
             Self::Disconnected {
                 reason,
@@ -524,6 +530,9 @@ impl LocalInventory {
     }
 }
 
+/// Where a transfer goes, as its packet names it; `None` reads the address text.
+pub type TransferTarget = Option<Result<ServerAddress, TransferRefusal>>;
+
 struct StartRequest<'a> {
     address: &'a str,
     name: &'a str,
@@ -532,6 +541,7 @@ struct StartRequest<'a> {
     lang: Arc<Language>,
     local: Option<sunrise_protocol::connection::Pipe>,
     transfer_from: Option<Cookies>,
+    transfer_target: TransferTarget,
     resources: Arc<ItemData>,
     reports: Arc<crate::chunk_io::Reports>,
     inventory: LocalInventory,
@@ -563,6 +573,7 @@ impl Session {
             lang,
             local: None,
             transfer_from: None,
+            transfer_target: None,
             resources,
             reports,
             inventory,
@@ -590,6 +601,7 @@ impl Session {
             lang,
             local: None,
             transfer_from: None,
+            transfer_target: None,
             resources,
             reports,
             inventory,
@@ -600,6 +612,7 @@ impl Session {
     /// server stored carry to the new connection (`TransferState`).
     pub fn connect_transferred(
         address: &str,
+        target: TransferTarget,
         name: &str,
         auth: Option<Arc<AuthSession>>,
         info: cfg::ClientInformation,
@@ -617,6 +630,7 @@ impl Session {
             lang,
             local: None,
             transfer_from: Some(cookies),
+            transfer_target: target,
             resources,
             reports,
             inventory,
@@ -645,6 +659,7 @@ impl Session {
             lang,
             local: Some(pipe),
             transfer_from: None,
+            transfer_target: None,
             resources,
             reports,
             inventory,
@@ -681,6 +696,7 @@ impl Session {
             lang,
             local,
             transfer_from,
+            transfer_target,
             resources,
             reports,
             inventory,
@@ -730,6 +746,7 @@ impl Session {
                         &thread_counters,
                         &thread_cookies,
                         transfer_from,
+                        transfer_target,
                         &resources,
                         lan,
                         &thread_recorder,
@@ -1258,24 +1275,25 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// `ConnectScreen.startConnecting`: the socket to a server, with `read_timeout`
 /// ([`READ_TIMEOUT`]) on every read. The friends relay supplies a concrete
-/// endpoint, not a Minecraft hostname, so it skips the SRV lookup. Returns the
-/// resolved host and port for `ConnectScreen`'s login handshake.
+/// endpoint, not a Minecraft hostname, so it skips the SRV lookup. Returns what
+/// `ConnectScreen`'s login handshake says of the server.
 fn connect_tcp(
-    host: &str,
-    port: u16,
+    address: &ServerAddress,
     relayed: bool,
     read_timeout: Duration,
-) -> Result<(Connection, String, u16), String> {
-    let (c, host, port) = if relayed {
-        Connection::connect(host, port, Duration::from_secs(10)).map(|c| (c, host.to_owned(), port))
+) -> Result<(Connection, ServerConnectionDetails), String> {
+    let timeout = Duration::from_secs(10);
+    let (c, details) = if relayed {
+        Connection::connect(&address.host, address.port, timeout)
+            .map(|c| (c, address.connection_details(&address.host, address.port)))
     } else {
-        Connection::connect_server_with_address(host, port, Duration::from_secs(10))
+        Connection::connect_server_with_details(address, timeout)
     }
     .map_err(|e| e.to_string())?;
     c.reader
         .set_read_timeout(Some(read_timeout))
         .map_err(|e| e.to_string())?;
-    Ok((c, host, port))
+    Ok((c, details))
 }
 
 /// `Connection.exceptionCaught`: a read that timed out ends with
@@ -1535,7 +1553,7 @@ fn vanilla_clientbound_class_name(state: sunrise_protocol::State, id: i32) -> &'
         .unwrap_or("?")
 }
 
-/// `ClientHandshakePacketListenerImpl.handleHello`: the whole connection.
+/// `ClientHandshakePacketListenerImpl.handleKey`: the whole connection.
 /// Ok: why it ended for good (the server's reason, or
 /// a refusal no retry fixes); Err: the connection failed.
 fn run(
@@ -1551,6 +1569,7 @@ fn run(
     shared_counters: &Mutex<Option<Arc<Counters>>>,
     cookies: &Cookies,
     transfer_from: Option<Cookies>,
+    transfer_target: TransferTarget,
     resources: &ItemData,
     lan: bool,
     recorder: &RecorderSlot,
@@ -1561,13 +1580,31 @@ fn run(
     after_login: &mut bool,
 ) -> Result<Reason, Reason> {
     let singleplayer = local.is_some();
-    let (host, port, mut c) = if let Some(pipe) = local {
-        (address.to_owned(), 0, Connection::local(pipe))
+    let (details, mut c) = if let Some(pipe) = local {
+        (
+            ServerConnectionDetails::plain(address, 0),
+            Connection::local(pipe),
+        )
     } else {
-        let (host, port, token) = match address.strip_prefix(FRIEND) {
-            Some(code) => join_friend(code, lang, send)?,
+        let friend = address
+            .strip_prefix(FRIEND)
+            .filter(|_| transfer_target.is_none());
+        let (target, token) = match friend {
+            Some(code) => {
+                let (host, port, token) = join_friend(code, lang, send)?;
+                let target = ServerAddress::new(host, port, QueryProperties::empty());
+                (target, token)
+            }
             None => {
-                let Some(target) = parse_address(address) else {
+                let target = match transfer_target {
+                    None => ServerAddress::parse(address),
+                    Some(Ok(target)) => Some(target),
+                    Some(Err(TransferRefusal::InvalidAddress)) => None,
+                    Some(Err(refusal @ TransferRefusal::TooLong { .. })) => {
+                        return Err(Reason::generic_exception(refusal, lang));
+                    }
+                };
+                let Some(target) = target else {
                     return Err(Reason::keyed_arg(
                         "sunrise.multiplayer.invalid_address",
                         lang,
@@ -1575,20 +1612,19 @@ fn run(
                     ));
                 };
                 status(send, &tr(lang, "connect.connecting"));
-                log_connecting(&target.0, target.1);
-                (target.0, target.1, Vec::new())
+                log_connecting(&target.host, target.port);
+                (target, Vec::new())
             }
         };
-        let (mut c, host, port) =
-            connect_tcp(&host, port, address.starts_with(FRIEND), READ_TIMEOUT)
-                .map_err(Reason::plain)?;
+        let (mut c, details) =
+            connect_tcp(&target, friend.is_some(), READ_TIMEOUT).map_err(Reason::plain)?;
         // The tunnel's port takes only the client that sends its token first.
         if !token.is_empty() {
             c.writer
                 .write_raw(&token)
                 .map_err(|e| Reason::plain(e.to_string()))?;
         }
-        (host, port, c)
+        (details, c)
     };
     *shared_counters.lock().unwrap() = Some(c.reader.counters.clone());
     let e = |e: sunrise_protocol::Error| connection_lost(e, lang);
@@ -1602,15 +1638,16 @@ fn run(
     c.send(
         &handshake::Serverbound::Intention(handshake::Intention {
             protocol: PROTOCOL_VERSION,
-            host: host.clone(),
-            port,
+            host: details.host_for_intent_packet(),
+            port: details.port,
             intent: if transferred {
                 handshake::TRANSFER
             } else {
                 handshake::LOGIN
             },
         })
-        .encode(),
+        .try_encode()
+        .map_err(e)?,
     )
     .map_err(e)?;
     // Vanilla's login sends the account's profile id, or the offline one.
@@ -1623,180 +1660,141 @@ fn run(
         .encode(),
     )
     .map_err(e)?;
-    let mut pending_compression: Option<i32> = None;
-    let mut pending_ciphers: Option<sunrise_protocol::x25519::SessionCipherPair> = None;
-    let profile =
-        loop {
-            let (id, payload) = c.recv().map_err(e)?;
-            match login::Clientbound::decode(id, &payload).map_err(e)? {
-                // 26.4 (`ClientHandshakePacketListenerImpl.handleCompression`):
-                // stage the threshold; compression activates on `LoginFinished` when
-                // `FLAG_COMPRESSION` is set in `options` (after sending `LoginAcknowledged`).
-                login::Clientbound::Compression(p) => pending_compression = Some(p.threshold),
-                login::Clientbound::ApplyOptions(p) => {
-                    // 26.4 (`ClientHandshakePacketListenerImpl.handleEnableOptions`):
-                    // enable inbound options, send `OptionsApplied` unencrypted/uncompressed,
-                    // then enable outbound options.
-                    let ciphers =
-                        if (p.options & login::FLAG_ENCRYPTION) != 0 {
-                            Some(pending_ciphers.take().ok_or_else(|| {
-                                Reason::plain("Protocol error: key not initialized")
-                            })?)
-                        } else {
-                            None
-                        };
-                    if let Some(ref pair) = ciphers {
-                        c.enable_inbound_encryption(
-                            &pair.server_to_client_key,
-                            &pair.server_to_client_iv,
-                        );
-                    }
-                    c.send(&login::Serverbound::OptionsApplied(Empty).encode())
-                        .map_err(e)?;
-                    if let Some(ref pair) = ciphers {
-                        c.enable_outbound_encryption(
-                            &pair.client_to_server_key,
-                            &pair.client_to_server_iv,
-                        );
-                    }
-                    if (p.options & login::FLAG_COMPRESSION) != 0
-                        && let Some(threshold) = pending_compression.take()
-                    {
-                        c.set_compression(threshold);
-                    }
-                }
-                login::Clientbound::LoginFinished(p) => {
-                    // ClientHandshakePacketListenerImpl.handleLoginFinished installs
-                    // ClientConfigurationPacketListenerImpl (a ClientCommonPacketListenerImpl)
-                    // before sending LoginAcknowledged, then enables outbound options.
-                    *after_login = true;
-                    let ciphers =
-                        if (p.options & login::FLAG_ENCRYPTION) != 0 {
-                            Some(pending_ciphers.take().ok_or_else(|| {
-                                Reason::plain("Protocol error: key not initialized")
-                            })?)
-                        } else {
-                            None
-                        };
-                    if let Some(ref pair) = ciphers {
-                        c.enable_inbound_encryption(
-                            &pair.server_to_client_key,
-                            &pair.server_to_client_iv,
-                        );
-                    }
-                    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
-                        .map_err(e)?;
-                    if let Some(ref pair) = ciphers {
-                        c.enable_outbound_encryption(
-                            &pair.client_to_server_key,
-                            &pair.client_to_server_iv,
-                        );
-                    }
-                    if (p.options & login::FLAG_COMPRESSION) != 0
-                        && let Some(threshold) = pending_compression.take()
-                    {
-                        c.set_compression(threshold);
-                    }
-                    break p.profile;
-                }
-                login::Clientbound::Disconnect(p) => {
-                    return Ok(Reason::component(&p.reason_json, lang));
-                }
-                login::Clientbound::Hello(hello) => {
-                    use sunrise_protocol::x25519::{SessionKeys, X25519KeyPair};
-                    status(send, &tr(lang, "connect.authorizing"));
-                    let keypair = X25519KeyPair::generate().map_err(e)?;
-                    let client_der = keypair.public_der().to_vec();
-                    let shared_secret = keypair
-                        .agree(&hello.public_key)
-                        .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
-                    let session_keys = SessionKeys::derive(
-                        &shared_secret,
-                        hello.salt,
-                        sunrise_protocol::PROTOCOL_VERSION,
-                        &hello.server_id,
-                        name,
+    let mut options = ClientLoginOptions::default();
+    let mut state = LoginState::Connecting;
+    let profile = loop {
+        let (id, payload) = c.recv().map_err(e)?;
+        let packet = login::Clientbound::decode(id, &payload)
+            .map_err(|err| packet_decode_reason(sunrise_protocol::State::Login, id, &err, lang))?;
+        match packet {
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
+            login::Clientbound::ApplyOptions(p) => options
+                .apply(
+                    &mut c,
+                    p.options,
+                    &login::Serverbound::OptionsApplied(Empty),
+                )
+                .map_err(e)?,
+            login::Clientbound::LoginFinished(p) => {
+                state.switch(LoginState::Joining, lang, send)?;
+                // ClientHandshakePacketListenerImpl.handleLoginFinished installs
+                // ClientConfigurationPacketListenerImpl (a ClientCommonPacketListenerImpl)
+                // before sending LoginAcknowledged.
+                *after_login = true;
+                options
+                    .apply(
+                        &mut c,
+                        p.options,
+                        &login::Serverbound::LoginAcknowledged(Empty),
                     )
                     .map_err(e)?;
-                    let signature = session_keys.integrity_digest(
-                        sunrise_protocol::PROTOCOL_VERSION,
-                        hello.salt,
-                        hello.should_authenticate,
-                        &hello.server_id,
-                        &hello.public_key,
-                        name,
-                        &client_der,
-                    );
-                    let ciphers = session_keys.cipher_pair(&signature);
-                    if hello.should_authenticate {
-                        let signed_in = auth.is_some();
-                        let authenticated = auth
-                            .ok_or_else(|| Reason::keyed("sunrise.multiplayer.not_signed_in", lang))
-                            .and_then(|account| {
-                                let hash = session_keys.auth_digest(&hello.public_key, &client_der);
-                                // The session service's refusal: the wrapped
-                                // `disconnect.loginFailedInfo` text is shown, and
-                                // the reason retains the inner key.
-                                crate::auth::join_server(account, &hash).map_err(|err| {
-                                    let (reason, key) = match err.reason() {
-                                        Ok(key) => (tr(lang, key), Some(key.to_owned())),
-                                        Err(message) => (message.to_owned(), None),
-                                    };
-                                    Reason {
-                                        text: plain(
-                                            &translatable("disconnect.loginFailedInfo", &[&reason]),
-                                            lang,
-                                        ),
-                                        key,
-                                        from_server: false,
-                                    }
-                                })
-                            });
-                        if let Err(reason) = authenticated {
-                            if !continues_after_failed_join(lan, signed_in) {
-                                return Err(reason);
-                            }
-                            log::warn!("Authentication failed: {}", reason.text);
-                        }
-                    }
-                    status(send, &tr(lang, "connect.encrypting"));
-                    pending_ciphers = Some(ciphers);
-                    c.send(
-                        &login::Serverbound::Key(login::Key {
-                            public_key: client_der,
-                            signature,
-                        })
-                        .encode(),
-                    )
-                    .map_err(e)?;
-                }
-                login::Clientbound::CustomQuery(q) => {
-                    c.send(
-                        &login::Serverbound::CustomQueryAnswer(login::CustomQueryAnswer {
-                            transaction: q.transaction,
-                            payload: None,
-                        })
-                        .encode(),
-                    )
-                    .map_err(e)?;
-                }
-                // ClientHandshakePacketListenerImpl.handleRequestCookie: the
-                // cookies a transfer carried over (none on a plain join).
-                login::Clientbound::CookieRequest(q) => {
-                    let payload = cookies.lock().unwrap().get(&q.key).cloned();
-                    c.send(
-                        &login::Serverbound::CookieResponse(login::CookieResponse {
-                            key: q.key,
-                            payload,
-                        })
-                        .encode(),
-                    )
-                    .map_err(e)?;
-                }
-                login::Clientbound::Unknown(..) => {}
+                break p.profile;
             }
-        };
-    status(send, &tr(lang, "connect.joining"));
+            login::Clientbound::Disconnect(p) => {
+                return Ok(Reason::component(&p.reason_json, lang));
+            }
+            login::Clientbound::Hello(hello) => {
+                use sunrise_protocol::x25519::{SessionKeys, X25519KeyPair};
+                state.switch(LoginState::Authorizing, lang, send)?;
+                let keypair = X25519KeyPair::generate().map_err(e)?;
+                let client_der = keypair.public_der().to_vec();
+                let shared_secret = keypair
+                    .agree(&hello.public_key)
+                    .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
+                let session_keys = SessionKeys::derive(
+                    &shared_secret,
+                    hello.salt,
+                    sunrise_protocol::PROTOCOL_VERSION,
+                    &hello.server_id,
+                    name,
+                )
+                .map_err(e)?;
+                let signature = session_keys.integrity_digest(
+                    sunrise_protocol::PROTOCOL_VERSION,
+                    hello.salt,
+                    hello.should_authenticate,
+                    &hello.server_id,
+                    &hello.public_key,
+                    name,
+                    &client_der,
+                );
+                let ciphers = session_keys.cipher_pair(&signature);
+                if hello.should_authenticate {
+                    let signed_in = auth.is_some();
+                    let authenticated = auth
+                        .ok_or_else(|| Reason::keyed("sunrise.multiplayer.not_signed_in", lang))
+                        .and_then(|account| {
+                            let hash = session_keys.auth_digest(&hello.public_key, &client_der);
+                            // The session service's refusal: the wrapped
+                            // `disconnect.loginFailedInfo` text is shown, and
+                            // the reason retains the inner key.
+                            crate::auth::join_server(account, &hash).map_err(|err| {
+                                let (reason, key) = match err.reason() {
+                                    Ok(key) => (tr(lang, key), Some(key.to_owned())),
+                                    Err(message) => (message.to_owned(), None),
+                                };
+                                Reason {
+                                    text: plain(
+                                        &translatable("disconnect.loginFailedInfo", &[&reason]),
+                                        lang,
+                                    ),
+                                    key,
+                                    from_server: false,
+                                }
+                            })
+                        });
+                    if let Err(reason) = authenticated {
+                        if !continues_after_failed_join(lan, signed_in) {
+                            return Err(reason);
+                        }
+                        log::warn!("Authentication failed: {}", reason.text);
+                    }
+                }
+                state.switch(LoginState::Encrypting, lang, send)?;
+                options.stage_encryption(ciphers);
+                c.send(
+                    &login::Serverbound::Key(login::Key {
+                        public_key: client_der,
+                        signature,
+                    })
+                    .encode(),
+                )
+                .map_err(e)?;
+            }
+            login::Clientbound::CustomQuery(q) => {
+                c.send(
+                    &login::Serverbound::CustomQueryAnswer(login::CustomQueryAnswer {
+                        transaction: q.transaction,
+                        payload: None,
+                    })
+                    .encode(),
+                )
+                .map_err(e)?;
+            }
+            // ClientHandshakePacketListenerImpl.handleRequestCookie: the
+            // cookies a transfer carried over (none on a plain join).
+            login::Clientbound::CookieRequest(q) => {
+                let payload = cookies.lock().unwrap().get(&q.key).cloned();
+                c.send(
+                    &login::Serverbound::CookieResponse(login::CookieResponse {
+                        key: q.key,
+                        payload,
+                    })
+                    .encode(),
+                )
+                .map_err(e)?;
+            }
+            login::Clientbound::Unknown(id, _) => {
+                let unknown = sunrise_protocol::Error::unknown_packet_id(id);
+                return Err(packet_decode_reason(
+                    sunrise_protocol::State::Login,
+                    id,
+                    &unknown,
+                    lang,
+                ));
+            }
+        }
+    };
     // ClientHandshakePacketListenerImpl.handleLoginFinished: the brand, then
     // the client information.
     // The window's own server thread is no join to an address: it hears vanilla's identity.
@@ -2590,8 +2588,8 @@ fn configure(
                 else {
                     continue;
                 };
-                // Sunrise servers use the client brand to negotiate their extensions.
-                // Announce those only after the server identifies itself as Sunrise.
+                // The login already sent this connection's one brand. The mod list names a Sunrise
+                // client to a Sunrise server, after the server identifies itself.
                 if p.channel == "minecraft:brand"
                     && sunrise_protocol::buf::Reader::new(&p.data)
                         .string(32767)
@@ -2607,12 +2605,6 @@ fn configure(
                                 .map_err(|error| Reason::plain(error.to_string()))?,
                         }))?;
                     }
-                    let mut w = ::sunrise_core::vanilla_bytes::Writer::new();
-                    w.string("sunrise");
-                    reply(cfg::Serverbound::CustomPayload(cfg::CustomPayload {
-                        channel: "minecraft:brand".into(),
-                        data: w.data,
-                    }))?;
                     // Announce before replying to known packs, even when the
                     // server has no mods. Never disclose this to vanilla servers.
                     reply(cfg::Serverbound::CustomPayload(cfg::CustomPayload {
@@ -2692,7 +2684,9 @@ fn configure(
                 io.queue_transfer(send, p)?;
             }
             cfg::Clientbound::Commands(cmds) => {
-                let _ = send.send_wait(Event::Packet(Box::new(play::Clientbound::Commands(cmds))));
+                let commands = Event::Packet(Box::new(play::Clientbound::Commands(cmds)));
+                send.send_wait(commands)
+                    .map_err(|error| Reason::plain(error.to_string()))?;
             }
             cfg::Clientbound::Disconnect(d) => return Err(Reason::tag(&d.reason, lang)),
             cfg::Clientbound::FinishConfiguration(_) => {
@@ -2734,7 +2728,15 @@ fn configure(
                 }
                 return Ok((registries, datapacks, custom_registries));
             }
-            _ => {}
+            // `custom_report_details`: Sunrise's disconnect report has no place for them.
+            cfg::Clientbound::Unknown(id, body) => {
+                let name =
+                    vanilla_clientbound_class_name(sunrise_protocol::State::Configuration, id);
+                log::warn!(
+                    "Sunrise: ignored {name} ({} bytes) in configuration",
+                    body.len()
+                );
+            }
         }
     }
 }
@@ -2911,8 +2913,9 @@ pub use sunrise_sim::lang_load::load_language;
 /// round trip time in milliseconds.
 pub fn ping(address: &str, timeout: Duration) -> Result<(serde_json::Value, u128), String> {
     use sunrise_protocol::packets::status;
-    let (host, port) = parse_address(address).ok_or("Invalid address")?;
-    let mut c = Connection::connect_server(&host, port, timeout).map_err(|e| e.to_string())?;
+    let address = ServerAddress::parse(address).ok_or("Invalid address")?;
+    let (mut c, details) =
+        Connection::connect_server_with_details(&address, timeout).map_err(|e| e.to_string())?;
     c.reader
         .set_read_timeout(Some(timeout))
         .map_err(|e| e.to_string())?;
@@ -2920,11 +2923,12 @@ pub fn ping(address: &str, timeout: Duration) -> Result<(serde_json::Value, u128
     c.send(
         &handshake::Serverbound::Intention(handshake::Intention {
             protocol: PROTOCOL_VERSION,
-            host: host.clone(),
-            port,
+            host: details.host_for_intent_packet(),
+            port: details.port,
             intent: handshake::STATUS,
         })
-        .encode(),
+        .try_encode()
+        .map_err(e)?,
     )
     .map_err(e)?;
     c.send(&status::Serverbound::StatusRequest(Empty).encode())
@@ -2999,7 +3003,8 @@ fn legacy_ping_request(host: &str, port: u16) -> Vec<u8> {
 /// `ServerStatusPinger.pingLegacyServer`: ask a server that does not answer
 /// the status handshake with the pre-1.7 ping.
 pub fn ping_legacy(address: &str, timeout: Duration) -> Result<LegacyStatus, String> {
-    let (host, port) = parse_address(address).ok_or("Invalid address")?;
+    let ServerAddress { host, port, .. } =
+        ServerAddress::parse(address).ok_or("Invalid address")?;
     let mut c = Connection::connect_server(&host, port, timeout).map_err(|e| e.to_string())?;
     c.reader
         .set_read_timeout(Some(timeout))
@@ -3651,6 +3656,9 @@ mod tests {
                     {
                         declared_mods = true;
                     }
+                    cfg::Serverbound::CustomPayload(p) if p.channel == "minecraft:brand" => {
+                        panic!("a brand after the login's: {:?}", p.data)
+                    }
                     cfg::Serverbound::SelectKnownPacks(_) => break,
                     _ => {}
                 }
@@ -3866,8 +3874,8 @@ mod tests {
     #[test]
     fn the_connecting_line_is_vanillas() {
         let line = |address: &str| {
-            let (host, port) = parse_address(address).unwrap();
-            connecting_line(&host, port)
+            let target = ServerAddress::parse(address).unwrap();
+            connecting_line(&target.host, target.port)
         };
         assert_eq!(
             line("play.example.net"),
@@ -3935,7 +3943,7 @@ mod tests {
                 login::Serverbound::decode(id, &body).unwrap(),
                 login::Serverbound::LoginAcknowledged(_)
             ));
-            // handleLoginFinished: the brand first, then the information.
+            // handleLoginFinished: the brand first, the mod list, then the information.
             let (id, body) = server.recv().unwrap();
             assert_eq!(
                 cfg::Serverbound::decode(id, &body).unwrap(),
@@ -3944,6 +3952,11 @@ mod tests {
                     data: b"\x07vanilla".to_vec(),
                 })
             );
+            let (id, body) = server.recv().unwrap();
+            assert!(matches!(
+                cfg::Serverbound::decode(id, &body).unwrap(),
+                cfg::Serverbound::CustomPayload(p) if p.channel == "minecraft:mod_list"
+            ));
             let (id, body) = server.recv().unwrap();
             assert!(matches!(
                 cfg::Serverbound::decode(id, &body).unwrap(),
@@ -4007,13 +4020,11 @@ mod tests {
                     )
                     .unwrap();
                 let (id, body) = server.recv().unwrap();
-                assert_eq!(
+                assert!(matches!(
                     cfg::Serverbound::decode(id, &body).unwrap(),
-                    cfg::Serverbound::CustomPayload(cfg::CustomPayload {
-                        channel: "minecraft:brand".into(),
-                        data: b"\x07sunrise".to_vec(),
-                    })
-                );
+                    cfg::Serverbound::CustomPayload(p)
+                        if p.channel == sunrise_protocol::mod_list::CHANNEL
+                ));
             }
             loop {
                 let (event, _credit) = session
@@ -4027,7 +4038,7 @@ mod tests {
                 }
             }
             // Wait for the pack reply without pinning unrelated extension payloads.
-            // The negotiated brand must not be announced a second time.
+            // The connection's brand must not be announced a second time.
             let mut saw_protocol_offer = false;
             loop {
                 let (id, body) = server.recv().unwrap();
@@ -4118,7 +4129,8 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let held = std::thread::spawn(move || listener.accept().map(|(stream, _)| stream));
-        let (c, _, _) = connect_tcp("127.0.0.1", port, true, Duration::from_millis(300)).unwrap();
+        let address = ServerAddress::new("127.0.0.1", port, QueryProperties::empty());
+        let (c, _) = connect_tcp(&address, true, Duration::from_millis(300)).unwrap();
         let _server = held.join().unwrap().unwrap();
         let (mut reader, writer) = c.split();
         let (root, data) = empty_item_data("timeout");
@@ -5202,11 +5214,20 @@ mod tests {
         let transfer = cfg::Transfer {
             host: "first.invalid".into(),
             port: 25565,
-            properties: Vec::new(),
+            properties: vec![cfg::TransferProperty {
+                key: "token".into(),
+                value: "x".repeat(4096),
+            }],
         };
+        let wire = C::Transfer(transfer.clone()).encode();
+        let mut reader = Reader::new(&wire);
+        let id = reader.varint().unwrap();
+        let received = C::decode(id, reader.rest()).unwrap();
+        let retained = received.owned_heap_bytes();
+        assert!(retained > "first.invalid".len() + size_of::<cfg::TransferProperty>() + 4096);
         let capacity = Event::INGRESS_RECORD_OVERHEAD
             + size_of::<TransferTask>()
-            + transfer.host.capacity()
+            + retained
             + sunrise_mod_runtime::byte_channel::message_overhead::<Event>();
         let (root, mut server, session, thread) = bundle_pipe("transfer-credit", capacity);
         let events = &session.events;

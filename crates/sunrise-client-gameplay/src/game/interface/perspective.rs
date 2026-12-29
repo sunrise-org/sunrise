@@ -2668,7 +2668,8 @@ pub(in crate::game) mod preview_tests {
     #[test]
     fn an_invisible_body_keeps_its_armour() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client/26.3");
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         let Some(kind) = player_type(&root) else {
             return;
         };

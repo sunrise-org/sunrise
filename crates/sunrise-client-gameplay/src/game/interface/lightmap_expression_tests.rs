@@ -13,6 +13,12 @@ use sunrise_assets::resource_source::{Resource, ResourceSource};
 const NAME: &str =
     "game::client_side::lightmap_expression_tests::a_packs_lightmap_draws_its_expression_uniform";
 const CASE: &str = "SUNRISE_LIGHTMAP_EXPRESSION_CASE";
+/// The game's other shader over `core/screentriangle`, which a pack replacing that stage changes.
+const BLIT_CLOUDS: (&str, &str) = (
+    "assets/minecraft/shaders/core/blit_clouds.fsh",
+    "#version 330\nlayout(location = 0) out vec4 fragColor;\n\
+     void main() {\n    fragColor = vec4(0.0);\n}\n",
+);
 /// The biome of `frame_scene`'s empty chunk (its biome 0), the camera's.
 const BIOME: &str = "minecraft:badlands";
 
@@ -21,7 +27,7 @@ const BIOME: &str = "minecraft:badlands";
 fn pack() -> ResourceSource {
     let files = [
         (
-            "assets/minecraft/shaders/core/screenquad.vsh",
+            "assets/minecraft/shaders/core/screentriangle.vsh",
             "#version 330\nlayout(location = 0) out vec2 texCoord;\nvoid main() {\n    \
              vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);\n    \
              gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n    texCoord = uv;\n}\n",
@@ -36,6 +42,7 @@ fn pack() -> ResourceSource {
             "assets/minecraft/polytone/shader_modifiers/core/lightmap.json",
             r#"{"Tint": "0.1 * 2"}"#,
         ),
+        BLIT_CLOUDS,
     ];
     ResourceSource::indexed(
         files
@@ -310,7 +317,7 @@ fn the_sky_draws_poly_globals() {
                        layout(location = 0) out vec4 fragColor;\n\
                        void main() {\n    fragColor = vec4(float(PolyPlayerBlockPos.y) / 255.0, \
                        value, 0.0, 1.0);\n}\n";
-            let screenquad = "#version 330\nlayout(location = 0) out vec2 texCoord;\nvoid main() {\n    \
+            let screentriangle = "#version 330\nlayout(location = 0) out vec2 texCoord;\nvoid main() {\n    \
                  vec2 uv = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);\n    \
                  gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n    texCoord = uv;\n}\n";
             let tint = r#"{"Tint": "0.2"}"#;
@@ -321,12 +328,13 @@ fn the_sky_draws_poly_globals() {
                     "assets/minecraft/polytone/shader_modifiers/core/sky.json",
                     tint,
                 ),
-                ("assets/minecraft/shaders/core/screenquad.vsh", screenquad),
+                ("assets/minecraft/shaders/core/screentriangle.vsh", screentriangle),
                 ("assets/minecraft/shaders/core/lightmap.fsh", fsh),
                 (
                     "assets/minecraft/polytone/shader_modifiers/core/lightmap.json",
                     tint,
                 ),
+                BLIT_CLOUDS,
             ];
             let pack = ResourceSource::indexed(
                 files

@@ -1419,7 +1419,7 @@ pub fn main() -> sunrise_client::Result<()> {
                         let (name, amp) = x[7..].split_once(':').unwrap();
                         let name: &'static str =
                             Box::leak(format!("minecraft:{name}").into_boxed_str());
-                        m.add_effect(&mut synced, name, -1, amp.parse().unwrap());
+                        m.add_effect(&mut synced, None, name, -1, amp.parse().unwrap());
                     }
                     "leashed" => m.extra.leash = Some(sunrise_client::mobs::leash::Holder::Player),
                     x if x.starts_with("leashto=") => {

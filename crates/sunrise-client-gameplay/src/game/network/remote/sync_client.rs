@@ -29,6 +29,19 @@ pub fn entity_sound_state(
     Some(state)
 }
 
+/// Warns the first time a server sends sound event `id` that the registry lacks.
+#[cfg(feature = "client")]
+fn warn_unknown_sound(id: i32) {
+    use std::{collections::BTreeSet, sync::Mutex};
+    // A server chooses the ids, so the set is bounded.
+    const MAX_WARNED: usize = 1024;
+    static WARNED: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new()); // LOOKUP
+    let mut warned = WARNED.lock().unwrap_or_else(|e| e.into_inner());
+    if warned.len() < MAX_WARNED && warned.insert(id) {
+        log::warn!("the server sent unknown sound event id {id}: it is not played");
+    }
+}
+
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn apply_remote_health(
@@ -491,19 +504,25 @@ impl crate::game::ClientGame<'_> {
         Some(state)
     }
     /// A `Holder<SoundEvent>` off the wire: an inline event's location, or
-    /// the name of a registered one.
+    /// the name of a registered one. An unknown id is warned about and names no sound.
     pub(in crate::game) fn remote_sound_name(
         &self,
         sound: &(i32, Option<(String, Option<f32>)>),
     ) -> Option<String> {
         match &sound.1 {
             Some((location, _)) => Some(location.clone()),
-            None => self.client.remote.as_ref().and_then(|r| {
-                r.builtin
-                    .get("minecraft:sound_event")?
-                    .name(sound.0)
-                    .map(str::to_owned)
-            }),
+            None => {
+                let name = self.client.remote.as_ref().and_then(|r| {
+                    r.builtin
+                        .get("minecraft:sound_event")?
+                        .name(sound.0)
+                        .map(str::to_owned)
+                });
+                if name.is_none() {
+                    warn_unknown_sound(sound.0);
+                }
+                name
+            }
         }
     }
     /// `handleSetPlayerTeamPacket`.

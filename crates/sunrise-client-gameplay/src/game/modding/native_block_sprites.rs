@@ -132,7 +132,6 @@ impl ClientGame<'_> {
             resolver,
             &self.tint_region(lp, pos),
             self.mesh_biomes(),
-            self.client.streaming.biome_zoom,
             self.client.streaming.biome_blend,
         ))
     }
@@ -168,7 +167,6 @@ impl ClientGame<'_> {
                     pos,
                     &region,
                     biomes,
-                    self.client.streaming.biome_zoom,
                     self.client.streaming.biome_blend,
                 )
             });
@@ -178,7 +176,6 @@ impl ClientGame<'_> {
             pos,
             &region,
             biomes,
-            self.client.streaming.biome_zoom,
             self.client.streaming.biome_blend,
             self.client.streaming.nether_shading,
         );
@@ -707,7 +704,7 @@ mod block_tint_color_tests {
                 // x = trunc(255 * (1 - t)), y = trunc(255 * (1 - r*t)).
                 // (1,1) -> (0,0); (0.5,0.5) -> (127,191), index 49023.
                 // Neither biome has a grass override/modifier. Uniform chunks make
-                // the BiomeColors blend equal to that one pixel, independent of zoom.
+                // the BiomeColors blend equal to that one pixel.
                 let mut pixels = vec![0; 256 * 256 * 3];
                 pixels[..3].copy_from_slice(&[0x12, 0x34, 0x56]);
                 pixels[49023 * 3..49023 * 3 + 3].copy_from_slice(&[0xAB, 0xCD, 0xEF]);

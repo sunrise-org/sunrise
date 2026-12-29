@@ -394,7 +394,6 @@ impl BlockAndTintGetter for Region<'_, '_, '_> {
         let rgb = Tints::new(
             &region,
             tints.biomes,
-            tints.zoom,
             tints.radius,
             [section[0], section[2], y & !15],
         )

@@ -508,7 +508,13 @@ fn remote_mining_component_update_restarts_unless_the_part_refuses() {
                             assert!(actions.is_empty());
                             assert!((after - before - 1.0 / 150.0).abs() < 1e-6);
                         } else {
-                            assert_eq!(actions, [2, 0]);
+                            assert_eq!(
+                                actions,
+                                [
+                                    play::PlayerActionKind::AbortDestroyBlock,
+                                    play::PlayerActionKind::StartDestroyBlock,
+                                ]
+                            );
                             assert_eq!(after, 0.0);
                         }
                     })

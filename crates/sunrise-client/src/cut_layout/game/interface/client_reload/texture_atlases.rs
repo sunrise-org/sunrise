@@ -81,7 +81,10 @@ mod tests {
         std::fs::create_dir_all(mod_dir.join("assets/maps_mod/textures/markers")).unwrap();
         std::fs::write(
             mod_dir.join("sunrise-mod.toml"),
-            "id = \"maps_mod\"\nname = \"Maps mod\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+            format!(
+                "game='{}'\nid = \"maps_mod\"\nname = \"Maps mod\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+                sunrise_core::VANILLA_VERSION
+            ),
         )
         .unwrap();
         let def = r#"{"sources":[{"type":"single","resource":"maps_mod:markers/player","sprite":"maps_mod:player"}]}"#;

@@ -2352,6 +2352,7 @@ impl Renderer {
             core_particles,
             core_lightmap: None,
             core_clouds: None,
+            core_clouds_blit: None,
             debug_lines_opaque,
             debug_lines,
             debug_lines_on_top,

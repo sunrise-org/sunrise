@@ -143,6 +143,7 @@ fn the_raw_input_reads_the_world_and_names_missing_columns() {
             ("minecraft:desert", serde_json::json!({})),
         ]);
         chunk.set_biome_cell(0, 4, 0, biomes.id("minecraft:plains"));
+        chunk.set_biome(1, MIN_Y + 16, 0, biomes.id("minecraft:desert"));
         chunk.set_biome_cell(1, 4, 0, u16::MAX);
         east.set_biome_cell(0, 4, 0, biomes.id("minecraft:desert"));
         let mut region: Region = Default::default();
@@ -156,6 +157,8 @@ fn the_raw_input_reads_the_world_and_names_missing_columns() {
         assert_eq!(input.biome([16, 0, 0]), Ok(Some(&desert)));
         assert_eq!(input.cell([0, 0, 0]), Ok(SectionCell::State(state(0))));
         assert_eq!(input.biome([0, 0, 0]), Ok(Some(&plains)));
+        assert_eq!(input.biome([1, 0, 0]), Ok(Some(&desert)));
+        assert_eq!(input.biome([2, 0, 0]), Ok(Some(&plains)));
         assert_eq!(input.cell([4, 0, 0]), Ok(SectionCell::State(state(0))));
         assert_eq!(input.biome([4, 0, 0]), Ok(None));
         assert_eq!(input.cell([-1, 0, 0]), Ok(SectionCell::Missing));

@@ -2819,7 +2819,10 @@ mod mod_thrown_replica_tests {
         std::fs::create_dir_all(mod_root.join("data/ruby/sunrise/entity_type")).unwrap();
         std::fs::write(
             mod_root.join("sunrise-mod.toml"),
-            "id = \"ruby\"\nname = \"Ruby\"\nversion = \"1.0.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
+            format!(
+                "game='{}'\nid = \"ruby\"\nname = \"Ruby\"\nversion = \"1.0.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n",
+                sunrise_core::VANILLA_VERSION
+            ),
         )
         .unwrap();
         std::fs::write(

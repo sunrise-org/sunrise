@@ -471,17 +471,12 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         p: play::OpenScreen,
     ) {
-        let menu = self
-            .client
-            .remote
-            .as_ref()
-            .and_then(|r| {
-                r.builtin
-                    .get("minecraft:menu")?
-                    .name(p.menu)
-                    .map(str::to_owned)
-            })
-            .unwrap_or_default();
+        let menu = self.client.remote.as_ref().and_then(|r| {
+            r.builtin
+                .get("minecraft:menu")?
+                .name(p.menu)
+                .map(str::to_owned)
+        });
         let target = self
             .client
             .remote
@@ -497,6 +492,10 @@ impl crate::game::ClientGame<'_> {
             .as_mut()
             .and_then(|r| r.menu_extra.take())
             .filter(|e| e.window == p.container);
+        let Some(menu) = menu else {
+            self.reject_unshown_menu(lp, &p, None);
+            return;
+        };
         let opening = extra.as_ref().and_then(|e| e.opening);
         let mod_type = sunrise_level::containers::mod_menu_type(&menu);
         // An opening-only payload for a stock menu is not factory context.
@@ -613,15 +612,7 @@ impl crate::game::ClientGame<'_> {
                 ),
             ))),
             _ => {
-                // Unsupported menu: tell the server we closed it.
-                self.remote_reject_container(lp, p.container);
-                self.add_chat_line(
-                    lp,
-                    sunrise_game_data::text::Text::literal(format!(
-                        "(Sunrise cannot show {menu} screens yet)"
-                    )),
-                    sunrise_client::chat::ChatSource::Client,
-                );
+                self.reject_unshown_menu(lp, &p, Some(&menu));
                 return;
             }
         };
@@ -664,6 +655,31 @@ impl crate::game::ClientGame<'_> {
         if !native || self.native_screen_shown(lp) {
             self.capture(lp, false);
         }
+    }
+    /// Closes a server's menu this client has no screen for, and says which one in the log and chat.
+    fn reject_unshown_menu(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        open: &play::OpenScreen,
+        menu: Option<&str>,
+    ) {
+        let (id, window) = (open.menu, open.container);
+        let notice = match menu {
+            Some(menu) => {
+                log::warn!("no screen for menu {menu} (id {id}), window {window}: closed");
+                format!("(Sunrise cannot show {menu} screens yet)")
+            }
+            None => {
+                log::error!("no menu type has id {id}, window {window}: closed");
+                format!("(The server opened an unknown menu type, id {id})")
+            }
+        };
+        self.remote_reject_container(lp, window);
+        self.add_chat_line(
+            lp,
+            sunrise_game_data::text::Text::literal(notice),
+            sunrise_client::chat::ChatSource::Client,
+        );
     }
     /// A Shift double click on a server (`AbstractContainerScreen.mouseReleased`):
     /// a predicted QUICK_MOVE for every slot the engine moves, each sent.

@@ -42,10 +42,7 @@ use sunrise_client_render::{
     mesher::{MeshScratch, MeshTables, Mesher, SectionMesh, packed},
     models,
 };
-use sunrise_core::{
-    biome::{BiomeZoom, obfuscate_seed},
-    paletted::PalettedContainer,
-};
+use sunrise_core::paletted::PalettedContainer;
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
@@ -570,13 +567,6 @@ fn remesh(
     let biomes = Biomes::load(&sunrise_assets::resource_source::ResourceRoot::directory(
         root.to_path_buf(),
     ))?;
-    let seed = world_seed(save).unwrap_or_else(|| {
-        eprintln!(
-            "scene_replay: no seed in {}, biome blending uses 0",
-            save.display()
-        );
-        0
-    });
     let options = std::fs::read_to_string("options.txt").unwrap_or_default();
     let option = |key: &str| {
         options
@@ -665,7 +655,6 @@ fn remesh(
                         tables: &tables,
                         biomes: &biomes,
                         visibility: tables.visibility.clone(),
-                        zoom: BiomeZoom::new(obfuscate_seed(seed)),
                         blend_radius,
                         smooth_lighting,
                         cutout_leaves,
@@ -705,32 +694,6 @@ fn remesh(
     Ok(meshes)
 }
 
-/// The world seed: `data/minecraft/world_gen_settings.dat`, or level.dat's
-/// `Data.WorldGenSettings` in older saves.
-fn world_seed(save: &Path) -> Option<i64> {
-    let read = |path: PathBuf| {
-        sunrise_world::datafix::files::read_dat(&path)
-            .ok()
-            .flatten()
-    };
-    let seed = |tag: Option<&Tag>| match tag?.get("seed")? {
-        Tag::Long(seed) => Some(*seed),
-        _ => None,
-    };
-    seed(
-        read(save.join("data/minecraft/world_gen_settings.dat"))
-            .as_ref()
-            .and_then(|t| t.get("data")),
-    )
-    .or_else(|| {
-        seed(
-            read(save.join("level.dat"))?
-                .get("Data")?
-                .get("WorldGenSettings"),
-        )
-    })
-}
-
 /// A saved full chunk's blocks, biomes and light, as the client's own save
 /// loader reads them (`save::decode_with`, then `save::load_light`, in sunrise-client).
 fn decode(root: &NamedTag, registry: &BlockRegistry, biomes: &Biomes) -> Option<Chunk> {
@@ -739,7 +702,7 @@ fn decode(root: &NamedTag, registry: &BlockRegistry, biomes: &Biomes) -> Option<
         Some(Tag::String(s)) => Some(s.to_string_lossy().to_string()),
         _ => None,
     };
-    if text(tag.get("Status")).is_some_and(|s| s != "minecraft:full" && s != "full") {
+    if text(tag.get("status")).is_none_or(|s| s != "minecraft:full" && s != "full") {
         return None;
     }
     if tag.get("isLightOn") != Some(&Tag::Byte(1)) {
@@ -807,10 +770,14 @@ fn decode(root: &NamedTag, registry: &BlockRegistry, biomes: &Biomes) -> Option<
                 })
                 .collect();
             let data = longs(b.get("data"));
-            if let Ok(container) =
-                PalettedContainer::from_packed(BIOME_STRATEGY, palette, data.as_deref())
-            {
-                target.biomes = container;
+            match PalettedContainer::from_packed(BIOME_STRATEGY, palette, data.as_deref()) {
+                Ok(container) => target.biomes = container,
+                Err(error) => {
+                    eprintln!(
+                        "scene_replay: chunk {x} {z} section {y}: unreadable biomes: {error}"
+                    );
+                    return None;
+                }
             }
         }
         let layer = |name: &str| match section.get(name) {

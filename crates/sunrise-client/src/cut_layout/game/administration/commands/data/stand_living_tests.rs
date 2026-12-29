@@ -77,7 +77,7 @@ fn an_armor_stand_ticks_its_living_counters() {
 
 pub(crate) fn run_an_armor_stand_ticks_its_living_counters() {
     let witness = load_witness();
-    assert_eq!(witness.minecraft, "26.3");
+    assert_eq!(witness.minecraft, sunrise_core::VANILLA_VERSION);
     assert!(!witness.cases.is_empty());
     with_game(|game| {
         game.with_turn(|game, lp| {

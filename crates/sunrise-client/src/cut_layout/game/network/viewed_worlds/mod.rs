@@ -174,7 +174,7 @@ pub(crate) mod tests {
 
             fluids: 0,
             states: Paletted::from_values(&[state.0 as i32; 4096], Strategy::Blocks, 16),
-            biomes: Paletted::from_values(&[1; 64], Strategy::Biomes, 2),
+            biomes: Paletted::from_values(&[1; 4096], Strategy::Biomes, 2),
         };
         let sections: Vec<_> = (0..24)
             .map(|i| section(if i < stone { STONE } else { AIR }))

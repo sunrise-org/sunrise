@@ -93,7 +93,7 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
                     lp,
                     1,
                     Serverbound::PlayerAction(play::PlayerAction {
-                        action: 7,
+                        action: play::PlayerActionKind::SwapItemWithOffhand,
                         pos: [0; 3],
                         direction: 0,
                         sequence: 0,
@@ -121,6 +121,16 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
                 4 => {
                     game.as_player(lp, 1, |g, lp| assert!(g.run_command(lp, "tp @s 12 65 -2")));
                 }
+                5 => game.lan_guest_packet(
+                    lp,
+                    1,
+                    Serverbound::PlayerAction(play::PlayerAction {
+                        action: play::PlayerActionKind::CancelUseItem,
+                        pos: [0; 3],
+                        direction: 0,
+                        sequence: 0,
+                    }),
+                ),
                 _ => unreachable!(),
             }
             game.as_player(lp, 1, |g, lp| {
@@ -128,6 +138,10 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
                 if action == 0 {
                     assert_eq!(lp.common.pl.offhand.as_ref().unwrap().item.as_ref(), item);
                     assert!(g.held(&lp.common).is_none());
+                }
+                if action == 5 {
+                    assert!(lp.common.pl.offhand.is_none());
+                    assert_eq!(g.held(&lp.common).unwrap().item.as_ref(), item);
                 }
             });
         });
@@ -140,6 +154,18 @@ fn guest_action(item: &str, action: u8) -> Vec<String> {
 fn guest_swap_stops_at_guest_feet() {
     assert_eq!(
         guest_action("minecraft:golden_apple", 0),
+        [
+            "G 21,70,-9 minecraft:item_interact_start",
+            "G 21,70,-9 minecraft:item_interact_finish",
+        ]
+    );
+}
+
+#[test]
+#[ignore = "daily"]
+fn guest_cancel_stops_the_use_and_swaps_nothing() {
+    assert_eq!(
+        guest_action("minecraft:golden_apple", 5),
         [
             "G 21,70,-9 minecraft:item_interact_start",
             "G 21,70,-9 minecraft:item_interact_finish",
@@ -249,7 +275,7 @@ fn same_dimension_tp_keeps_use() {
 #[ignore = "daily"]
 fn swap_with_emptied_used_slot_clears_silently() {
     use sunrise_items::items::ItemStack;
-    use sunrise_protocol::packets::play::{PlayerAction, Serverbound};
+    use sunrise_protocol::packets::play::{PlayerAction, PlayerActionKind, Serverbound};
     use {
         sunrise_gameplay::game::server_side::native_item_places::tests::open_to_lan,
         sunrise_gameplay_common::game::server_side::native_item_places::tests::guest,
@@ -272,7 +298,7 @@ fn swap_with_emptied_used_slot_clears_silently() {
                 lp,
                 1,
                 Serverbound::PlayerAction(PlayerAction {
-                    action: 7,
+                    action: PlayerActionKind::SwapItemWithOffhand,
                     pos: [0; 3],
                     direction: 0,
                     sequence: 0,

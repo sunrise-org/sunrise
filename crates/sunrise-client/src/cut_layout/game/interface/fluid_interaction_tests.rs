@@ -201,35 +201,34 @@ fn a_declared_interaction_runs_after_vanillas_and_a_veto_stops_it() {
                 );
                 edited
             };
-            let both_lava = ["minecraft:lava", "minecraft:flowing_lava"];
-            let both_water = ["minecraft:water", "minecraft:flowing_water"];
-            game.install_fluid_interactions_from(&tags(&both_lava, &[]))
+            let (lava_tag, water_tag) = (["minecraft:lava"], ["minecraft:water"]);
+            game.install_fluid_interactions_from(&tags(&lava_tag, &[]))
                 .unwrap();
             assert_eq!(meet(game, lp, 12, water), lava);
             game.install_fluid_interactions().unwrap();
             assert_eq!(meet(game, lp, 14, water), obsidian);
 
-            // A tag matches exactly the fluids it lists: source water alone is not flowing water.
+            // A tag that lists water matches its source and flowing states.
             let flowing_water = registry
                 .resolve(&sunrise_world::chunk::BlockState {
                     name: "minecraft:water".into(),
                     properties: [("level".to_string(), "1".to_string())].into(),
                 })
                 .unwrap();
-            game.install_fluid_interactions_from(&tags(&both_lava, &["minecraft:water"]))
+            game.install_fluid_interactions_from(&tags(&lava_tag, &water_tag))
                 .unwrap();
-            assert_eq!(meet(game, lp, 16, flowing_water), lava);
+            assert_eq!(meet(game, lp, 16, flowing_water), obsidian);
             assert_eq!(meet(game, lp, 18, water), obsidian);
 
             // Vanilla's rules follow the lava tag: lava taken out of it no longer meets water, and
-            // only the fluid it lists does.
-            game.install_fluid_interactions_from(&tags(&[], &both_water))
+            // lava back in it meets water in both states.
+            game.install_fluid_interactions_from(&tags(&[], &water_tag))
                 .unwrap();
             assert_eq!(meet(game, lp, 20, water), lava);
-            game.install_fluid_interactions_from(&tags(&["minecraft:lava"], &both_water))
+            game.install_fluid_interactions_from(&tags(&lava_tag, &water_tag))
                 .unwrap();
             assert_eq!(meet(game, lp, 24, water), obsidian);
-            assert_eq!(meet_with(game, lp, 28, flowing_lava, water), flowing_lava);
+            assert_eq!(meet_with(game, lp, 28, flowing_lava, water), cobblestone);
             game.install_fluid_interactions().unwrap();
         });
     });

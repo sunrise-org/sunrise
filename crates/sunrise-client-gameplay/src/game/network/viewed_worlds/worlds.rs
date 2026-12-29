@@ -470,7 +470,7 @@ mod tests {
             non_empty: 4096,
             fluids: 0,
             states: Paletted::from_values(&[1; 4096], Strategy::Blocks, 16),
-            biomes: Paletted::from_values(&[1; 64], Strategy::Biomes, 2),
+            biomes: Paletted::from_values(&[1; 4096], Strategy::Biomes, 2),
         };
         C::LevelChunkWithLight(play::LevelChunkWithLight {
             x,

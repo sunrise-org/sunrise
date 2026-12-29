@@ -47,6 +47,16 @@ pub struct Host<'g, 'a> {
     lp: &'g mut crate::game::ClientTurn,
 }
 
+#[cfg(all(test, feature = "client"))]
+impl<'g, 'a> Host<'g, 'a> {
+    pub(super) fn new(
+        game: &'g mut crate::game::ClientGame<'a>,
+        lp: &'g mut crate::game::ClientTurn,
+    ) -> Self {
+        Self { game, lp }
+    }
+}
+
 #[cfg(feature = "client")]
 impl DebugHost for Host<'_, '_> {
     fn screen(&self) -> OpenScreen {
@@ -56,15 +66,10 @@ impl DebugHost for Host<'_, '_> {
         self.game.set_debug_overlay(!self.game.client.debug);
     }
     fn pause_game(&mut self, without_menu: bool) {
-        // Gui.setPauseScreen: PauseScreen(false) only when the game really
-        // pauses (single player, not open to the network). Escape alone opens
-        // the menu as it always has (key_pressed).
+        // Escape alone opens the menu as it always has (key_pressed).
         let g = &mut *self.game;
         if without_menu && g.client.screen == Screen::Playing {
-            g.client.pause_menu = !g.has_singleplayer_server() || g.is_published();
-            g.client.pause_focus = None;
-            g.set_screen(self.lp, Screen::Paused);
-            g.capture(self.lp, false);
+            g.pause_game(self.lp, true);
             g.set_client_mining(self.lp, None);
         }
     }

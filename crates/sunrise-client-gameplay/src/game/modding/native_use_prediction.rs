@@ -49,7 +49,7 @@ impl ClientGame<'_> {
     }
 
     /// Runs `run` with `predict_set_inventory_slot` open for a client item use
-    /// (`Item.use` in the air, `Item.onUseTick`, `Item.releaseUsing`, `Item.finishUsingItem`,
+    /// (`Item.use` in the air, `on_use_tick`, `Item.releaseUsing`, `Item.finishUsingItem`,
     /// `on_stop_using`), keeping creative sync quiet for predicted slot writes.
     pub fn with_item_slot_prediction<T>(
         &mut self,

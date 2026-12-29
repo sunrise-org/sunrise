@@ -188,8 +188,7 @@ pub mod tests {
             login::Serverbound::decode(id, &payload).unwrap(),
             login::Serverbound::LoginAcknowledged(_)
         ));
-        server.recv().unwrap(); // Brand.
-        server.recv().unwrap(); // Client information.
+        crate::game::ClientGame::read_test_identity(|| server.recv());
         server
             .send(&cfg::Clientbound::FinishConfiguration(Empty).encode())
             .unwrap();

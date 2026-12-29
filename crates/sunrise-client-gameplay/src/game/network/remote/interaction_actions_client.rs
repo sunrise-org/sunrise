@@ -481,11 +481,11 @@ impl crate::game::ClientGame<'_> {
         // along the look it last heard (the jab sends none of its own) while
         // this client swings, plays the sound and starts its charge again.
         if let Some(kinetic) = spear {
-            // ServerboundPlayerActionPacket.Action.STAB (ordinal 9 in 26.4).
+            // ServerboundPlayerActionPacket.Action.STAB.
             self.send(
                 lp,
                 S::PlayerAction(play::PlayerAction {
-                    action: 9,
+                    action: play::PlayerActionKind::Stab,
                     pos: [0; 3],
                     direction: 0,
                     sequence: 0,
@@ -695,7 +695,23 @@ impl crate::game::ClientGame<'_> {
     /// player itself). Vanilla reaches it both when the use key is let go and,
     /// in the same tick, when a keybind opens a screen.
     pub fn release_remote_use(&mut self, lp: &mut crate::game::ClientTurn) {
-        self.send_action(lp, 6);
+        self.send_action(lp, play::PlayerActionKind::ReleaseUseItem);
+        self.end_remote_use(lp, true);
+    }
+    /// `LocalPlayer.cancelUsingItem` when pausing with an item in use: the use stops
+    /// here without `Item.releaseUsing`, so a drawn bow fires nothing, and the server is told.
+    pub(in crate::game::client_side) fn cancel_remote_use(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
+        self.reset_client_item_use(lp);
+        if lp.common.pl.using.is_some() {
+            self.end_remote_use(lp, false);
+            self.send_action(lp, play::PlayerActionKind::CancelUseItem);
+        }
+    }
+    /// The end of the item use here; `released` runs the client half of `Item.releaseUsing` first.
+    fn end_remote_use(&mut self, lp: &mut crate::game::ClientTurn, released: bool) {
         // `LivingEntity.releaseUsingItem`: reads the active hand and runs
         // `releaseUsing` only when that hand still holds the same item (a
         // hotbar switch stops the use without calling `releaseUsing`).
@@ -721,7 +737,7 @@ impl crate::game::ClientGame<'_> {
             if let Some(stack) = held.filter(|_| same_item) {
                 self.with_item_slot_prediction(lp, |g, lp| {
                     g.with_hand(lp, hand, |g, lp| {
-                        if g.use_item_stopped(lp, &stack, ticks) {
+                        if released && g.use_item_stopped(lp, &stack, ticks) {
                             if &*stack.item == "minecraft:trident" {
                                 let held_ticks = g.ticks_held(lp, &stack, ticks);
                                 g.client_release_trident(lp, held_ticks);

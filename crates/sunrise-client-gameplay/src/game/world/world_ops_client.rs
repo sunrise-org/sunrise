@@ -295,7 +295,6 @@ impl crate::game::ClientGame<'_> {
             player_collision,
             biomes: world_biomes!(self.common),
             biome_keys: None,
-            biome_zoom: self.client.streaming.biome_zoom,
             seed: self.common.level.seed,
             behaviours: self.common.res.behaviours(),
             items,

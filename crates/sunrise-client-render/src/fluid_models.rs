@@ -96,8 +96,8 @@ impl FluidData {
     /// Resolves every fluid's item appearance (see [`item_appearance`]). A mod's world fluid
     /// draws its world model's still sprite with its fixed tint made opaque, or water's item
     /// colour when it takes the biome's. Vanilla's fluids come from the world renderer's own
-    /// table and win over a look of the same id. `FluidStateModelSet.bake` maps a fluid and
-    /// its flowing form to one model, so both ids answer alike, a mod's as vanilla's.
+    /// table and win over a look of the same id. A mod's source and
+    /// flowing ids share one model, so both answer alike.
     fn reindex(&mut self) {
         let mut items: HashMap<String, FluidAppearance> = self
             .looks
@@ -117,13 +117,8 @@ impl FluidData {
                 .entry(look.id.clone())
                 .or_insert_with(|| look_appearance(look, &[]));
         }
-        for (fluid, block) in [
-            ("minecraft:water", "minecraft:water"),
-            ("minecraft:flowing_water", "minecraft:water"),
-            ("minecraft:lava", "minecraft:lava"),
-            ("minecraft:flowing_lava", "minecraft:lava"),
-        ] {
-            if let Some((still, tint, _)) = crate::block_sprites::fluid_faces(block) {
+        for fluid in ["minecraft:water", "minecraft:lava"] {
+            if let Some((still, tint, _)) = crate::block_sprites::fluid_faces(fluid) {
                 let appearance = FluidAppearance {
                     still: format!("minecraft:{still}"),
                     // Lava's model has no tint source: `FluidContentsTint` answers -1.
@@ -489,8 +484,7 @@ mod tests {
     /// `FluidStateModelSet`'s water and lava models, as `DynamicFluidContainerModel` reads
     /// them: `block/water_still` with `FluidTintSources.water()`'s item colour (the constant
     /// `-12618012` in `FluidTintSources$3.color(FluidState)`), and `block/lava_still` with no
-    /// tint source, which `FluidContentsTint` answers with -1. A flowing fluid shares its
-    /// source's model; the empty fluid and unknown fluids have none.
+    /// tint source, which `FluidContentsTint` answers with -1. The empty fluid and unknown fluids have none.
     #[test]
     fn vanilla_fluids_draw_their_still_sprite_with_their_item_tint() {
         let data = FluidData::new();
@@ -499,14 +493,12 @@ mod tests {
             still: "minecraft:block/water_still".into(),
             tint: -12618012,
         };
-        assert_eq!(appearance("minecraft:water"), Some(water.clone()));
-        assert_eq!(appearance("minecraft:flowing_water"), Some(water));
+        assert_eq!(appearance("minecraft:water"), Some(water));
         let lava = FluidAppearance {
             still: "minecraft:block/lava_still".into(),
             tint: -1,
         };
-        assert_eq!(appearance("minecraft:lava"), Some(lava.clone()));
-        assert_eq!(appearance("minecraft:flowing_lava"), Some(lava));
+        assert_eq!(appearance("minecraft:lava"), Some(lava));
         assert_eq!(appearance("minecraft:empty"), None);
         assert_eq!(
             appearance("minecraft:bubble_column"),

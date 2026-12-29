@@ -863,9 +863,8 @@ fn shaders_translate_to_hlsl_for_directx_12_and_glsl_for_opengl() {
         } else if name == "oit_border.wgsl" {
             let base = super::border_shader() + include_str!("../oit.wgsl");
             sources.push((path, base + &text));
-        } else if name == "oit_clouds.wgsl" {
-            let base = super::entity_shader() + include_str!("../oit.wgsl");
-            sources.push((path, base + &text));
+        } else if name == "oit_blit_clouds.wgsl" {
+            sources.push((path, include_str!("../oit.wgsl").to_owned() + &text));
         } else {
             sources.push((path, text));
         }

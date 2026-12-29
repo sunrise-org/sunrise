@@ -86,7 +86,7 @@ fn a_mob_saves_its_live_portal_cooldown() {
 
 pub(crate) fn run_a_mob_saves_its_live_portal_cooldown() {
     let witness = load_witness();
-    assert_eq!(witness.minecraft, "26.3");
+    assert_eq!(witness.minecraft, sunrise_core::VANILLA_VERSION);
     let expected = &witness.expected;
     with_game(|game| {
         game.with_turn(|game, lp| {

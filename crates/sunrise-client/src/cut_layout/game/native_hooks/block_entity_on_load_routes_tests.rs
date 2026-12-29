@@ -652,7 +652,7 @@ mod tests {
                             non_empty: if i == 8 { 1 } else { 0 },
                             fluids: 0,
                             states: Paletted::from_values(&states, Strategy::Blocks, 16),
-                            biomes: Paletted::from_values(&[0; 64], Strategy::Biomes, 2),
+                            biomes: Paletted::from_values(&[0; 4096], Strategy::Biomes, 2),
                         }
                     })
                     .collect();

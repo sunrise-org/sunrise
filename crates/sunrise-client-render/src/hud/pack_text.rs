@@ -555,7 +555,7 @@ fn load_one(
 /// the renderer when the device refuses a pipeline it draws, through the same reload failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequiredShaderRefused {
-    /// The pipeline's location, `minecraft:pipeline/oit_transmittance_clouds`.
+    /// The pipeline's location, `minecraft:pipeline/oit_transmittance_text`.
     pub pipeline: &'static str,
     pub why: String,
 }
@@ -572,66 +572,130 @@ impl std::fmt::Display for RequiredShaderRefused {
 
 impl std::error::Error for RequiredShaderRefused {}
 
-/// The packs' `core/clouds`, when the packs change it (a stage or an include it uses),
-/// translated as vanilla compiles it for each of its pipelines: once for `CLOUDS`, and once for
-/// each stage of `OIT_CLOUDS` with that stage's defines (`core_clouds::OIT_STAGES`). Every pass
-/// gives it `CloudInfo` and the `CloudFaces` texel buffer besides vanilla's blocks, and an
-/// Improved Transparency stage its samplers. A program any of them can't use refuses the whole
-/// load, named by its pipeline; one declaring a vanilla block past the slot Sunrise binds it in
-/// leaves the native clouds (`expression_blocks::OversizedBlock`).
+/// A cloud program's pipeline: its location, its defines and its check beside the translation.
+struct CloudPipeline<'a> {
+    pipeline: &'static str,
+    defines: &'a [&'a str],
+    check: fn(&Translated) -> Result<(), sunrise_glsl::Error>,
+}
+
+/// `stages` as `at` compiles them, `provided` naming what the pass gives besides vanilla's
+/// blocks; or the load's refusal, named by the pipeline.
+fn translate_cloud(
+    root: &ResourceSource,
+    stages: &(String, String),
+    names: (&str, &str),
+    glue: &Glue,
+    provided: &dyn Fn(&str) -> bool,
+    at: CloudPipeline<'_>,
+) -> Result<Translated, RequiredShaderRefused> {
+    translate_selected(root, stages, names, at.defines, glue, provided)
+        .map_err(|e| e.to_string())
+        .and_then(|program| match (at.check)(&program) {
+            Ok(()) => Ok(program),
+            Err(e) => Err(e.to_string()),
+        })
+        .map_err(|why| RequiredShaderRefused {
+            pipeline: at.pipeline,
+            why,
+        })
+}
+
+/// Whether Sunrise can bind `programs`' blocks; one past its slot is said in the log, and the
+/// native shader draws in place of the packs' `core/<name>` (`expression_blocks::OversizedBlock`).
+fn cloud_blocks_fit(programs: &[Translated], name: &str) -> bool {
+    let own = [crate::gfx::core_clouds::INFO_BLOCK];
+    let oversized =
+        (programs.iter()).find_map(|p| crate::gfx::expression_blocks::oversized_block(p, &own));
+    match oversized {
+        Some(oversized) => {
+            log::warn!("the resource pack's core/{name} is drawn natively: {oversized}");
+            false
+        }
+        None => {
+            log::info!("the resource pack's core/{name} translated");
+            true
+        }
+    }
+}
+
+/// The packs' `core/clouds` and `core/blit_clouds`, each when the packs change it (a stage or an
+/// include it uses): none when they change neither. A program a pipeline can't use refuses the
+/// whole load, named by its pipeline.
 fn load_clouds(
     root: &ResourceSource,
     defaults: &ResourceSource,
 ) -> Result<Option<Arc<crate::clouds::pack::Programs>>, RequiredShaderRefused> {
-    use crate::gfx::core_clouds::{self as clouds, CLASSIC_DEFINES, OIT_STAGES};
-    let variants = [
-        &CLASSIC_DEFINES[..],
-        OIT_STAGES[0].defines,
-        OIT_STAGES[1].defines,
-        OIT_STAGES[2].defines,
-    ];
-    let Some(stages) = selected_stages(root, defaults, ("clouds", "clouds"), &variants) else {
+    let clouds = load_cloud_faces(root, defaults)?;
+    let blit = load_cloud_blit(root, defaults)?;
+    Ok((clouds.is_some() || blit.is_some())
+        .then(|| Arc::new(crate::clouds::pack::Programs { clouds, blit })))
+}
+
+/// The packs' `core/clouds`, compiled once with no define of its own, whatever the transparency:
+/// the pass gives it `CloudInfo` and the `CloudFaces` texel buffer.
+fn load_cloud_faces(
+    root: &ResourceSource,
+    defaults: &ResourceSource,
+) -> Result<Option<Translated>, RequiredShaderRefused> {
+    use crate::gfx::core_clouds::{self as clouds, CLASSIC_DEFINES, CLASSIC_PIPELINE};
+    let names = ("clouds", "clouds");
+    let Some(stages) = selected_stages(root, defaults, names, &[&CLASSIC_DEFINES[..]]) else {
         return Ok(None);
     };
     let stages = stages.map_err(|e| RequiredShaderRefused {
-        pipeline: clouds::CLASSIC_PIPELINE,
+        pipeline: CLASSIC_PIPELINE,
         why: e.to_string(),
     })?;
-    let translate = |defines: &[&str], samplers: &[&str], pipeline| {
-        translate_selected(
+    let program = translate_cloud(
+        root,
+        &stages,
+        names,
+        &clouds::GLUE,
+        &|name| matches!(name, clouds::INFO_BLOCK | clouds::FACES),
+        CloudPipeline {
+            pipeline: CLASSIC_PIPELINE,
+            defines: &CLASSIC_DEFINES,
+            check: clouds::check,
+        },
+    )?;
+    Ok(cloud_blocks_fit(std::slice::from_ref(&program), "clouds").then_some(program))
+}
+
+/// The packs' `core/blit_clouds` with `core/screentriangle`, compiled for each Improved
+/// Transparency stage with that stage's defines (`core_clouds::OIT_STAGES`): the pass gives it
+/// the clouds' colour and depth and the stage's samplers.
+fn load_cloud_blit(
+    root: &ResourceSource,
+    defaults: &ResourceSource,
+) -> Result<Option<Box<[Translated; 3]>>, RequiredShaderRefused> {
+    use crate::gfx::core_clouds::{OIT_STAGES, blit};
+    let names = ("screentriangle", "blit_clouds");
+    let variants = OIT_STAGES.each_ref().map(|stage| stage.defines);
+    let Some(stages) = selected_stages(root, defaults, names, &variants) else {
+        return Ok(None);
+    };
+    let stages = stages.map_err(|e| RequiredShaderRefused {
+        pipeline: OIT_STAGES[0].pipeline,
+        why: e.to_string(),
+    })?;
+    let program = |i: usize| {
+        let stage = &OIT_STAGES[i];
+        translate_cloud(
             root,
             &stages,
-            ("clouds", "clouds"),
-            defines,
-            &clouds::GLUE,
-            &|name| matches!(name, clouds::INFO_BLOCK | clouds::FACES) || samplers.contains(&name),
+            names,
+            &blit::GLUE,
+            &|name| blit::SAMPLERS.contains(&name) || stage.samplers.contains(&name),
+            CloudPipeline {
+                pipeline: stage.pipeline,
+                defines: stage.defines,
+                check: blit::check,
+            },
         )
-        .map_err(|e| e.to_string())
-        .and_then(|program| {
-            clouds::check(&program)
-                .map(|()| program)
-                .map_err(|e| e.to_string())
-        })
-        .map_err(|why| RequiredShaderRefused { pipeline, why })
     };
-    let classic = translate(&CLASSIC_DEFINES, &[], clouds::CLASSIC_PIPELINE)?;
-    let stage = |i: usize| {
-        let s = &OIT_STAGES[i];
-        translate(s.defines, s.samplers, s.pipeline)
-    };
-    let oit = Box::new([stage(0)?, stage(1)?, stage(2)?]);
-    let oversized = std::iter::once(&classic)
-        .chain(oit.iter())
-        .find_map(|p| crate::gfx::expression_blocks::oversized_block(p, &[clouds::INFO_BLOCK]));
-    if let Some(oversized) = oversized {
-        log::warn!("the resource pack's clouds shader is drawn natively: {oversized}");
-        return Ok(None);
-    }
-    log::info!("the resource pack's clouds shader translated, with Improved Transparency's");
-    Ok(Some(Arc::new(crate::clouds::pack::Programs {
-        classic,
-        oit,
-    })))
+    let programs = [program(0)?, program(1)?, program(2)?];
+    Ok(cloud_blocks_fit(&programs, "blit_clouds").then(|| Box::new(programs)))
 }
 
 /// The packs' core shaders the atlas carries (text, clouds, block outline, sky, stars,

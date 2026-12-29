@@ -92,8 +92,7 @@ impl crate::game::ClientGame<'_> {
             || self.client.server_packs.0.prompt.is_some()
     }
     /// `Minecraft.pauseIfInactive`: a window without focus for more than 500 ms
-    /// pauses the game. An open screen (books, signs, the pack prompt, a server
-    /// dialog) stays instead of pausing (`Gui.setPauseScreen`).
+    /// pauses the game.
     pub(in crate::game::client_side) fn pause_if_inactive(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -103,18 +102,35 @@ impl crate::game::ClientGame<'_> {
             .focus_lost
             .is_some_and(|t| t.elapsed() > Duration::from_millis(500))
             && self.common.control.is_none()
-            && self.client.screen == Screen::Playing
             && lp.common.pl.player.is_some()
             && !self.common.options.no_pause
             && self.client.settings.file.bool("pauseOnLostFocus")
+        {
+            self.pause_game(lp, false);
+        }
+    }
+    /// Opens the pause screen unless another screen is open (books, signs, the
+    /// pack prompt and server dialogs are screens too, `Gui.setPauseScreen`), and cancels any
+    /// active item use. `suppress_menu` hides the menu only when the game really pauses: single
+    /// player, not open to the network.
+    pub(in crate::game::client_side) fn pause_game(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        suppress_menu: bool,
+    ) {
+        if self.client.screen == Screen::Playing
             && self.client.book.is_none()
             && self.client.sign_edit.is_none()
             && self.client.server_packs.0.prompt.is_none()
             && !self.dialog_open()
         {
+            let really_pauses = self.has_singleplayer_server() && !self.is_published();
+            self.client.pause_menu = !(suppress_menu && really_pauses);
             self.client.pause_focus = None;
             self.set_screen(lp, Screen::Paused);
+            self.capture(lp, false);
         }
+        self.cancel_remote_use(lp);
     }
     /// `KeyMapping.setAll`: every key physically held is held again, as the
     /// mapping it is bound to, so a key pressed or kept down behind a screen
@@ -636,6 +652,10 @@ fn top_screen_pauses(dialog: Option<bool>, book: Option<bool>, screen: bool, win
 use sunrise_gameplay_common::game::integrated_common::IntegratedCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+#[cfg(test)]
+#[path = "tests/pause_cancels_use_tests.rs"]
+mod pause_cancels_use_tests;
 
 #[cfg(test)]
 mod tests {

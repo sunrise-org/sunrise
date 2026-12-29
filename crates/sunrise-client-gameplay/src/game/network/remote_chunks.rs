@@ -557,30 +557,17 @@ mod tests {
         let format = ChunkFormat::new(&nether, vec![0, 7, 9], 2);
         let mut chunk = Chunk::empty(2, -3);
         chunk.set(3, 70, 4, 5);
-        // Wire biome 1 everywhere, with 2 in the lowest and the highest quart cells
-        // (26.4 sends 16x16x16 biomes per section).
+        // Wire biome 1 everywhere, with 2 in the first block and the last one.
         let containers: Vec<Paletted> = (0..nether.sections())
             .map(|i| {
-                let mut cells = [1; 4096];
+                let mut blocks = [1; 4096];
                 if i == 0 {
-                    for y in 0..4 {
-                        for z in 0..4 {
-                            for x in 0..4 {
-                                cells[(y << 8) | (z << 4) | x] = 2;
-                            }
-                        }
-                    }
+                    blocks[0] = 2;
                 }
                 if i == nether.sections() - 1 {
-                    for y in 12..16 {
-                        for z in 12..16 {
-                            for x in 12..16 {
-                                cells[(y << 8) | (z << 4) | x] = 2;
-                            }
-                        }
-                    }
+                    blocks[4095] = 2;
                 }
-                Paletted::from_values(&cells, Wiring::Biomes, 2)
+                Paletted::from_values(&blocks, Wiring::Biomes, 2)
             })
             .collect();
         let data = play::ChunkBiomeData::from_biomes([2, -3], &containers);
@@ -588,16 +575,117 @@ mod tests {
         assert_eq!(chunk.get(3, 70, 4), 5);
         assert_eq!(chunk.biome(8, 70, 8), 7);
         assert_eq!(chunk.biome(0, 0, 0), 9);
-        assert_eq!(chunk.biome(4, 0, 0), 7);
+        for (x, y, z) in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {
+            assert_eq!(chunk.biome(x, y, z), 7, "{x} {y} {z}");
+        }
         assert_eq!(chunk.biome(15, 255, 15), 9);
-        // Below and above the Nether: its bottom and top cell layers.
-        assert_eq!(chunk.biome(0, -64, 0), 9);
-        assert_eq!(chunk.biome(15, 319, 15), 9);
-        assert_eq!(chunk.biome(0, 319, 0), 7);
+        assert_eq!(chunk.biome(15, 254, 15), 7);
+        // Below and above the Nether: its bottom and top block layers, in every layer.
+        for y in (-64..0).chain(256..320) {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let edge = if y < 0 { (0, 0) } else { (15, 15) };
+                    let expected = if (x, z) == edge { 9 } else { 7 };
+                    assert_eq!(chunk.biome(x, y, z), expected, "{x} {y} {z}");
+                }
+            }
+        }
+        // The sections between hold one biome each, with nothing on the heap.
+        for section in &chunk.sections[5..19] {
+            assert_eq!(section.biomes.heap_bytes(), 0);
+        }
         // A buffer short of the dimension's sections changes nothing.
         let short = play::ChunkBiomeData::from_biomes([2, -3], &containers[..3]);
         let mut other = Chunk::empty(2, -3);
         assert!(format.replace_biomes(&mut other, &short).is_err());
         assert_eq!(other.biome(8, 70, 8), 0);
+    }
+
+    /// A uniform edge section fills the sections past the dimension without heap storage, also
+    /// when the packet lists a palette for its one biome.
+    #[test]
+    fn uniform_biomes_stay_single_valued() {
+        let nether = DimensionType::vanilla("minecraft:the_nether");
+        let format = ChunkFormat::new(&nether, vec![0, 7, 9], 2);
+        let listed = Paletted {
+            bits: 1,
+            palette: vec![1, 2],
+            data: vec![0; 64],
+        };
+        let data = play::ChunkBiomeData::from_biomes([0, 0], &vec![listed; nether.sections()]);
+        let mut chunk = Chunk::empty(0, 0);
+        format.replace_biomes(&mut chunk, &data).unwrap();
+        for section in &chunk.sections {
+            assert_eq!(section.biomes.uniform(), Some(7));
+            assert_eq!(section.biomes.heap_bytes(), 0);
+        }
+    }
+
+    /// Palette ids that become one of our biomes (0 here is known, 3 is past the registry)
+    /// decode to a palette naming it once.
+    #[test]
+    fn unknown_biome_ids_play_as_the_first_biome() {
+        let nether = DimensionType::vanilla("minecraft:the_nether");
+        let format = ChunkFormat::new(&nether, vec![0, 7, 9], 2);
+        let blocks: [i32; 4096] = std::array::from_fn(|i| [0, 1, 3][i % 3]);
+        let sent = Paletted::from_values(&blocks, Wiring::Biomes, 2);
+        let data = play::ChunkBiomeData::from_biomes([0, 0], &vec![sent; nether.sections()]);
+        let mut chunk = Chunk::empty(0, 0);
+        format.replace_biomes(&mut chunk, &data).unwrap();
+        let biomes = &chunk.sections[4].biomes;
+        assert!((0..4096).all(|i| biomes.get(i) == [0, 7, 0][i % 3]));
+        assert_eq!(biomes.palette(), Some(&[0, 7][..]));
+    }
+
+    /// A host's biomes reach the client block for block, through the packet's bytes, from list
+    /// and global palettes, in the chunk packet and in the biome one.
+    #[test]
+    fn a_hosts_biomes_survive_the_wire_block_for_block() {
+        use sunrise_level::chunk::LevelShape;
+        use sunrise_sim::lan::chunks::ChunkEncoder;
+        let names: Vec<String> = (0..300).map(|i| format!("test:b{i}")).collect();
+        let registry: Vec<String> = names.iter().rev().cloned().collect();
+        let encoder = ChunkEncoder::new(
+            [(Arc::<str>::from("minecraft:air"), false)],
+            &sunrise_protocol::registry::Builtin::default(),
+            &names,
+            &registry,
+            Default::default(),
+        );
+        // The host's table and the client's are the same, the network's is reversed.
+        let overworld = DimensionType::vanilla("minecraft:overworld");
+        let format = ChunkFormat::new(&overworld, (0..300).rev().collect(), 9);
+        let mut host = Chunk::empty(2, -3);
+        // Sections 4 (one block differs) and 6 (300 biomes).
+        host.set_biome(5, 9, 11, 8);
+        for i in 0..4096 {
+            host.set_biome(i & 15, 32 + (i >> 8), i >> 4 & 15, (i % 300) as u16);
+        }
+        assert!(host.sections[6].biomes.is_global());
+
+        let packet = encoder.encode(LevelShape::OVERWORLD, &host, &FxHashMap::default());
+        let decoded = format.column(&packet).unwrap();
+        let mut replaced = Chunk::empty(host.x, host.z);
+        let data = encoder.biome_data(LevelShape::OVERWORLD, &host);
+        format.replace_biomes(&mut replaced, &data).unwrap();
+        for client in [&decoded, &replaced] {
+            for (i, (ours, theirs)) in client.sections.iter().zip(&host.sections).enumerate() {
+                for block in 0..4096 {
+                    assert_eq!(
+                        ours.biomes.get(block),
+                        theirs.biomes.get(block),
+                        "section {i} block {block}"
+                    );
+                }
+                if ![4, 6].contains(&i) {
+                    assert_eq!(ours.biomes.heap_bytes(), 0, "section {i}");
+                }
+            }
+            assert!(
+                client.sections[4]
+                    .biomes
+                    .same_storage(&host.sections[4].biomes)
+            );
+        }
     }
 }

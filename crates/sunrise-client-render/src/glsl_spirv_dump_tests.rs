@@ -95,7 +95,7 @@ fn atlas_programs(out: &mut String, root: &ResourceSource, game: &ResourceSource
         ("text see-through", text.see_through.as_deref()),
         (
             "clouds classic",
-            atlas.clouds_shader.as_deref().map(|c| &c.classic),
+            (atlas.clouds_shader.as_deref()).and_then(|c| c.clouds.as_ref()),
         ),
     ];
     for (slot, program) in slots {
@@ -104,9 +104,9 @@ fn atlas_programs(out: &mut String, root: &ResourceSource, game: &ResourceSource
             None => writeln!(out, "atlas {slot}\n  not loaded").unwrap(),
         }
     }
-    if let Some(clouds) = atlas.clouds_shader.as_deref() {
-        for (n, program) in clouds.oit.iter().enumerate() {
-            line(out, &format!("atlas clouds oit {n}"), Ok(stages(program)));
+    if let Some(blit) = (atlas.clouds_shader.as_deref()).and_then(|c| c.blit.as_deref()) {
+        for (n, program) in blit.iter().enumerate() {
+            line(out, &format!("atlas clouds blit {n}"), Ok(stages(program)));
         }
     }
 }
@@ -218,7 +218,9 @@ fn vanilla_root() -> PathBuf {
     let root = std::env::var_os("SUNRISE_TEST_RESOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.local/sunrise-client/26.3")
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../.local/sunrise-client")
+                .join(sunrise_core::VANILLA_VERSION)
         });
     assert!(
         root.join("assets/minecraft/shaders/core/text.vsh")
@@ -316,13 +318,13 @@ fn glsl_spirv_dump_matches_vanilla() {
     names.sort();
     for fragment in names.iter().filter_map(|n| n.strip_suffix(".fsh")) {
         // A fragment shader of its own vertex shader, else of the one vanilla's pipelines give
-        // it (the full-screen quad's, or the sprite animation's).
+        // it (the full-screen triangle's, or the sprite animation's).
         let vertex = if names.contains(&format!("{fragment}.vsh")) {
             fragment.to_owned()
         } else if fragment.starts_with("animate_sprite") {
             "animate_sprite".to_owned()
         } else {
-            "screenquad".to_owned()
+            "screentriangle".to_owned()
         };
         let text = |name: &str, ext: &str| {
             std::fs::read_to_string(core.join(format!("{name}.{ext}"))).unwrap()
@@ -348,7 +350,7 @@ fn glsl_spirv_dump_matches_vanilla() {
         sets.extend(
             valued
                 .iter()
-                .flat_map(|n| [4, 8, 16].map(|v| vec![format!("{n} {v}")])),
+                .flat_map(|n| [2, 3, 4].map(|v| vec![format!("{n} {v}")])),
         );
         for set in sets {
             let defines: Vec<&str> = set.iter().map(String::as_str).collect();
@@ -373,7 +375,7 @@ fn glsl_spirv_dump_matches_vanilla() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     post_names.sort();
-    let mut vertices = vec!["minecraft:core/screenquad".to_owned()];
+    let mut vertices = vec!["minecraft:core/screentriangle".to_owned()];
     vertices.extend(
         (post_names.iter().filter_map(|n| n.strip_suffix(".vsh")))
             .map(|n| format!("minecraft:post/{n}")),

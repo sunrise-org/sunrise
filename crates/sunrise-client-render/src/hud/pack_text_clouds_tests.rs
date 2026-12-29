@@ -1,4 +1,4 @@
-//! A pack's `core/clouds` as the atlas loads it (`load_clouds`).
+//! A pack's `core/clouds` and `core/blit_clouds` as the atlas loads it (`load_clouds`).
 use super::*;
 use sunrise_assets::resource_source::Resource;
 
@@ -35,10 +35,8 @@ fn a_pack_replacing_a_clouds_stage_is_loaded_with_the_faces_and_cloud_info() {
     );
     let root = source(&[(VSH, CLOUDS_VSH), (FSH, &pink)]);
     let programs = loaded(&root, &defaults);
-    assert_eq!(programs.classic.other, ["CloudInfo", "CloudFaces"]);
-    for program in programs.oit.iter() {
-        assert_eq!(program.other, ["CloudInfo", "CloudFaces"]);
-    }
+    assert_eq!(faces(&programs).other, ["CloudInfo", "CloudFaces"]);
+    assert!(programs.blit.is_none(), "the game's own blit");
     assert!(
         matches!(load_clouds(&defaults, &defaults), Ok(None)),
         "the game's own"
@@ -61,6 +59,11 @@ fn loaded(root: &ResourceSource, defaults: &ResourceSource) -> Arc<crate::clouds
         .expect("the pack's clouds")
 }
 
+/// The `core/clouds` among `programs`.
+fn faces(programs: &crate::clouds::pack::Programs) -> &Translated {
+    programs.clouds.as_ref().expect("the pack's core/clouds")
+}
+
 /// The pack's fragment stage with `declarations` before its `main` and `body` in it.
 fn fragment(declarations: &str, body: &str) -> String {
     format!(
@@ -76,111 +79,164 @@ fn clouds(fsh: &str) -> Result<Option<Arc<crate::clouds::pack::Programs>>, Requi
     load_clouds(&root, &defaults)
 }
 
-/// The shader is translated once outside Improved Transparency and once for each of its stages
-/// with that stage's defines (`OIT_SNIPPET`'s and the stage's): here the transmittance stage
-/// alone writes its two coefficient targets (`OIT_TRANSMITTANCE_TARGET_COUNT` is 2), and each
-/// stage's `#ifdef` picks its own colour.
+/// 26.4 compiles `core/clouds` once, with none of the stages' defines: Improved Transparency reads
+/// its colour and depth through `core/blit_clouds`. A shader still written for the stages keeps
+/// its classic branch alone, and what a stage's branch breaks refuses nothing.
 #[test]
-fn a_clouds_shader_is_translated_for_each_improved_transparency_stage() {
-    let fsh = fragment(
-        "#ifdef OIT_TRANSMITTANCE\nlayout(location = 0) out vec4 coeff[OIT_TRANSMITTANCE_TARGET_COUNT];\n\
-         #else\nlayout(location = 0) out vec4 fragColor;\n#endif",
-        "#if defined(OIT_TRANSMITTANCE) && defined(OIT_ALPHA_ONLY) && defined(OIT) \
-         && OIT_NUMBER_OF_DEPTH_BINS == 8 && defined(RENDERPEARL_DEPTH_IS_ZERO_TO_ONE)\n\
-         coeff[0] = vertexColor;\n    coeff[1] = vertexColor;\n\
-         #elif defined(OIT_DEPTH_BOUNDS) && defined(OIT_ALPHA_ONLY)\n    fragColor = vec4(1.0);\n\
-         #elif defined(OIT_ACCUMULATE) && !defined(OIT_ALPHA_ONLY)\n    fragColor = vec4(2.0);\n\
-         #elif !defined(OIT)\n    fragColor = vertexColor;\n#endif",
-    );
-    let programs = clouds(&fsh).unwrap().expect("the pack's clouds");
-    assert_eq!(programs.classic.fragment_writes(), [0]);
-    let oit = &programs.oit;
-    let writes: Vec<Vec<u32>> = oit.iter().map(|p| p.fragment_writes()).collect();
-    assert_eq!(writes, [vec![0], vec![0, 1], vec![0]]);
-}
-
-/// Each stage is given only the samplers its pass binds (`OitRenderPassProvider`): the depth
-/// bounds to the transmittance and accumulate stages, the coefficients to the accumulate
-/// stage. A stage reading one its pass doesn't bind refuses the Improved Transparency
-/// programs, leaving the native clouds there, while the classic one still loads.
-#[test]
-fn each_improved_transparency_stage_is_given_its_passs_samplers() {
-    let samplers = "uniform sampler2D DepthBoundsSampler;\nuniform sampler2D Bins0;\n\
-        uniform sampler2D Bins1;\nuniform sampler2D Bins2;\nlayout(location = 0) out vec4 fragColor;";
-    let read = |stage: &str, sampler: &str| {
-        fragment(
-            samplers,
-            &format!(
-                "fragColor = vertexColor;\n#ifdef {stage}\n\
-                 fragColor += texelFetch({sampler}, ivec2(gl_FragCoord.xy), 0);\n#endif"
-            ),
-        )
-    };
-    let given = clouds(&fragment(
-        samplers,
-        "fragColor = vertexColor;\n#if defined(OIT_TRANSMITTANCE) || defined(OIT_ACCUMULATE)\n\
-         fragColor += texelFetch(DepthBoundsSampler, ivec2(0), 0);\n#endif\n\
-         #ifdef OIT_ACCUMULATE\n\
-         fragColor += texelFetch(Bins0, ivec2(0), 0) + texelFetch(Bins1, ivec2(0), 0);\n#endif",
-    ))
-    .expect("every sampler is its stage's")
-    .expect("the pack's clouds");
-    let oit = &given.oit;
-    let at = |program: &Translated, name: &str| {
-        let index = program.other.iter().position(|n| n == name).unwrap();
-        program.other_binding(index)
-    };
-    let fragment_reads = |program: &Translated, name: &str| {
-        program.stages_reading(at(program, name)) == wgpu::ShaderStages::FRAGMENT
-    };
-    assert!(!fragment_reads(&oit[0], "DepthBoundsSampler"));
-    assert!(fragment_reads(&oit[1], "DepthBoundsSampler"));
-    assert!(!fragment_reads(&oit[1], "Bins0"));
-    assert!(fragment_reads(&oit[2], "DepthBoundsSampler"));
-    assert!(fragment_reads(&oit[2], "Bins0") && fragment_reads(&oit[2], "Bins1"));
-    for (stage, sampler, pipeline) in [
-        (
-            "OIT_DEPTH_BOUNDS",
-            "DepthBoundsSampler",
-            "minecraft:pipeline/oit_depth_bounds_clouds",
-        ),
-        (
-            "OIT_TRANSMITTANCE",
-            "Bins0",
-            "minecraft:pipeline/oit_transmittance_clouds",
-        ),
-        (
-            "OIT_ACCUMULATE",
-            "Bins2",
-            "minecraft:pipeline/oit_accumulate_clouds",
-        ),
-    ] {
-        let refused = clouds(&read(stage, sampler)).unwrap_err();
-        assert_eq!(refused.pipeline, pipeline, "{stage} {sampler}");
-        assert!(refused.why.contains(sampler), "{refused}");
-    }
-}
-
-/// Vanilla requires every clouds program, Improved Transparency on or off: a shader only its
-/// classic variant can't use fails the load at `CLOUDS`, and one only a stage can't use at that
-/// stage's pipeline.
-#[test]
-fn a_clouds_program_any_pipeline_refuses_fails_the_load() {
+fn a_clouds_shader_never_sees_an_improved_transparency_stage() {
     let fsh = |branch: &str| {
         fragment(
             "layout(std140) uniform Other {\n    vec4 Tint;\n};\nlayout(location = 0) out vec4 fragColor;",
             &format!("fragColor = vertexColor;\n{branch}\n    fragColor *= Tint;\n#endif"),
         )
     };
+    for define in [
+        "OIT",
+        "OIT_DEPTH_BOUNDS",
+        "OIT_TRANSMITTANCE",
+        "OIT_ACCUMULATE",
+    ] {
+        let programs = clouds(&fsh(&format!("#ifdef {define}"))).unwrap();
+        let programs = programs.expect("the pack's clouds");
+        assert_eq!(faces(&programs).fragment_writes(), [0], "{define}");
+    }
     let refused = clouds(&fsh("#ifndef OIT")).unwrap_err();
     assert_eq!(refused.pipeline, "minecraft:pipeline/clouds");
-    let refused = clouds(&fsh("#ifdef OIT_TRANSMITTANCE")).unwrap_err();
-    assert_eq!(
-        refused.pipeline,
-        "minecraft:pipeline/oit_transmittance_clouds"
-    );
-    let refused = clouds(&fsh("#ifdef OIT_ACCUMULATE")).unwrap_err();
-    assert_eq!(refused.pipeline, "minecraft:pipeline/oit_accumulate_clouds");
+}
+
+const SCREEN_VSH: &str = "assets/minecraft/shaders/core/screentriangle.vsh";
+const BLIT_FSH: &str = "assets/minecraft/shaders/core/blit_clouds.fsh";
+/// `screentriangle.vsh` and `blit_clouds.fsh` in shape.
+const SCREEN: &str = "#version 330\nlayout(location = 0) out vec2 texCoord;\nvoid main() {\n    \
+    vec2 at = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);\n    \
+    gl_Position = vec4(at * 2.0 - 1.0, 0.0, 1.0);\n    texCoord = at;\n}\n";
+const BLIT: &str = "#version 330\nuniform sampler2D InSampler;\nuniform sampler2D InDepthSampler;\n\
+    layout(location = 0) out vec4 fragColor;\nvoid main() {\n    \
+    ivec2 at = ivec2(gl_FragCoord.xy);\n    \
+    gl_FragDepth = texelFetch(InDepthSampler, at, 0).r;\n    \
+    fragColor = texelFetch(InSampler, at, 0);\n}\n";
+
+/// The packs' cloud blit as the atlas loads it, the game's stages under a pack's `fsh`.
+fn blit(fsh: &str) -> Result<Box<[Translated; 3]>, RequiredShaderRefused> {
+    let defaults = source(&[(SCREEN_VSH, SCREEN), (BLIT_FSH, BLIT)]);
+    assert!(matches!(load_clouds(&defaults, &defaults), Ok(None)));
+    let root = source(&[(SCREEN_VSH, SCREEN), (BLIT_FSH, fsh)]);
+    let programs = load_clouds(&root, &defaults)?.expect("the pack's blit");
+    assert!(programs.clouds.is_none(), "the game's own clouds");
+    let programs = Arc::into_inner(programs).expect("one owner");
+    Ok(programs.blit.expect("the pack's core/blit_clouds"))
+}
+
+/// `core/blit_clouds` is translated once for each Improved Transparency stage with that stage's
+/// defines (`OIT_SNIPPET`'s and the stage's): here the transmittance stage alone writes two
+/// coefficient targets (`OIT_TRANSMITTANCE_TARGET_COUNT` is 2).
+#[test]
+fn a_cloud_blit_is_translated_for_each_improved_transparency_stage() {
+    let fsh = "#version 330\n#ifdef OIT_TRANSMITTANCE\n\
+        layout(location = 0) out vec4 bins[OIT_TRANSMITTANCE_TARGET_COUNT];\n\
+        #else\nlayout(location = 0) out vec4 fragColor;\n#endif\nvoid main() {\n\
+        #if defined(OIT_TRANSMITTANCE) && defined(OIT_ALPHA_ONLY) && defined(OIT) \
+        && OIT_NUMBER_OF_DEPTH_BINS == 8 && defined(RENDERPEARL_DEPTH_IS_ZERO_TO_ONE)\n    \
+        bins[0] = vec4(1.0);\n    bins[1] = vec4(1.0);\n\
+        #elif defined(OIT_DEPTH_BOUNDS) && defined(OIT_ALPHA_ONLY)\n    fragColor = vec4(1.0);\n\
+        #elif defined(OIT_ACCUMULATE) && !defined(OIT_ALPHA_ONLY)\n    fragColor = vec4(2.0);\n\
+        #endif\n}\n";
+    let programs = blit(fsh).unwrap();
+    let writes: Vec<Vec<u32>> = programs.iter().map(|p| p.fragment_writes()).collect();
+    assert_eq!(writes, [vec![0], vec![0, 1], vec![0]]);
+}
+
+/// Every stage is given the clouds' colour and depth, and only the stage samplers its pass binds:
+/// the depth bounds to the transmittance and accumulate stages, the bins to the accumulate stage.
+/// A stage reading another, or a block outside the blit's layout, fails the load at its pipeline.
+#[test]
+fn each_cloud_blit_stage_is_given_its_passs_samplers() {
+    let read = |declared: &str, condition: &str, term: &str| {
+        BLIT.replace("void main()", &format!("{declared}\nvoid main()"))
+            .replace(
+                "}\n",
+                &format!("\n#if {condition}\n    fragColor += {term};\n#endif\n}}\n"),
+            )
+    };
+    let sampled = |stage: &str, sampler: &str| {
+        read(
+            &format!("uniform sampler2D {sampler};"),
+            &format!("defined({stage})"),
+            &format!("texelFetch({sampler}, at, 0)"),
+        )
+    };
+    for (stage, sampler, index) in [
+        ("OIT_TRANSMITTANCE", "DepthBoundsSampler", 1),
+        ("OIT_ACCUMULATE", "DepthBoundsSampler", 2),
+        ("OIT_ACCUMULATE", "Bins0", 2),
+        ("OIT_ACCUMULATE", "Bins1", 2),
+    ] {
+        let programs = blit(&sampled(stage, sampler)).expect("the sampler is its stage's");
+        for name in ["InSampler", "InDepthSampler", sampler] {
+            let program = &programs[index];
+            let at = program.other.iter().position(|n| n == name).unwrap();
+            assert_eq!(
+                program.stages_reading(program.other_binding(at)),
+                wgpu::ShaderStages::FRAGMENT,
+                "{stage} {name}"
+            );
+        }
+    }
+    let block = "layout(std140) uniform Fog {\n    vec4 FogColor;\n};";
+    for (fsh, stage, named) in [
+        (
+            sampled("OIT_DEPTH_BOUNDS", "DepthBoundsSampler"),
+            "depth_bounds",
+            "DepthBoundsSampler",
+        ),
+        (
+            sampled("OIT_TRANSMITTANCE", "Bins0"),
+            "transmittance",
+            "Bins0",
+        ),
+        (sampled("OIT_ACCUMULATE", "Bins2"), "accumulate", "Bins2"),
+        (
+            read(block, "defined(OIT_ACCUMULATE)", "FogColor"),
+            "accumulate",
+            "Fog",
+        ),
+    ] {
+        let refused = blit(&fsh).unwrap_err();
+        let pipeline = format!("minecraft:pipeline/oit_{stage}_blit_clouds");
+        assert_eq!(refused.pipeline, pipeline, "{named}");
+        assert!(refused.why.contains(named), "{refused}");
+    }
+}
+
+/// Vanilla's own shaders from the prepared resources under a pack replacing one include: `fog.glsl`
+/// changes `core/clouds` alone, `oit_common.glsl` the blit alone, `projection.glsl` both, and each
+/// loads as vanilla compiles it.
+#[test]
+#[ignore = "daily"]
+fn a_pack_over_vanillas_cloud_shaders_changes_those_that_use_its_include() {
+    let directory = crate::prepared_test_root::prepared_root(&[
+        &["assets/minecraft/shaders/core/clouds.fsh"],
+        &["assets/minecraft/shaders/core/blit_clouds.fsh"],
+    ]);
+    let vanilla = ResourceSource::directory(directory);
+    for (include, changes) in [
+        ("fog", (true, false)),
+        ("oit_common", (false, true)),
+        ("projection", (true, true)),
+    ] {
+        let path = format!("assets/minecraft/shaders/include/{include}.glsl");
+        let text = vanilla.read_to_string(&path).unwrap() + "\nconst float PACK = 1.0;\n";
+        let root = ResourceSource::overlay_with_layers(
+            vanilla.clone(),
+            [(path, Resource::bytes(text.into_bytes()))].into(),
+            Default::default(),
+            Default::default(),
+            None,
+        );
+        let programs = loaded(&root, &vanilla);
+        let changed = (programs.clouds.is_some(), programs.blit.is_some());
+        assert_eq!(changed, changes, "{include}");
+    }
 }
 
 /// Reading `Sampler0`, which no clouds pass binds, fails the load, as vanilla's builder refuses a
@@ -203,9 +259,7 @@ fn a_clouds_program_reading_a_sampler_no_pass_binds_fails_the_load() {
     let programs = clouds(&integers).unwrap().expect("the pack's clouds");
     let target = wgpu::TextureFormat::Rgba8Unorm;
     assert_eq!(
-        programs
-            .classic
-            .past_device_limit(&wgpu::Limits::default(), &[target]),
+        faces(&programs).past_device_limit(&wgpu::Limits::default(), &[target]),
         Some(sunrise_glsl::PastDeviceLimit::ColourOutput {
             location: 0,
             kind: Some(naga::ScalarKind::Sint),
@@ -239,7 +293,7 @@ fn a_pack_replacing_only_an_include_of_the_clouds_changes_them() {
         (INCLUDE, "#define EXTRA 1\n"),
     ]);
     let programs = loaded(&root, &defaults);
-    assert_eq!(programs.classic.fragment_writes(), [0, 1]);
+    assert_eq!(faces(&programs).fragment_writes(), [0, 1]);
 }
 
 /// An include the stage's defines drop is never read, as vanilla's shaderc preprocesses: one the
@@ -256,11 +310,8 @@ fn a_missing_include_refuses_only_the_programs_that_keep_it() {
         )
     };
     assert!(clouds(&behind("#ifdef NEVER_DEFINED")).unwrap().is_some());
-    let refused = clouds(&behind("#ifdef OIT_TRANSMITTANCE")).unwrap_err();
-    assert_eq!(
-        refused.pipeline,
-        "minecraft:pipeline/oit_transmittance_clouds"
-    );
+    let refused = clouds(&behind("#ifndef NEVER_DEFINED")).unwrap_err();
+    assert_eq!(refused.pipeline, "minecraft:pipeline/clouds");
     assert!(
         refused
             .why
@@ -271,7 +322,7 @@ fn a_missing_include_refuses_only_the_programs_that_keep_it() {
 
 /// `GlslCompiler` defines `RENDERPEARL_DEPTH_IS_ZERO_TO_ONE` for every program on a backend whose
 /// depth runs from 0 to 1, `CLOUDS` among them: a shader reading a block no pipeline gives where
-/// it is undefined still loads, outside Improved Transparency and under it.
+/// it is undefined still loads.
 #[test]
 fn every_clouds_program_has_the_zero_to_one_depth_define() {
     let fsh = fragment(
@@ -284,7 +335,7 @@ fn every_clouds_program_has_the_zero_to_one_depth_define() {
 #[test]
 fn only_an_active_include_override_selects_or_refuses_clouds() {
     const INCLUDE: &str = "assets/minecraft/shaders/include/variant.glsl";
-    for (condition, active) in [("0", false), ("defined(OIT_TRANSMITTANCE)", true)] {
+    for (condition, active) in [("0", false), ("!defined(OIT)", true)] {
         let fsh = format!("#if {condition}\n#include <variant.glsl>\n#endif\n{CLOUDS_FSH}");
         let defaults = source(&[(VSH, CLOUDS_VSH), (FSH, &fsh), (INCLUDE, "")]);
         let root = source(&[
@@ -294,10 +345,7 @@ fn only_an_active_include_override_selects_or_refuses_clouds() {
         ]);
         if active {
             let refused = load_clouds(&root, &defaults).unwrap_err();
-            assert_eq!(
-                refused.pipeline,
-                "minecraft:pipeline/oit_transmittance_clouds"
-            );
+            assert_eq!(refused.pipeline, "minecraft:pipeline/clouds");
             let valid = source(&[
                 (VSH, CLOUDS_VSH),
                 (FSH, &fsh),

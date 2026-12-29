@@ -2,7 +2,7 @@
 //! `tools/test_sound_event_parity.py`: `sound_event_fixture ROOT INPUT OUTPUT [NAMES]`.
 use std::io::Write;
 use sunrise_client::sound_engine::{Attenuation, MASTER, SoundEngine, SoundInstance};
-use sunrise_client::sound_events::{Sentinel, SoundRegistry};
+use sunrise_client::sound_events::SoundRegistry;
 use sunrise_core::random::{LegacyRandom, RandomSource};
 
 fn bits(v: f32) -> String {
@@ -42,28 +42,26 @@ pub fn main() {
             false,
         );
         let id = engine.add(instance, true);
-        engine.resolve(id);
+        let resolved = engine.resolve(id);
         let weight = engine.registry.weight(&event);
         let i = engine.instance_mut(id).expect("instance");
         let mut s = line.to_owned();
-        match &i.event {
-            None => s.push_str(" event=none"),
-            Some(subtitle) => s.push_str(&format!(
-                " event weight={weight} subtitle={}",
-                subtitle.as_deref().unwrap_or("-")
-            )),
+        if !resolved {
+            writeln!(out, "{s} unresolved next={}", i.random.next_long()).expect("write");
+            engine.release(id);
+            continue;
         }
+        let subtitle = i.event.as_ref().expect("resolved").as_deref();
+        s.push_str(&format!(
+            " event weight={weight} subtitle={}",
+            subtitle.unwrap_or("-")
+        ));
         let v = i.get_volume();
         let p = i.get_pitch();
         let sound = i.sound.clone().expect("resolved");
         let (namespace, path) = sound.path();
-        let sentinel = match sound.sentinel {
-            Sentinel::None => "-",
-            Sentinel::Empty => "empty",
-            Sentinel::IntentionallyEmpty => "intentionally_empty",
-        };
         s.push_str(&format!(
-            " sound={} path={namespace}:{path} sentinel={sentinel} weight={} type={} stream={} preload={} attenuation={} volume={} pitch={} range={} next={}",
+            " sound={} path={namespace}:{path} weight={} type={} stream={} preload={} attenuation={} volume={} pitch={} range={} next={}",
             sound.location,
             sound.weight,
             if sound.event { "SOUND_EVENT" } else { "FILE" },

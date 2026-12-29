@@ -23,7 +23,7 @@ pub const DISPLAY: Step = step(
 pub const TITLE: Step = step("night-title", 20., Web::Fixed, 1.25, -0.01, 700, false);
 /// Text, rows, buttons and navigation.
 pub const UI: Step = step("night-ui", 14., Web::Fixed, 1.45, -0.005, 500, false);
-/// One-line states and details under a name ("Ready · 26.3").
+/// One-line states and details under a name ("Ready · 26.4").
 pub const CAPTION: Step = step("night-caption", 12., Web::Fixed, 1.4, 0., 400, false);
 /// A screen uses two or three of these, plus [`crate::MICRO`] for paths and counts.
 pub const TYPE: [Step; 4] = [DISPLAY, TITLE, UI, CAPTION];

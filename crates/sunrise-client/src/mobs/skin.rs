@@ -932,7 +932,8 @@ mod tests {
     #[test]
     fn posed_on_the_gpu_every_mob_draws_what_the_cpu_draws() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client/26.3");
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         if !root.join("entity-models.json").exists() {
             eprintln!("no prepared resources: skipped");
             return;
@@ -1101,7 +1102,8 @@ mod tests {
     #[test]
     fn only_culled_render_types_ask_for_culled_back_faces() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client/26.3");
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         if !root.join("entity-models.json").exists() {
             eprintln!("no prepared resources: skipped");
             return;
@@ -1180,7 +1182,8 @@ mod tests {
     #[test]
     fn armor_stand_models_pose_on_the_gpu_as_on_the_cpu() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../.local/sunrise-client/26.3");
+            .join("../../.local/sunrise-client")
+            .join(sunrise_core::VANILLA_VERSION);
         if !root.join("entity-models.json").exists() {
             eprintln!("no prepared resources: skipped");
             return;

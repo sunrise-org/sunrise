@@ -234,17 +234,25 @@ pub(super) fn peer(port: u16, name: &str, sunrise: bool) -> Connection {
         .encode(),
     )
     .unwrap();
+    let mut options = sunrise_protocol::connection::ClientLoginOptions::default();
     loop {
         assert!(Instant::now() < deadline, "login deadline: {name}");
         let (id, body) = c.recv().unwrap();
         match login::Clientbound::decode(id, &body).unwrap() {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-            login::Clientbound::LoginFinished(_) => break,
+            login::Clientbound::Compression(p) => options.stage_compression(&p),
+            login::Clientbound::LoginFinished(p) => {
+                options
+                    .apply(
+                        &mut c,
+                        p.options,
+                        &login::Serverbound::LoginAcknowledged(Empty),
+                    )
+                    .unwrap();
+                break;
+            }
             p => panic!("unexpected login packet {p:?}"),
         }
     }
-    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
-        .unwrap();
     let local =
         sunrise_sim::raw_payloads::Local::capture(sunrise_sim::raw_payloads::Side::Client).unwrap();
     if sunrise {
@@ -396,7 +404,7 @@ pub(super) fn sync_packets_within(c: &mut Connection, window: Duration) -> usize
 #[cfg(any())]
 fn attachment_sync_follows_the_negotiated_route() {
     std::env::var_os("SUNRISE_TEST_RESOURCES")
-        .expect("missing SUNRISE_TEST_RESOURCES: a prepared 26.3 resource root");
+        .expect("missing SUNRISE_TEST_RESOURCES: a prepared 26.4 resource root");
     if super::super::native_entity_refs::tests::run_fresh_cases(
         NAME,
         "SUNRISE_ATTACHMENT_SYNC_ROUTE_CHILD",

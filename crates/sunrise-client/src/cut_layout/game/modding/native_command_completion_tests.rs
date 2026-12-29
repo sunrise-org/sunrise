@@ -11,7 +11,10 @@ use sunrise_level::chunk::Chunk;
 use sunrise_protocol::{
     buf::{Codec, Reader},
     ids,
-    packets::{configuration::ClientInformation, play},
+    packets::{
+        configuration::ClientInformation,
+        play::{self, ArgumentProperties, CustomSuggestion},
+    },
 };
 use sunrise_sim::lan::{Joined, NetConfig, Out, PlayerSender, guest::Guest, hub::HubConfig};
 use {
@@ -275,12 +278,9 @@ fn custom_id_reads_a_mid_command_identifier_and_sends_its_vanilla_parser() {
                     .find(|node| node.name == "modprobe")
                     .unwrap();
                 let modifier = &packet.nodes[root.children[0] as usize];
-                // 26.3 ArgumentTypeInfos: resource_location is parser 36 and has no properties.
-                assert_eq!(modifier.parser, Some((36, Vec::new())));
-                assert_eq!(
-                    modifier.suggestions.as_deref(),
-                    Some("minecraft:ask_server")
-                );
+                // 26.4 ArgumentTypeInfos: resource_location is parser 44 and has no properties.
+                assert_eq!(modifier.parser, Some((44, ArgumentProperties::None)));
+                assert_eq!(modifier.suggestions, Some(CustomSuggestion::AskServer));
                 let vanilla_client = network::from_packet(&packet, &Dispatcher::new());
                 assert!(
                     vanilla_client
@@ -666,13 +666,12 @@ fn a_quotable_argument_reads_a_quoted_phrase_mid_command_and_goes_out_as_a_quota
                         .find(|node| node.name == child)
                         .unwrap()
                 };
-                // 26.3 ArgumentTypeInfos: brigadier:string is parser 5; StringArgumentSerializer
-                // writes QUOTABLE_PHRASE as 1.
+                // 26.4 ArgumentTypeInfos: quoted_string is parser 42 and has no properties.
                 let object = node("open", "object");
-                assert_eq!(object.parser, Some((5, vec![1])));
-                assert_eq!(object.suggestions.as_deref(), Some("minecraft:ask_server"));
+                assert_eq!(object.parser, Some((42, ArgumentProperties::None)));
+                assert_eq!(object.suggestions, Some(CustomSuggestion::AskServer));
                 let title = node("rename", "title");
-                assert_eq!(title.parser, Some((5, vec![1])));
+                assert_eq!(title.parser, Some((42, ArgumentProperties::None)));
                 assert_eq!(title.suggestions, None);
                 let vanilla_client = network::from_packet(&packet, &Dispatcher::new());
                 for line in [

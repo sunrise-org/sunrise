@@ -83,7 +83,7 @@ pub(crate) fn load_witness() -> FishingWitness {
         )
     });
     let witness: FishingWitness = serde_json::from_str(&raw).expect("valid 26.3 fishing witness");
-    assert_eq!(witness.game_version, "26.3");
+    assert_eq!(witness.game_version, sunrise_core::VANILLA_VERSION);
     witness
 }
 

@@ -1158,15 +1158,13 @@ mod tests {
                 );
                 let stone = game.pack.assets.registry.default_state("minecraft:stone");
                 lp.common.lv.world.set(1, y + 1, 1, stone.unwrap()).unwrap();
-                let (water, flowing_water, lava, flowing_lava, empty) = {
+                let (water, lava, empty) = {
                     let host: &dyn Host =
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                     let key = |id| host.fluid_key(id).unwrap();
                     (
                         key("minecraft:water"),
-                        key("minecraft:flowing_water"),
                         key("minecraft:lava"),
-                        key("minecraft:flowing_lava"),
                         key("minecraft:empty"),
                     )
                 };
@@ -1175,14 +1173,8 @@ mod tests {
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 let at = |x, y, z| [x, y, z];
 
-                // `Fluid.getTickDelay`: water 5 and lava 30 in the Overworld, a flowing form as its source.
-                for (fluid, delay) in [
-                    (water, 5),
-                    (flowing_water, 5),
-                    (lava, 30),
-                    (flowing_lava, 30),
-                    (empty, 0),
-                ] {
+                // `Fluid.getTickDelay`: water 5 and lava 30 in the Overworld.
+                for (fluid, delay) in [(water, 5), (lava, 30), (empty, 0)] {
                     assert_eq!(
                         level.fluid_tick_delay(host, fluid, at(1, y, 1)),
                         Some(delay)
@@ -1226,8 +1218,8 @@ mod tests {
                 assert_eq!(replaced(lava, 1, 1, Direction::Down), Some(true));
                 assert_eq!(replaced(lava, 1, 1, Direction::East), Some(false));
                 assert_eq!(replaced(water, 1, 1, Direction::Down), Some(false));
-                assert_eq!(replaced(flowing_water, 1, 10, Direction::East), Some(true));
-                assert_eq!(replaced(flowing_water, 1, 12, Direction::East), Some(false));
+                assert_eq!(replaced(water, 1, 10, Direction::East), Some(true));
+                assert_eq!(replaced(water, 1, 12, Direction::East), Some(false));
                 assert_eq!(replaced(lava, 1, 10, Direction::East), Some(false));
                 assert_eq!(replaced(water, 1, 9, Direction::Up), Some(true));
                 assert_eq!(replaced(tank_only, 1, 9, Direction::Up), Some(false));
@@ -1256,7 +1248,6 @@ mod tests {
                 let delay =
                     |id| level.fluid_tick_delay(host, host.fluid_key(id).unwrap(), [1, y, 1]);
                 assert_eq!(delay("minecraft:lava"), Some(10));
-                assert_eq!(delay("minecraft:flowing_lava"), Some(10));
                 assert_eq!(delay("minecraft:water"), Some(5));
             });
         });
@@ -5079,9 +5070,6 @@ pub(crate) mod environment_read_tests {
                             }
                             lp.common.lv.world.chunks.insert((cx, cz), Arc::new(chunk));
                         }
-                        lp.lv.streaming.biome_zoom = sunrise_core::biome::BiomeZoom::new(
-                            input["zoom_seed"].as_i64().unwrap(),
-                        );
                     }
                     "floor" => {
                         lp.common.lv.world.chunks.clear();

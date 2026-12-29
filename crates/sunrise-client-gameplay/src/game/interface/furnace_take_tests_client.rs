@@ -125,8 +125,7 @@ fn connect_menu_test(
         login::Serverbound::decode(id, &body).unwrap(),
         login::Serverbound::LoginAcknowledged(_)
     ));
-    reader.recv().unwrap();
-    reader.recv().unwrap();
+    ClientGame::read_test_identity(|| reader.recv());
     writer
         .send(
             &cfg::Clientbound::RegistryData(
