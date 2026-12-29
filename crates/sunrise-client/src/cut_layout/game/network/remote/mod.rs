@@ -354,11 +354,37 @@ pub(crate) mod tests {
         sunrise_protocol::connection::ConnReader,
         sunrise_protocol::connection::ConnWriter,
     ) {
+        connect_play_test_with_parent(game, lp, None, configure)
+    }
+
+    pub(crate) fn connect_play_test_with_parent(
+        game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+        lp: &mut sunrise_client_gameplay::game::ClientTurn,
+        parent: Option<sunrise_client::multiplayer::ParentScreen>,
+        configure: impl FnOnce(
+            &mut sunrise_protocol::connection::ConnReader,
+            &mut sunrise_protocol::connection::ConnWriter,
+        ),
+    ) -> (
+        sunrise_protocol::connection::ConnReader,
+        sunrise_protocol::connection::ConnWriter,
+    ) {
         use sunrise_protocol::connection::{Connection, Pipe};
         game.options.execution_role =
             sunrise_gameplay_common::game::execution_role::ExecutionRole::Client;
         let (client, server) = Pipe::pair();
-        game.connect_local(lp, client, "MenuReadTest").unwrap();
+        game.connect_remote_session(
+            lp,
+            "local",
+            "MenuReadTest",
+            Some(client),
+            None,
+            false,
+            false,
+            None,
+            parent,
+        )
+        .unwrap();
         finish_play_test(game, lp, Connection::local(server), configure)
     }
 

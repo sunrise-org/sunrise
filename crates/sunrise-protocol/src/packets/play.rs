@@ -15,8 +15,8 @@ use crate::{
         Empty,
         configuration::{
             ClientInformation, CookieRequest, CookieResponse, CustomClickAction, CustomPayload,
-            Disconnect, KeepAlive, Ping, ResourcePackPop, ResourcePackPush, ResourcePackResponse,
-            ServerLinks, StoreCookie, Transfer, UpdateTags,
+            CustomReportDetails, Disconnect, KeepAlive, Ping, ResourcePackPop, ResourcePackPush,
+            ResourcePackResponse, ServerLinks, StoreCookie, Transfer, UpdateTags,
         },
     },
 };
@@ -1028,8 +1028,8 @@ packet_enum!(Clientbound, crate::ids::play::clientbound {
     StopSound(StopSound) = STOP_SOUND,
     StartConfiguration(Empty) = START_CONFIGURATION,
     StoreCookie(StoreCookie) = STORE_COOKIE,
-    // A common packet: the same `configuration::ServerLinks` the
-    // configuration phase sends.
+    // Common packets: the same configuration::CustomReportDetails and configuration::ServerLinks.
+    CustomReportDetails(CustomReportDetails) = CUSTOM_REPORT_DETAILS,
     ServerLinks(ServerLinks) = SERVER_LINKS,
     SelectAdvancementsTab(SelectAdvancementsTab) = SELECT_ADVANCEMENTS_TAB,
     SwingAnimation(SwingAnimation) = SWING_ANIMATION,

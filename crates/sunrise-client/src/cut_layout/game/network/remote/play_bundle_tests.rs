@@ -246,10 +246,23 @@ pub(in crate::game) fn connect_probe(
     sunrise_protocol::connection::ConnReader,
     sunrise_protocol::connection::ConnWriter,
 ) {
+    connect_probe_with_parent(game, lp, None)
+}
+
+pub(in crate::game) fn connect_probe_with_parent(
+    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &mut sunrise_client_gameplay::game::ClientTurn,
+    parent: Option<sunrise_client::multiplayer::ParentScreen>,
+) -> (
+    Arc<raw_payloads::Local>,
+    sunrise_protocol::connection::ConnReader,
+    sunrise_protocol::connection::ConnWriter,
+) {
     let local = raw_payloads::Local::capture(raw_payloads::Side::Server).unwrap();
-    let (reader, writer) = connect_play_test(game, lp, |reader, writer| {
-        offer_test_payloads(reader, writer, &local.manifest);
-    });
+    let (reader, writer) =
+        super::connect_play_test_with_parent(game, lp, parent, |reader, writer| {
+            offer_test_payloads(reader, writer, &local.manifest);
+        });
     spawn_menu_test(game, lp);
     (local, reader, writer)
 }
@@ -493,6 +506,7 @@ fn a_grouped_column_split_across_tcp_reads_is_adopted_as_one_bundle() {
                 false,
                 false,
                 None,
+                None,
             )
             .unwrap();
             let local = raw_payloads::Local::capture(raw_payloads::Side::Server).unwrap();
@@ -596,7 +610,13 @@ pub(in crate::game) fn accept_tcp(
 fn a_bundled_transfer_starts_the_next_session_before_later_members() {
     with_probe(|game, witness| {
         game.with_here(|game, lp| {
-            let (local, _reader, mut writer) = connect_probe(game, lp);
+            let parent = sunrise_client::multiplayer::ParentScreen::Multiplayer(std::rc::Rc::new(
+                sunrise_client::multiplayer::Screen::Direct {
+                    address: "transfer-parent".into(),
+                },
+            ));
+            let (local, _reader, mut writer) =
+                connect_probe_with_parent(game, lp, Some(parent.clone()));
             // The in-memory fixture represents a multiplayer source here.
             let source = &mut game.client.remote.as_mut().unwrap().session;
             source.address = "source.invalid".into();
@@ -665,6 +685,7 @@ fn a_bundled_transfer_starts_the_next_session_before_later_members() {
             assert_eq!(*witness.order.lock().unwrap(), ["network after transfer"]);
             let next = &game.client.remote.as_ref().unwrap().session;
             assert_eq!(next.address, destination.to_string());
+            assert_eq!(game.connection_parent_for_test(), Some(parent));
             assert_eq!(old.lock().unwrap().get(cookie), Some(&vec![27]));
             assert_eq!(old.lock().unwrap().get(queued), Some(&vec![42]));
             // Probe the same accepted socket after the old listener's cookie writes.

@@ -81,6 +81,7 @@ impl StartupMenu {
                 cookies: None,
                 lan: false,
                 realm: false,
+                parent: None,
             })
         } else {
             options
@@ -331,6 +332,7 @@ impl StartupMenu {
                 name,
                 lan,
                 realm,
+                parent,
             } => PendingWorldEntry::Server {
                 address,
                 name: player_name,
@@ -338,6 +340,7 @@ impl StartupMenu {
                 cookies: None,
                 lan,
                 realm,
+                parent: Some(parent),
             },
             _ => return,
         };
@@ -1772,6 +1775,7 @@ mod tests {
                 name: None,
                 lan: true,
                 realm: false,
+                parent: sunrise_client::multiplayer::ParentScreen::Title,
             },
             "Guest".into(),
         );

@@ -206,10 +206,18 @@ pub(crate) mod tests {
                     turn.end,
                     Some(Event::Disconnected {
                         key: Some(key),
+                        fault: Some(fault),
                         from_server: false,
                         after_login: true,
                         ..
                     }) if key == "disconnect.packetError"
+                        && matches!(
+                            fault.incoming_packet(),
+                            Some(packet)
+                                if packet.path == "bundle"
+                                    && !packet.terminal
+                                    && !packet.skippable
+                        )
                 ));
             });
         });

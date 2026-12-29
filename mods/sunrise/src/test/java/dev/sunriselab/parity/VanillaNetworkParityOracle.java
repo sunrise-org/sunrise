@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Lifecycle;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -27,13 +28,17 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import net.minecraft.client.Camera;
+import net.minecraft.client.InputType;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.Hud;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.client.multiplayer.ClientConfigurationPacketListenerImpl;
@@ -43,6 +48,7 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.CommonListenerCookie;
 import net.minecraft.client.multiplayer.LevelLoadTracker;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.chat.ChatAbilities;
 import net.minecraft.client.player.ItemActivation;
 import net.minecraft.client.player.LocalPlayer;
@@ -69,6 +75,8 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.PacketBundlePacker;
 import net.minecraft.network.PacketDecoder;
 import net.minecraft.network.PacketListener;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.PacketProcessor;
 import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -82,6 +90,7 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundDisconnectPacket;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
+import net.minecraft.network.protocol.common.ClientboundServerLinksPacket;
 import net.minecraft.network.protocol.common.ClientboundPostEffectsPacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundPongPacket;
@@ -181,6 +190,7 @@ public final class VanillaNetworkParityOracle {
         int disconnectCount = 0;
         String disconnectKey = "none";
         String disconnectText = "";
+        DisconnectionDetails disconnectionDetails;
 
         RecordingConnection() {
             super(PacketFlow.CLIENTBOUND);
@@ -219,18 +229,19 @@ public final class VanillaNetworkParityOracle {
 
         @Override
         public void disconnect(Component reason) {
-            if (!this.connected) {
-                return;
-            }
-            this.connected = false;
-            this.disconnectCount++;
-            this.disconnectKey = VanillaNetworkParityOracle.disconnectKey(reason);
-            this.disconnectText = reason.getString();
+            disconnect(new DisconnectionDetails(reason));
         }
 
         @Override
         public void disconnect(DisconnectionDetails details) {
-            disconnect(details.reason());
+            if (!this.connected) {
+                return;
+            }
+            this.connected = false;
+            this.disconnectionDetails = details;
+            this.disconnectCount++;
+            this.disconnectKey = VanillaNetworkParityOracle.disconnectKey(details.reason());
+            this.disconnectText = details.reason().getString();
         }
 
         @Override
@@ -353,14 +364,100 @@ public final class VanillaNetworkParityOracle {
         @Override
         public void onPlayerInfoReceived(GameType type, boolean hardcore) {
         }
+
+        @Override
+        public void onDisconnect() {
+        }
+    }
+
+    static final class NoSound extends SoundManager {
+        private NoSound() {
+            super(null);
+        }
+
+        @Override
+        public net.minecraft.client.sounds.SoundEngine.PlayResult play(net.minecraft.client.resources.sounds.SoundInstance instance) {
+            return null;
+        }
+    }
+
+    static final class FlowGui extends Gui {
+        Screen current;
+        int width = 427;
+        int height = 253;
+
+        private FlowGui() {
+            super(null, null, null);
+        }
+
+        @Override
+        public Screen screen() {
+            return current;
+        }
+
+        @Override
+        public void setScreen(Screen screen) {
+            try {
+                if (current != null) {
+                    current.clearFocus();
+                    current.removed();
+                }
+                current = screen;
+                if (screen == null) {
+                    return;
+                }
+                screen.added();
+                showScreen(screen, width, height);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
+
+    static void showScreen(Screen screen, int width, int height) throws Exception {
+        screen.width = width;
+        screen.height = height;
+        Field initialized = findField(Screen.class, "initialized");
+        if (!(boolean) initialized.get(screen)) {
+            Method init = Screen.class.getDeclaredMethod("init");
+            init.setAccessible(true);
+            init.invoke(screen);
+            Method setInitialFocus = Screen.class.getDeclaredMethod("setInitialFocus");
+            setInitialFocus.setAccessible(true);
+            setInitialFocus.invoke(screen);
+        } else {
+            Method reposition = screen.getClass().getDeclaredMethod("repositionElements");
+            reposition.setAccessible(true);
+            reposition.invoke(screen);
+        }
+        initialized.set(screen, true);
     }
 
     static final class StubMinecraft extends Minecraft {
         MusicManager stubMusic;
         SoundManager stubSound;
+        FlowGui flowGui;
+        Screen disconnectedScreen;
 
         StubMinecraft() {
             super(null);
+        }
+
+        @Override
+        public void disconnect(Screen screen, boolean keepResourcePacks) {
+            disconnectedScreen = screen;
+            if (flowGui != null) {
+                flowGui.setScreen(screen);
+            }
+        }
+
+        @Override
+        public boolean allowsMultiplayer() {
+            return true;
+        }
+
+        @Override
+        public void clearDownloadedResourcePacks() {
         }
 
         @Override
@@ -968,7 +1065,7 @@ public final class VanillaNetworkParityOracle {
         return root;
     }
 
-    static JsonObject recordPostEffects(ProtocolInfo<ClientGamePacketListener> play, File gameDir) throws Exception {
+    static JsonObject recordPostEffects(ProtocolInfo<ClientGamePacketListener> play, File gameDir, Path assets) throws Exception {
         JsonObject root = new JsonObject();
         root.addProperty("game_version", net.minecraft.SharedConstants.getCurrentVersion().id());
 
@@ -1180,6 +1277,261 @@ public final class VanillaNetworkParityOracle {
             cam.addProperty("set_camera_player_in_third_person_active", act6);
 
             root.add("camera_switch_and_perspective", cam);
+        }
+
+        root.add("disconnect_flow", recordDisconnectFlow(assets));
+        return root;
+    }
+
+    static final class FlowCase {
+        StubMinecraft mc;
+        FlowGui gui;
+        RecordingConnection conn;
+        ClientPacketListener listener;
+        Screen parent;
+        DisconnectionDetails details;
+        Screen screen;
+    }
+
+    static StubMinecraft makeFlowMinecraft(File gameDir, Font font, FlowGui gui) throws Exception {
+        StubMinecraft mc = makeMinecraft(gameDir);
+        put(mc, Minecraft.class, "gui", gui);
+        put(mc, Minecraft.class, "font", font);
+        put(mc, Minecraft.class, "lastInputType", InputType.MOUSE);
+        mc.flowGui = gui;
+        mc.stubSound = alloc(NoSound.class);
+        return mc;
+    }
+
+    static FlowCase makeFlowCase(File gameDir, Font font) throws Exception {
+        FlowCase f = new FlowCase();
+        f.gui = alloc(FlowGui.class);
+        f.mc = makeFlowMinecraft(gameDir, font, f.gui);
+        f.parent = new Screen(Component.literal("Parent")) {};
+        return f;
+    }
+
+    static ServerLinks.UntrustedEntry untrustedBugLink(String url) {
+        return new ServerLinks.UntrustedEntry(Either.left(ServerLinks.KnownLinkType.BUG_REPORT), url);
+    }
+
+    static ClientPacketListener makeFlowPlayListener(
+        StubMinecraft mc, RecordingConnection conn, Screen parent
+    ) throws Exception {
+        ClientPacketListener listener = makePlayListener(mc, conn, null);
+        put(listener, ClientCommonPacketListenerImpl.class, "serverData", new ServerData("Oracle", "127.0.0.1", ServerData.Type.OTHER));
+        put(listener, ClientCommonPacketListenerImpl.class, "postDisconnectScreen", parent);
+        return listener;
+    }
+
+    static void deliverFlowLinks(FlowCase f) throws Exception {
+        deliverFromNetThread(new ClientboundServerLinksPacket(List.of(
+            untrustedBugLink("https:"),
+            untrustedBugLink("https://example.net/bugs")
+        )), f.listener);
+        f.mc.packetProcessor().processQueuedPackets();
+    }
+
+    static void deliverReportableFault(FlowCase f) throws Exception {
+        f.conn = new RecordingConnection();
+        f.listener = makeFlowPlayListener(f.mc, f.conn, f.parent);
+        deliverFlowLinks(f);
+        deliverFromNetThread(new ClientboundPostEffectsPacket(List.of(
+            Identifier.parse("minecraft:invert")
+        )), f.listener);
+        f.mc.packetProcessor().processQueuedPackets();
+        f.details = f.conn.disconnectionDetails;
+        if (f.details == null) {
+            throw new IllegalStateException("no disconnection details for reportable fault");
+        }
+    }
+
+    static JsonObject screenButtons(Screen screen) {
+        JsonArray keys = new JsonArray();
+        for (var child : screen.children()) {
+            if (child instanceof Button button) {
+                keys.add(VanillaNetworkParityOracle.disconnectKey(button.getMessage()));
+            }
+        }
+        JsonObject out = new JsonObject();
+        out.add("buttons", keys);
+        return out;
+    }
+
+    static String focusedKey(Screen screen) {
+        var focused = screen.getFocused();
+        if (focused == null) {
+            return "none";
+        }
+        if (focused instanceof Button button) {
+            return VanillaNetworkParityOracle.disconnectKey(button.getMessage());
+        }
+        return focused.getClass().getSimpleName();
+    }
+
+    static void pressKey(Screen screen, int key, int keycode, int modifiers) {
+        screen.keyPressed(new KeyEvent(key, keycode, modifiers));
+    }
+
+    static void pressTab(Screen screen, boolean reverse) {
+        pressKey(screen, InputConstants.KEY_TAB, InputConstants.KEYCODE_TAB, reverse ? 1 : 0);
+    }
+
+    static void pressEnter(Screen screen) {
+        pressKey(screen, InputConstants.KEY_RETURN, InputConstants.KEYCODE_RETURN, 0);
+    }
+
+    static String sectionDetail(String text, String section, String key) {
+        String current = null;
+        String prefix = "\t" + key + ": ";
+        for (String line : text.split("\n", -1)) {
+            if (line.startsWith("-- ") && line.endsWith(" --") && line.length() > 7) {
+                current = line.substring(3, line.length() - 3);
+            } else if (section.equals(current) && line.startsWith(prefix)) {
+                return line.substring(prefix.length());
+            }
+        }
+        return null;
+    }
+
+    static boolean hasSection(String text, String section) {
+        return text.contains("-- " + section + " --\n");
+    }
+
+    static JsonObject reportInfo(Path gameDir, Optional<Path> report) throws Exception {
+        JsonObject out = new JsonObject();
+        out.addProperty("saved", report.isPresent());
+        if (report.isEmpty()) {
+            return out;
+        }
+        Path file = report.get();
+        String text = Files.readString(file);
+        out.addProperty("under_debug", file.getParent() != null && file.getParent().equals(gameDir.resolve("debug")));
+        out.addProperty("named_disconnect_client", file.getFileName().toString().matches(
+            "disconnect-\\d{4}-\\d{2}-\\d{2}_\\d{2}\\.\\d{2}\\.\\d{2}-client\\.txt"
+        ));
+        out.addProperty("header", text.startsWith("---- Minecraft Network Protocol Error Report ----\n"));
+        out.addProperty("bug_link_comment", text.contains("// Server bug reporting link: https://example.net/bugs\n"));
+        out.addProperty("incoming_packet_category", hasSection(text, "Incoming Packet"));
+        out.addProperty("incoming_packet_type", sectionDetail(text, "Incoming Packet", "Type"));
+        out.addProperty("incoming_packet_terminal", sectionDetail(text, "Incoming Packet", "Is Terminal"));
+        out.addProperty("incoming_packet_skippable", sectionDetail(text, "Incoming Packet", "Is Skippable"));
+        out.addProperty("connection_category", hasSection(text, "Connection"));
+        out.addProperty("connection_protocol", sectionDetail(text, "Connection", "Protocol"));
+        out.addProperty("connection_flow", sectionDetail(text, "Connection", "Flow"));
+        out.addProperty("connection_is_local", sectionDetail(text, "Connection", "Is Local"));
+        out.addProperty("connection_server_type", sectionDetail(text, "Connection", "Server type"));
+        out.addProperty("connection_server_brand", sectionDetail(text, "Connection", "Server brand"));
+        return out;
+    }
+
+    static JsonObject detailsInfo(Path gameDir, DisconnectionDetails details) throws Exception {
+        JsonObject out = new JsonObject();
+        out.addProperty("reason", VanillaNetworkParityOracle.disconnectKey(details.reason()));
+        out.addProperty("bug_link", details.bugReportLink().map(java.net.URI::toString).orElse("none"));
+        out.add("report", reportInfo(gameDir, details.report()));
+        return out;
+    }
+
+    static void recordKeyboardFlow(JsonObject out, FlowCase f) {
+        Screen screen = f.screen;
+        JsonObject keys = new JsonObject();
+        keys.addProperty("initial_focused", focusedKey(screen));
+        pressKey(screen, InputConstants.KEY_ESCAPE, 0, 0);
+        keys.addProperty("escape_stays_on_disconnected", f.gui.current == screen);
+        JsonArray tabWalk = new JsonArray();
+        for (int i = 0; i < 4; i++) {
+            pressTab(screen, false);
+            tabWalk.add(focusedKey(screen));
+        }
+        keys.add("tab_walk", tabWalk);
+        pressEnter(screen);
+        Screen confirm = f.gui.current;
+        keys.addProperty("confirm_opened", confirm instanceof ConfirmLinkScreen);
+        keys.add("confirm_buttons", screenButtons(confirm).get("buttons"));
+        keys.addProperty("confirm_initial_focused", focusedKey(confirm));
+        JsonArray confirmFocus = new JsonArray();
+        for (int i = 0; i < 3; i++) {
+            pressTab(confirm, false);
+            confirmFocus.add(focusedKey(confirm));
+        }
+        keys.add("confirm_tab_walk", confirmFocus);
+        pressEnter(confirm);
+        keys.addProperty("cancel_returns_to_disconnected", f.gui.current == screen);
+        keys.addProperty("focused_after_cancel", focusedKey(f.gui.current));
+        // Confirmation: a ConfirmLinkScreen with its own callback records the Yes activation without opening a browser.
+        boolean[] confirmed = {false};
+        ConfirmLinkScreen yesConfirm = new ConfirmLinkScreen(
+            ok -> confirmed[0] = ok, java.net.URI.create("https://example.net/bugs"), false
+        );
+        f.gui.setScreen(yesConfirm);
+        pressTab(yesConfirm, false);
+        pressEnter(yesConfirm);
+        keys.addProperty("confirm_yes_activated", confirmed[0]);
+        f.gui.setScreen(screen);
+        for (int i = 0; i < 3; i++) {
+            pressTab(f.gui.current, false);
+        }
+        keys.addProperty("back_focused", focusedKey(f.gui.current));
+        pressEnter(f.gui.current);
+        keys.addProperty("back_returns_parent", f.gui.current == f.parent);
+        out.add("keyboard", keys);
+    }
+
+    static JsonObject recordDisconnectFlow(Path assets) throws Exception {
+        Font font = ParityFont.createDefault(ParityFont.resources(assets));
+        JsonObject root = new JsonObject();
+
+        // Reportable fault: ServerLinks drops a malformed first bug link, then a play PostEffects error reports the packet.
+        {
+            Path dir = Files.createTempDirectory("sunrise-flow-reportable");
+            FlowCase f = makeFlowCase(dir.toFile(), font);
+            deliverReportableFault(f);
+            JsonObject item = detailsInfo(dir, f.details);
+            item.addProperty("accepted_link", f.listener.serverLinks()
+                .findKnownType(ServerLinks.KnownLinkType.BUG_REPORT)
+                .map(e -> e.link().toString()).orElse(null));
+            f.listener.onDisconnect(f.details);
+            f.screen = f.mc.disconnectedScreen;
+            item.add("screen", screenButtons(f.screen));
+            recordKeyboardFlow(item, f);
+            root.add("reportable", item);
+        }
+
+        // The report cannot be saved, but the accepted bug link still reaches the screen.
+        {
+            Path dir = Files.createTempDirectory("sunrise-flow-save-failed");
+            Files.writeString(dir.resolve("debug"), "not a directory");
+            FlowCase f = makeFlowCase(dir.toFile(), font);
+            deliverReportableFault(f);
+            JsonObject item = detailsInfo(dir, f.details);
+            item.addProperty("accepted_link", f.listener.serverLinks()
+                .findKnownType(ServerLinks.KnownLinkType.BUG_REPORT)
+                .map(e -> e.link().toString()).orElse("none"));
+            f.listener.onDisconnect(f.details);
+            f.screen = f.mc.disconnectedScreen;
+            item.add("screen", screenButtons(f.screen));
+            root.add("report_save_failed", item);
+        }
+
+        // Reason-only close: accepted links still do not attach to plain DisconnectionDetails from a Disconnect packet.
+        {
+            Path dir = Files.createTempDirectory("sunrise-flow-reason-only");
+            FlowCase f = makeFlowCase(dir.toFile(), font);
+            f.conn = new RecordingConnection();
+            f.listener = makeFlowPlayListener(f.mc, f.conn, f.parent);
+            deliverFlowLinks(f);
+            String accepted = f.listener.serverLinks()
+                .findKnownType(ServerLinks.KnownLinkType.BUG_REPORT)
+                .map(e -> e.link().toString()).orElse(null);
+            f.listener.handleDisconnect(new ClientboundDisconnectPacket(Component.literal("Kicked")));
+            f.details = f.conn.disconnectionDetails;
+            JsonObject item = detailsInfo(dir, f.details);
+            item.addProperty("accepted_link", accepted);
+            f.listener.onDisconnect(f.details);
+            f.screen = f.mc.disconnectedScreen;
+            item.add("screen", screenButtons(f.screen));
+            root.add("reason_only", item);
         }
 
         return root;
@@ -1766,7 +2118,8 @@ public final class VanillaNetworkParityOracle {
 
         var gson = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
         Files.writeString(outDir.resolve("bundle.json"), gson.toJson(recordBundles(play, gameDir)) + "\n");
-        Files.writeString(outDir.resolve("post_effects.json"), gson.toJson(recordPostEffects(play, gameDir)) + "\n");
+        Path assets = args.length > 1 ? Path.of(args[1]) : Path.of("/nonexistent-sunrise-assets");
+        Files.writeString(outDir.resolve("post_effects.json"), gson.toJson(recordPostEffects(play, gameDir, assets)) + "\n");
         Files.writeString(outDir.resolve("entity_data.json"), gson.toJson(recordEntityData(play, gameDir)) + "\n");
         Files.writeString(outDir.resolve("sent_input.json"), gson.toJson(recordSentInput(gameDir)) + "\n");
         System.out.println("NETWORK_PARITY_WITNESS_OK " + outDir);

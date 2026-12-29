@@ -150,6 +150,7 @@ impl crate::game::ClientGame<'_> {
                 cookies,
                 lan,
                 realm,
+                parent,
             }) => {
                 self.connect_server_with_options(
                     lp,
@@ -159,6 +160,7 @@ impl crate::game::ClientGame<'_> {
                     lan,
                     realm,
                     list_name.as_deref(),
+                    parent,
                 )?;
             }
             None => {}

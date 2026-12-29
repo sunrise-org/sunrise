@@ -44,6 +44,8 @@ pub struct Inner {
     retired: AtomicBool,
     terminal: Arc<AtomicBool>,
     done: Arc<(Mutex<bool>, Condvar)>,
+    /// The first error a write failed with while the connection was still open; a local close leaves it unset.
+    failure: Arc<std::sync::OnceLock<Error>>,
     phase: Mutex<(u64, Phase)>,
 }
 impl std::ops::Deref for QueuedWriter {
@@ -289,6 +291,8 @@ impl QueuedWriter {
         let closing = terminal.clone();
         let done = Arc::new((Mutex::new(false), Condvar::new()));
         let finished = done.clone();
+        let failure: Arc<std::sync::OnceLock<Error>> = Arc::default();
+        let failed = failure.clone();
         let droppable: Arc<std::sync::OnceLock<Arc<super::droppable::Queue>>> = Arc::default();
         let droppable_woken = Arc::new(AtomicBool::new(false));
         let (serving, woken) = (droppable.clone(), droppable_woken.clone());
@@ -339,6 +343,9 @@ impl QueuedWriter {
                     }
                     if let Err(error) = &result {
                         log::warn!("[net] failed to flush outgoing packet: {error}");
+                        if running.load(Ordering::Acquire) {
+                            let _ = failed.set(error.clone());
+                        }
                     }
                     if result.is_err() || disconnect {
                         running.store(false, Ordering::Release);
@@ -366,6 +373,7 @@ impl QueuedWriter {
             retired: AtomicBool::new(false),
             terminal,
             done,
+            failure,
             framing,
             closer,
             alive,
@@ -407,6 +415,10 @@ impl QueuedWriter {
             }
         }));
         let _ = self.droppable.set(queue);
+    }
+    /// The error a write failed with, when the writer ended the connection.
+    pub fn failure(&self) -> Option<Error> {
+        self.failure.get().cloned()
     }
     pub fn is_terminal(&self) -> bool {
         self.terminal.load(Ordering::Acquire)

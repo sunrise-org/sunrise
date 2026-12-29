@@ -347,6 +347,8 @@ pub enum Action {
         name: Option<String>,
         lan: bool,
         realm: bool,
+        /// The screen the join started from (`ConnectScreen`/`RealmsConnect`'s parent).
+        parent: crate::multiplayer::ParentScreen,
     },
     /// Create World's Data Packs screen on the new world's pack folder.
     DataPacks {
@@ -366,6 +368,17 @@ pub enum NavFocus {
 pub struct TooltipFocus {
     pub nav: Option<NavFocus>,
     pub keyboard_input: bool,
+}
+
+/// The account fetches' result (`Title::poll_account`), once they finish.
+static ACCOUNT_STATUS: std::sync::OnceLock<crate::ban_notice::AccountStatus> =
+    std::sync::OnceLock::new();
+
+/// `Minecraft.allowsMultiplayer()`: true until the account's attributes say otherwise.
+pub fn account_allows_multiplayer() -> bool {
+    ACCOUNT_STATUS
+        .get()
+        .is_none_or(crate::ban_notice::AccountStatus::allows_multiplayer)
 }
 
 pub struct Title {
@@ -432,8 +445,10 @@ pub struct Title {
     erase_check: Cell<[f32; 4]>,
     /// The folder to open next, once that backup has finished.
     open_request: Option<String>,
-    /// A Realm's checked address, once the Realms screen's join came back.
-    connect_request: Option<String>,
+    /// A Realm's checked address and its online screen, once the Realms screen's join came back.
+    connect_request: Option<(String, crate::multiplayer::ParentScreen)>,
+    /// `JoinMultiplayerScreen` the current multiplayer sub-screen came from.
+    multiplayer_parent: Option<crate::multiplayer::ParentScreen>,
     /// EditWorldScreen's and WorldOpenFlows' `SystemToast` and its slide.
     pending_toast: Option<WorldToast>,
     icons: RefCell<crate::fast_hash::FxHashMap<PathBuf, (std::time::SystemTime, Option<Vec<u8>>)>>, // LOOKUP
@@ -688,6 +703,7 @@ impl Title {
     pub fn activate_mode(&mut self, mode: Mode) {
         self.mode = mode;
         self.mode_activation = self.mode_activation.wrapping_add(1);
+        self.focused_button = None;
         self.last_world_click = None;
         self.refresh_create_result_folder();
     }
@@ -732,13 +748,20 @@ impl Title {
                 self.create_return_to_main = true;
                 self.set_mode(self.new_world());
             }
-            "multiplayer" => self.set_mode(Mode::Multiplayer(crate::multiplayer::Screen::list(
-                &self.saves,
-            ))),
-            "add_server" => {
-                self.set_mode(Mode::Multiplayer(crate::multiplayer::Screen::add_server()))
+            "multiplayer" => {
+                self.multiplayer_parent = None;
+                self.set_mode(Mode::Multiplayer(crate::multiplayer::Screen::list(
+                    &self.saves,
+                )));
             }
-            "direct_connect" => self.open_multiplayer(crate::multiplayer::Screen::direct()),
+            "add_server" => {
+                self.multiplayer_parent = None;
+                self.set_mode(Mode::Multiplayer(crate::multiplayer::Screen::add_server()));
+            }
+            "direct_connect" => {
+                self.multiplayer_parent = None;
+                self.open_multiplayer(crate::multiplayer::Screen::direct());
+            }
             _ => {}
         }
         self.gated = gated;
@@ -826,6 +849,7 @@ impl Title {
             erase_check: Cell::new([0.0; 4]),
             open_request: None,
             connect_request: None,
+            multiplayer_parent: None,
             pending_toast: None,
             icons: RefCell::new(crate::fast_hash::FxHashMap::default()),
             splash: choose_splash(splashes, splash_index, (today.month(), today.day())),
@@ -1378,23 +1402,47 @@ impl Title {
         }
     }
     /// The world a finished backup made before its upgrade opens next.
+    /// The `ParentScreen` a join starting now carries (`ConnectScreen`/`RealmsConnect`'s parent).
+    fn connect_parent(&self) -> crate::multiplayer::ParentScreen {
+        use crate::multiplayer::{ParentScreen, Screen};
+        match &self.mode {
+            Mode::Multiplayer(screen @ Screen::List { .. }) => {
+                ParentScreen::Multiplayer(std::rc::Rc::new(screen.clone()))
+            }
+            Mode::Multiplayer(_) => self
+                .multiplayer_parent
+                .clone()
+                .unwrap_or(ParentScreen::Title),
+            Mode::Realms(screen) => ParentScreen::Realms(std::rc::Rc::new(screen.clone())),
+            _ => ParentScreen::Title,
+        }
+    }
     /// The Realms screen's workers: a join that came back connects (`GetServerDetailsTask`
     /// handing over to `ConnectScreen`).
     fn poll_realms(&mut self) {
-        if let Mode::Realms(screen) = &mut self.mode
-            && let crate::realms::Outcome::Connect(address) = screen.poll()
-        {
-            self.connect_request = Some(address);
+        let request = match &mut self.mode {
+            Mode::Realms(screen) => match screen.poll() {
+                crate::realms::Outcome::Connect(address) => Some((
+                    address,
+                    crate::multiplayer::ParentScreen::Realms(std::rc::Rc::new(screen.clone())),
+                )),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(request) = request {
+            self.connect_request = Some(request);
         }
     }
     /// The server the Realms screen joins once its address came back.
     pub fn take_connect_request(&mut self) -> Option<Action> {
-        let address = self.connect_request.take()?;
+        let (address, parent) = self.connect_request.take()?;
         Some(Action::Connect {
             address,
             name: None,
             lan: false,
             realm: true,
+            parent,
         })
     }
     pub fn take_open_request(&mut self) -> Option<String> {
@@ -2386,6 +2434,10 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             }
             return Action::None;
         }
+        if matches!(self.mode, Mode::Multiplayer(_)) {
+            let outcome = self.multiplayer_click(hit, x, y, (w, h));
+            return self.multiplayer_outcome_action(outcome);
+        }
         if hit == Some(26)
             && self.preset_data.is_some()
             && let Mode::Create { seed, options, .. } = &self.mode
@@ -2468,6 +2520,9 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         name: None,
                         lan: false,
                         realm: true,
+                        parent: crate::multiplayer::ParentScreen::Realms(std::rc::Rc::new(
+                            screen.clone(),
+                        )),
                     },
                     crate::realms::Outcome::OpenUri(uri) => Action::OpenUri(uri),
                     crate::realms::Outcome::Copy(text) => Action::CopyText(text),
@@ -2486,21 +2541,6 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                 self.set_mode(Mode::Main);
                 Action::None
             }
-            (Mode::Multiplayer(_), hit) => match self.multiplayer_click(hit, x, y, (w, h)) {
-                crate::multiplayer::Outcome::Back => {
-                    self.set_mode(Mode::Main);
-                    Action::None
-                }
-                crate::multiplayer::Outcome::Connect { address, name, lan } => Action::Connect {
-                    address,
-                    name,
-                    lan,
-                    realm: false,
-                },
-                crate::multiplayer::Outcome::None | crate::multiplayer::Outcome::Open(_) => {
-                    Action::None
-                }
-            },
             (Mode::Main, Some(5)) => {
                 self.set_mode(
                     crate::multiplayer::title_entry().map_or(Mode::Main, Mode::Multiplayer),
@@ -3084,6 +3124,9 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                         name: None,
                         lan: false,
                         realm: true,
+                        parent: crate::multiplayer::ParentScreen::Realms(std::rc::Rc::new(
+                            screen.clone(),
+                        )),
                     },
                     true,
                 ),
@@ -3140,6 +3183,7 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
                             name,
                             lan,
                             realm: false,
+                            parent: self.connect_parent(),
                         },
                         true,
                     )
@@ -3538,6 +3582,39 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
         };
         screen.move_selected(down, &self.saves)
     }
+    /// A multiplayer screen's outcome from a click or confirm key.
+    fn multiplayer_outcome_action(&mut self, outcome: crate::multiplayer::Outcome) -> Action {
+        match outcome {
+            crate::multiplayer::Outcome::Back => {
+                self.set_mode(Mode::Main);
+                Action::None
+            }
+            crate::multiplayer::Outcome::Connect { address, name, lan } => Action::Connect {
+                address,
+                name,
+                lan,
+                realm: false,
+                parent: self.connect_parent(),
+            },
+            // ConfirmLinkScreen's callback: the browser or the clipboard, then the screen that asked.
+            crate::multiplayer::Outcome::OpenUri(uri, back) => {
+                self.open_multiplayer(*back);
+                Action::OpenUri(uri)
+            }
+            crate::multiplayer::Outcome::Copy(text, back) => {
+                self.open_multiplayer(*back);
+                Action::CopyText(text)
+            }
+            // DisconnectedScreen's last button: the screen the connection came from.
+            crate::multiplayer::Outcome::Parent(parent) => {
+                self.set_mode(parent.into_mode());
+                Action::None
+            }
+            crate::multiplayer::Outcome::None | crate::multiplayer::Outcome::Open(_) => {
+                Action::None
+            }
+        }
+    }
     pub(crate) fn multiplayer_click(
         &mut self,
         hit: Option<u8>,
@@ -3559,6 +3636,19 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     /// Opens a multiplayer screen; Direct Connection starts on the last
     /// server joined (`lastServer`).
     fn open_multiplayer(&mut self, mut next: crate::multiplayer::Screen) {
+        let parent = match &self.mode {
+            Mode::Multiplayer(screen @ crate::multiplayer::Screen::List { .. }) => Some(
+                crate::multiplayer::ParentScreen::Multiplayer(std::rc::Rc::new(screen.clone())),
+            ),
+            _ => None,
+        };
+        if matches!(next, crate::multiplayer::Screen::List { .. }) {
+            self.multiplayer_parent = None;
+        } else if parent.is_some() {
+            self.multiplayer_parent = parent;
+        } else if !matches!(self.mode, Mode::Multiplayer(_)) {
+            self.multiplayer_parent = None;
+        }
         if let crate::multiplayer::Screen::Direct { address } = &mut next {
             address.clone_from(&self.last_server);
         }
@@ -3718,12 +3808,8 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
     /// `allowsMultiplayer` and queues `Gui.addInitialScreens`' ban notices, which open
     /// as soon as the title is showing.
     fn poll_account(&mut self) {
-        use crate::ban_notice::{AccountStatus, initial_notices};
-        use std::sync::{
-            OnceLock,
-            atomic::{AtomicBool, Ordering},
-        };
-        static STATUS: OnceLock<AccountStatus> = OnceLock::new();
+        use crate::ban_notice::initial_notices;
+        use std::sync::atomic::{AtomicBool, Ordering};
         static STARTED: AtomicBool = AtomicBool::new(false);
         static QUEUED: AtomicBool = AtomicBool::new(false);
         let Some(session) = crate::auth::current() else {
@@ -3734,13 +3820,13 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             let spawned = std::thread::Builder::new()
                 .name("Account status".into())
                 .spawn(move || {
-                    let _ = STATUS.set(crate::auth::fetch_account_status(&session));
+                    let _ = ACCOUNT_STATUS.set(crate::auth::fetch_account_status(&session));
                 });
             if spawned.is_err() {
                 log::warn!("Sunrise: could not start the account status fetch");
             }
         }
-        let Some(status) = STATUS.get() else {
+        let Some(status) = ACCOUNT_STATUS.get() else {
             return;
         };
         self.allows_multiplayer = status.allows_multiplayer();
@@ -3778,11 +3864,16 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
             return;
         }
         self.remember_direct_address();
-        if let Mode::Multiplayer(screen) = &self.mode
-            && let crate::multiplayer::Outcome::Open(next) = screen.escape(&self.saves)
-        {
-            self.set_mode(Mode::Multiplayer(*next));
-            return;
+        if let Mode::Multiplayer(screen) = &self.mode {
+            match screen.escape(&self.saves) {
+                crate::multiplayer::Outcome::Open(next) => {
+                    self.set_mode(Mode::Multiplayer(*next));
+                    return;
+                }
+                // `shouldCloseOnEsc` false: the screen stays.
+                crate::multiplayer::Outcome::None => return,
+                _ => {}
+            }
         }
         if let Mode::Realms(screen) = &mut self.mode
             && !screen.escape()

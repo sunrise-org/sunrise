@@ -6,11 +6,13 @@ use crate::game::client_side::remote_client::ingress_state::post_effects_parity_
 use crate::game::server_side::native_entity_refs::tests::with_client_game;
 use std::time::{Duration, Instant};
 use sunrise_client::{multiplayer, net::Session, title::Mode};
+use sunrise_core::nbt::Tag;
 use sunrise_level::camera_math::CameraType;
 use sunrise_protocol::{
     connection::{Connection, Pipe},
     packets::{
         Empty, configuration as cfg,
+        configuration::{ServerLink, ServerLinkKind},
         play::{self, Clientbound as C, Serverbound as S},
     },
 };
@@ -396,6 +398,347 @@ pub(crate) fn post_effects_cleared_on_login_respawn_and_reconfigure_body() {
                 "disconnect clears spectator effect"
             );
             assert!(!game.client.spectated_post_effect_active);
+        });
+    });
+}
+
+fn flow_button_label(key: &str) -> String {
+    let fallback = match key {
+        "gui.report_to_server" => "Report to Server",
+        "gui.open_report_dir" => "Open Report Directory",
+        "gui.toMenu" => "Back to Server List",
+        "gui.yes" => "Yes",
+        "chat.copy" => "Copy to Clipboard",
+        "gui.no" => "No",
+        other => other,
+    };
+    sunrise_game_data::lang::get_or(key, fallback)
+}
+
+fn flow_labels(value: &serde_json::Value) -> Vec<String> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| flow_button_label(key.as_str().unwrap()))
+        .collect()
+}
+
+fn focused_label(title: &sunrise_client::title::Title, size: (f32, f32)) -> String {
+    let Some(id) = title.focused_button else {
+        return "none".to_owned();
+    };
+    let Mode::Multiplayer(screen) = &title.mode else {
+        panic!("focus without a multiplayer screen")
+    };
+    screen
+        .buttons(size.0, size.1)
+        .into_iter()
+        .find(|b| b.5 == id)
+        .map(|b| b.3)
+        .unwrap_or_else(|| panic!("focus id {id} is not on the screen"))
+}
+
+fn check_disconnect_report(
+    path: &std::path::Path,
+    expected: &serde_json::Value,
+    cwd: &std::path::Path,
+) {
+    let text = std::fs::read_to_string(path).unwrap();
+    let debug = cwd.join("debug");
+    assert_eq!(path.parent(), Some(debug.as_path()));
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert!(
+        name.starts_with("disconnect-") && name.ends_with("-client.txt") && name.len() == 41,
+        "unexpected report name {name}"
+    );
+    assert!(
+        text.starts_with("---- Minecraft Network Protocol Error Report ----\n"),
+        "{text}"
+    );
+    let bug_link = expected["bug_link"].as_str().unwrap();
+    assert!(
+        text.contains(&format!("// Server bug reporting link: {bug_link}\n")),
+        "{text}"
+    );
+    let incoming = format!(
+        "-- Incoming Packet --\nDetails:\n\tType: {}\n\tIs Terminal: {}\n\tIs Skippable: {}\n",
+        expected["report"]["incoming_packet_type"].as_str().unwrap(),
+        expected["report"]["incoming_packet_terminal"]
+            .as_str()
+            .unwrap(),
+        expected["report"]["incoming_packet_skippable"]
+            .as_str()
+            .unwrap(),
+    );
+    assert!(text.contains(&incoming), "{text}");
+    let connection = format!(
+        "-- Connection --\nDetails:\n\tProtocol: {}\n\tFlow: {}\n\tIs Local: {}\n\tServer type: {}\n\tServer brand: {}\n",
+        expected["report"]["connection_protocol"].as_str().unwrap(),
+        expected["report"]["connection_flow"].as_str().unwrap(),
+        expected["report"]["connection_is_local"].as_str().unwrap(),
+        expected["report"]["connection_server_type"]
+            .as_str()
+            .unwrap(),
+        expected["report"]["connection_server_brand"]
+            .as_str()
+            .unwrap(),
+    );
+    assert!(text.contains(&connection), "{text}");
+    assert!(
+        text.find("-- Incoming Packet --") < text.find("-- Connection --"),
+        "{text}"
+    );
+}
+
+pub(crate) fn disconnect_report_terminal_to_title_case(case_name: &str) {
+    let witness = post_effects_witness();
+    let expected = &witness["disconnect_flow"][case_name];
+    let cwd = std::env::current_dir().unwrap();
+    with_client_game(|game| {
+        game.with_here(|game, lp| {
+            game.client.title.0 = None;
+            let (client, _server) = Pipe::pair();
+            let parent = multiplayer::ParentScreen::Multiplayer(std::rc::Rc::new(
+                multiplayer::Screen::Direct {
+                    address: "parent-marker".into(),
+                },
+            ));
+            game.connect_remote_session(
+                lp,
+                "local",
+                "DisconnectFlow",
+                Some(client),
+                None,
+                false,
+                false,
+                None,
+                Some(parent.clone()),
+            )
+            .unwrap();
+            let (session, mut peer) = if case_name == "reason_only" {
+                Session::play_loop_probe_reporting()
+            } else {
+                Session::play_loop_probe()
+            };
+            let remote = game.client.remote.as_mut().unwrap();
+            remote.session = session;
+            remote.joined = true;
+            remote.logged_in = false;
+            peer.reader
+                .set_read_timeout(Some(Duration::from_millis(20)))
+                .unwrap();
+
+            if case_name == "report_save_failed" {
+                let debug = cwd.join("debug");
+                if debug.is_dir() {
+                    std::fs::remove_dir_all(&debug).unwrap();
+                }
+                std::fs::write(debug, b"not a directory").unwrap();
+            }
+            let link = |url: &str| ServerLink {
+                kind: ServerLinkKind::Known(0),
+                link: url.to_owned(),
+            };
+            peer.send(
+                &C::ServerLinks(cfg::ServerLinks {
+                    links: vec![link("https:"), link("https://example.net/bugs")],
+                })
+                .encode(),
+            )
+            .unwrap();
+            wait_for_pong(game, lp, &mut peer, 101);
+            let expected_link = expected["accepted_link"].as_str().unwrap();
+            assert_eq!(expected_link, "https://example.net/bugs", "{case_name}");
+
+            match case_name {
+                "reportable" | "report_save_failed" => {
+                    peer.send(
+                        &C::PostEffects(play::PostEffects {
+                            effects: vec!["minecraft:invert".into()],
+                        })
+                        .encode(),
+                    )
+                    .unwrap();
+                }
+                "reason_only" => {
+                    peer.send(
+                        &C::Disconnect(cfg::Disconnect {
+                            reason: Tag::String("Kicked".into()),
+                        })
+                        .encode(),
+                    )
+                    .unwrap();
+                }
+                other => panic!("unknown case {other}"),
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while game.client.remote.is_some() && Instant::now() < deadline {
+                game.poll_remote(lp).unwrap();
+                std::thread::yield_now();
+            }
+            assert!(
+                game.client.remote.is_none(),
+                "{case_name}: no terminal delivery"
+            );
+
+            let title = game.client.title.0.as_mut().expect("title screen shown");
+            let size = (427.0, 253.0);
+            {
+                let Mode::Multiplayer(
+                    screen @ multiplayer::Screen::Disconnected {
+                        reason,
+                        report,
+                        bug_report_link,
+                        parent: restored_parent,
+                        ..
+                    },
+                ) = &title.mode
+                else {
+                    panic!("{case_name}: missing Disconnected screen: {:?}", title.mode);
+                };
+                let expected_reason = expected["reason"].as_str().unwrap();
+                if expected_reason.starts_with("disconnect.") {
+                    assert_eq!(
+                        reason.translation_key(),
+                        Some(expected_reason),
+                        "{case_name}: reason"
+                    );
+                } else {
+                    assert_eq!(reason.plain(), expected_reason, "{case_name}: reason");
+                }
+                let expected_bug_link = expected["bug_link"].as_str().unwrap();
+                if expected_bug_link == "none" {
+                    assert!(bug_report_link.is_none(), "{case_name}: no bug link");
+                } else {
+                    assert_eq!(
+                        bug_report_link.as_deref(),
+                        Some(expected_bug_link),
+                        "{case_name}: bug link"
+                    );
+                }
+                assert_eq!(*restored_parent, parent, "{case_name}: parent");
+                let buttons: Vec<String> = screen
+                    .buttons(size.0, size.1)
+                    .into_iter()
+                    .map(|b| b.3)
+                    .collect();
+                assert_eq!(
+                    buttons,
+                    flow_labels(&expected["screen"]["buttons"]),
+                    "{case_name}: screen buttons"
+                );
+                if expected["report"]["saved"].as_bool().unwrap() {
+                    let path = report.as_ref().expect("report saved");
+                    check_disconnect_report(path, expected, &cwd);
+                } else {
+                    assert!(report.is_none(), "{case_name}: report not saved");
+                    if case_name == "report_save_failed" {
+                        assert!(cwd.join("debug").is_file());
+                    }
+                }
+            }
+
+            if case_name != "reportable" {
+                return;
+            }
+            let keyboard = &expected["keyboard"];
+            assert_eq!(focused_label(title, size), "none");
+            title.escape();
+            assert_eq!(focused_label(title, size), "none");
+            assert!(matches!(
+                &title.mode,
+                Mode::Multiplayer(multiplayer::Screen::Disconnected { .. })
+            ));
+            let tab_walk: Vec<String> = keyboard["tab_walk"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|key| flow_button_label(key.as_str().unwrap()))
+                .collect();
+            for expected_focus in &tab_walk {
+                title.tab_dir(false, size);
+                assert_eq!(&focused_label(title, size), expected_focus);
+            }
+            let (action, sound) = title.confirm_key_size(size);
+            assert_eq!(action, sunrise_client::title::Action::None);
+            assert!(sound);
+            let Mode::Multiplayer(multiplayer::Screen::ConfirmLink { url, .. }) = &title.mode
+            else {
+                panic!("Report to Server did not open ConfirmLink");
+            };
+            assert_eq!(url, expected["bug_link"].as_str().unwrap());
+            assert_eq!(focused_label(title, size), "none");
+            let Mode::Multiplayer(confirm) = &title.mode else {
+                unreachable!()
+            };
+            let confirm_buttons: Vec<String> = confirm
+                .buttons(size.0, size.1)
+                .into_iter()
+                .map(|b| b.3)
+                .collect();
+            assert_eq!(
+                confirm_buttons,
+                flow_labels(&keyboard["confirm_buttons"]),
+                "confirm buttons"
+            );
+            let confirm_tabs: Vec<String> = keyboard["confirm_tab_walk"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|key| flow_button_label(key.as_str().unwrap()))
+                .collect();
+            title.tab_dir(false, size);
+            assert_eq!(focused_label(title, size), confirm_tabs[0]);
+            let (action, sound) = title.confirm_key_size(size);
+            assert!(sound);
+            assert_eq!(
+                action,
+                sunrise_client::title::Action::OpenUri("https://example.net/bugs".into())
+            );
+            assert!(matches!(
+                &title.mode,
+                Mode::Multiplayer(multiplayer::Screen::Disconnected { .. })
+            ));
+            assert_eq!(focused_label(title, size), "none");
+            // Reopen the confirmation to cancel it and then return to the parent.
+            title.tab_dir(false, size);
+            assert_eq!(
+                focused_label(title, size),
+                flow_button_label(
+                    keyboard["tab_walk"].as_array().unwrap()[0]
+                        .as_str()
+                        .unwrap()
+                )
+            );
+            let (action, sound) = title.confirm_key_size(size);
+            assert_eq!(action, sunrise_client::title::Action::None);
+            assert!(sound);
+            for expected_focus in &confirm_tabs {
+                title.tab_dir(false, size);
+                assert_eq!(&focused_label(title, size), expected_focus);
+            }
+            let (action, sound) = title.confirm_key_size(size);
+            assert_eq!(action, sunrise_client::title::Action::None);
+            assert!(sound);
+            assert!(matches!(
+                &title.mode,
+                Mode::Multiplayer(multiplayer::Screen::Disconnected { .. })
+            ));
+            assert_eq!(focused_label(title, size), "none");
+            for _ in 0..3 {
+                title.tab_dir(false, size);
+            }
+            assert_eq!(
+                focused_label(title, size),
+                flow_button_label(keyboard["back_focused"].as_str().unwrap())
+            );
+            let (action, _) = title.confirm_key_size(size);
+            assert_eq!(action, sunrise_client::title::Action::None);
+            let Mode::Multiplayer(multiplayer::Screen::Direct { address }) = &title.mode else {
+                panic!("Back did not restore the parent screen: {:?}", title.mode);
+            };
+            assert_eq!(address, "parent-marker");
         });
     });
 }

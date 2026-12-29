@@ -109,3 +109,22 @@ fn post_effects_before_login_disconnects_with_packet_error_26_3() {
 
 #[allow(unused_imports)]
 pub(crate) use crate::game::client_side::remote_client::raw_ingress::post_effects_parity_tests::post_effects_before_login_disconnects_case;
+
+#[test]
+#[ignore = "daily"]
+fn disconnect_report_terminal_to_title_26_3() {
+    const NAME: &str = "cut_layout::game::client_side::remote_client::ingress_state::post_effects_parity_tests::disconnect_report_terminal_to_title_26_3";
+    const FLAG: &str = "SUNRISE_DISCONNECT_FLOW_CASE";
+    if sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases(
+        NAME,
+        FLAG,
+        &["reportable", "report_save_failed", "reason_only"],
+    ) {
+        return;
+    }
+    let case_name = std::env::var(FLAG).unwrap();
+    disconnect_report_terminal_to_title_case(&case_name);
+}
+
+#[allow(unused_imports)]
+pub(crate) use crate::game::client_side::remote_client::raw_ingress::post_effects_parity_tests::disconnect_report_terminal_to_title_case;

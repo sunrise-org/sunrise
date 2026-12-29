@@ -73,9 +73,11 @@ impl ConfigurationTask {
                 Action::RegistryData(p) | Action::ConsumeEffectTypes(p) => p.owned_heap_bytes(),
                 Action::UpdateTags(p) => p.owned_heap_bytes(),
                 Action::ShowDialog(p) => p.owned_heap_bytes(),
-                Action::PostEffects(r) => {
-                    r.text.capacity().saturating_add(r.key.owned_heap_bytes())
-                }
+                Action::PostEffects(r) => r
+                    .text
+                    .capacity()
+                    .saturating_add(r.key.owned_heap_bytes())
+                    .saturating_add(r.fault.owned_heap_bytes()),
             }
     }
 
@@ -191,9 +193,15 @@ pub struct FinishConfiguration {
                 crate::datapack_net::Receiver,
                 crate::custom_registry_net::SyncedCustomRegistries,
             ),
-            Reason,
+            FinishFailure,
         >,
     >,
+}
+
+/// Why configuration stopped: a local refusal (reason only) or the FinishConfiguration ACK's transport error.
+pub(super) enum FinishFailure {
+    Reason(Reason),
+    Transport(sunrise_protocol::Error),
 }
 
 impl FinishConfiguration {
@@ -220,9 +228,10 @@ impl FinishConfiguration {
             if let Some(writer) = writer.lock().unwrap().as_ref() {
                 writer.close_after_pending();
             }
-            let _ = resume.send(Err(reason));
+            let _ = resume.send(Err(FinishFailure::Reason(reason)));
             return;
         }
+        let mut transport = None;
         let result = play.and_then(|play| {
             let mut registries = listener.take_registries()?;
             datapacks.finish_transfer()?;
@@ -237,7 +246,11 @@ impl FinishConfiguration {
                     Phase::Play,
                     &cfg::Serverbound::FinishConfiguration(Empty).encode(),
                 )
-                .map_err(|e| e.to_string())
+                .map_err(|e| {
+                    let text = e.to_string();
+                    transport = Some(e);
+                    text
+                })
             };
             match play {
                 PlayPreparation::Ready(prepared) => prepared.commit(publish)?,
@@ -252,6 +265,9 @@ impl FinishConfiguration {
         {
             writer.close_after_pending();
         }
-        let _ = resume.send(result.map_err(Reason::plain));
+        let _ = resume.send(result.map_err(|text| match transport {
+            Some(error) => FinishFailure::Transport(error),
+            None => FinishFailure::Reason(Reason::plain(text)),
+        }));
     }
 }
