@@ -1,0 +1,6 @@
+ids = [
+    "method:TradeOffersRegistrar::add_trade_offer",
+    "trait:TradeOffersRegistrar",
+]
+why = "A mod registers a villager trade offer by profession and level during Hooks::register (#8640); when a villager rolls that profession and level, the registered offers append after the vanilla and datapack offers, in registration order, drawing no randomness. Offers sync through the existing merchant offer sync, so server and both-side packages may register and client-only packages refuse."
+migrate = "Additive. Call registrar.add_trade_offer(profession, level, offer) in Hooks::register to add a trade; nothing changes for mods that do not."

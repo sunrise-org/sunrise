@@ -549,6 +549,7 @@ impl ClientGame<'_> {
                         .offers_from_set(&ctx, &set, &mut random),
                 );
             }
+            merchant::append_registered_trade_offers(&mut offers, &profession, l);
         }
         let mut session = merchant::Session::new(offers, true);
         session.profession = profession;

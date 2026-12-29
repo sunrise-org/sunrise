@@ -1291,6 +1291,52 @@ check it already passes at join: a client without the mod cannot join. A save ke
 the mod is there; once it is gone, the load clamps the base into the bounds and logs it, once per attribute in each
 world load.
 
+#### Villager trade offers
+
+A code mod can add a villager trade with
+`Registrar::add_trade_offer(profession, level, offer)`. `profession` is a namespaced id such as
+`minecraft:farmer`. A bare path uses the mod's namespace (`farmer` of `bakery` is `bakery:farmer`); an
+explicit `namespace:path` keeps its namespace, including vanilla and other mods' professions. `level` is
+the villager level `1..=5`. `offer` is a `MerchantOffer`: `base_cost_a`, optional `cost_b`, `result`,
+`max_uses`, `xp`, `price_multiplier` and `reward_exp` are stored as given.
+
+```rust,ignore
+fn register(&self, registrar: &mut dyn Registrar, _: &RegistrationContext) {
+    let cost = ItemCost::new(ItemStack::new(registrar.item_key("minecraft:emerald"), 1).unwrap());
+    let result = ItemStack::new(registrar.item_key("minecraft:bread"), 6).unwrap();
+    registrar
+        .add_trade_offer(
+            "minecraft:farmer",
+            1,
+            MerchantOffer::new(cost, None, result, 16, 1, 0.05),
+        )
+        .unwrap();
+}
+```
+
+Registration is only during `Hooks::register`. A later call refuses with `RegistrationClosed`.
+A malformed profession id, a level outside `1..=5`, an empty or air cost or result, a non-positive
+count, `max_uses < 1`, `xp < 0`, or a `price_multiplier` that is non-finite or negative refuses,
+naming the mod and the reason. Ignoring the error still refuses installation.
+
+Two mods adding offers to the same profession and level compose. Identical repeats are kept, because
+vanilla trade lists may repeat. Declarations stay in registration order: `Hooks::register` order,
+across mods in load order.
+
+When a villager first rolls a profession and level, including the initial `getOffers` roll and the
+level-up roll, the matching registered offers append after the vanilla and datapack offers for that
+profession and level. Appending draws no randomness, so a world with no registered offers keeps
+vanilla's roll order and RNG sequence. Restock does not roll again, so registered offers are not
+added twice. A profession change clears offers and the next roll appends once. A villager that
+already has offers does not gain them again on reload.
+
+Trades are server authoritative. Offers already sync to clients through the existing merchant offer
+sync. A `side = "server"` or `side = "both"` package may register; a `side = "client"` package
+refuses. This is not a client-required registry entry.
+
+Wandering trader offers are out of scope. The client-only merchant preview used by `sunrise-ctl trade`
+appends the same registered offers after its local roll.
+
 #### Custom static registries
 
 A library mod can declare a typed static registry in `Hooks::register` with `Registrar::declare_registry`

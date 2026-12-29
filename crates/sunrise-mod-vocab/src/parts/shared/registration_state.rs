@@ -41,6 +41,8 @@ pub(crate) struct Installed {
     pub(crate) entity_attribute_modifications: Vec<EntityAttributeModification>,
     pub(crate) attributes: Vec<super::attributes::AttributeDeclaration>,
     pub(crate) attribute_widenings: Vec<super::attributes::AttributeBoundsWidening>,
+    /// Villager trade offers mods registered, in registration order.
+    pub(crate) trade_offers: Vec<super::trade_offers::TradeOfferDeclaration>,
     pub(crate) general_entity_types: Vec<crate::parts::entity_types::GeneralEntityTypeDeclaration>,
     pub(crate) spawn_placements: Vec<SpawnPlacementDeclaration>,
     pub(crate) entity_part_states: Vec<crate::entity::part_state::EntityPartStateDeclaration>,

@@ -337,11 +337,13 @@ impl ServerGame<'_> {
                 let profession = m.extra.profession.id();
                 let level = m.extra.villager_level.max(1);
                 let set = self.stations().trades.set_for(&profession, level);
-                if self.stations().trades.sets.contains_key(&set) {
+                let mut offers = if self.stations().trades.sets.contains_key(&set) {
                     self.offers_from_set(lp, &set, &variant, origin, Some(key))
                 } else {
                     Vec::new()
-                }
+                };
+                merchant::append_registered_trade_offers(&mut offers, &profession, level);
+                offers
             };
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 return;
@@ -519,6 +521,7 @@ impl ServerGame<'_> {
         for l in 1..=level {
             let set = self.stations().trades.set_for(&profession, l);
             offers.extend(self.offers_from_set(lp, &set, &variant, origin, None));
+            merchant::append_registered_trade_offers(&mut offers, &profession, l);
         }
         let mut session = merchant::Session::new(offers, true);
         session.profession = profession;

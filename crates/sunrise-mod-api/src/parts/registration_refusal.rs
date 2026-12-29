@@ -136,6 +136,7 @@ impl PartRegistrar {
             entity_attribute_modifications,
             attributes,
             attribute_widenings,
+            trade_offers,
             spawn_placements,
             biome_regions,
             biome_modifiers,

@@ -321,8 +321,15 @@ impl Session {
                 self.level += 1;
                 if let Some(env) = env {
                     let set = env.trades.set_for(&self.profession, self.level);
-                    if env.trades.sets.contains_key(&set) {
-                        let more = self.offers_from_set(env, items, &set);
+                    let rolled = env.trades.sets.contains_key(&set);
+                    let mut more = if rolled {
+                        self.offers_from_set(env, items, &set)
+                    } else {
+                        Vec::new()
+                    };
+                    let vanilla = more.len();
+                    append_registered_trade_offers(&mut more, &self.profession, self.level);
+                    if rolled || more.len() > vanilla {
                         self.offers.extend(more);
                         self.update_special_prices();
                         self.events.push(Event::OffersRefreshed);
@@ -571,6 +578,75 @@ impl Trades {
         out
     }
 }
+
+/// Convert a registered API stack into the engine stack the merchant table stores.
+fn registered_stack(stack: &mod_api::ItemStack) -> Option<ItemStack> {
+    let item = mod_api::__private::item_key_id(stack.item())?;
+    if item == "minecraft:air" || stack.count() < 1 {
+        return None;
+    }
+    let mut patch = stack.components().map(|p| p.as_nbt().clone());
+    if stack.damage_component() == Some(0) {
+        patch
+            .get_or_insert_with(Default::default)
+            .insert("minecraft:damage".into(), sunrise_core::nbt::Tag::Int(0));
+    }
+    let patch = patch.map(sunrise_core::nbt::Tag::Compound);
+    let (damage, extra) = crate::item_data::decode_components(patch.as_ref());
+    Some(ItemStack {
+        item: item.into(),
+        count: stack.count(),
+        damage: if stack.damage_component().is_some() {
+            damage
+        } else {
+            stack.damage()
+        },
+        extra,
+    })
+}
+
+/// Convert a registered API offer into the engine offer, keeping cost, result,
+/// max uses, xp and price multiplier unchanged.
+fn registered_offer(offer: &mod_api::MerchantOffer) -> Option<MerchantOffer> {
+    Some(MerchantOffer {
+        base_cost_a: ItemCost {
+            stack: registered_stack(&offer.base_cost_a.stack)?,
+        },
+        cost_b: match &offer.cost_b {
+            Some(cost) => Some(ItemCost {
+                stack: registered_stack(&cost.stack)?,
+            }),
+            None => None,
+        },
+        result: registered_stack(&offer.result)?,
+        uses: offer.uses,
+        max_uses: offer.max_uses,
+        reward_exp: offer.reward_exp,
+        special_price_diff: offer.special_price_diff,
+        demand: offer.demand,
+        price_multiplier: offer.price_multiplier,
+        xp: offer.xp,
+    })
+}
+
+/// Append registered trade offers for `profession` and `level` after a vanilla
+/// or datapack roll. Draws no randomness. Does nothing when no mod registered
+/// an offer. Call only when that level's offers first appear.
+pub fn append_registered_trade_offers(
+    offers: &mut Vec<MerchantOffer>,
+    profession: &str,
+    level: i32,
+) {
+    for declaration in mod_api::__private::trade_offer_declarations() {
+        if declaration.profession == profession
+            && declaration.level == level
+            && let Some(offer) = registered_offer(&declaration.offer)
+        {
+            offers.push(offer);
+        }
+    }
+}
+
 /// What a villager trade's loot context provides.
 pub struct TradeContext<'a> {
     pub items: &'a Items,
@@ -1161,6 +1237,120 @@ mod tests {
         );
         assert_eq!(o.base_cost_a.stack.count, 7);
         assert_eq!(o.cost_b.unwrap().stack.count, 2);
+    }
+    fn resolve_registered_trade_items() {
+        mod_api::__private::resolve_items([
+            "minecraft:emerald",
+            "minecraft:bread",
+            "minecraft:wheat",
+        ])
+        .unwrap();
+    }
+
+    fn registered_bread_offer() -> mod_api::MerchantOffer {
+        resolve_registered_trade_items();
+        mod_api::MerchantOffer::new(
+            mod_api::ItemCost::new(
+                mod_api::ItemStack::new(
+                    mod_api::__private::item_key("minecraft:emerald").unwrap(),
+                    3,
+                )
+                .unwrap(),
+            ),
+            None,
+            mod_api::ItemStack::new(mod_api::__private::item_key("minecraft:bread").unwrap(), 6)
+                .unwrap(),
+            12,
+            2,
+            0.05,
+        )
+    }
+
+    struct RegisterBread;
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for RegisterBread {
+        fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+            r.add_trade_offer("minecraft:farmer", 1, registered_bread_offer())
+                .unwrap();
+            r.add_trade_offer("minecraft:farmer", 2, registered_bread_offer())
+                .unwrap();
+        }
+    }
+
+    /// A villager roll appends the registered offer after the vanilla list,
+    /// with cost, result, max uses, xp and price multiplier unchanged.
+    #[test]
+    fn registered_offers_append_after_a_profession_level_roll() {
+        resolve_registered_trade_items();
+        let mods = vec![mod_api::ModEntry::new("bakery", Box::new(RegisterBread))];
+        mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
+        resolve_registered_trade_items();
+        let mut offers = vec![offer(1, None)];
+        append_registered_trade_offers(&mut offers, "minecraft:farmer", 1);
+        assert_eq!(offers.len(), 2);
+        let added = &offers[1];
+        assert_eq!(&*added.base_cost_a.stack.item, "minecraft:emerald");
+        assert_eq!(added.base_cost_a.stack.count, 3);
+        assert_eq!(&*added.result.item, "minecraft:bread");
+        assert_eq!(added.result.count, 6);
+        assert_eq!(added.max_uses, 12);
+        assert_eq!(added.xp, 2);
+        assert_eq!(added.price_multiplier, 0.05);
+        let before = offers.len();
+        append_registered_trade_offers(&mut offers, "minecraft:farmer", 3);
+        assert_eq!(offers.len(), before);
+    }
+
+    /// Level-up rolls the new level, then appends registered offers for that
+    /// profession and level. Restock does not roll again, so it cannot duplicate.
+    #[test]
+    fn level_up_appends_registered_offers_and_restock_does_not_duplicate() {
+        resolve_registered_trade_items();
+        let mods = vec![mod_api::ModEntry::new("bakery", Box::new(RegisterBread))];
+        mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
+        resolve_registered_trade_items();
+        let items = items();
+        let trades = Trades {
+            trades: BTreeMap::new(),
+            tags: HashMap::new(),
+            professions: std::sync::Arc::new(crate::mobs::villager::ResolvedProfessions::vanilla()),
+            sets: BTreeMap::new(),
+            modifiers: OnceLock::new(),
+        };
+        let loot = DetachedLoot::new(&items, &trades, [0.0; 3]).unwrap();
+        let env = TradeEnv {
+            trades: &trades,
+            enchantments: &Enchantments::default(),
+            loot: &loot,
+            sequences: &|id| sequence_random(0, id),
+        };
+        let mut session = Session::new(vec![offer(1, None)], true);
+        session.profession = "minecraft:farmer".into();
+        session.level = 1;
+        session.xp = max_xp(1);
+        session.offers[0].xp = 0;
+        session.notify_trade(0, Some(&env), &items);
+        assert_eq!(session.level, 2);
+        assert_eq!(session.offers.len(), 2);
+        let added = &session.offers[1];
+        assert_eq!(&*added.result.item, "minecraft:bread");
+        assert_eq!(added.max_uses, 12);
+        assert_eq!(added.xp, 2);
+        assert_eq!(added.price_multiplier, 0.05);
+        RestockStep::Restock.apply(&mut session.offers);
+        assert_eq!(session.offers.len(), 2);
+        session.notify_trade(0, Some(&env), &items);
+        assert_eq!(session.offers.len(), 2);
+    }
+
+    /// With no registered offers, appending leaves the vanilla roll untouched.
+    #[test]
+    fn no_registered_offers_leaves_the_roll_unchanged() {
+        mod_platform::__private::part_tests::install_parts_fixture(&[]).unwrap();
+        let mut offers = vec![offer(4, None)];
+        append_registered_trade_offers(&mut offers, "minecraft:farmer", 1);
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].base_cost_a.stack.count, 4);
     }
 }
 
