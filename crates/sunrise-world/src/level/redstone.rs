@@ -1620,12 +1620,10 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
         }
     }
     /// `RedstoneWireBlock.canSurvive` and `updateShape`'s down face: the block
-    /// below is read through `support_state`, since a retracting piston's
-    /// `moving_piston` block carries the extended base only through its block
-    /// entity and its exported facts call every face unsupported (#4728).
+    /// below answers with its shape at the position, which a retracting piston's
+    /// base takes from its block entity (#4728).
     fn wire_can_survive_on(&self, pos: BlockPos) -> bool {
-        let state = self.support_state(pos);
-        self.sturdy(pos, Direction::Up) || self.b.is_block(state, self.b.named.hopper)
+        self.sturdy(pos, Direction::Up) || self.b.is_block(self.state(pos), self.b.named.hopper)
     }
     fn wire_connecting_side(
         &self,

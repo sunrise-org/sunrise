@@ -10,7 +10,7 @@ use super::{
 use crate::block_support::SupportType;
 use crate::{fluid::FluidKind, registry::BlockStateId};
 use sunrise_core::{
-    geometry::{Direction, Vec3, VoxelShape},
+    geometry::{Direction, ShapeOp, Vec3, VoxelShape},
     position::BlockPos,
 };
 
@@ -215,13 +215,13 @@ impl<L: super::signal_access::SignalAccess + ?Sized> crate::dynamic_support::Dyn
 
 impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     /// Shape queries over `getCollisionShape(level, pos)`, including the
-    /// position-dependent shapes (bamboo, speleothems, shulker boxes).
+    /// position-dependent shapes (bamboo, speleothems, shulker boxes) and moving pistons.
     pub(crate) fn shape_info_at(
         &self,
         state: BlockStateId,
         pos: BlockPos,
     ) -> super::data::ShapeInfo {
-        if let Some(shape) = self.signals().positioned_collision(pos, state) {
+        if let Some(shape) = self.signals().uncached_collision(pos, state) {
             return super::data::analyse_shape(&shape).unwrap_or_default();
         }
         if self.b.facts(state).shape >= 0 {
@@ -248,6 +248,10 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     /// `Block.canSupportCenter(level, pos, direction)`.
     pub(crate) fn can_support_center(&self, pos: BlockPos, direction: Direction) -> bool {
         self.signals().can_support_center(pos, direction)
+    }
+    /// `isFaceSturdy(level, pos, direction, CENTER)` of the cell at `pos`.
+    pub(crate) fn sturdy_center(&self, pos: BlockPos, direction: Direction) -> bool {
+        self.signals().sturdy_center(pos, direction)
     }
     pub(crate) fn is_empty_block(&self, pos: BlockPos) -> bool {
         self.signals().is_empty_block(pos)
@@ -298,11 +302,9 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
 }
 
 impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
-    /// The state whose cached support facts stand in for the block at `pos`.
-    /// Vanilla reads a retracting piston's `moving_piston` block through its
-    /// block entity, whose collision shape contains the extended base; the
-    /// exported facts see no block entity and call every face unsupported,
-    /// which made a lever on the piston's back pop off when it retracted.
+    /// The state whose cached support facts stand in for the block at `pos`: a moved
+    /// block's own once it is in its cell, for one without a fixed shape
+    /// ([`Self::moving_piston_shape`]).
     pub(super) fn support_state(&self, pos: BlockPos) -> BlockStateId {
         self.support_state_for(pos, self.state(pos))
     }
@@ -312,71 +314,56 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
         if self.b.is_block(state, self.b.named.moving_piston)
             && let Some(piston) = self.moving_piston(pos)
         {
-            // `PistonMovingBlockEntity.getCollisionShape` of a retracting piston's
-            // own base: the extended base, joined with a piston head moved by
-            // `getExtendedProgress` (`1 - progress`) along `facing`. At progress
-            // 1.0 that head is a short one back in the cell, and with the base it
-            // fills the cell: the base supports like the retracted piston, a full
-            // cube. Before then the head is shifted forward, and only the
-            // extended base is read.
-            if piston.source
-                && !piston.extending
-                && (self.b.is_block(piston.moved_state, self.b.named.piston)
-                    || self
-                        .b
-                        .is_block(piston.moved_state, self.b.named.sticky_piston))
-            {
-                let extended = piston.progress < 1.0;
-                return self
-                    .b
-                    .table
-                    .set_bool(piston.moved_state, self.b.props.extended, extended);
-            }
-            // The same method for any other moving block: its collision shape
-            // is `movedState.getCollisionShape(..).move(dir * extendedProgress)`,
-            // and `getExtendedProgress` is 0 once progress reaches 1.0, so a
-            // finished-but-not-yet-placed block supports like itself (a wall
-            // coral fan keeps its slime block while the column lands). At 0 or
-            // 0.5 progress the shape is shifted off the cell, a face never full.
+            // `getExtendedProgress` is 0 once progress reaches 1.0. Before that the
+            // shape is shifted off the cell, a face never full.
             if !piston.source && piston.progress >= 1.0 {
                 return piston.moved_state;
             }
         }
         state
     }
-    /// `PistonMovingBlockEntity.getCollisionShape` for a block a piston moves (not the
-    /// piston's own base or head): the moved block's collision shape, offset by
-    /// `getExtendedProgress(progress)` along the movement (`progress - 1` while
-    /// extending, `1 - progress` while retracting). `MOVING_PISTON` has a dynamic shape,
-    /// so `isFaceSturdy` asks this shape every time. When `PistonBaseBlock.moveBlocks`
-    /// updates the neighbours, progress is 0 and the shape sits a whole block back,
-    /// outside the cell: a rail on a pushed block loses its support and pops. At
-    /// progress 1, before the block entity finishes, it sits in the cell: a rail
-    /// carried by slime finishes on top of a slime block still moving below it
-    /// (#8111). None for other cells, and for moved blocks without a fixed shape.
-    fn moving_block_shape(&self, pos: BlockPos, state: BlockStateId) -> Option<VoxelShape> {
-        if !self.b.is_block(state, self.b.named.moving_piston) {
+    /// `PistonMovingBlockEntity.getCollisionShape` of the `moving_piston` cell at `pos`.
+    /// `MOVING_PISTON` has a dynamic shape, so `isFaceSturdy` asks for it every time.
+    ///
+    /// What moves is the pushed block, or a piston head in the cells of the piston
+    /// itself, offset by `getExtendedProgress` along the movement. When
+    /// `PistonBaseBlock.moveBlocks` updates the neighbours, progress is 0 and the shape
+    /// sits a whole block back, outside the cell: a rail on a pushed block loses its
+    /// support and pops. At progress 1, before the block entity finishes, it sits in the
+    /// cell: a rail the piston lifted finishes on top of a head or a slime block still
+    /// moving below it (#8111). A retracting piston's base keeps its extended shape under
+    /// the head, so what hangs on its back stays.
+    ///
+    /// None for other cells, and for moved blocks without a fixed shape.
+    fn moving_piston_shape(&self, pos: BlockPos, state: BlockStateId) -> Option<VoxelShape> {
+        let b = self.b;
+        if !b.is_block(state, b.named.moving_piston) {
             return None;
         }
         let piston = self.moving_piston(pos)?;
-        if piston.source {
-            return None;
-        }
-        let shape = self.b.collision_shape(piston.moved_state)?;
+        let moving = if piston.source {
+            let short = piston.extending != (1.0 - piston.progress < 0.25);
+            let head = b.default_of(b.named.piston_head);
+            let head = b.table.set_dir(head, b.props.facing, piston.direction);
+            b.table.set_bool(head, b.props.short, short)
+        } else {
+            piston.moved_state
+        };
         let [x, y, z] = piston.shape_state().interpolated_offset(1.0);
-        Some(shape.moved(Vec3::new(f64::from(x), f64::from(y), f64::from(z))))
+        let offset = Vec3::new(f64::from(x), f64::from(y), f64::from(z));
+        let shape = b.collision_shape(moving)?.moved(offset);
+        let is_base = b.is_block(piston.moved_state, b.named.piston)
+            || b.is_block(piston.moved_state, b.named.sticky_piston);
+        if !(piston.source && !piston.extending && is_base) {
+            return Some(shape);
+        }
+        let base = (b.table).set_bool(piston.moved_state, b.props.extended, true);
+        b.collision_shape(base)?.join(&shape, ShapeOp::OR).ok()
     }
-    /// `isFaceSturdy(level, pos, direction, support)` of a moved block's cell, from its
-    /// shape ([`Self::moving_block_shape`]); None for every other cell.
-    fn moving_block_supports(
-        &self,
-        pos: BlockPos,
-        state: BlockStateId,
-        direction: Direction,
-        support: SupportType,
-    ) -> Option<bool> {
-        let shape = self.moving_block_shape(pos, state)?;
-        Some(support.is_supporting(&shape, direction).unwrap_or(false))
+    /// `state.getCollisionShape(level, pos)` where it is not the state's own cached shape.
+    fn uncached_collision(&self, pos: BlockPos, state: BlockStateId) -> Option<VoxelShape> {
+        self.positioned_collision(pos, state)
+            .or_else(|| self.moving_piston_shape(pos, state))
     }
     /// `ShulkerBoxBlock.getBlockSupportShape` at `pos`: vanilla asks the block
     /// entity because a shulker box's shape is dynamic, so an open box gives
@@ -429,13 +416,13 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
         direction: Direction,
         support: SupportType,
     ) -> Option<bool> {
-        let shape = self.positioned_collision(pos, state)?;
+        let shape = self.uncached_collision(pos, state)?;
         Some(support.is_supporting(&shape, direction).unwrap_or(false))
     }
     /// `Block.isFaceFull(state.getCollisionShape(level, pos), direction)` of the cell at `pos`.
     pub(crate) fn collision_face_full_at(&self, pos: BlockPos, direction: Direction) -> bool {
         let state = self.state(pos);
-        match self.positioned_collision(pos, state) {
+        match self.uncached_collision(pos, state) {
             Some(shape) => super::data::analyse_shape(&shape)
                 .is_ok_and(|info| info.full_faces & (1 << direction as u8) != 0),
             None => self.b.collision_face_full(state, direction),
@@ -445,7 +432,7 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
     pub(crate) fn multiface_can_attach_at(&self, pos: BlockPos, direction: Direction) -> bool {
         let state = self.state(pos);
         let face = direction.opposite();
-        match self.positioned_collision(pos, state) {
+        match self.uncached_collision(pos, state) {
             Some(shape) => {
                 SupportType::Full
                     .is_supporting(&shape, face)
@@ -459,9 +446,6 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
     pub fn sturdy(&self, pos: BlockPos, direction: Direction) -> bool {
         let state = self.state(pos);
         if let Some(sturdy) = self.positioned_support(pos, state, direction, SupportType::Full) {
-            return sturdy;
-        }
-        if let Some(sturdy) = self.moving_block_supports(pos, state, direction, SupportType::Full) {
             return sturdy;
         }
         if let Some(sturdy) = self.shulker_support(pos, state, direction, SupportType::Full) {
@@ -481,11 +465,6 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
         {
             return rigid;
         }
-        if let Some(rigid) =
-            self.moving_block_supports(pos, state, Direction::Up, SupportType::Rigid)
-        {
-            return rigid;
-        }
         if let Some(rigid) = self.shulker_support(pos, state, Direction::Up, SupportType::Rigid) {
             return rigid;
         }
@@ -499,17 +478,19 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
         {
             return false;
         }
-        let raw = self.state(pos);
-        if let Some(center) = self.positioned_support(pos, raw, direction, SupportType::Center) {
+        self.sturdy_center(pos, direction)
+    }
+    /// `isFaceSturdy(level, pos, direction, CENTER)` of the cell at `pos`.
+    pub(crate) fn sturdy_center(&self, pos: BlockPos, direction: Direction) -> bool {
+        let state = self.state(pos);
+        if let Some(center) = self.positioned_support(pos, state, direction, SupportType::Center) {
             return center;
         }
-        if let Some(center) = self.moving_block_supports(pos, raw, direction, SupportType::Center) {
+        if let Some(center) = self.shulker_support(pos, state, direction, SupportType::Center) {
             return center;
         }
-        if let Some(center) = self.shulker_support(pos, raw, direction, SupportType::Center) {
-            return center;
-        }
-        self.b.is_face_sturdy_center(state, direction)
+        self.b
+            .is_face_sturdy_center(self.support_state_for(pos, state), direction)
     }
     pub(crate) fn is_empty_block(&self, pos: BlockPos) -> bool {
         self.b.is_air(self.state(pos))

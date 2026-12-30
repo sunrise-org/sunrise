@@ -5374,6 +5374,83 @@ fn a_rail_riding_on_slime_stays_on_it() {
     assert!(pulled.starts_with("rail"), "pulled back: got {pulled}");
 }
 
+/// The head's cell has the head's shape while the piston moves, so what the head lifts finds it below when it lands,
+/// and what hangs on the back of the base keeps the extended base there while the piston retracts.
+#[test]
+#[ignore = "daily"]
+fn a_moving_piston_supports_what_it_lifts_and_what_hangs_on_its_back() {
+    for kind in ["piston", "sticky_piston"] {
+        for name in [
+            "rail",
+            "powered_rail",
+            "dead_tube_coral",
+            "dead_tube_coral_fan",
+        ] {
+            let mut w = world!();
+            let at = |y| BlockPos::new(0, y, 0);
+            let lifted = match name {
+                "rail" | "powered_rail" => w.id(name, &[]),
+                _ => w.id(name, &[("waterlogged", "false")]),
+            };
+            w.set(at(2), w.id(kind, &[("facing", "up")]));
+            w.set(at(1), w.id("glow_lichen", &[("up", "true")]));
+            w.set(at(3), lifted);
+            // On the back of pistons that point down, and under one that points up.
+            let rests = [
+                (8, 3, "sea_pickle"),
+                (16, 3, "snow"),
+                (24, 3, "scaffolding"),
+                (32, 1, "oak_hanging_sign"),
+            ];
+            for (x, y, rest) in rests {
+                let facing = if y == 3 { "down" } else { "up" };
+                w.set(BlockPos::new(x, 2, 0), w.id(kind, &[("facing", facing)]));
+                let props: &[_] = match rest {
+                    "sea_pickle" => &[("waterlogged", "false")],
+                    _ => &[],
+                };
+                let rest = w.id(rest, props);
+                w.set(BlockPos::new(x, y, 0), rest);
+            }
+            let power = [1, 9, 17, 25, 33].map(|x| BlockPos::new(x, 2, 0));
+            let block = w.id("redstone_block", &[]);
+            for at in power {
+                w.set(at, block);
+            }
+            for _ in 0..5 {
+                w.full_tick();
+            }
+            assert_eq!(w.prop(at(2), "extended"), "true");
+            let here = w.name(at(4));
+            assert!(
+                here.starts_with(&format!("{name}[")),
+                "on the head of a {kind}: {here}"
+            );
+            let air = w.b().air();
+            for at in power {
+                w.set(at, air);
+            }
+            for _ in 0..5 {
+                w.full_tick();
+                for (x, y, rest) in rests {
+                    let here = w.name(BlockPos::new(x, y, 0));
+                    assert!(here.starts_with(rest), "on a {kind}: {here}, not {rest}");
+                }
+                let here = w.name(at(1));
+                assert!(here.starts_with("glow_lichen["), "under a {kind}: {here}");
+            }
+            assert_eq!(w.prop(at(2), "extended"), "false");
+            if kind == "sticky_piston" {
+                let here = w.name(at(3));
+                assert!(
+                    here.starts_with(&format!("{name}[")),
+                    "back on a {kind}: {here}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "daily"]
 fn fresh_chunk_block_events_do_not_wait_for_ticking_readiness() {

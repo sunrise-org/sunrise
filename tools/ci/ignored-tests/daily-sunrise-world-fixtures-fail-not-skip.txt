@@ -55,6 +55,7 @@ sunrise-world level::tests::a_handled_block_event_reaches_the_clients lib daily 
 sunrise-world level::tests::a_level_can_answer_for_a_blocks_comparator_output lib daily resources
 sunrise-world level::tests::a_level_can_answer_for_a_blocks_signal lib daily resources
 sunrise-world level::tests::a_level_can_answer_what_makes_a_campfire_signal lib daily resources
+sunrise-world level::tests::a_moving_piston_supports_what_it_lifts_and_what_hangs_on_its_back lib daily resources
 sunrise-world level::tests::a_note_plays_the_instrument_and_note_the_level_chose lib daily resources
 sunrise-world level::tests::a_part_asks_for_neighbour_updates_in_the_order_it_asked lib daily resources
 sunrise-world level::tests::a_parts_updates_follow_the_blocks_own_as_an_override_calling_super lib daily resources
