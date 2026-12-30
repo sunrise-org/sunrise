@@ -218,7 +218,7 @@ fn transaction_journals_defer_deduplicate_cancel_on_restore_and_discard_on_abort
         entities.remove(&a);
         assert!(!entities.has_retired_mods());
 
-        let inner = entities.retirement_offset();
+        let inner = entities.retirement_mark();
         let removed_b = entities.remove(&b).unwrap();
         entities.insert(c, mod_entity(PRESS));
         assert!(!entities.has_retired_mods());
@@ -243,7 +243,7 @@ fn transaction_journals_defer_deduplicate_cancel_on_restore_and_discard_on_abort
 
         // Nested commit inside outer abort stays completely silent.
         entities.defer_retirement();
-        let outer = entities.retirement_offset();
+        let outer = entities.retirement_mark();
         let removed_b2 = entities.remove(&b).unwrap();
         assert!(!entities.has_retired_mods());
         entities.insert(b, removed_b2);

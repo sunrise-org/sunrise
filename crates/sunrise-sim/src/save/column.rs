@@ -1,4 +1,5 @@
 use super::*;
+use sunrise_level::block_entities::{chunk_map_order, saved_list_order};
 
 /// A record's `free_tickets` from the POI file the chunk had, while the same
 /// POI is still there: a bed or job site a villager claimed stays claimed.
@@ -517,6 +518,7 @@ pub(super) fn encode_full(
             saved
         })
         .collect();
+    let mut positions: Vec<_> = chunk.block_entities.iter().map(|(p, _)| *p).collect();
     if let Some(extras) = extras {
         for raw in &extras.block_entities {
             let pos = (
@@ -528,11 +530,25 @@ pub(super) fn encode_full(
             let still_there =
                 tables.is_none_or(|t| t.block_entity.get(state).copied().unwrap_or(true));
             if still_there && !chunk.block_entities.iter().any(|(p, _)| *p == pos) {
+                positions.push(pos);
                 block_entities
                     .push(crate::block_entity_nbt::canonical(raw).unwrap_or_else(|| raw.clone()));
             }
         }
     }
+    if positions.len() > chunk.block_entities.len() {
+        // The ones kept apart as raw data share the chunk's map with the rest.
+        let map = chunk_map_order(positions.iter().copied());
+        let place: FxHashMap<_, _> = map.iter().zip(0..).collect(); // LOOKUP
+        let mut listed: Vec<_> = positions.into_iter().zip(block_entities).collect();
+        listed.sort_by_key(|(p, _)| place[p]);
+        (positions, block_entities) = listed.into_iter().unzip();
+    }
+    let mut unordered: Vec<_> = block_entities.into_iter().map(Some).collect();
+    let block_entities = saved_list_order(&positions)
+        .into_iter()
+        .filter_map(|index| unordered[index].take())
+        .collect();
     let mut root = extras
         .map(|e| Tag::Compound(e.root.clone()))
         .unwrap_or_else(|| Tag::Compound(Compound::new()));

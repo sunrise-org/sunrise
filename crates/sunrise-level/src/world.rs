@@ -1449,9 +1449,10 @@ impl World {
         self.shape.contains_y(y) && self.loaded(x, z)
     }
     /// The block entities of loaded chunks (taken-out ones included) in the box from `min`
-    /// (inclusive) to `max` (exclusive) and the build height, in no order. Empty for a box of
-    /// zero volume; None for reversed bounds. Walks the box's columns or the loaded chunks,
-    /// whichever are fewer, so no corner overflows or makes it scan past what is loaded.
+    /// (inclusive) to `max` (exclusive) and the build height: a chunk's in the order of its map,
+    /// the chunks in no order. Empty for a box of zero volume; None for reversed bounds. Walks the
+    /// box's columns or the loaded chunks, whichever are fewer, so no corner overflows or makes it
+    /// scan past what is loaded.
     pub fn block_entities_in_box(
         &self,
         min: [i32; 3],

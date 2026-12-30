@@ -171,9 +171,118 @@ fn restoring_a_taken_lease_after_aborted_removal_accepts_the_original_put() {
     assert_eq!(entities.generation(&P), generation);
     assert_eq!(entities.mods_near(0.0, 0.0, 64.0).next(), Some(&P));
     assert!(entities.put(lease, taken));
+    assert_eq!(entities.in_chunk((0, 0)).next(), Some(&P));
     assert_eq!(
         VALUE.get(entities.attachments_mut(P).unwrap(), Holder::Level),
         Ok(7)
     );
     assert!(matches!(entities.get(&P), Some(BlockEntity::Mod(_))));
+}
+
+/// 24 in one chunk fill its map as far as it goes before it grows.
+fn crowded() -> (BlockEntities, Vec<Pos>) {
+    let mut entities = level();
+    for i in 0..24 {
+        entities.insert((i * 7 % 16, 60 + i, i * 5 % 16), chest(1));
+    }
+    let order = listed(&entities);
+    (entities, order)
+}
+
+fn listed(entities: &BlockEntities) -> Vec<Pos> {
+    entities.in_chunk((0, 0)).copied().collect()
+}
+
+#[test]
+fn an_abort_gives_a_chunk_its_order_back() {
+    let (_, order) = crowded();
+    let mut moved = 0;
+    for &pos in &order {
+        // Away and back for good, it can land in another slot.
+        let (mut entities, _) = crowded();
+        let old = entities.remove(&pos).unwrap();
+        entities.insert(pos, old);
+        moved += usize::from(listed(&entities) != order);
+
+        // Removed in a nested transaction, whose abort restores it.
+        let (mut entities, _) = crowded();
+        entities.defer_retirement();
+        let outer = entities.retirement_mark();
+        let first = entities.remove(&order[0]).unwrap();
+        entities.insert(order[0], first);
+        let before = listed(&entities);
+        let inner = entities.retirement_mark();
+        let old = entities.remove(&pos).unwrap();
+        entities.insert((0, 0, 0), chest(1));
+        entities.remove_without_retirement(&(0, 0, 0));
+        entities.insert(pos, old);
+        entities.rewind_columns(inner);
+        assert_eq!(listed(&entities), before);
+        entities.rewind_columns(outer);
+        assert_eq!(listed(&entities), order);
+
+        // The same while its owner holds it.
+        let (mut entities, _) = crowded();
+        entities.defer_retirement();
+        let mark = entities.retirement_mark();
+        let (lease, taken) = entities.take(&pos).unwrap();
+        let snapshot = entities.taken_lease_snapshot(&pos).unwrap();
+        entities.remove(&pos);
+        entities.restore_taken_lease(pos, snapshot);
+        entities.rewind_columns(mark);
+        assert!(entities.put(lease, taken));
+        assert_eq!(listed(&entities), order);
+        entities.publish_retirement();
+
+        // Another came for good meanwhile: nothing is lost.
+        let (mut entities, _) = crowded();
+        entities.defer_retirement();
+        let mark = entities.retirement_mark();
+        entities.insert((0, 0, 0), chest(1));
+        entities.rewind_columns(mark);
+        assert_eq!(listed(&entities).len(), 25);
+    }
+    assert!(moved > 0, "no position of these can move");
+}
+
+/// The save lists a chunk by its map: whatever comes and goes, that holds all there is.
+#[test]
+fn every_block_entity_is_in_its_chunks_map() {
+    let mut entities = level();
+    let mut leases = Vec::new();
+    let mut seed = 1u32;
+    let mut next = |bound: u32| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) % bound
+    };
+    for _ in 0..4000 {
+        let pos = (next(24) as i32, 64, next(2) as i32);
+        match next(9) {
+            0 | 1 => drop(entities.insert(pos, chest(1))),
+            2 => drop(entities.replace(pos, BlockEntity::Mod(Box::default()))),
+            3 => drop(entities.remove(&pos)),
+            4 => drop(entities.get_or_insert_with(pos, || chest(1))),
+            5 => leases.extend(entities.take(&pos)),
+            6 => {
+                if let Some((lease, entity)) = leases.pop() {
+                    entities.put(lease, entity);
+                }
+            }
+            7 if !entities.contains_key(&pos) => {
+                if let Some(snapshot) = entities.taken_lease_snapshot(&pos) {
+                    entities.remove(&pos);
+                    entities.restore_taken_lease(pos, snapshot);
+                }
+            }
+            _ if next(40) == 0 => entities.unload_column((0, 0)),
+            _ => {}
+        }
+        let all: Vec<_> = [(0, 0), (1, 0)]
+            .into_iter()
+            .flat_map(|chunk| entities.in_chunk(chunk))
+            .collect();
+        assert!(entities.keys().all(|pos| all.contains(&pos)));
+        let out = all.iter().filter(|pos| entities.taken_type(pos).is_some());
+        assert_eq!(all.len(), entities.len() + out.count());
+    }
 }

@@ -22,7 +22,7 @@ use {
     sunrise_world::{DATA_VERSION, registry::BlockRegistry},
 };
 
-type Entities = HashMap<(i32, i32, i32), BlockEntity>;
+type Entities = sunrise_level::block_entities::BlockEntities;
 type Names = HashMap<(i32, i32, i32), Tag>;
 const BLOCKS: [&str; 5] = [
     "minecraft:air",
@@ -55,7 +55,7 @@ fn baseline(chunks: &[Arc<Chunk>], entities: &Entities, names: &Names) -> Vec<Ch
 
 fn fixture(per_chunk: usize) -> (Vec<Arc<Chunk>>, Entities, Names) {
     let mut chunks = Vec::new();
-    let mut entities = Entities::new();
+    let mut entities = Entities::default();
     let mut names = Names::new();
     let stack = ItemStack {
         item: "minecraft:stone".into(),
@@ -292,10 +292,14 @@ fn main() -> sunrise_client::Result<()> {
         let (chunks, entities, names) = fixture(density);
         for count in [0, 1, 16, 64, 256] {
             let batch = &chunks[..count];
-            let before = baseline(batch, &entities, &names);
+            let mut before = baseline(batch, &entities, &names);
             let after = save::chunks_with_block_entities(batch, &entities, &names);
-            for (a, b) in before.iter().zip(&after) {
+            for (a, b) in before.iter_mut().zip(&after) {
                 assert_eq!(a.block_names, b.block_names);
+                // The scan lists a chunk's in no order, the snapshot in the order of its map.
+                let place: HashMap<_, _> =
+                    b.block_entities.iter().map(|(p, _)| *p).zip(0..).collect();
+                a.block_entities.sort_by_key(|(p, _)| place[p]);
             }
             let encoded = serialize(&before, &registry, &biomes);
             assert_eq!(

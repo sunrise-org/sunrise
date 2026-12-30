@@ -755,8 +755,8 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         journal
-            .retirement_offset
-            .get_or_insert_with(|| lp.common.lv.world.block_entities.retirement_offset());
+            .retirement_mark
+            .get_or_insert_with(|| lp.common.lv.world.block_entities.retirement_mark());
         journal
             .block_entities
             .entry(pos)
@@ -2677,8 +2677,9 @@ impl crate::game::ServerGame<'_> {
                 _ => None,
             }
         }
-        if let Some(offset) = journal.retirement_offset.take() {
-            level.world.block_entities.rewind_retirements(offset);
+        let mark = journal.retirement_mark.take();
+        if let Some(mark) = mark {
+            level.world.block_entities.rewind_retirements(mark);
         }
         for (pos, kept) in journal.block_entities.drain(..) {
             let world = &mut level.world;
@@ -2746,6 +2747,9 @@ impl crate::game::ServerGame<'_> {
                 Some(hopper) => server.hoppers.insert(pos, hopper),
                 None => server.hoppers.remove(&pos),
             };
+        }
+        if let Some(mark) = mark {
+            level.world.block_entities.rewind_columns(mark);
         }
         restore_energy_only(&mut level.world, &mut journal.energy_only);
         // ORDER-FREE: distinct keys, each restores its own slot

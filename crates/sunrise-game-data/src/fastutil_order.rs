@@ -108,7 +108,7 @@ impl<K> Open<K> {
         }
     }
     /// `iterator()` and `forEach`: the null key, then from the last slot down.
-    fn slots_down(&self) -> impl Iterator<Item = &K> {
+    pub fn slots_down(&self) -> impl Iterator<Item = &K> {
         self.null.iter().chain(self.keys.iter().rev().flatten())
     }
     /// `spliterator()` (what `stream()` uses): the null key, then from the first slot up.

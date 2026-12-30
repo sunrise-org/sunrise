@@ -98,46 +98,25 @@ mod record;
 use record::{Encoding, Record};
 
 /// Snapshot live block entities and custom names for a save batch without
-/// mutating the world. Each map is visited once, retaining its iteration order
-/// within each chunk (including repeated chunk coordinates in the input).
-/// An empty batch skips both maps; one chunk uses the direct filter path.
-pub fn chunks_with_block_entities<'a, E: std::hash::BuildHasher, N: std::hash::BuildHasher>(
+/// mutating the world. A chunk's block entities come in the order of its own map,
+/// found by chunk; the names are visited once for the whole batch.
+pub fn chunks_with_block_entities<'a, N: std::hash::BuildHasher>(
     chunks: impl IntoIterator<Item = &'a Arc<Chunk>>,
-    entities: &HashMap<(i32, i32, i32), crate::containers::BlockEntity, E>,
+    entities: &sunrise_level::block_entities::BlockEntities,
     names: &HashMap<(i32, i32, i32), Tag, N>,
 ) -> Vec<Chunk> {
     let chunks: Vec<_> = chunks.into_iter().collect();
     if chunks.is_empty() {
         return Vec::new();
     }
-    if chunks.len() == 1 {
-        let mut c = (**chunks[0]).clone();
-        c.block_entities = entities
-            .iter()
-            .filter(|(p, _)| p.0 >> 4 == c.x && p.2 >> 4 == c.z)
-            .map(|(p, e)| (*p, e.clone()))
-            .collect();
-        c.block_names = names
-            .iter()
-            .filter(|(p, _)| p.0 >> 4 == c.x && p.2 >> 4 == c.z)
-            .map(|(p, n)| (*p, n.clone()))
-            .collect();
-        return vec![c];
-    }
-    // Index only requested chunks, borrowing their entries so unsaved entities
-    // are never cloned. Clone one chunk at a time for inventory cache locality.
-    let mut grouped = crate::fast_hash::FxHashMap::<_, (Vec<_>, Vec<_>)>::default(); // LOOKUP
+    // Index only requested chunks, borrowing their names so the unsaved are never cloned.
+    let mut grouped = crate::fast_hash::FxHashMap::<_, Vec<_>>::default(); // LOOKUP
     grouped.reserve(chunks.len());
     for c in &chunks {
         grouped.entry((c.x, c.z)).or_default();
     }
-    for (p, e) in entities {
-        if let Some((entries, _)) = grouped.get_mut(&(p.0 >> 4, p.2 >> 4)) {
-            entries.push((p, e));
-        }
-    }
     for (p, n) in names {
-        if let Some((_, entries)) = grouped.get_mut(&(p.0 >> 4, p.2 >> 4)) {
+        if let Some(entries) = grouped.get_mut(&(p.0 >> 4, p.2 >> 4)) {
             entries.push((p, n));
         }
     }
@@ -145,9 +124,14 @@ pub fn chunks_with_block_entities<'a, E: std::hash::BuildHasher, N: std::hash::B
         .into_iter()
         .map(|chunk| {
             let mut c = (**chunk).clone();
-            let (entities, names) = &grouped[&(c.x, c.z)];
-            c.block_entities = entities.iter().map(|(p, e)| (**p, (*e).clone())).collect();
-            c.block_names = names.iter().map(|(p, n)| (**p, (*n).clone())).collect();
+            c.block_entities = entities
+                .in_chunk((c.x, c.z))
+                .filter_map(|p| Some((*p, entities.get(p)?.clone())))
+                .collect();
+            c.block_names = grouped[&(c.x, c.z)]
+                .iter()
+                .map(|(p, n)| (**p, (*n).clone()))
+                .collect();
             c
         })
         .collect()

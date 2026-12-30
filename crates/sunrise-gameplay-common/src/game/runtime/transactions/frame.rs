@@ -16,7 +16,7 @@ use sunrise_sim::{
 pub struct LevelJournal {
     pub key: LevelKey,
     /// Position in the level retirement log before the first block entity write.
-    pub retirement_offset: Option<usize>,
+    pub retirement_mark: Option<sunrise_level::block_entities::RetirementMark>,
     /// Each block entity as it was before this frame first wrote it, in first-write order.
     pub block_entities: IndexMap<Pos, Kept, FxBuild>, // ORDER: first-write replay order (no vanilla field)
     /// Rows moved out of storage when their block was replaced; the first `Some` wins.
@@ -76,7 +76,7 @@ impl LevelJournal {
     pub fn new(key: LevelKey) -> Self {
         Self {
             key,
-            retirement_offset: None,
+            retirement_mark: None,
             block_entities: Default::default(),
             removed_block_entities: Default::default(),
             no_creation: Default::default(),
@@ -113,7 +113,7 @@ impl LevelJournal {
 
     /// Empties every map, keeping their capacities.
     pub fn reset(&mut self) {
-        self.retirement_offset = None;
+        self.retirement_mark = None;
         self.block_entities.clear();
         self.removed_block_entities.clear();
         self.no_creation.clear();
@@ -231,7 +231,7 @@ impl LevelJournal {
     /// A nested commit: first images win, so the parent's older ones stay. Drains `child`.
     pub fn merge_child(&mut self, child: &mut LevelJournal) {
         debug_assert!(self.key == child.key);
-        self.retirement_offset = self.retirement_offset.or(child.retirement_offset.take());
+        self.retirement_mark = self.retirement_mark.or(child.retirement_mark.take());
         self.level_save_gate = self.level_save_gate.take().or(child.level_save_gate.take());
         // Narrow images go up only where this frame holds no whole capture of the position.
         for (pos, kept) in child.energy_only.drain() {

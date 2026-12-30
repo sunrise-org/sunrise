@@ -1015,7 +1015,7 @@ fn nether_and_end_chunks_save_with_their_own_height() {
 #[test]
 fn save_batch_preserves_order_coordinates_and_ownership() {
     use crate::containers::BlockEntity;
-    let mut entities = HashMap::new();
+    let mut entities = sunrise_level::block_entities::BlockEntities::default();
     let mut names = HashMap::new();
     for x in [i32::MIN, -17, -16, -1, 0, 15, 16, i32::MAX] {
         for z in [-17, -16, -1, 0, 15, 16] {
@@ -1055,10 +1055,13 @@ fn save_batch_preserves_order_coordinates_and_ownership() {
         assert_eq!(actual.len(), input.len());
         for (c, original) in actual.iter().zip(input) {
             let expected: Vec<_> = entities
-                .iter()
-                .filter(|(p, _)| (p.0 >> 4, p.2 >> 4) == (c.x, c.z))
-                .map(|(p, e)| (*p, e.clone()))
+                .in_chunk((c.x, c.z))
+                .map(|p| (*p, entities[p].clone()))
                 .collect();
+            let held = entities
+                .iter()
+                .filter(|(p, _)| (p.0 >> 4, p.2 >> 4) == (c.x, c.z));
+            assert_eq!(expected.len(), held.count());
             let expected_names: Vec<_> = names
                 .iter()
                 .filter(|(p, _)| (p.0 >> 4, p.2 >> 4) == (c.x, c.z))

@@ -543,8 +543,8 @@ fn a_saved_sparse_mod_container_pads_to_its_declared_size() {
                 "the saved row at 29 stays on disk: {rows:?}"
             );
             // Save that decoded container again: the raw row is still there.
-            let entities: std::collections::HashMap<_, _> =
-                loaded.block_entities.iter().cloned().collect();
+            let mut entities = sunrise_level::block_entities::BlockEntities::default();
+            entities.load_chunk(loaded.block_entities.clone());
             let again = sunrise_sim::save::chunks_with_block_entities(
                 lp.common.lv.world.chunks.values(),
                 &entities,
