@@ -434,7 +434,8 @@ fn modifier_tags(
         {
             result.insert(
                 format!("{ns}:{path}"),
-                fs::read_to_string(out_path(overlay, file))?,
+                String::from_utf8(read_file(&out_path(overlay, file))?)
+                    .map_err(|e| format!("{file}: {e}"))?,
             );
         }
     }
@@ -948,7 +949,7 @@ fn tables(base: &Path, plan: &Plan, overlay: &Overlay<'_>, jobs: &[(&str, u64)])
     let table = |name: &str| -> Result<()> {
         let path = base.join(name);
         let bytes = if name == "entity-types.json" {
-            plan.entity_types_json(&fs::read(&path)?)
+            plan.entity_types_json(&read_file(&path)?)
                 .map_err(|e| format!("{name}: {e}"))?
         } else if JSON_TABLES.contains(&name) {
             let mut doc = read_json(&path)?;
@@ -956,7 +957,7 @@ fn tables(base: &Path, plan: &Plan, overlay: &Overlay<'_>, jobs: &[(&str, u64)])
                 .map_err(|e| format!("{name}: {e}"))?;
             serde_json::to_vec(&doc)?
         } else {
-            let (mut named, _) = nbt::read_named(&fs::read(&path)?, Limits::tables())
+            let (mut named, _) = nbt::read_named(&read_file(&path)?, Limits::tables())
                 .map_err(|e| format!("{name}: {e}"))?;
             plan.nbt(&mut named.tag);
             if name == "cached-collision.nbt" || name == "worldgen/blocks/cached-collision.nbt" {
@@ -1148,7 +1149,7 @@ pub fn resolved_resources_with(
     let mut assets_base = base_source.clone();
     if prepared != base {
         let generated: Vec<String> =
-            serde_json::from_slice(&fs::read(prepared.join(GENERATED_FILES))?)?;
+            serde_json::from_slice(&read_file(&prepared.join(GENERATED_FILES))?)?;
         let generated_source = ResourceSource::directory(prepared.clone());
         root_lifetime::retain_source(&prepared, &generated_source);
         let mut generated_assets = BTreeMap::new(); // LOOKUP
@@ -1399,7 +1400,7 @@ fn code_only_stamp(
         }
     };
     let resources =
-        String::from_utf8_lossy(&fs::read(base.join("sunrise-resources.json"))?).into_owned();
+        String::from_utf8_lossy(&read_file(&base.join("sunrise-resources.json"))?).into_owned();
     let mut parts = vec![
         "sunrise mod content code-only 2".to_owned(),
         serde_json::to_string(inventory)?,
@@ -1487,7 +1488,7 @@ fn stamp(
     // The root links into the base: where it really is, not how this folder reaches it.
     let base = real_base(base)?;
     parts.push(
-        String::from_utf8_lossy(&fs::read(base.join("sunrise-resources.json"))?).into_owned(),
+        String::from_utf8_lossy(&read_file(&base.join("sunrise-resources.json"))?).into_owned(),
     );
     for name in JSON_TABLES.iter().chain(&NBT_TABLES).chain(&TAG_BUNDLES) {
         if base.join(name).exists() {

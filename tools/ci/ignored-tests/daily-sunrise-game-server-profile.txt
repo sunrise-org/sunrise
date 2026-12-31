@@ -1,1 +1,2 @@
 sunrise-game dedicated_walk::a_server_profile_can_reload_and_reopen_a_world_with_a_placed_boat test:it daily child-process # Boots, reloads and reopens a world using a server-only preparation.
+sunrise-game server_profile_content::a_content_mod_plays_the_same_on_a_server_profile test:it daily child-process # Boots a content mod on a server-only preparation, and on the full one.

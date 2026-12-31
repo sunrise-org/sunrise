@@ -96,7 +96,7 @@ impl<'a> Plan<'a> {
             }
         }
         let facts_path = base.join("facts.json");
-        let facts_bytes = fs::read(&facts_path)?;
+        let facts_bytes = read_file(&facts_path)?;
         let mut facts: J = serde_json::from_slice(&facts_bytes)
             .map_err(|e| format!("{}: {e}", facts_path.display()))?;
         let names: Vec<String> = match facts.at("states") {
@@ -483,7 +483,9 @@ impl<'a> Plan<'a> {
                         None => {
                             let (registry, _) = BlockRegistry::from_facts_json_bytes(&facts_bytes)?;
                             let registry = template_registry.get_or_init(|| registry);
-                            let file = BlockTableFile::open(&base.join("occlusion.nbt"), registry)?;
+                            let bytes = read_file(&base.join("occlusion.nbt"))?;
+                            let file = BlockTableFile::read(&bytes, registry)
+                                .map_err(|e| format!("occlusion.nbt: {e}"))?;
                             template_occlusion.insert(CachedCollisionRegistry::from_table(
                                 file.table("occlusion")?,
                             )?)
@@ -1844,16 +1846,16 @@ impl<'a> Plan<'a> {
             for tab in pending {
                 let owner = declared_tab_owner(tab);
                 if tabs.iter().any(|row| tab_id(row) == tab.id) {
-                    return Err(format!(
-                        "mod {owner} creative tab {:?}: duplicate id",
-                        tab.id
-                    ).into());
+                    return Err(
+                        format!("mod {owner} creative tab {:?}: duplicate id", tab.id).into(),
+                    );
                 }
                 if !known(&tab.icon) {
                     return Err(format!(
                         "mod {owner} creative tab {:?}: unknown icon {:?}",
                         tab.id, tab.icon
-                    ).into());
+                    )
+                    .into());
                 }
                 let order = tab.order.as_ref().expect("declared tabs carry order");
                 let (before, anchor) = match order {
@@ -1896,7 +1898,8 @@ impl<'a> Plan<'a> {
                 return Err(format!(
                     "mod {owner} creative tab {:?}: unknown anchor {anchor:?}",
                     tab.id
-                ).into());
+                )
+                .into());
             }
             pending = next;
         }

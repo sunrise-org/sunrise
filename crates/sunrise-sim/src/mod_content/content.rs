@@ -1128,8 +1128,16 @@ fn component_patch(components: &BTreeMap<String, serde_json::Value>) -> Result<V
         .collect()
 }
 
+/// A file's bytes. An error of the system alone doesn't say which file it is about.
+fn read_file(path: &Path) -> Result<Vec<u8>> {
+    Ok(fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)
+}
+
 fn read_json(path: &Path) -> Result<J> {
-    Ok(serde_json::from_slice(&fs::read(path)?).map_err(|e| format!("{}: {e}", path.display()))?)
+    Ok(
+        serde_json::from_slice(&read_file(path)?)
+            .map_err(|e| format!("{}: {e}", path.display()))?,
+    )
 }
 
 impl Plan<'_> {

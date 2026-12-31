@@ -9,6 +9,8 @@ mod block_entity_tests;
 mod farmland_tests;
 #[path = "mod_content_jar_tests.rs"]
 mod jar_tests;
+#[path = "mod_content_server_files_tests.rs"]
+mod server_files_tests;
 #[path = "mod_content_waterlogged_tests.rs"]
 mod waterlogged_tests;
 
