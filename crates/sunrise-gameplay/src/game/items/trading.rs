@@ -440,7 +440,13 @@ impl ServerGame<'_> {
         session.origin = [at.x, at.y, at.z];
         let (id, name) = (
             base.id.get(),
-            read.synced.custom_name().and_then(decode_custom_name_text),
+            read.synced
+                .custom_name()
+                .and_then(decode_custom_name_text)
+                .or_else(|| {
+                    let name = sunrise_sim::mobs::villager::declared_name(m);
+                    name.filter(|_| villager).cloned()
+                }),
         );
         if villager {
             session.reputation = self.villager_reputation(lp, id);

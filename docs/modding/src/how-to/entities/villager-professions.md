@@ -7,19 +7,27 @@ Declare custom professions once per mod load through
 The engine records the declaring mod as owner and publishes only [successful listeners’ declarations](../../concepts/load-phases.md#registration-and-setup).
 World mutation is unavailable
 at registration, and datapack reload resolves the declarations again without
-rerunning the callback.
+rerunning the callback. A mod switched off in the mod list is not asked; switching mods before
+the first world opens, a server is joined or the resources reload asks the enabled ones again.
 
 ## Definitions and resources
 
 `ProfessionDefinition` contains:
 
 - A `ProfessionKey`, wrapping a qualified `Identifier` such as `example:engineer`.
+- An optional `name`, a `Text`: what commands and the trading screen call a
+  villager with this job and no custom name. `None` is the translation
+  `entity.minecraft.villager.<key>`.
 - `workstations`: `ProfessionWorkstation` selectors, each with a `PoiKey`, block
   identifier and required block-state properties. Omitted properties match all
-  values.
+  values. `max_tickets` is how many villagers can hold one work site, and
+  `valid_range` how near its block a villager's path has to end; they are the
+  second and third argument of vanilla's `PoiType`. Vanilla's own work sites have
+  1 and 1.
 - `held_poi` and `acquirable_poi`: `PoiKey` lists for retaining and acquiring a job.
 - `requested_items`, `secondary_blocks` and an optional `work_sound`, using
-  resource identifiers. Requested items do not grant farmer AI.
+  resource identifiers. Requested items do not grant farmer AI. A sound no
+  registry lists is played by its name.
 - `trades`: explicit level-to-`TradeSetKey` pairs for levels 1–5. A missing level
   adds no offers; an empty map is legal.
 
@@ -41,8 +49,12 @@ References resolve against the complete candidate tables before publication.
 | `UnacquirablePoi` | A declared custom workstation has no acquiring profession. |
 | `InvalidWorkstation` | A workstation selector is invalid or conflicts with another POI. |
 | `UnknownPoi`, `UnknownTradeSet`, `UnknownItem` | A referenced POI, trade set or item is missing. |
-| `UnknownBlock`, `UnknownSound` | A secondary block or work sound is missing. |
+| `UnknownBlock` | A secondary block is missing. |
+| `InvalidName` | The name is not a text the game can hold. |
 | `InvalidTradeLevel` | A level is outside 1–5 or appears more than once. |
+
+A work site is one of the names of `minecraft:point_of_interest_type`: `/locate poi`
+suggests and finds it, and a data pack's tags can name it.
 
 Custom workstation POI identities must also stay outside `minecraft:`. Missing
 workstation blocks and selectors matching no valid states refuse preparation.

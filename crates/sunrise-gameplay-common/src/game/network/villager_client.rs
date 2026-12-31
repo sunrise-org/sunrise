@@ -30,7 +30,7 @@ pub fn villager_data(m: &mut Mob, data: &[i32], builtin: &Builtin) {
 }
 
 pub use std::sync::Arc;
-pub(in crate::game) type BuiltinCache = Vec<(std::path::PathBuf, Arc<Builtin>)>;
+pub(in crate::game) type BuiltinCache = Vec<(std::path::PathBuf, Arc<[String]>, Arc<Builtin>)>;
 pub(in crate::game) static BUILTIN: std::sync::Mutex<BuiltinCache> =
     std::sync::Mutex::new(Vec::new());
 
@@ -38,15 +38,20 @@ pub(in crate::game) static BUILTIN: std::sync::Mutex<BuiltinCache> =
 /// file never changes while the game runs, and parsing it took about 3 ms
 /// of the frame that joins a server (or opens a single-player world).
 /// `None` when it is missing or invalid (not cached: a fixed install can
-/// join again).
+/// join again). Parsed again when a mod switch changed the mods' work sites.
 pub fn builtin_registries(root: &std::path::Path) -> Option<Arc<Builtin>> {
     let mut cache = BUILTIN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, builtin)) = cache.iter().find(|(cached, _)| cached == root) {
+    let sites = sunrise_world::poi::mod_types();
+    if let Some((_, _, builtin)) = cache
+        .iter()
+        .find(|(cached, named, _)| cached == root && *named == sites)
+    {
         return Some(builtin.clone());
     }
     let builtin = Arc::new(sunrise_sim::lan::data::with_declared_builtin_entries(
         Builtin::find(root).and_then(|p| Builtin::load(&p).ok())?,
     ));
-    cache.push((root.to_owned(), builtin.clone()));
+    cache.retain(|(cached, _, _)| cached != root);
+    cache.push((root.to_owned(), sites, builtin.clone()));
     Some(builtin)
 }

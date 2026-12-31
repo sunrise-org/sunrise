@@ -8,6 +8,7 @@ fn engineer() -> ProfessionDefinition {
     ProfessionDefinition {
         workstations: vec![],
         key: ProfessionKey(id("test:engineer")),
+        name: None,
         held_poi: vec![PoiKey(id("test:assembler"))],
         acquirable_poi: vec![PoiKey(id("test:assembler"))],
         requested_items: vec![],
@@ -328,6 +329,8 @@ fn villager_unacquirable_custom_workstation_is_refused() {
             poi: PoiKey(Identifier::parse("test:assembler").unwrap()),
             block: Identifier::parse("test:assembler").unwrap(),
             properties: vec![],
+            max_tickets: 1,
+            valid_range: 1,
         });
     let errors =
         ResolvedProfessions::prepare(vec![("test".into(), definition)], |_, _| true).unwrap_err();
@@ -347,6 +350,7 @@ fn villager_reports_registered_and_unresolved_names() {
         ProfessionState::Registered {
             id: "test:engineer".into(),
             slot: 15,
+            name: None,
         },
         ProfessionState::Unresolved("test:engineer".into()),
     ] {
@@ -359,6 +363,30 @@ fn villager_reports_registered_and_unresolved_names() {
     }
     mob.extra.profession = ProfessionState::from_index(5);
     assert_eq!(reported_profession(&mob), "farmer");
+}
+
+/// `VillagerProfession`'s first field is any text; its sound is any event, registered or not.
+#[test]
+fn a_declared_name_and_sound_are_taken_as_they_are() {
+    use crate::mobs::{Species, villager::command_name};
+    let mut definition = engineer();
+    definition.name = Some(mod_api::Text::literal("The Engineer"));
+    definition.work_sound = Some(Identifier::parse("test:unlisted").unwrap());
+    let table = ResolvedProfessions::prepare(vec![("test".into(), definition)], |kind, _| {
+        assert_ne!(kind, "sound");
+        true
+    })
+    .unwrap();
+    assert_eq!(
+        table.entry(15).unwrap().sound.as_deref(),
+        Some("test:unlisted")
+    );
+    let (mut mob, _) = saved_mob(Species::Villager, "minecraft:villager");
+    mob.extra.profession = table.state(15).unwrap();
+    assert_eq!(
+        command_name(&mob, mob.synced.read()).plain(),
+        "The Engineer"
+    );
 }
 /// `ALL_ACQUIRABLE_JOBS` is the bound `acquirable_job_site` tag: a pack that lists a type makes
 /// its blocks job sites, and one that drops a type takes them away.

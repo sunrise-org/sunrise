@@ -18,6 +18,7 @@ fn ordered_table(names: &[&str]) -> ResolvedProfessions {
                     "test".into(),
                     mod_api::ProfessionDefinition {
                         key: mod_api::ProfessionKey(id(name)),
+                        name: None,
                         workstations: vec![],
                         held_poi: vec![],
                         acquirable_poi: vec![],

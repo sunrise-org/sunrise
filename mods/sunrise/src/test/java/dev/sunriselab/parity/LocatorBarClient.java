@@ -119,6 +119,7 @@ import net.minecraft.world.phys.Vec3;
  * entity of that type the player was sent with the main hand, the second until its owner's flag arrives;
  * {@code mob-data NAME} records every slot each entity but players was given, by type, with the entity events it
  * had since the last time. {@code -Dparity.modMobs=true} reads the types {@link ModMobs} registers.
+ * {@code -Dparity.modJob=true} knows the villager job {@link ModJob} registers, and records each menu's title.
  */
 public final class LocatorBarClient {
     private static volatile boolean tickSteps;
@@ -195,6 +196,7 @@ public final class LocatorBarClient {
         PrintStream stdout = new PrintStream(new FileOutputStream(FileDescriptor.out), true, StandardCharsets.UTF_8);
         ParityData.init();
         if (Boolean.getBoolean("parity.modMobs")) ModMobs.register();
+        if (Boolean.getBoolean("parity.modJob")) ModJob.register();
         String host = args[0];
         int port = Integer.parseInt(args[1]);
         Path output = Path.of(args[2]);
@@ -918,6 +920,8 @@ public final class LocatorBarClient {
                 j.addProperty("kind", "open");
                 j.addProperty("window", c.getContainerId());
                 j.addProperty("type", net.minecraft.core.registries.BuiltInRegistries.MENU.getKey(c.getType()).toString());
+                if (Boolean.getBoolean("parity.modJob")) j.add("title", net.minecraft.network.chat.ComponentSerialization.CODEC.encodeStart(
+                    ParityData.access.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), c.getTitle()).getOrThrow());
             } else if (p instanceof net.minecraft.network.protocol.game.ClientboundRecipeBookAddPacket c) {
                 j.addProperty("kind", "recipes");
                 j.addProperty("replace", c.replace());

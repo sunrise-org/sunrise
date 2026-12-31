@@ -2286,7 +2286,8 @@ impl crate::game::ServerGame<'_> {
                     self.server_play_sound(&full_id(name), at, volume, pitch)
                 }
                 MobEvent::ProfessionWorkSound(name, at, volume, pitch) => {
-                    self.server_play_sound(&name, at, volume, pitch)
+                    let source = SoundSource::Neutral.index();
+                    self.server_play_sound_on(source, &name, at, volume, pitch)
                 }
                 MobEvent::LocalSound(..) => {}
                 MobEvent::BoundSound {

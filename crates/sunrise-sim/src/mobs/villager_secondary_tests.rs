@@ -186,6 +186,7 @@ fn custom_profession_detects_declared_secondary_sites() {
             let id = |s| mod_api::Identifier::parse(s).unwrap();
             let definition = mod_api::ProfessionDefinition {
                 key: mod_api::ProfessionKey(id("test:engineer")),
+                name: None,
                 workstations: vec![],
                 held_poi: vec![],
                 acquirable_poi: vec![],

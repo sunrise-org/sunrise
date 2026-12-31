@@ -43,6 +43,13 @@ fn scratch_resources() -> (tempfile::TempDir, std::path::PathBuf) {
 }
 
 fn load_startup(root: &std::path::Path) -> sunrise_game_data::Result<crate::game::Loaded> {
+    load_startup_with(root, &Default::default())
+}
+
+fn load_startup_with(
+    root: &std::path::Path,
+    mods: &sunrise_gameplay_common::game::mods::ModsState,
+) -> sunrise_game_data::Result<crate::game::Loaded> {
     crate::game::load_resources_for_mods(
         sunrise_assets::resource_source::ResourceRoot::directory(root.to_path_buf()).into(),
         Vec::new(),
@@ -55,7 +62,7 @@ fn load_startup(root: &std::path::Path) -> sunrise_game_data::Result<crate::game
         &sunrise_gameplay_common::game::Progress::new(),
         &mut |_, _| unreachable!(),
         &mut || unreachable!("the server has no client pack selection"),
-        &sunrise_gameplay_common::game::mods::ModsState::default(),
+        mods,
     )
 }
 
@@ -131,4 +138,63 @@ fn startup_recipe_reads_bound_tags_for_tag_empty() {
     let recipes = loaded.resources.recipes();
     assert!(recipes.recipe("minecraft:tag_empty_absent").is_some());
     assert!(recipes.recipe("minecraft:tag_empty_logs").is_none());
+}
+
+struct Desk;
+#[mod_api::__subscriptions]
+impl mod_api::Hooks for Desk {
+    fn register_villager_professions(
+        &self,
+        _: &mod_api::RegistrationContext,
+        event: &mut mod_api::RegisterVillagerProfessionsEvent<'_>,
+    ) {
+        let id = |name| mod_api::Identifier::parse(name).unwrap();
+        event.professions.register(mod_api::ProfessionDefinition {
+            key: mod_api::ProfessionKey(id("testmod:clerk")),
+            name: None,
+            workstations: vec![mod_api::ProfessionWorkstation {
+                poi: mod_api::PoiKey(id("testmod:desk")),
+                block: id("minecraft:bookshelf"),
+                properties: vec![],
+                max_tickets: 1,
+                valid_range: 1,
+            }],
+            held_poi: vec![],
+            acquirable_poi: vec![],
+            requested_items: vec![],
+            secondary_blocks: vec![],
+            work_sound: None,
+            trades: vec![],
+        });
+    }
+}
+
+/// The first tags the load binds already know a mod's work site, unless the player switched the
+/// mod off.
+#[test]
+#[ignore = "daily"]
+fn startup_tags_name_the_work_sites_of_enabled_mods() {
+    let (_scratch, root) = scratch_resources();
+    let tags = root.join("data/testmod/tags/point_of_interest_type");
+    std::fs::create_dir_all(&tags).unwrap();
+    std::fs::write(tags.join("desks.json"), r#"{"values":["testmod:desk"]}"#).unwrap();
+    std::fs::write(
+        root.join("data/minecraft/recipe/desk_tagged.json"),
+        r#"{"type":"minecraft:crafting_shapeless","ingredients":["minecraft:flint"],"result":{"id":"minecraft:stick"},"neoforge:conditions":[{"type":"neoforge:not","value":{"type":"neoforge:tag_empty","registry":"minecraft:point_of_interest_type","tag":"testmod:desks"}}]}"#,
+    )
+    .unwrap();
+    mod_platform::testing::with_mods(
+        vec![mod_api::ModEntry::new("testmod", Box::new(Desk))].into(),
+        || {
+            let tagged = |disabled: &[&str]| {
+                let mut mods = sunrise_gameplay_common::game::mods::ModsState::default();
+                mods.capture_code_switches(&disabled.iter().map(ToString::to_string).collect());
+                let loaded = load_startup_with(&root, &mods).unwrap();
+                let recipes = loaded.resources.recipes();
+                recipes.recipe("minecraft:desk_tagged").is_some()
+            };
+            assert!(!tagged(&["testmod"]), "a switched-off mod named its site");
+            assert!(tagged(&[]), "the tag bound before the work site had a name");
+        },
+    );
 }

@@ -1,0 +1,17 @@
+ids = [
+    "type:ProfessionDefinition",
+    "type:ProfessionDefinition.name",
+    "type:ProfessionWorkstation.max_tickets",
+    "type:ProfessionWorkstation.valid_range",
+    "type:ProfessionRegistrationError.UnknownSound",
+    "type:ProfessionRegistrationError.InvalidName",
+]
+why = "Vanilla 26.3's VillagerProfession record has a name Component, and PoiType has maxTickets and validRange. A mod could give neither: its work sites always had one ticket and a range of 1, and its job was always named by a translation. VillagerProfession's work sound is a SoundEvent, which vanilla takes whether or not a registry lists it."
+migrate = """
+- `type:ProfessionDefinition`: it no longer implements `Eq`, because a `Text` can hold numbers with a fraction. Compare with `==` (`PartialEq`), and drop `Eq` from a type that contains one.
+- `type:ProfessionDefinition.name`: add `name: None` to the literal to keep the translation `entity.minecraft.villager.<key>`, or give a `Text`.
+- `type:ProfessionWorkstation.max_tickets` and `type:ProfessionWorkstation.valid_range`: add `max_tickets: 1, valid_range: 1` to the literal to keep what it did.
+- `type:ProfessionRegistrationError.UnknownSound`: remove the match arm; a sound no registry lists is now accepted and played by its name.
+- `type:ProfessionRegistrationError.InvalidName`: a name with a part no text can hold refuses the declarations; fix the name.
+- The callback that declares professions can run more than once in a session, when the player switches mods at the title: declare the jobs there and do nothing else.
+"""

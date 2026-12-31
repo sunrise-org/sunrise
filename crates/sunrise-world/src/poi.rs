@@ -467,4 +467,4 @@ mod tests {
 
 #[path = "poi_snapshot.rs"]
 mod snapshot;
-pub use snapshot::{PoiIdentity, PoiSnapshot};
+pub use snapshot::{CustomPoi, PoiIdentity, PoiSnapshot, install_mod_types, mod_types};

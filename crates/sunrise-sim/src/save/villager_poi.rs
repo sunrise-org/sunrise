@@ -12,7 +12,7 @@ pub fn encode_poi(
         tables.poi.get(v as usize).copied().flatten().or_else(|| {
             let table = professions?;
             let poi = table.workstation_pois.get(v as usize).copied().flatten()?;
-            Some((table.pois.name(poi)?, poi.max_tickets() as i32))
+            Some((table.pois.name(poi)?, table.pois.max_tickets(poi)))
         })
     };
     let mut sections = Compound::new();

@@ -17,10 +17,13 @@ pub struct TradeSetKey(pub Identifier);
 /// Declarative profession metadata, collected once for the owning mod load.
 /// References resolve together before any candidate table becomes active.
 // exhaustive: a mod declares its profession as a struct literal.
-#[derive(Clone, Debug, PartialEq, Eq, sunrise_mod_api_macros::Wire)]
+#[derive(Clone, Debug, PartialEq, sunrise_mod_api_macros::Wire)]
 pub struct ProfessionDefinition {
     /// Persistent qualified identity; the minecraft namespace is reserved.
     pub key: ProfessionKey,
+    /// The name of a villager with this job that has no custom name, as commands and the trading
+    /// screen show it. `None` is the translation `entity.minecraft.villager.<key>`.
+    pub name: Option<crate::Text>,
     /// Custom POI block-state selectors owned by this profession.
     pub workstations: Vec<ProfessionWorkstation>,
     /// POIs at which an existing job remains valid.
@@ -31,7 +34,7 @@ pub struct ProfessionDefinition {
     pub requested_items: Vec<Identifier>,
     /// Secondary work-site blocks.
     pub secondary_blocks: Vec<Identifier>,
-    /// Optional work sound.
+    /// Optional work sound. One no registry lists is played by its name.
     pub work_sound: Option<Identifier>,
     /// Explicit level (1–5) to trade-set mappings; omitted levels add no offers.
     pub trades: Vec<(u8, TradeSetKey)>,
@@ -92,10 +95,12 @@ pub enum ProfessionRegistrationError {
         /// The referenced resource identity.
         key: Identifier,
     },
-    /// The candidate refers to a missing work sound.
-    UnknownSound {
-        /// The referenced resource identity.
-        key: Identifier,
+    /// The name is not a text the game can hold.
+    InvalidName {
+        /// The declaring profession.
+        key: ProfessionKey,
+        /// Why it was refused.
+        reason: String,
     },
     /// A trade level is outside 1–5 or appears more than once.
     InvalidTradeLevel {
@@ -158,6 +163,10 @@ pub struct ProfessionWorkstation {
     pub block: Identifier,
     /// Required state property values.
     pub properties: Vec<(String, String)>,
+    /// How many villagers can hold one block at a time; 1 for each of the game's job sites.
+    pub max_tickets: i32,
+    /// How near, in blocks, a path must end to reach it; 1 for each of the game's job sites.
+    pub valid_range: i32,
 }
 
 impl std::fmt::Display for ProfessionRegistrationError {
@@ -192,7 +201,7 @@ impl std::fmt::Display for ProfessionRegistrationError {
             Self::UnknownTradeSet { key } => write!(f, "UnknownTradeSet: {}", key.0),
             Self::UnknownItem { key } => write!(f, "UnknownItem: {key}"),
             Self::UnknownBlock { key } => write!(f, "UnknownBlock: {key}"),
-            Self::UnknownSound { key } => write!(f, "UnknownSound: {key}"),
+            Self::InvalidName { key, reason } => write!(f, "InvalidName: {}: {reason}", key.0),
             Self::InvalidTradeLevel { key, level } => write!(
                 f,
                 "InvalidTradeLevel: {} level {level} is repeated or outside 1–5",

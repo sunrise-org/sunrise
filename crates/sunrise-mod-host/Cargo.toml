@@ -59,6 +59,10 @@ name = "wind_burst_hook_probe"
 required-features = ["client"]
 
 [[example]]
+name = "villager_job_probe"
+required-features = ["client"]
+
+[[example]]
 name = "native_waypoints"
 required-features = ["client"]
 

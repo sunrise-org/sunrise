@@ -83,7 +83,7 @@ fn append_declared_ids(
 
 /// Append validated load declarations after vanilla, preserving its numeric IDs.
 /// Both the LAN server and a client's prepared built-ins use this same ordering
-/// for custom statistics and declared sound events.
+/// for custom statistics, declared sound events and the professions' work sites.
 pub fn with_declared_builtin_entries(mut builtin: Builtin) -> Builtin {
     append_declared_ids(
         &mut builtin,
@@ -96,6 +96,11 @@ pub fn with_declared_builtin_entries(mut builtin: Builtin) -> Builtin {
         mod_api::__private::sound_event_declarations()
             .iter()
             .map(|declaration| declaration.id.as_str()),
+    );
+    append_declared_ids(
+        &mut builtin,
+        "minecraft:point_of_interest_type",
+        sunrise_world::poi::mod_types().iter(),
     );
     builtin
 }

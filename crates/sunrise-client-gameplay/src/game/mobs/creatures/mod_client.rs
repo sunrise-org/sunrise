@@ -496,7 +496,8 @@ impl crate::game::ClientGame<'_> {
                     self.play_audio(lp, &name, Some(at), volume, pitch);
                 }
                 MobEvent::ProfessionWorkSound(name, at, volume, pitch) => {
-                    self.play_audio(lp, &name, Some(at), volume, pitch);
+                    let source = mod_api::SoundSource::Neutral.index();
+                    self.play_audio_on(lp, source, &name, Some(at), volume, pitch);
                 }
                 MobEvent::LocalSound(name, at, volume, pitch) => {
                     let id = if name.contains(':') {

@@ -1239,6 +1239,7 @@ pub mod tests {
         let engineer = mod_api::ProfessionDefinition {
             workstations: vec![],
             key: mod_api::ProfessionKey(id("test:engineer")),
+            name: None,
             held_poi: vec![mod_api::PoiKey(id("test:assembler"))],
             acquirable_poi: vec![mod_api::PoiKey(id("test:assembler"))],
             requested_items: vec![],

@@ -13,6 +13,8 @@ pub struct Profession {
     pub secondary_blocks: crate::fast_hash::FxHashSet<String>, // LOOKUP
     pub requested: Vec<String>,
     pub sound: Option<std::sync::Arc<str>>,
+    /// The declared name.
+    pub name: Option<super::ProfessionName>,
     held_names: crate::fast_hash::FxHashSet<String>, // LOOKUP
     acquire_names: crate::fast_hash::FxHashSet<String>, // LOOKUP
     trade_keys: [Option<String>; 5],
@@ -69,6 +71,7 @@ impl ResolvedProfessions {
             secondary_blocks: Default::default(),
             requested: vec![],
             sound: None,
+            name: None,
             held_names: Default::default(),
             acquire_names: Default::default(),
             trade_keys: Default::default(),
@@ -245,10 +248,11 @@ impl ResolvedProfessions {
                     errors.push(E::UnknownBlock { key: key.clone() });
                 }
             }
-            if let Some(key) = &definition.work_sound
-                && !exists("sound", key)
-            {
-                errors.push(E::UnknownSound { key: key.clone() });
+            if let Some(Err(reason)) = definition.name.as_ref().map(engine_name) {
+                errors.push(E::InvalidName {
+                    key: definition.key.clone(),
+                    reason,
+                });
             }
         }
         for (_, definition) in &declarations {
@@ -315,6 +319,10 @@ impl ResolvedProfessions {
                 secondary_blocks: Default::default(),
                 requested: vec![],
                 sound: None,
+                name: definition
+                    .name
+                    .as_ref()
+                    .and_then(|name| engine_name(name).ok()),
                 held_names: Default::default(),
                 acquire_names: Default::default(),
                 trade_keys: Default::default(),
@@ -392,6 +400,12 @@ impl ProfessionRegistry {
 #[path = "villager_professions_tests.rs"]
 mod tests;
 
+fn engine_name(name: &mod_api::Text) -> Result<super::ProfessionName, String> {
+    crate::api_text::to_serialized_engine(name)
+        .map(|name| super::ProfessionName(std::sync::Arc::new(name)))
+        .map_err(|error| error.to_string())
+}
+
 fn vanilla_definition(
     id: &str,
     trade_set: Option<&str>,
@@ -404,6 +418,7 @@ fn vanilla_definition(
         .into_iter()
         .collect::<Vec<_>>();
     ProfessionDefinition {
+        name: None,
         workstations: vec![],
         key: ProfessionKey(key(&format!("minecraft:{id}"))),
         held_poi: job.clone(),
@@ -460,6 +475,7 @@ impl ResolvedProfessions {
                 super::ProfessionState::Registered {
                     id: p.id.as_str().into(),
                     slot: u16::try_from(index).expect("profession slot"),
+                    name: p.name.clone(),
                 }
             }
         })

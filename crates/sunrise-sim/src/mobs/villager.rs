@@ -33,8 +33,8 @@ pub use professions::{Profession, ResolvedProfessions};
 #[path = "villager_identity.rs"]
 mod identity;
 pub use identity::profession_id;
-pub use identity::reported_profession;
 pub(crate) use identity::{command_name, seen_profession_name};
+pub use identity::{declared_name, reported_profession};
 
 /// The frozen vanilla-only generation shared by the existing context-free consumers.
 pub fn profession_table() -> &'static ResolvedProfessions {
@@ -47,6 +47,16 @@ pub fn profession(index: u8) -> &'static Profession {
     profession_table().get(index)
 }
 
+/// The name a mod gives its profession. It follows from the identity, so two are always equal.
+#[derive(Clone, Debug)]
+pub struct ProfessionName(pub std::sync::Arc<crate::text::Text>);
+impl PartialEq for ProfessionName {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for ProfessionName {}
+
 /// A vanilla profession or an unresolved saved resource identity.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum ProfessionState {
@@ -57,6 +67,7 @@ pub enum ProfessionState {
     Registered {
         id: std::sync::Arc<str>,
         slot: u16,
+        name: Option<ProfessionName>,
     },
 }
 

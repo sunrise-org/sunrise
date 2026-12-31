@@ -865,7 +865,7 @@ impl B {
                 } else {
                     let range = found
                         .iter()
-                        .map(|(t, _)| t.valid_range())
+                        .map(|(t, _)| w.professions.pois.valid_range(*t))
                         .max()
                         .unwrap_or(1)
                         .max(1);

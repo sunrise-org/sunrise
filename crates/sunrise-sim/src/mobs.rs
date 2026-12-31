@@ -9928,6 +9928,7 @@ mod seen_into_tests {
         villager.extra.profession = villager::ProfessionState::Registered {
             id: "test:engineer".into(),
             slot: 15,
+            name: None,
         };
         let horse = mob(2, "minecraft:horse", Species::Horse);
         let cat = mob(3, "minecraft:cat", Species::Cat);

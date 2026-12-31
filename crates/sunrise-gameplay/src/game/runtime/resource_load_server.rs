@@ -51,6 +51,8 @@ pub fn load_resources_for_role(
     let inventory = sunrise_mod_package::enabled::EnabledMods::read(prepared)?;
     let conditions =
         sunrise_gameplay_common::game::load_conditions::conditions_for_mods(mods, &inventory);
+    // Before the first tags bind: they can name the professions' work sites.
+    mods.collect_professions();
     let captured =
         mods::item_data_load::capture_load_settings(prepared, role.execution, role.owning)?;
     let launch_world = crate::game::dedicated::launch_world();

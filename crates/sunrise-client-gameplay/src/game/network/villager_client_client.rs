@@ -26,18 +26,10 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game) fn prepare_client_professions(
         &self,
     ) -> super::Result<Arc<ResolvedProfessions>> {
-        use mod_api::__private::game::RegistrationContextNew;
-        let declarations = self.common.mods.profession_declarations.get_or_init(|| {
-            let mut registrar = mod_api::ProfessionDeclarations::default();
-            sunrise_gameplay_common::game::native_hooks::native_register_villager_professions(
-                &mod_api::RegistrationContext::new(),
-                &mut registrar,
-            );
-            registrar.into_entries()
-        });
+        let declarations = self.common.mods.professions();
         // The client consumes only identity slots. World-dependent POI/trade references
         // are validated by the authoritative server's complete world preparation.
-        ResolvedProfessions::prepare(declarations.clone(), |_, _| true)
+        ResolvedProfessions::prepare(declarations.to_vec(), |_, _| true)
             .map(Arc::new)
             .map_err(|errors| format!("client villager professions refused: {errors:?}").into())
     }

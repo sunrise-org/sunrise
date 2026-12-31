@@ -16,7 +16,8 @@ pub struct MerchantState {
     /// close) and its custom name.
     pub mob: Option<u32>,
     /// `Merchant.getDisplayName()`: the trading mob's custom name with its
-    /// style, else nothing (the profession's name is the default).
+    /// style, or the name a mod gives its profession, else nothing (the
+    /// profession's translation is the default).
     pub name: Option<Text>,
 }
 

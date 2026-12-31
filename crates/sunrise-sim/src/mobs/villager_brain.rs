@@ -401,8 +401,8 @@ fn pois_in_range(
                     || (p[2] - c[2]).abs() > radius
                     || dist_sqr(p, c) > r2
                     || !poi_matches(m, f, poi, w.professions)
-                    || tickets(m, taken.get_or_insert_with(|| others_tickets(base, w)), p)
-                        >= poi.max_tickets()
+                    || tickets(m, taken.get_or_insert_with(|| others_tickets(base, w)), p) as i32
+                        >= w.professions.pois.max_tickets(poi)
                 {
                     return;
                 }
@@ -884,14 +884,8 @@ fn take_bed_for_child(
     // Nearest first; equally near beds stay in scan order.
     beds.sort_by_key(|p| dist_sqr(*p, from));
     beds.into_iter().find(|&p| {
-        m.create_path_to(
-            base,
-            synced,
-            w,
-            p,
-            (Poi::Vanilla(PoiType::Home)).valid_range(),
-        )
-        .is_some_and(|path| path.reached)
+        m.create_path_to(base, synced, w, p, PoiType::Home.valid_range())
+            .is_some_and(|path| path.reached)
     })
 }
 /// `BehaviorUtils.lockGazeAndWalkToEachOther`: this villager's half, and
@@ -1923,9 +1917,9 @@ mod poi_classification_tests {
             Poi::Vanilla(PoiType::Farmer),
             crate::mobs::villager::profession_table()
         ));
-        assert_eq!(Poi::Vanilla(PoiType::Farmer).max_tickets(), 1);
-        assert_eq!(Poi::Vanilla(PoiType::Meeting).max_tickets(), 32);
-        assert_eq!(Poi::Vanilla(PoiType::Meeting).valid_range(), 6);
+        assert_eq!(PoiType::Farmer.max_tickets(), 1);
+        assert_eq!(PoiType::Meeting.max_tickets(), 32);
+        assert_eq!(PoiType::Meeting.valid_range(), 6);
     }
 
     #[test]

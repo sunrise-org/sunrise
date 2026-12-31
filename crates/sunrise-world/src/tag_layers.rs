@@ -278,7 +278,7 @@ pub(crate) fn layers(
 }
 
 /// Registry IDs from the prepared game report, which includes admitted
-/// content-mod entries. A synthetic root may not have a report.
+/// content-mod entries, and the work sites the mods declare. A synthetic root may not have a report.
 pub fn builtin_ids(root: &Path) -> io::Result<HashMap<String, HashSet<String>>> {
     let path = root.join("registries.json");
     let value = match std::fs::read(path) {
@@ -292,9 +292,12 @@ pub fn builtin_ids(root: &Path) -> io::Result<HashMap<String, HashSet<String>>> 
         .flatten()
         .filter_map(|(kind, value)| {
             let entries = value["entries"].as_object()?;
+            let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
+            let work_sites = (kind == "point_of_interest_type").then(crate::poi::mod_types);
+            let work_sites = work_sites.into_iter().flat_map(|types| types.to_vec());
             Some((
-                kind.strip_prefix("minecraft:").unwrap_or(kind).to_owned(),
-                entries.keys().cloned().collect(),
+                kind.to_owned(),
+                entries.keys().cloned().chain(work_sites).collect(),
             ))
         })
         .collect())

@@ -106,6 +106,85 @@ pub struct CodeSwitches {
     pub(in crate::game) applied: std::sync::atomic::AtomicBool,
 }
 
+type ProfessionDeclaration = (String, mod_api::ProfessionDefinition);
+/// The enabled mods, and what they declared.
+type AskedProfessions = (
+    std::collections::BTreeSet<&'static str>, // LOOKUP
+    Vec<ProfessionDeclaration>,
+);
+
+/// The professions the mods declare, shared by the window and its server.
+#[derive(Default)]
+pub struct DeclaredProfessions {
+    /// A mod switch asks again.
+    current: Mutex<Option<AskedProfessions>>,
+    /// Set by the first world: its villagers hold slots of this list.
+    settled: std::sync::OnceLock<Vec<ProfessionDeclaration>>,
+}
+
+impl ModsState {
+    /// The professions the enabled mods declare. The first world settles them for the session.
+    pub fn professions(&self) -> &[(String, mod_api::ProfessionDefinition)] {
+        let professions = &self.profession_declarations;
+        if let Some(settled) = professions.settled.get() {
+            return settled;
+        }
+        let mut current = professions
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        self.ask_professions(&mut current);
+        professions.settled.get_or_init(|| {
+            current
+                .take()
+                .map_or_else(Vec::new, |(_, declared)| declared)
+        })
+    }
+
+    /// Puts the enabled mods' work sites among the names of the point of interest types, for the
+    /// tags that load before a world does. Does nothing once a world settled the professions.
+    pub fn collect_professions(&self) {
+        let mut current = self
+            .profession_declarations
+            .current
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        self.ask_professions(&mut current);
+    }
+
+    fn ask_professions(&self, current: &mut Option<AskedProfessions>) {
+        use mod_api::__private::game::RegistrationContextNew;
+        if self.profession_declarations.settled.get().is_some() {
+            return;
+        }
+        // LOOKUP
+        let enabled: std::collections::BTreeSet<_> = mod_api::__private::installed_code_ids()
+            .filter(|id| self.code_owner_enabled(id))
+            .collect();
+        if current.as_ref().is_some_and(|(asked, _)| *asked == enabled) {
+            return;
+        }
+        let mut registrar = mod_api::ProfessionDeclarations::default();
+        crate::game::native_hooks::native_register_villager_professions(
+            &mod_api::RegistrationContext::new(),
+            &mut registrar,
+            |id| enabled.contains(id),
+        );
+        let declared = registrar.into_entries();
+        // The names start empty: a first answer without work sites has nothing to put there.
+        if current.is_some() || !declared.is_empty() {
+            sunrise_world::poi::install_mod_types(
+                declared
+                    .iter()
+                    .flat_map(|(_, definition)| &definition.workstations)
+                    .map(|site| site.poi.0.to_string())
+                    .collect(),
+            );
+        }
+        *current = Some((enabled, declared));
+    }
+}
+
 pub(in crate::game) type ContentMaterializer =
     fn(
         &Path,
@@ -122,8 +201,7 @@ pub struct ModsState {
     pub active_condition_root: Option<Arc<()>>,
     pub load_condition_candidate: Option<sunrise_world::conditions::LoadConditions>,
     pub load_conditions: Arc<std::sync::OnceLock<crate::game::load_conditions::ConditionTable>>,
-    pub profession_declarations:
-        Arc<std::sync::OnceLock<Vec<(String, mod_api::ProfessionDefinition)>>>,
+    pub profession_declarations: Arc<DeclaredProfessions>,
     pub loot_modifier_serializers:
         Arc<std::sync::OnceLock<super::global_loot_modifiers::Serializers>>,
     /// Saved switches gate the first data inventory while registration keeps
@@ -2264,6 +2342,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             lang::set_disabled_mod_entries(&effective);
         }
         self.mods.apply_code_switches(&effective);
+        self.mods.collect_professions();
     }
 
     /// Lists the installed mods on the Mods page. Content mods load with the resources
@@ -2755,6 +2834,78 @@ pub(in crate::game) mod server_side_tests {
             assert!(state.code_owner_enabled("sunrise_live"));
             // A built-in omitted at startup is absent from installed code and cannot turn on live.
             assert!(!state.code_owner_enabled("sunrise_started_off"));
+        });
+    }
+
+    /// A mod with one job, counting how often it is asked for it.
+    struct Shop(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    #[mod_api::__subscriptions]
+    impl Hooks for Shop {
+        fn register_villager_professions(
+            &self,
+            _: &RegistrationContext,
+            event: &mut RegisterVillagerProfessionsEvent<'_>,
+        ) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let id = |name| Identifier::parse(name).unwrap();
+            event.professions.register(ProfessionDefinition {
+                key: ProfessionKey(id("shop:clerk")),
+                name: None,
+                workstations: vec![ProfessionWorkstation {
+                    poi: PoiKey(id("shop:desk")),
+                    block: id("minecraft:bookshelf"),
+                    properties: vec![],
+                    max_tickets: 1,
+                    valid_range: 1,
+                }],
+                held_poi: vec![],
+                acquirable_poi: vec![],
+                requested_items: vec![],
+                secondary_blocks: vec![],
+                work_sound: None,
+                trades: vec![],
+            });
+        }
+    }
+
+    /// A mod switched off at the start is not asked for its professions, and the player can still
+    /// switch it either way until a world opens.
+    #[test]
+    fn professions_follow_the_mod_switches_until_a_world_opens() {
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let sites = || sunrise_world::poi::mod_types().to_vec();
+        let off = std::collections::BTreeSet::from(["shop".to_owned()]);
+        let on = std::collections::BTreeSet::new();
+        let mods: Mods = vec![ModEntry::new("shop", Box::new(Shop(asked.clone())))].into();
+        mod_platform::testing::with_mods(mods, || {
+            let mut state = super::ModsState::default();
+            state.capture_code_switches(&off);
+            state.collect_professions();
+            assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
+            assert!(sites().is_empty());
+            for (disabled, expected) in [
+                (&on, vec!["shop:desk"]),
+                (&off, vec![]),
+                (&on, vec!["shop:desk"]),
+            ] {
+                state.apply_code_switches(disabled);
+                state.collect_professions();
+                assert_eq!(sites(), expected);
+            }
+            assert_eq!(state.professions().len(), 1);
+            // The open world's villagers hold this list.
+            state.apply_code_switches(&off);
+            state.collect_professions();
+            assert_eq!(state.professions().len(), 1);
+            assert_eq!(sites(), ["shop:desk"]);
+
+            // The state a server started with the mod off opens its world with.
+            let mut state = super::ModsState::default();
+            state.capture_code_switches(&off);
+            state.collect_professions();
+            state.apply_code_switches(&off);
+            assert!(state.professions().is_empty());
+            state.apply_code_switches(&on);
         });
     }
 

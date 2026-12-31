@@ -16,6 +16,9 @@ pub fn command_name(mob: &Mob, synced: MobSyncedRef<'_>) -> crate::text::Text {
     }
     // Villager.getTypeName returns its registered profession's name.
     if mob.species() == Species::Villager {
+        if let Some(name) = declared_name(mob) {
+            return name.clone();
+        }
         let profession = reported_profession(mob);
         return crate::text::Text::translate(
             &format!("entity.minecraft.villager.{profession}"),
@@ -24,6 +27,14 @@ pub fn command_name(mob: &Mob, synced: MobSyncedRef<'_>) -> crate::text::Text {
     }
     let id = crate::command::args::normalize(&mob.kind.id);
     crate::text::Text::translate(&format!("entity.{}", id.replace(':', ".")), &[])
+}
+
+/// The name the mod gives this mob's profession, if any.
+pub fn declared_name(mob: &Mob) -> Option<&crate::text::Text> {
+    match &mob.extra.profession {
+        villager::ProfessionState::Registered { name, .. } => name.as_ref().map(|name| &*name.0),
+        _ => None,
+    }
 }
 
 pub fn seen_profession_name(mob: &Mob, is_villager: bool) -> Option<Arc<str>> {

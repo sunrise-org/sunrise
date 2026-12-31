@@ -382,6 +382,7 @@ fn pack_reload_runs_listeners_on_both_sides_of_model_manager() {
             if self.refuse.load(Ordering::Relaxed) {
                 let definition = ProfessionDefinition {
                     key: ProfessionKey(id("anchor:duplicate")),
+                    name: None,
                     workstations: vec![],
                     held_poi: vec![],
                     acquirable_poi: vec![],

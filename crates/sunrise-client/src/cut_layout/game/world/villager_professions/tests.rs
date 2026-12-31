@@ -17,10 +17,13 @@ fn definition() -> ProfessionDefinition {
     let id = |name| Identifier::parse(name).unwrap();
     ProfessionDefinition {
         key: ProfessionKey(id("test:engineer")),
+        name: None,
         workstations: vec![ProfessionWorkstation {
             poi: PoiKey(id("test:assembler")),
             block: id("test:assembler"),
             properties: vec![],
+            max_tickets: 1,
+            valid_range: 1,
         }],
         held_poi: vec![PoiKey(id("test:assembler"))],
         acquirable_poi: vec![PoiKey(id("test:assembler"))],
@@ -755,6 +758,8 @@ fn villager_native_slots_ignore_declaring_mod_order() {
             poi: bench.clone(),
             block: Identifier::parse("minecraft:furnace").unwrap(),
             properties: vec![],
+            max_tickets: 1,
+            valid_range: 1,
         }];
         mechanic.held_poi = vec![bench.clone()];
         mechanic.acquirable_poi = vec![bench];
