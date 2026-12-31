@@ -17,6 +17,33 @@ fn owns_slots(world: &World, registry: &BlockRegistry, block: &str) -> bool {
         .is_some_and(|container| container.slots != 0)
 }
 
+/// Whether every name and string of a listener's output fits a modified UTF-8 field and no
+/// nesting passes what a save may hold.
+pub fn is_storable(output: &Compound) -> bool {
+    let max_depth = Limits::saved().max_depth;
+    let fits = |s: &JavaString| u16::try_from(s.modified_utf8_len()).is_ok();
+    let mut pending: Vec<_> = output.iter().map(|(k, v)| (Some(k), v, 1)).collect();
+    while let Some((name, tag, depth)) = pending.pop() {
+        if name.is_none_or(fits) {
+            match tag {
+                Tag::List(items) if depth < max_depth => {
+                    pending.extend(items.iter().map(|v| (None, v, depth + 1)));
+                    continue;
+                }
+                Tag::Compound(items) if depth < max_depth => {
+                    pending.extend(items.iter().map(|(k, v)| (Some(k), v, depth + 1)));
+                    continue;
+                }
+                Tag::End | Tag::List(_) | Tag::Compound(_) => {}
+                Tag::String(value) if !fits(value) => {}
+                _ => continue,
+            }
+        }
+        return false;
+    }
+    true
+}
+
 fn save_additional(
     level: LevelRef,
     pos: Pos,
@@ -51,25 +78,7 @@ fn save_additional(
     fire(id, entity, &mut output);
     // Admit the listener's output once, before any consumer sees it. Disk
     // encoding still owns the size limit for its complete record.
-    let max_depth = Limits::saved().max_depth;
-    let fits = |s: &JavaString| u16::try_from(s.modified_utf8_len()).is_ok();
-    let mut pending: Vec<_> = output.iter().map(|(k, v)| (Some(k), v, 1)).collect();
-    while let Some((name, tag, depth)) = pending.pop() {
-        if name.is_none_or(fits) {
-            match tag {
-                Tag::List(items) if depth < max_depth => {
-                    pending.extend(items.iter().map(|v| (None, v, depth + 1)));
-                    continue;
-                }
-                Tag::Compound(items) if depth < max_depth => {
-                    pending.extend(items.iter().map(|(k, v)| (Some(k), v, depth + 1)));
-                    continue;
-                }
-                Tag::End | Tag::List(_) | Tag::Compound(_) => {}
-                Tag::String(value) if !fits(value) => {}
-                _ => continue,
-            }
-        }
+    if !is_storable(&output) {
         log::warn!("block_entity_save_additional: refused malformed payload for {kind} at {pos:?}");
         sunrise_core::nbt::discard_tag(Tag::Compound(output));
         return None;

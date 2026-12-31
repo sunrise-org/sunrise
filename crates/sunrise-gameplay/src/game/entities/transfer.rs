@@ -2557,6 +2557,7 @@ impl ServerGame<'_> {
                 game: self,
                 lp,
                 staging: None,
+                additional: Vec::new(),
                 allowance,
             })
         }));
@@ -2591,6 +2592,8 @@ struct GameTransferSteps<'s, 'g> {
     game: &'s mut ServerGame<'g>,
     lp: &'s mut ServerTurn,
     staging: Option<TransferIntent>,
+    /// The mod fields `veto` saved of each travelling entity, by its old id, until settlement.
+    additional: Vec<(u32, Tag)>,
     allowance: DrainAllowance,
 }
 
@@ -2843,10 +2846,17 @@ impl GameTransferSteps<'_, '_> {
                     .note_change(ChangeDomain::Boat, ChangeReason::BoatUpdate, Some(occ));
             }
         }
+        let mut additional = std::mem::take(&mut self.additional);
         let arrivals: Vec<(u32, TransferredEntityState)> = moves
             .iter()
             .zip(taken)
-            .filter_map(|(&(_, _, _, new, ..), state)| Some((new?, state)))
+            .filter_map(|(&(_, _, old, new, ..), mut state)| {
+                state.additional = additional
+                    .iter()
+                    .position(|&(id, _)| id == old)
+                    .map(|index| additional.swap_remove(index).1);
+                Some((new?, state))
+            })
             .collect();
         if !reset_mob_ticks.is_empty()
             && let Some(pin) = committed.to_pin()
@@ -3058,6 +3068,22 @@ impl TransferOuterSteps for GameTransferSteps<'_, '_> {
                 plan.exclude(index, TransferRefusal::Vetoed);
             }
         }
+        // `Entity.restoreFrom` saves the traveller for its copy: done here, while callbacks may
+        // still run and the entity is still in the level it leaves.
+        let travellers: Vec<(u32, EntityKey)> = plan
+            .included()
+            .filter_map(|(_, node)| match (node.actor, node.occupant) {
+                (ActorRef::Entity(id), ServerOccupant::Entity(key)) => Some((id.get(), key)),
+                _ => None,
+            })
+            .collect();
+        self.additional = in_level(self.game, self.lp, from, |g, lp| {
+            travellers
+                .into_iter()
+                .filter_map(|(id, key)| Some((id, g.carried_entity_additional(lp, key)?)))
+                .collect()
+        })
+        .unwrap_or_default();
         self.forward_raised(queue);
         TransferVetoResult::Allow
     }
@@ -3320,7 +3346,9 @@ impl GamePublisher<'_, '_, '_> {
             let constructed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 g.initialize_entity(lp, mod_api::Holder::Entity(new), kind);
             }));
-            if let Some(state) = state {
+            let mut additional = None;
+            if let Some(mut state) = state {
+                additional = state.additional.take();
                 if let Some(mut built) = g.common.entity_attachments.remove(&new)
                     && built.has_index_binding()
                 {
@@ -3334,6 +3362,9 @@ impl GamePublisher<'_, '_, '_> {
             g.common.native_lifecycle.admitting_joins.pop();
             if let Err(payload) = constructed {
                 std::panic::resume_unwind(payload);
+            }
+            if let Some(additional) = additional {
+                g.tell_entity_load_additional(lp, key, &additional);
             }
             if g.announce_fresh_join(lp, key, new) {
                 g.lan_add_joined_in_order(lp, &[key]);

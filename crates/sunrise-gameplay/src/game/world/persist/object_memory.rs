@@ -382,9 +382,12 @@ impl crate::game::ServerGame<'_> {
             a.spawn_velocity = Some(parts.0.velocity);
             a.spawn_rot = Some((p.pitch, p.yaw));
         }
-        self.admit_loaded_object(lp, parts, bounds, raw, |bodies, key| {
+        let admitted = self.admit_loaded_object(lp, parts, bounds, raw, |bodies, key| {
             bodies.projectiles.insert(key, p);
         });
+        if let Some(key) = admitted {
+            self.tell_entity_load_additional(lp, key, tag);
+        }
     }
 
     pub fn load_arrow(

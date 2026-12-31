@@ -97,6 +97,9 @@ pub struct TransferredEntityState {
     pub(in crate::game) died: bool,
     pub(in crate::game) transient: bool,
     pub(in crate::game) raw: Option<sunrise_core::nbt::Tag>,
+    /// The mod's own fields as the entity's save wrote them before it left (`Entity.restoreFrom`),
+    /// loaded into the arriving copy.
+    pub(in crate::game) additional: Option<sunrise_core::nbt::Tag>,
     pub(in crate::game) scored_uuid: Option<[i32; 4]>,
     /// The source id whose attachment map a transaction open at the take kept: the
     /// arrival moves that keeping to the new id.
@@ -190,6 +193,7 @@ impl ServerGame<'_> {
             died,
             transient,
             raw,
+            additional: None,
             scored_uuid,
             journaled,
             rollback,

@@ -21,7 +21,7 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_level::datapack::DataPack;
 
-/// A resource root whose `ruby` mod declares the item `ruby:gem` and one entity type `ruby:<name>` per `(name, json)`, their templates and thrown types registered for the process (bind the thrown keys once the game has resolved its registries).
+/// A resource root whose `ruby` mod declares the items `ruby:gem` and `ruby:shaft` and one entity type `ruby:<name>` per `(name, json)`, their templates, thrown and arrow types registered for the process (bind their keys once the game has resolved its registries).
 pub fn ruby_types_root(dir: &Path, types: &[(&str, &str)]) -> std::path::PathBuf {
     let base = crate::prepared_test_root::prepared_root(&[
         sunrise_core::prepared_test_support::SERVER_INPUTS,
@@ -53,6 +53,10 @@ pub(in crate::game) fn ruby_types_root_from(
         "data/ruby/sunrise/item/gem.json",
         br#"{"template":"minecraft:snowball"}"#,
     ));
+    files.push((
+        "data/ruby/sunrise/item/shaft.json",
+        br#"{"template":"minecraft:stick"}"#,
+    ));
     std::fs::write(&path, Package::write_files(manifest, &files).unwrap()).unwrap();
     let package = Package::read(&path).unwrap();
     let mods = [sunrise_sim::mod_content::ContentMod {
@@ -67,10 +71,16 @@ pub(in crate::game) fn ruby_types_root_from(
     assert!(sunrise_sim::lan::track::register_templates(
         declared.iter().map(|t| (t.id.clone(), t.template.clone()))
     ));
+    let (arrows, thrown): (Vec<_>, Vec<_>) = declared.into_iter().partition(|t| t.is_arrow());
     assert!(sunrise_sim::projectiles::register_thrown_types(
-        declared
+        thrown
             .iter()
             .filter_map(|t| Some((t.id.clone(), t.item.clone()?, t.damage)))
+    ));
+    assert!(sunrise_sim::projectiles::register_arrow_types(
+        arrows
+            .iter()
+            .filter_map(|t| Some((t.id.clone(), t.item.clone()?, t.base_damage?)))
     ));
     root
 }

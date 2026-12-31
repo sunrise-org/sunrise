@@ -702,6 +702,7 @@ pub(in crate::game) fn encode_entity_with_children(
     out.remove(&"Tags".into());
     write_tags(cold, out);
     overlay_unknown_on_save(&lp.common.lv.store, key, family_known_keys(kind), &mut tag);
+    game.write_entity_additional(lp, key, &mut tag);
     let mut passengers = passenger_rows(game, lp, key);
     // Riders no loader took stay in the vehicle's kept compound until ColdBase can take them after spawn.
     passengers.extend(held);

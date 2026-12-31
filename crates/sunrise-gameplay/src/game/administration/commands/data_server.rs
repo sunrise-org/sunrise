@@ -1198,6 +1198,7 @@ impl crate::game::ServerGame<'_> {
             }
             entity_nbt::sanitize_custom_name(&mut tag);
             if let Some(key) = entity_key(lp, id) {
+                self.tell_entity_load_additional(lp, key, &tag);
                 self.edit_server(lp).replace_raw(key, Some(tag));
             }
             if let (Some(from), Some(to)) = (before, self.target_position(lp, t)) {
@@ -1575,6 +1576,12 @@ impl crate::game::ServerGame<'_> {
                 self.eye_to_nbt(lp, key, true)?
             }
         };
+        // `Entity.saveWithoutId`: `addAdditionalSaveData` of a mod's own thrown or shot type.
+        if let Target::Projectile(id) = t
+            && let Some(key) = entity_key(lp, id)
+        {
+            self.write_entity_additional(lp, key, &mut tag);
+        }
         // `Entity.saveWithoutId` writes `Passengers` when the entity is a vehicle,
         // whatever its family. The mob tree carries its riders already and the boat
         // and cart arms above write them; every other saved entity uses the same

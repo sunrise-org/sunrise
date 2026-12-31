@@ -171,7 +171,7 @@ impl SpawnTree {
                     )
                 }
                 Node::General(slot, record) if resident => {
-                    Some(game.insert_general_row(lp, slot, record, &tag, mount))
+                    Some(game.insert_general_row(lp, slot, record, &tag, mount, true))
                 }
                 // A refused duplicate is not admitted; its descendants load independently.
                 Node::Mob(_) | Node::General(..) => None,

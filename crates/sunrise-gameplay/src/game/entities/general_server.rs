@@ -1,6 +1,7 @@
 use super::{
     actors::ActorRef, entity_server::ServerEntity, persist::ChunkKey, ride_transitions::RideCause,
 };
+use crate::game::native_hooks::entity_save_additional::kept_additional;
 use crate::game::server_side::lan_entities::commit_next_entity_id;
 use std::collections::HashSet;
 use sunrise_core::{geometry::Vec3, nbt::Tag};
@@ -256,17 +257,17 @@ impl crate::game::ServerGame<'_> {
                 return Ok(None);
             }
         };
-        self.admit_general_record_with_mount(lp, record, tag, mount)
+        self.admit_general_record_with_mount(lp, record, tag, mount, true)
     }
 
-    /// Admit one general record tree: every check, then its rows spawned into the store; the join flush is the caller's.
+    /// Admit one fresh general record tree, not one read from a save: every check, then its rows spawned into the store; the join flush is the caller's.
     pub(in crate::game::server_side) fn admit_general_record(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         record: GeneralEntityRecord,
         tag: &Tag,
     ) -> Result<Option<u32>, ()> {
-        self.admit_general_record_with_mount(lp, record, tag, None)
+        self.admit_general_record_with_mount(lp, record, tag, None, false)
     }
 
     fn admit_general_record_with_mount(
@@ -275,6 +276,7 @@ impl crate::game::ServerGame<'_> {
         record: GeneralEntityRecord,
         tag: &Tag,
         mount: Option<u32>,
+        loaded: bool,
     ) -> Result<Option<u32>, ()> {
         let catalog = general_type_catalog();
         match check_general_record(&record, |key| catalog.slot(key).is_some()) {
@@ -298,7 +300,9 @@ impl crate::game::ServerGame<'_> {
             );
             return Ok(None);
         }
-        Ok(Some(self.insert_general_record(lp, record, tag, mount)))
+        Ok(Some(
+            self.insert_general_record(lp, record, tag, mount, loaded),
+        ))
     }
 
     /// Read one spawner passenger without its riders. The spawner loads
@@ -331,19 +335,20 @@ impl crate::game::ServerGame<'_> {
         mut record: GeneralEntityRecord,
         tag: &Tag,
         mount: Option<u32>,
+        loaded: bool,
     ) -> u32 {
         let slot = general_type_catalog()
             .slot(&record.envelope.type_key)
             .expect("check_general_record resolved every type of the tree");
         let riders = std::mem::take(&mut record.passengers);
-        let id = self.insert_general_row(lp, slot, record, tag, mount);
+        let id = self.insert_general_row(lp, slot, record, tag, mount, loaded);
         if let Some(Tag::List(list)) = tag.get(format::PASSENGERS) {
             let mut general = riders.into_iter();
             for rider in list {
                 if self.loads_as_mob_passenger(rider) {
                     self.load_mob(lp, rider.clone(), Some(id));
                 } else if let Some(record) = general.next() {
-                    self.insert_general_record(lp, record, rider, Some(id));
+                    self.insert_general_record(lp, record, rider, Some(id), loaded);
                 }
             }
         }
@@ -351,6 +356,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Spawn one validated record into the store and seat it on `mount`; the caller owns its passenger traversal.
+    /// `loaded`: `tag` is saved data (`Entity.load`), which the type's parts hear.
     pub(in crate::game::server_side) fn insert_general_row(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -358,6 +364,7 @@ impl crate::game::ServerGame<'_> {
         record: GeneralEntityRecord,
         tag: &Tag,
         mount: Option<u32>,
+        loaded: bool,
     ) -> u32 {
         let id = commit_next_entity_id(&mut self.server.next_entity);
         self.remember_uuid(lp, id, Some(record.uuid), tag);
@@ -401,13 +408,18 @@ impl crate::game::ServerGame<'_> {
         };
         self.bind_saved_entity_attachments(lp, id, &mut row.attachment_lifetime);
         let bounds = row.bounds_at(position);
+        let mut cold = ColdBase::new();
+        cold.unknown_nbt = kept_additional(base.kind, tag);
         let mut edit = self.edit_server_tx(lp);
         let key = edit
-            .spawn(base, ColdBase::new(), bounds, true)
+            .spawn(base, cold, bounds, true)
             .expect("the admission refused every live uuid");
         row.write_base_slots(&mut edit, key);
         edit.commit().expect("a root spawn scope commits");
         lp.common.lv.bodies.general.insert(key, row);
+        if loaded {
+            self.tell_entity_load_additional(lp, key, tag);
+        }
         if let Some(vehicle) = mount.and_then(mod_api::EntityId::new) {
             let _ = self.start_riding_actor(
                 lp,

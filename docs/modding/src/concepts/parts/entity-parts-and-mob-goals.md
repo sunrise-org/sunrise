@@ -54,6 +54,46 @@ fn handle_entity_event(&self, event: &mut HandleEntityEventEvent<'_>) -> Flow {
 }
 ```
 
+## Saved fields of a mod entity
+
+`entity_save_additional` and `entity_load_additional` are vanilla's `Entity.addAdditionalSaveData`
+and `Entity.readAdditionalSaveData` for a mod's own entity types: content types thrown like a
+snowball or shot like an arrow, and types from `declare_general_entity`. Keep the live value in a
+map by `event.entity`, write it to `event.tag` when the game saves the entity and read it back when
+the game loads one:
+
+```rust,ignore
+fn entity_save_additional(&self, _host: &dyn Host, event: &mut EntitySaveAdditionalEvent<'_>) {
+    event.tag.remove_str("charge");
+    if let Some(&charge) = self.charges.lock().unwrap().get(&event.entity) {
+        event.tag.insert("charge".into(), Tag::Int(charge));
+    }
+}
+fn entity_load_additional(&self, _host: &dyn Host, event: &mut EntityLoadAdditionalEvent<'_>) {
+    if let Some(&Tag::Int(charge)) = event.tag.get_str("charge") {
+        self.charges.lock().unwrap().insert(event.entity, charge);
+    }
+}
+```
+
+- `event.tag` holds only the mod's own top-level fields. On a save it starts as the fields the
+  entity was last loaded with, so remove a field that no longer applies. A name the game writes
+  itself (`Pos`, `Motion`, `Item`, `Owner`, `Tags`, `Passengers`, `data`, any `sunrise:` key) is
+  not in it and is dropped when added. Beside the fields of every entity, a thrown type has its
+  `Item` taken and an arrow type `item`, `weapon`, `damage`, `pickup`, `life`, `shake`, `crit`,
+  `inGround`, `inBlockState`, `PierceLevel` and `SoundEvent`; both have `Owner`, `LeftOwner`,
+  `HasBeenShot` and `can_break` taken. A name only another vanilla type saves (an arrow's `Color`,
+  `Target` or `power`) is free.
+- They run for chunk saves and loads, `/data get` and `/data merge entity`, `/summon`, spawners,
+  structures and clones, and for an entity saved inside its vehicle. `/data` does not read general
+  entities (`declare_general_entity`), with or without these hooks.
+- An entity that changes dimension is saved, and its copy in the new level loaded, as
+  `Entity.restoreFrom` does. The copy has a new `EntityRef`: drop the old handle's value when
+  `entity_leave_level` reports it.
+- A freshly thrown or spawned entity is not loaded, so its value starts where the mod sets it.
+- Both hosts are read-only. A part on a vanilla type or a mod mob is not asked: use an
+  [attachment](../attachments.md) there.
+
 ## Entity tags
 
 On the server, `entity.tags(host)` lends an `EntityTags<'_>` view of the entity's scoreboard

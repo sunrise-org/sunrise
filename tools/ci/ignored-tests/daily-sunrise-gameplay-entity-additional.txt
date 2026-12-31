@@ -1,0 +1,8 @@
+sunrise-gameplay game::native_hooks::entity_additional_tests::a_dimension_change_carries_the_field_to_the_new_entity lib daily resources
+sunrise-gameplay game::native_hooks::entity_additional_tests::a_flying_entity_keeps_the_field_over_a_server_restart lib daily resources
+sunrise-gameplay game::native_hooks::entity_additional_tests::a_saved_vehicle_keeps_its_riders_field lib daily resources
+sunrise-gameplay game::native_hooks::entity_additional_tests::an_arrow_keeps_fields_only_other_projectiles_save lib daily resources
+sunrise-gameplay game::native_hooks::entity_additional_tests::an_entity_without_the_part_saves_the_same_bytes lib daily resources
+sunrise-gameplay game::native_hooks::entity_additional_tests::data_get_shows_what_the_part_saves lib daily resources
+sunrise-gameplay game::native_hooks::entity_additional_tests::data_merge_reads_and_reloads_the_field lib daily resources
+sunrise-gameplay game::native_hooks::entity_additional_tests::summon_loads_the_field_from_its_nbt lib daily resources

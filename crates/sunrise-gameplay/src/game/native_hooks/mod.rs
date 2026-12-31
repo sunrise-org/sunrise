@@ -239,6 +239,10 @@ pub mod add_server_reload_listeners;
 
 pub mod anvil_update_server;
 pub mod dragon_fight;
+#[cfg(test)]
+mod entity_additional_tests;
+pub mod entity_load_additional;
+pub mod entity_save_additional;
 pub mod gaze_disguise;
 pub mod map_color;
 pub mod menu_removed;
