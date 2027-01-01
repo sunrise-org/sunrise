@@ -1366,6 +1366,9 @@ impl LevelAccess for GameLevel<'_> {
         self.world.cardinal_blocks(pos.x, pos.y, pos.z)
     }
     #[inline]
+    fn stored_block_state(&self, pos: BlockPos) -> BlockStateId {
+        self.world.stored_block(pos.x, pos.y, pos.z)
+    }
     fn set_raw(&mut self, pos: BlockPos, state: BlockStateId) -> Option<BlockStateId> {
         // `Level.setBlock`: a server level of the Debug preset never changes.
         if self.debug && !self.client_side {

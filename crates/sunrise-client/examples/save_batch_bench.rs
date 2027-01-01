@@ -69,7 +69,7 @@ fn fixture(per_chunk: usize) -> (Vec<Arc<Chunk>>, Entities, Names) {
     };
     let mut template = Chunk::empty(0, 0);
     for s in &mut template.sections[..8] {
-        Arc::make_mut(s).blocks = PalettedContainer::new(block_strategy(), 1);
+        Arc::make_mut(s).blocks = PalettedContainer::new(block_strategy(), 1).into();
     }
     for i in 0..256 {
         let x = i % 16 - 8;

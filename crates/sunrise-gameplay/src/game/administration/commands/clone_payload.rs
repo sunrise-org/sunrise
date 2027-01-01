@@ -8,11 +8,8 @@ use sunrise_core::{nbt::Tag, position::BlockPos};
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 use sunrise_gameplay_common::{game::GameGameExt1 as _, hoppers::HopperState};
-use sunrise_level::{fast_hash::FxHashMap, world::World};
-use sunrise_world::{
-    level::{LevelAccess as _, flags},
-    registry::BlockStateId,
-};
+use sunrise_level::world::World;
+use sunrise_world::{level::flags, registry::BlockStateId};
 
 /// `CloneBlockInfo`: a block to copy, and the state it replaces.
 struct CloneBlock {
@@ -127,10 +124,6 @@ impl crate::game::ServerGame<'_> {
     ) -> R<()> {
         let air = lp.common.lv.world.air;
         let cells = blocks.clear.iter().map(|&from| (from, air));
-        if self.only_stores_clone(lp, cells.clone())? {
-            self.store_clone_blocks(lp, cells)?;
-            return Ok(());
-        }
         self.set_clone_barriers(lp, blocks.clear.iter().copied())?;
         let flags = if strict {
             clone_flags(strict)
@@ -147,13 +140,6 @@ impl crate::game::ServerGame<'_> {
         mut blocks: CloneBlocks,
         strict: bool,
     ) -> R<i32> {
-        if blocks.with_entity.is_empty() {
-            let placed = blocks.iter().map(|block| (block.to, block.state));
-            let replaced = blocks.iter().map(|block| (block.to, block.previous));
-            if self.only_stores_clone(lp, placed.clone().chain(replaced))? {
-                return self.store_clone_blocks(lp, placed);
-            }
-        }
         let flags = clone_flags(strict);
         self.set_clone_barriers(lp, blocks.iter().rev().map(|block| block.to))?;
         let count = self.set_clone_blocks(
@@ -188,82 +174,6 @@ impl crate::game::ServerGame<'_> {
                 self.process_clone_events(lp)?;
             }
         }
-        Ok(count)
-    }
-    /// Whether writing `cells` only stores blocks: the states they name, the ones they replace and
-    /// every cell beside them leave the barriers unseen, and the updates unanswered.
-    fn only_stores_clone(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        cells: impl Iterator<Item = ([i32; 3], BlockStateId)>,
-    ) -> R<bool> {
-        let barrier = self.clone_barrier()?;
-        Ok(self.with_level(lp, |b, level, _| {
-            if level.redstone_experiments() {
-                return false;
-            }
-            let mut known = FxHashMap::from_iter([(barrier, b.only_stored(level, barrier))]); // LOOKUP
-            let mut only_stored =
-                |state| *(known.entry(state)).or_insert_with(|| b.only_stored(level, state));
-            let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
-            for (pos, state) in cells {
-                if !only_stored(state) {
-                    return false;
-                }
-                for axis in 0..3 {
-                    lo[axis] = lo[axis].min(pos[axis] - 1);
-                    hi[axis] = hi[axis].max(pos[axis] + 1);
-                }
-            }
-            if lo[1] > hi[1] {
-                return true;
-            }
-            const EDGE: i32 = 30_000_000;
-            let world = &*level.world;
-            lo[1] >= level.min_y()
-                && hi[1] < level.max_y()
-                && lo[0].min(lo[2]) >= -EDGE
-                && hi[0].max(hi[2]) < EDGE
-                && only_stored(barrier)
-                && (!world.may_hold(lo, hi, |state| !only_stored(state))
-                    || (lo[0]..=hi[0]).all(|x| {
-                        (lo[2]..=hi[2]).all(|z| {
-                            let column = world.chunk_at(x >> 4, z >> 4);
-                            (lo[1]..=hi[1])
-                                .all(|y| only_stored(world.block_with_chunk(x, y, z, column)))
-                        })
-                    }))
-        }))
-    }
-    /// The barriers and the blocks over them in one write a cell, for `only_stores_clone` cells;
-    /// how many `Level.setBlock` calls placed one.
-    fn store_clone_blocks(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        cells: impl Iterator<Item = ([i32; 3], BlockStateId)> + Clone,
-    ) -> R<i32> {
-        let barrier = self.clone_barrier()?;
-        self.sculk_prepare(lp);
-        for (pos, _) in cells.clone() {
-            self.drop_block_entity(lp, pos);
-        }
-        let count = self.with_level(lp, |_, level, _| {
-            let mut count = 0;
-            for (pos, state) in cells {
-                let stored = level
-                    .world
-                    .replace_through(pos, barrier, state, level.sculk_watched);
-                let Ok(previous) = stored else {
-                    continue;
-                };
-                if state != barrier || previous != barrier {
-                    level.send_block_updated(BlockPos::new(pos[0], pos[1], pos[2]));
-                }
-                count += i32::from(state != barrier);
-            }
-            count
-        });
-        self.process_clone_events(lp)?;
         Ok(count)
     }
     fn clone_barrier(&self) -> R<BlockStateId> {

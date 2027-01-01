@@ -617,13 +617,13 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         {
             self.affect_neighbors_after_removal(old, pos, moved);
         }
-        if self.block_of(self.state(pos)) != new_block {
+        if self.block_of(self.level.stored_block_state(pos)) != new_block {
             return false;
         }
         if server_side && update_flags & flags::UPDATE_SKIP_ON_PLACE == 0 {
             self.on_place(state, pos, old, moved);
         }
-        let landed = self.state(pos);
+        let landed = self.level.stored_block_state(pos);
         if self.block_of(landed) == new_block {
             ensure_entity(self.level, pos, old, landed);
         }

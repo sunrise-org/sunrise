@@ -671,7 +671,7 @@ impl VanillaTerrain {
                     Some(parts) => {
                         let list = matches!(parts, SectionColumnParts::List { .. });
                         if let Some(blocks) = blocks_from_parts(parts) {
-                            Arc::make_mut(&mut out.sections[si as usize]).blocks = blocks;
+                            Arc::make_mut(&mut out.sections[si as usize]).blocks = blocks.into();
                             continue;
                         }
                         assert!(
@@ -1393,7 +1393,7 @@ impl ChunkGenerator for VanillaTerrain {
             for z in 0..16 {
                 for x in 0..16 {
                     let state = chunk.block(bx + x, y, bz + z).0;
-                    if state != snapshot.get(x, y, z) {
+                    if state != snapshot.stored(x, y, z) {
                         writes.push(([bx + x, y, bz + z], state));
                     }
                 }
@@ -1528,7 +1528,7 @@ impl ChunkGenerator for VanillaTerrain {
         for y in lo..hi {
             for z in 0..16 {
                 for x in 0..16 {
-                    let state = column.block(x, y, z);
+                    let state = BlockStateId(column.stored(x, y, z));
                     if chunk.block(bx + x, y, bz + z) != state {
                         let _ = chunk.terrain.set_block_raw(bx + x, y, bz + z, state);
                     }

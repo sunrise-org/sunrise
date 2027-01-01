@@ -386,8 +386,8 @@ impl crate::game::ServerGame<'_> {
         let mut matched = sunrise_level::fast_hash::FxHashMap::default(); // LOOKUP
         // A tag can change a block entity whose block is already in place.
         let plain = !(destroy || hollow || outline) && block.nbt.is_none();
-        for y in min[1]..=max[1] {
-            for z in min[2]..=max[2] {
+        for z in min[2]..=max[2] {
+            for y in min[1]..=max[1] {
                 for x in min[0]..=max[0] {
                     let current = lp.common.lv.world.block(x, y, z);
                     if keep && !self.common.res.facts().is_air(current) {

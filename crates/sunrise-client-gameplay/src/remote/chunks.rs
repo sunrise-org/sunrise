@@ -91,7 +91,7 @@ impl ChunkFormat {
                     .map_err(|e| e.to_string())?,
             );
             let mut section = Section {
-                blocks,
+                blocks: blocks.into(),
                 biomes: PalettedContainer::new(BIOME_STRATEGY, 0),
                 light: Light::Uniform(0xF0),
             };
