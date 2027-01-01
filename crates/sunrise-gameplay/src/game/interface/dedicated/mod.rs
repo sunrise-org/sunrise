@@ -708,7 +708,8 @@ impl crate::game::ServerGame<'_> {
                 dir,
                 &self.common.options.resources,
                 &pack_discovery::data_packs(&self.common.mods),
-            );
+            )
+            .unwrap_or_else(|incomplete| incomplete.packs);
             request.initial_packs = Some(sunrise_level::datapack::WorldPacks::initial(
                 &packs,
                 &props.initial_enabled_packs,

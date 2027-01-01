@@ -1750,12 +1750,11 @@ fn features_enabled(pack: &DataPack, enabled_features: &[String]) -> bool {
 /// none: a caller that saves the selection reads it with [`SavedSelection::read`] and calls
 /// [`select_enabled`].
 pub fn enabled_ids(world: &Path, packs: &[DataPack], enabled_features: &[String]) -> Vec<String> {
-    select_enabled(
-        &SavedSelection::read_or_warn(world),
-        packs,
-        enabled_features,
-        true,
-    )
+    let saved = SavedSelection::read_or_warn(world);
+    select_enabled(&saved, packs, enabled_features, saved.vanilla_disabled())
+        .into_iter()
+        .filter(|id| id != "vanilla")
+        .collect()
 }
 
 /// The full repository order of the selection `saved`, lowest priority first, with the built-in
@@ -1852,9 +1851,17 @@ pub fn safe_mode_selection(packs: &[DataPack], enabled_features: &[String]) -> V
 
 /// Adds the feature packs whose flags the world has on.
 fn force_feature_packs(packs: &[DataPack], enabled_features: &[String], enabled: &mut Vec<String>) {
+    let provided: FxHashSet<String> = packs
+        .iter()
+        .filter(|p| enabled.contains(&p.id))
+        .flat_map(DataPack::features)
+        .chain(std::iter::once("minecraft:vanilla".to_owned()))
+        .collect();
     for p in packs {
         if p.is_feature()
-            && !p.features().is_empty()
+            && p.features()
+                .iter()
+                .any(|f| enabled_features.contains(f) && !provided.contains(f))
             && features_enabled(p, enabled_features)
             && !enabled.contains(&p.id)
         {
@@ -1884,12 +1891,19 @@ fn select(
     available: impl Iterator<Item = crate::pack_meta::Selectable>,
     selected: &[String],
 ) -> Vec<String> {
-    crate::pack_meta::SelectionModel::new(available.chain(std::iter::once(crate::pack_meta::Selectable::optional("vanilla", true))).collect(), selected)
-        .selected
-        .into_iter()
-        .rev()
-        .map(|pack| pack.id)
-        .collect()
+    crate::pack_meta::SelectionModel::new(
+        available
+            .chain(std::iter::once(crate::pack_meta::Selectable::optional(
+                "vanilla", true,
+            )))
+            .collect(),
+        selected,
+    )
+    .selected
+    .into_iter()
+    .rev()
+    .map(|pack| pack.id)
+    .collect()
 }
 
 /// A new world's pack selection, as `MinecraftServer.configurePackRepository` settles it.
@@ -4002,7 +4016,7 @@ mod tests {
         for name in ["a", "b"] {
             write(world.join("datapacks").join(name), "");
         }
-        let packs = discover_with_features(&world, &resources);
+        let packs = discover_with_features(&world, &resources).unwrap();
         let settle = |enabled: &[&str], disabled: &[&str]| {
             let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
             WorldPacks::initial(&packs, &ids(enabled), &ids(disabled))
@@ -4049,8 +4063,8 @@ mod tests {
             enabled_ids(&world, &packs, &listed.features),
             ["file/b", "minecart_improvements"]
         );
-        assert!(!vanilla_disabled(&world));
+        assert!(!SavedSelection::read_or_warn(&world).vanilla_disabled());
         no_vanilla.write(&world).unwrap();
-        assert!(vanilla_disabled(&world));
+        assert!(SavedSelection::read_or_warn(&world).vanilla_disabled());
     }
 }
