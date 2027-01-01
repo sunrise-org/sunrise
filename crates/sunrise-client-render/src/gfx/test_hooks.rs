@@ -85,6 +85,10 @@ impl Renderer {
     pub fn window(&self) -> &Arc<Window> {
         &self.window
     }
+    /// The column its sections are placed in (`Renderer::clear_sections`).
+    pub fn column_layout(&self) -> crate::chunk::ColumnLayout {
+        self.layout
+    }
     /// The device reads as lost from now on, as after the backend reports it.
     pub fn lose_device(&self) {
         self.device_lost

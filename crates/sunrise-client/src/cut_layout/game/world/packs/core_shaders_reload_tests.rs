@@ -158,7 +158,7 @@ fn the_device_refusing_a_drawn_pipeline_fails_the_reload() {
 }
 
 /// A hidden window with the game's renderer on it, as the reload remakes it.
-fn window(game: &mut ClientGame<'_>) -> winit::event_loop::EventLoop<()> {
+pub(super) fn window(game: &mut ClientGame<'_>) -> winit::event_loop::EventLoop<()> {
     let (event_loop, window) = test_window([320, 240]);
     game.options.offscreen = true;
     let renderer = game.new_renderer(window.clone()).unwrap();

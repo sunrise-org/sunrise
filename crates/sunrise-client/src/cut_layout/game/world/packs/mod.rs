@@ -320,3 +320,7 @@ pub(crate) mod clouds_reload_tests;
 #[cfg(all(test, feature = "client"))]
 #[path = "core_shaders_reload_tests.rs"]
 mod core_shaders_reload_tests;
+
+#[cfg(all(test, feature = "client"))]
+#[path = "tall_world_reload_tests.rs"]
+mod tall_world_reload_tests;

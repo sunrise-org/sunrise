@@ -32,6 +32,8 @@ impl crate::game::ClientGame<'_> {
             if let Some(old) = &self.client.renderer.0 {
                 renderer.resize(old.config.width, old.config.height);
             }
+            // A new renderer starts with the vanilla column.
+            renderer.clear_sections(lp.common.lv.world.layout());
             self.set_renderer(renderer);
         }
         self.client.stitching_block_atlas.0 = Some(atlas.clone());
