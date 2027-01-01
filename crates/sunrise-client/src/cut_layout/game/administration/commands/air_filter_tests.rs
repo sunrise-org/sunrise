@@ -175,6 +175,15 @@ fn a_section_of_only_air_reads_as_plain_air_to_commands() {
         run("execute if block 5 240 4 air", true);
         run("setblock 4 240 4 stone", true);
         run("execute if block 5 240 4 cave_air", true);
+
+        // /fill iterates in Java BlockPos.betweenClosed order (Z outer, Y middle, X inner):
+        // with the only solid block at (4, 220, 5), both z=4 cells precede it (3 affected vs 2 under Y-Z-X).
+        run("setblock 4 220 5 stone", true);
+        run(
+            "execute store result storage test:fill count int 1 run fill 4 220 4 4 221 5 cave_air",
+            true,
+        );
+        run("execute if data storage test:fill {count:3}", true);
     });
 }
 
