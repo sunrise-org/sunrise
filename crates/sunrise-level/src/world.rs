@@ -1127,7 +1127,7 @@ impl World {
             return Err("write outside world height".into());
         }
         if chunk.ignores_write(y, state.0) {
-            return Ok(());
+            return Ok(state);
         }
         let previous = Arc::make_mut(chunk).set(x & 15, y, z & 15, state.0);
         if previous != state.0 {

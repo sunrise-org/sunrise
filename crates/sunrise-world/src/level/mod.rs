@@ -1168,6 +1168,9 @@ pub trait LevelAccess: BlockEntityNeighbors {
     fn before_smoke_source(&self, _state: BlockStateId, _smoke: &mut Option<bool>) {}
     /// `getBlockState`. Unloaded or out-of-bounds positions read as air.
     fn block_state(&self, pos: BlockPos) -> BlockStateId;
+    fn stored_block_state(&self, pos: BlockPos) -> BlockStateId {
+        self.block_state(pos)
+    }
     /// The six cardinal neighbour states around `pos` in `Direction::ALL` order
     /// (`Down`, `Up`, `North`, `South`, `West`, `East`).
     #[inline]
