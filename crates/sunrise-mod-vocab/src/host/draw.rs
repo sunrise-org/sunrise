@@ -457,6 +457,23 @@ pub trait BlockEntityDrawContext {
     fn crumbling(&mut self, on: bool) {
         unimplemented!("BlockEntityDrawContext::draw_crumbling")
     }
+    /// Draws the vanilla respawn beam of the end crystal being drawn, from its
+    /// `beam_target` block to the crystal, as vanilla's
+    /// `EndCrystalRenderer.submitCrystalBeams` draws it. Only an end crystal
+    /// replacement renderer's `submit` can draw it: the replacement owns the
+    /// beam, so without this call no beam draws, and a renderer that wants
+    /// its own beam draws that instead. The beam is submitted after
+    /// everything the renderer drew through this context, wherever in
+    /// `submit` the call sits, and calling it more than once draws one
+    /// beam. True when the crystal has a beam to draw; false, drawing
+    /// nothing, when it has no `beam_target`, when the beam sprite is
+    /// missing, or when the draw is not an end crystal replacement's. If
+    /// `submit` then returns `Err` or panics, the beam request is rolled
+    /// back with the rest of the draw and the vanilla fallback draws its
+    /// own beam as usual.
+    fn end_crystal_beam(&mut self) -> bool {
+        false
+    }
     /// Draws a quad with `corners` in blocks under `draw`'s pose, in a model
     /// face's order (top left, bottom left, bottom right, top right as seen
     /// from its front), textured with the `uv` rectangle (u0, v0, u1, v1 in

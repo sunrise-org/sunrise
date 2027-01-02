@@ -8,11 +8,11 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
-//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
-//! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
-//! of its own; until then a registration for one of its types is kept and the type keeps its
-//! drawing.
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), item frames
+//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), end crystals (`minecraft:end_crystal`),
+//! and a mod's general entity types (by their slot in the frozen catalog, `general_type_catalog`).
+//! Each other entity family becomes a route of its own; until then a registration for one of its
+//! types is kept and the type keeps its drawing.
 //! Each load also asks for the layers of the living renderers (`native_entity_layers`), which draw
 //! through the same guard ([`Game::guarded_entity_draw`]).
 use super::native_block_entity_draw::{BlockEntityDraw, LevelLight};
@@ -85,6 +85,9 @@ static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for an end crystal: a frame checks only this when none
+/// was registered, so the vanilla crystal route stays off the table lock.
+static ANY_END_CRYSTAL: AtomicBool = AtomicBool::new(false);
 
 /// Whether the last load resolved a renderer for any general entity type: a frame checks only this
 /// when none was registered, so the general route stays off the table lock.
@@ -104,6 +107,8 @@ const ITEM_FRAME: &str = "minecraft:item_frame";
 
 /// A glow item frame's entity type.
 const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
+/// An end crystal's entity type.
+const END_CRYSTAL: &str = "minecraft:end_crystal";
 
 /// Keeps the mods' registrations, once per process (false when they already were).
 pub(in crate::game) fn register(
@@ -137,6 +142,8 @@ pub struct EntityRendererTable {
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
     glow_item_frame: Option<RegisteredEntityRenderer>,
+    /// An end crystal (`minecraft:end_crystal`).
+    end_crystal: Option<RegisteredEntityRenderer>,
     /// By the general type's slot in the frozen catalog (`GeneralTypeCatalog::slot`).
     general: Vec<Option<RegisteredEntityRenderer>>,
 }
@@ -162,6 +169,7 @@ impl EntityRendererTable {
             painting: None,
             item_frame: None,
             glow_item_frame: None,
+            end_crystal: None,
             general: vec![None; general.len()],
         };
         let mut unknown = Vec::new();
@@ -183,6 +191,8 @@ impl EntityRendererTable {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
                 table.glow_item_frame = Some(renderer.clone());
+            } else if id == END_CRYSTAL {
+                table.end_crystal = Some(renderer.clone());
             } else if let Some(slot) = general.slot(id) {
                 table.general[slot] = Some(renderer.clone());
             } else if !known(id) {
@@ -215,6 +225,11 @@ impl EntityRendererTable {
     /// The renderer of a painting, when a mod registered one for `minecraft:painting`.
     pub(in crate::game) fn painting(&self) -> Option<&RegisteredEntityRenderer> {
         self.painting.as_ref()
+    }
+
+    /// The renderer of an end crystal, when a mod registered one for `minecraft:end_crystal`.
+    pub(in crate::game) fn end_crystal(&self) -> Option<&RegisteredEntityRenderer> {
+        self.end_crystal.as_ref()
     }
 
     /// The renderer of the general type in catalog slot `slot`, when a mod registered one.
@@ -316,6 +331,20 @@ pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntit
         .cloned()
 }
 
+/// The renderer the last resource load resolved for an end crystal, when a mod registered one:
+/// with none registered, one flag check, with no lock.
+pub(in crate::game) fn end_crystal_renderer() -> Option<RegisteredEntityRenderer> {
+    if !ANY_END_CRYSTAL.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .end_crystal()
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// A frame's immutable renderer table. Capture it once, releasing the lock before calling mods.
 pub(in crate::game) fn general_renderers() -> Option<Arc<EntityRendererTable>> {
     if !ANY_GENERAL.load(Ordering::Relaxed) {
@@ -355,6 +384,7 @@ impl crate::game::ClientGame<'_> {
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
+        let any_end_crystal = table.end_crystal.is_some();
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
         ANY_LIVING.store(any_living, Ordering::Relaxed);
@@ -362,6 +392,7 @@ impl crate::game::ClientGame<'_> {
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
+        ANY_END_CRYSTAL.store(any_end_crystal, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
         self.resolve_render_state_modifiers(&rows);
@@ -455,8 +486,45 @@ impl crate::game::ClientGame<'_> {
         light: u32,
         out: &mut Vec<Vertex>,
     ) -> bool {
+        self.mod_entity_renderer_geometry_prepared_with_beam(
+            lp,
+            resolved,
+            entity,
+            entity_type,
+            at,
+            world_origin,
+            camera,
+            explicit_view,
+            block,
+            light,
+            false,
+            out,
+        )
+        .0
+    }
+
+    /// Submits an already-extracted (and modifier-projected) [`EntityRenderState`] to `resolved`
+    /// without re-running render-state modifiers, offering the vanilla end crystal respawn beam
+    /// when `end_crystal_beam` is true. Returns whether it drew and whether the beam was
+    /// requested.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::game) fn mod_entity_renderer_geometry_prepared_with_beam(
+        &self,
+        lp: &crate::game::ClientTurn,
+        resolved: &RegisteredEntityRenderer,
+        entity: &EntityRenderState,
+        entity_type: &str,
+        at: DVec3,
+        world_origin: Option<DVec3>,
+        camera: DVec3,
+        explicit_view: Option<&mod_api::WorldRenderView<'_>>,
+        block: [i32; 3],
+        light: u32,
+        end_crystal_beam: bool,
+        out: &mut Vec<Vertex>,
+    ) -> (bool, bool) {
         let pose = Mat4::from_translation(at.as_vec3());
-        self.guarded_entity_draw(
+        self.guarded_entity_draw_with_beam(
             lp,
             resolved.owner.as_ref(),
             "entity renderer",
@@ -470,6 +538,7 @@ impl crate::game::ClientGame<'_> {
             camera,
             explicit_view,
             out,
+            end_crystal_beam,
             |draw| resolved.renderer.submit(entity, draw),
         )
     }
@@ -499,8 +568,47 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
         submit: impl FnOnce(&mut dyn BlockEntityDrawContext) -> Result<(), String>,
     ) -> bool {
+        self.guarded_entity_draw_with_beam(
+            lp,
+            owner,
+            kind,
+            operation,
+            partial,
+            entity_type,
+            block,
+            pose,
+            light,
+            world_origin,
+            camera,
+            explicit_view,
+            out,
+            false,
+            submit,
+        )
+        .0
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn guarded_entity_draw_with_beam(
+        &self,
+        lp: &crate::game::ClientTurn,
+        owner: Option<&CallbackOwner>,
+        kind: &'static str,
+        operation: &'static str,
+        partial: f32,
+        entity_type: &str,
+        block: [i32; 3],
+        pose: Mat4,
+        light: u32,
+        world_origin: Option<DVec3>,
+        camera: DVec3,
+        explicit_view: Option<&mod_api::WorldRenderView<'_>>,
+        out: &mut Vec<Vertex>,
+        end_crystal_beam: bool,
+        submit: impl FnOnce(&mut dyn BlockEntityDrawContext) -> Result<(), String>,
+    ) -> (bool, bool) {
         if owner.is_some_and(|owner| !owner.is_enabled()) {
-            return false;
+            return (false, false);
         }
         let start = out.len();
         self.with_world_view(lp, camera, partial, explicit_view, |view| {
@@ -513,6 +621,9 @@ impl crate::game::ClientGame<'_> {
                 std::mem::take(out),
             )
             .with_submit_rules(self.entity_draw_rules());
+            if end_crystal_beam {
+                surface = surface.with_end_crystal_beam();
+            }
             if world_origin.is_some() {
                 surface.track_entity_local_light_pose();
             }
@@ -533,8 +644,9 @@ impl crate::game::ClientGame<'_> {
                         origin,
                         light_at: &light_at,
                     });
+                    let beam_requested = surface.end_crystal_beam_requested();
                     *out = surface.into_vertices_with_light(level.as_ref());
-                    true
+                    (true, beam_requested)
                 }
                 Ok(Err(error)) => {
                     *out = surface.into_vertices();
@@ -553,7 +665,7 @@ impl crate::game::ClientGame<'_> {
                             "Sunrise: {kind} for {entity_type} failed ({error}); skipping this draw"
                         ),
                     }
-                    false
+                    (false, false)
                 }
                 Err(error) => {
                     *out = surface.into_vertices();
@@ -568,7 +680,7 @@ impl crate::game::ClientGame<'_> {
                             "Sunrise: {kind} for {entity_type} panicked ({error}); skipping this draw"
                         );
                     }
-                    false
+                    (false, false)
                 }
             }
         })

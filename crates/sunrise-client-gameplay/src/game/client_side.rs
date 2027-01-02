@@ -1813,7 +1813,7 @@ pub struct ClientState {
     pub(in crate::game::client_side) experience_display: (f32, bool, u64),
     pub(in crate::game::client_side) boat_models: boats_client::BoatModels,
     /// EndCrystalModel's baked layer.
-    pub(in crate::game::client_side) crystal_model: Option<sunrise_client::mobs::Part>,
+    pub(in crate::game) crystal_model: Option<sunrise_client::mobs::Part>,
     /// CushionModel's baked layer.
     pub(in crate::game::client_side) cushion_model: Option<sunrise_client::mobs::Part>,
     /// Models drawn only once such an entity shows up (lead knots, wind charges...).

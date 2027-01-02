@@ -548,6 +548,24 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
         }
     }
 }
+// exhaustive: the game builds it with a literal; mods only read it
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct EndCrystalRenderState {
+    pub show_bottom: bool,
+    pub beam_target: Option<[i32; 3]>,
+}
+impl From<EndCrystalRenderState> for super::EndCrystalRenderState {
+    fn from(v: EndCrystalRenderState) -> Self {
+        let EndCrystalRenderState {
+            show_bottom,
+            beam_target,
+        } = v;
+        Self {
+            show_bottom,
+            beam_target,
+        }
+    }
+}
 
 // exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.

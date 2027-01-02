@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// An end crystal's frame.
+    EndCrystal(EndCrystalRenderState),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// An end crystal's own frame ([`EndCrystalRenderState`]); none for any other entity.
+    pub fn end_crystal(&self) -> Option<&EndCrystalRenderState> {
+        match &self.payload {
+            EntityRenderPayload::EndCrystal(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +379,20 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// An end crystal's frame: whether its bedrock base shows and where its beam goes.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EndCrystalRenderState {
+    /// `showBottom`: the bedrock base under the crystal shows.
+    pub show_bottom: bool,
+    /// The beam's target block (`beamTarget`), when the crystal has one. The replacement renderer
+    /// owns the beam: vanilla's beam draws only when the renderer calls
+    /// [`BlockEntityDrawContext::end_crystal_beam`], and the renderer may draw its own beam instead
+    /// or none.
+    pub beam_target: Option<[i32; 3]>,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the

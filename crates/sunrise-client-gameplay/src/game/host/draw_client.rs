@@ -91,6 +91,10 @@ impl BlockEntityDrawContext for GameBlockEntityDrawContext<'_, '_, '_> {
         self.game.native_draw_crumbling(&mut *self.surface, on)
     }
     #[inline]
+    fn end_crystal_beam(&mut self) -> bool {
+        self.surface.request_end_crystal_beam()
+    }
+    #[inline]
     fn quad(&mut self, sprite: &str, corners: [[f32; 3]; 4], uv: [f32; 4], tint: u32) -> bool {
         self.game
             .native_draw_quad(&mut *self.surface, sprite, corners, uv, tint)

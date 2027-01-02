@@ -1,0 +1,10 @@
+ids = [
+    "type:EntityRenderPayload.EndCrystal",
+    "type:EndCrystalRenderState",
+    "type:EndCrystalRenderState.show_bottom",
+    "type:EndCrystalRenderState.beam_target",
+    "handle:EntityRenderState::end_crystal",
+    "method:BlockEntityDrawContext::end_crystal_beam",
+]
+why = "Adds the end crystal entity renderer route: the tagged EntityRenderPayload gains an EndCrystal variant carrying EndCrystalRenderState (show_bottom and beam_target), EntityRenderState::end_crystal reads it, and BlockEntityDrawContext::end_crystal_beam requests the vanilla respawn beam. With no renderer or modifier registered the route does one relaxed atomic load and draws stock unchanged. A registered renderer draws in place of the crystal body and owns the respawn beam: vanilla's beam draws only when the renderer calls draw.end_crystal_beam(), submitted after the renderer's geometry, once, rolled back on Err or panic, and the call answers false when the crystal has no beam_target, when the beam sprite is missing, or when the draw is not an end crystal replacement's. A registered renderer is still asked when the stock crystal model or sprite is missing, but render-state modifiers do not run then, so it receives unmodified state, and it may still invoke the vanilla beam. An unregistered draw or a failed replacement with missing stock assets draws no body and no beam and runs no modifiers; a failed replacement with the assets present falls back to the vanilla body and beam for that frame."
+migrate = "Additive public surface with a behaviour change for end crystal renderers: rebuild native mods against the new SDK, read the payload with EntityRenderState::end_crystal(), and call draw.end_crystal_beam() in submit to keep drawing the vanilla beam, since a replacement renderer now owns it. Other entity renderers need no changes."

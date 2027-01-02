@@ -1012,6 +1012,10 @@ pub struct BlockEntityDraw<'v> {
     crumbling: bool,
     /// The breaking stage at the block drawn, when it is cracked (`crumbling_stage`).
     crumbling_stage: Option<u8>,
+    /// The vanilla end crystal respawn beam this draw may invoke
+    /// (`BlockEntityDrawContext::end_crystal_beam`): whether one is
+    /// available, and whether the renderer asked for it.
+    end_crystal_beam: Option<bool>,
     /// The vertex ranges drawn under `crumbling`, beside `spins`.
     crumbled: Vec<(usize, usize)>,
     /// Each element drawn under `level_light` (vertex range and local centre),
@@ -1343,6 +1347,7 @@ impl<'v> BlockEntityDraw<'v> {
             unlit: false,
             crumbling: false,
             crumbling_stage: None,
+            end_crystal_beam: None,
             crumbled: Vec::new(),
             lit: Vec::new(),
             prepared: false,
@@ -1821,6 +1826,26 @@ impl<'v> BlockEntityDraw<'v> {
     }
     pub(in crate::game) fn vertices_mut(&mut self) -> &mut Vec<Vertex> {
         &mut self.vertices
+    }
+    /// This draw may invoke the vanilla end crystal respawn beam: available, not yet requested.
+    pub(in crate::game) fn with_end_crystal_beam(mut self) -> Self {
+        self.end_crystal_beam = Some(false);
+        self
+    }
+    /// Requests the vanilla end crystal respawn beam when this draw may invoke one; returns
+    /// whether the beam is available.
+    pub(in crate::game) fn request_end_crystal_beam(&mut self) -> bool {
+        match self.end_crystal_beam {
+            Some(_) => {
+                self.end_crystal_beam = Some(true);
+                true
+            }
+            None => false,
+        }
+    }
+    /// Whether the renderer requested the end crystal respawn beam.
+    pub(in crate::game) fn end_crystal_beam_requested(&self) -> bool {
+        matches!(self.end_crystal_beam, Some(true))
     }
     /// The light the helpers draw with (`native_draw_light`).
     pub(in crate::game) fn light(&self) -> u32 {
@@ -2691,6 +2716,7 @@ impl crate::game::ClientGame<'_> {
                 unlit: false,
                 crumbling: false,
                 crumbling_stage: None,
+                end_crystal_beam: None,
                 crumbled: Vec::new(),
                 lit: Vec::new(),
                 prepared: prepared_route(
