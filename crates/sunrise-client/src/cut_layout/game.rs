@@ -750,6 +750,20 @@ pub(crate) fn run_with(
         {
             log::warn!("Mod position rule test types already installed; keeping the first table");
         }
+        if sunrise_world::worldgen::material_condition::mod_types::install_mod_material_condition_types(
+            native_material_rules::installed_material_condition_types(),
+        )
+        .is_err()
+        {
+            log::warn!("Mod material condition types already installed; keeping the first table");
+        }
+        if sunrise_world::worldgen::material_condition::mod_types::install_mod_material_rule_types(
+            native_material_rules::installed_material_rule_types(),
+        )
+        .is_err()
+        {
+            log::warn!("Mod material rule types already installed; keeping the first table");
+        }
         // Their feature types, before any world decodes its configured features.
         if sunrise_world::worldgen::mod_features::install_mod_feature_types(
             native_feature_types::installed_feature_types(),

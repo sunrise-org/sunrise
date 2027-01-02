@@ -300,6 +300,8 @@ pub mod native_entity_previous_common;
 #[cfg(test)]
 #[path = "game/modding/native_living_travel_moved_tests.rs"]
 mod native_living_travel_moved_tests;
+#[path = "game/modding/native_material_rules.rs"]
+pub mod native_material_rules;
 #[path = "game/modding/native_placement_modifiers.rs"]
 pub mod native_placement_modifiers;
 #[path = "game/modding/native_rule_tests.rs"]

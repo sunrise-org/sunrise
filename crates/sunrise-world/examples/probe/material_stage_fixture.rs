@@ -224,14 +224,14 @@ fn biome_neighborhood(
     }
     Ok(Some(chunks))
 }
-fn fixture<R: RandomSource>(
+fn fixture<R: RandomSource + Send + 'static>(
     f: &Value,
     data: &Data,
     mut random: R,
     out: &mut impl Write,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
-    R::Positional: Clone,
+    R::Positional: Clone + Send + 'static,
 {
     let root = random.fork_positional();
     let seed = f["seed"].as_i64().unwrap();

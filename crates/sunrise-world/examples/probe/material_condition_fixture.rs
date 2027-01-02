@@ -389,7 +389,7 @@ impl RuleData {
         )?)
     }
 }
-fn fixture<R: RandomSource>(
+fn fixture<R: RandomSource + Send + 'static>(
     f: &Value,
     registry: &MaterialConditionRegistry,
     noises: &BTreeMap<String, String>,
@@ -399,7 +399,7 @@ fn fixture<R: RandomSource>(
     out: &mut impl Write,
 ) -> Result<(), Box<dyn std::error::Error>>
 where
-    R::Positional: Clone,
+    R::Positional: Clone + Send + 'static,
 {
     let [min, height, sea] = std::array::from_fn(|i| f["context"][i].as_i64().unwrap() as i32);
     let generation = WorldGenerationContext::new(min, height, sea);

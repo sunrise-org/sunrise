@@ -293,7 +293,7 @@ fn tick(remaining: &mut usize) -> Result<(), SurfaceError> {
 /// built once. Carvers restore many cells per pass, so the rule is compiled and
 /// the density bindings created once instead of per restored block.
 pub(crate) fn top_material_cell<
-    R: RandomSource,
+    R: RandomSource + Send + 'static,
     S: MaterialSurfaceQueries,
     B: TerrainBlockStates,
 >(
@@ -302,7 +302,10 @@ pub(crate) fn top_material_cell<
     rule: usize,
     position: BlockPos,
     submerged: bool,
-) -> Result<Option<BlockStateId>, SurfaceError> {
+) -> Result<Option<BlockStateId>, SurfaceError>
+where
+    R::Positional: 'static + Send,
+{
     let (lx, lz) = (position.x & 15, position.z & 15);
     let gx = first_available(chunk, (lx + 1).min(15), lz)?.wrapping_sub(first_available(
         chunk,
@@ -333,13 +336,20 @@ pub(crate) fn top_material_cell<
 /// uses one stone block above/below. The caller applies the returned state.
 /// Required heightmaps may be primed; block values are not changed here.
 /// The caller's density context is retained on successful and failed evaluation.
-pub fn top_material<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStates>(
+pub fn top_material<
+    R: RandomSource + Send + 'static,
+    S: MaterialSurfaceQueries,
+    B: TerrainBlockStates,
+>(
     chunk: &mut TerrainChunk<'_, B>,
     rule: MaterialRule,
     inputs: TopMaterialInputs<'_, R, S>,
     position: BlockPos,
     submerged: bool,
-) -> Result<Option<BlockStateId>, SurfaceError> {
+) -> Result<Option<BlockStateId>, SurfaceError>
+where
+    R::Positional: 'static + Send,
+{
     let volume = DensityVolume::new([1; 3], [position.x, position.y, position.z], [1; 3])
         .map_err(|_| SurfaceError::InvalidVolume)?;
     let mut sources = MaterialDensitySources::new(
@@ -368,20 +378,28 @@ pub fn top_material<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockS
 /// are updated during writes, so later columns observe earlier modifications.
 /// Providers, rule roots, extensions and random settings must belong to one world.
 /// Failures retain prior chunk writes and fluid postprocessing entries.
-pub fn build_surface<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStates>(
+pub fn build_surface<
+    R: RandomSource + Send + 'static,
+    S: MaterialSurfaceQueries,
+    B: TerrainBlockStates,
+>(
     chunk: &mut TerrainChunk<'_, B>,
     rule: MaterialRule,
     inputs: SurfaceInputs<'_, R, S>,
     extensions: &MaterialExtensions<R::Positional>,
 ) -> Result<(), SurfaceError>
 where
-    R::Positional: Clone,
+    R::Positional: Clone + Send + 'static,
 {
     build_surface_shared(chunk, &rule, &mut None, inputs, extensions)
 }
 /// `build_surface` with the rule compiled once for the chunks `shared` serves
 /// (`MaterialConditions::add_shared_rule`): one world's, one worker's.
-pub fn build_surface_shared<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStates>(
+pub fn build_surface_shared<
+    R: RandomSource + Send + 'static,
+    S: MaterialSurfaceQueries,
+    B: TerrainBlockStates,
+>(
     chunk: &mut TerrainChunk<'_, B>,
     rule: &MaterialRule,
     shared: &mut Option<CompiledSurfaceRule<R>>,
@@ -389,7 +407,7 @@ pub fn build_surface_shared<R: RandomSource, S: MaterialSurfaceQueries, B: Terra
     extensions: &MaterialExtensions<R::Positional>,
 ) -> Result<(), SurfaceError>
 where
-    R::Positional: Clone,
+    R::Positional: Clone + Send + 'static,
 {
     let min = chunk.min_y();
     let max = min + chunk.height() - 1;
@@ -436,7 +454,11 @@ where
     std::mem::swap(&mut context, inputs.density_context);
     result
 }
-fn build_columns<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStates>(
+fn build_columns<
+    R: RandomSource + Send + 'static,
+    S: MaterialSurfaceQueries,
+    B: TerrainBlockStates,
+>(
     chunk: &mut TerrainChunk<'_, B>,
     rule: &MaterialRule,
     shared: &mut Option<CompiledSurfaceRule<R>>,
@@ -446,7 +468,7 @@ fn build_columns<R: RandomSource, S: MaterialSurfaceQueries, B: TerrainBlockStat
     write_max_y: i32,
 ) -> Result<(), SurfaceError>
 where
-    R::Positional: Clone,
+    R::Positional: Clone + Send + 'static,
 {
     let min = chunk.min_y();
     let rule = worker.add_shared_rule(rule, shared)?;

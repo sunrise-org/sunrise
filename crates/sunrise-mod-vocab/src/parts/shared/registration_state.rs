@@ -80,6 +80,9 @@ pub(crate) struct Installed {
     pub(crate) pool_element_types: Vec<crate::world::pool_element::PoolElementTypeInfo>,
     pub(crate) structure_processor_types:
         Vec<crate::world::structure_processor::StructureProcessorTypeInfo>,
+    pub(crate) material_condition_types:
+        Vec<crate::world::material_rule::MaterialConditionTypeInfo>,
+    pub(crate) material_rule_types: Vec<crate::world::material_rule::MaterialRuleTypeInfo>,
     pub(crate) rule_test_types: Vec<crate::world::rule_test::RuleTestTypeInfo>,
     pub(crate) pos_rule_test_types: Vec<crate::world::rule_test::PosRuleTestTypeInfo>,
     pub(crate) feature_types: Vec<crate::world::feature_type::FeatureTypeInfo>,

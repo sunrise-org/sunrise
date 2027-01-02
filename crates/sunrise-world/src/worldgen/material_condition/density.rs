@@ -406,6 +406,9 @@ impl<S: MaterialSurfaceQueries> MaterialSurfaceQueries for MaterialDensitySource
     fn bind_noise(&mut self, name: &str) -> Result<Arc<dyn Noise>, DecodeError> {
         self.surface.bind_noise(name)
     }
+    fn bound_densities(&self) -> usize {
+        self.densities.len()
+    }
     fn surface_depth(&mut self, x: i32, z: i32) -> i32 {
         self.surface.surface_depth(x, z)
     }

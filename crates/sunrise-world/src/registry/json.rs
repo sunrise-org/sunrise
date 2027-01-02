@@ -38,6 +38,10 @@ impl<'a> BlockStateJsonCodec<'a> {
             counts,
         })
     }
+    /// The registry this codec decodes against.
+    pub fn registry(&self) -> &'a BlockRegistry {
+        self.registry
+    }
     /// `full` selects FULL_CODEC, which requires the object representation.
     /// Invalid/missing properties keep their defaults, as vanilla's codec does.
     pub fn decode(&self, json: &str, full: bool) -> io::Result<BlockStateId> {

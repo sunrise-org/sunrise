@@ -5,6 +5,7 @@
 mod codec;
 mod density;
 mod library;
+pub mod mod_types;
 mod noise;
 mod rule;
 use super::{
@@ -19,7 +20,7 @@ pub use library::MaterialRuleLibrary;
 pub use noise::MaterialNoiseSources;
 use rule::CompiledRule;
 pub use rule::{BandRule, CeilingDepthBound, CompiledSurfaceRule, SurfaceFill, SurfaceVariants};
-pub use rule::{MaterialRule, MaterialRuleError};
+pub use rule::{DeferredMaterialRule, MaterialRule, MaterialRuleError};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -93,6 +94,10 @@ pub trait MaterialSurfaceQueries {
     fn bind_noise(&mut self, _name: &str) -> Result<Arc<dyn Noise>, DecodeError> {
         Err(DecodeError::Field("missing material noise provider"))
     }
+    /// Number of densities bound through `bind_density` or `bind_density_rows`.
+    fn bound_densities(&self) -> usize {
+        0
+    }
     fn surface_depth(&mut self, x: i32, z: i32) -> i32;
     fn surface_secondary(&mut self, x: i32, z: i32) -> f64;
     fn band(&mut self, _position: BlockPos) -> Result<BlockStateId, MaterialRuleError> {
@@ -151,6 +156,9 @@ impl<T: MaterialSurfaceQueries + ?Sized> MaterialSurfaceQueries for &mut T {
     }
     fn bind_noise(&mut self, name: &str) -> Result<Arc<dyn Noise>, DecodeError> {
         (**self).bind_noise(name)
+    }
+    fn bound_densities(&self) -> usize {
+        (**self).bound_densities()
     }
     fn surface_depth(&mut self, x: i32, z: i32) -> i32 {
         (**self).surface_depth(x, z)
@@ -212,11 +220,20 @@ pub enum MaterialCondition {
     },
     Not(Box<MaterialCondition>),
     Reference(MaterialConditionReference),
+    /// A condition of a type a mod registered.
+    Mod {
+        /// Registered type id, `modid:slope_condition`.
+        id: Box<str>,
+        /// Decoded condition.
+        inner: Arc<dyn mod_types::ModMaterialCondition>,
+        /// Original JSON entry, with `type` canonicalised to `id`.
+        config: Arc<serde_json::Value>,
+    },
 }
 
 /// A fresh worker's revisions; conditions compiled before its first update hold the one before, which no update reaches.
 const FIRST_REVISION: i64 = i64::MIN + 1;
-struct Context<S> {
+struct Context<R: RandomSource, S> {
     surface: S,
     generation: WorldGenerationContext,
     column_revision: i64,
@@ -233,9 +250,12 @@ struct Context<S> {
     minimum: i32,
     noises: Vec<CachedNoise>,
     noise_indices: BTreeMap<(String, bool), usize>, // LOOKUP
-    possible_biomes: Option<BTreeSet<String>>,      // LOOKUP
+    factories: Vec<R::Positional>,
+    factory_indices: BTreeMap<String, usize>,  // LOOKUP
+    possible_biomes: Option<BTreeSet<String>>, // LOOKUP
     biome: Option<Arc<str>>,
     biome_id: Option<u32>,
+    nested_depth: usize,
 }
 struct CachedNoise {
     sampler: Arc<dyn Noise>,
@@ -243,7 +263,7 @@ struct CachedNoise {
     revision: i64,
     value: f64,
 }
-impl<S: MaterialSurfaceQueries> Context<S> {
+impl<R: RandomSource, S: MaterialSurfaceQueries> Context<R, S> {
     fn minimum_surface_level(&mut self) -> Result<i32, MaterialRuleError> {
         if self.minimum_revision != self.column_revision {
             // Vanilla stamps before sampling, including when sampling fails.
@@ -272,11 +292,12 @@ impl<S: MaterialSurfaceQueries> Context<S> {
         Ok(self.biome_id)
     }
     fn bind_noise(&mut self, name: &str, is_3d: bool) -> Result<usize, DecodeError> {
-        let key = (name.to_owned(), is_3d);
+        let name = codec::identifier(name)?;
+        let key = (name, is_3d);
         if let Some(index) = self.noise_indices.get(&key) {
             return Ok(*index);
         }
-        let sampler = self.surface.bind_noise(name)?;
+        let sampler = self.surface.bind_noise(&key.0)?;
         let index = self.noises.len();
         self.noises.push(CachedNoise {
             sampler,
@@ -290,6 +311,21 @@ impl<S: MaterialSurfaceQueries> Context<S> {
             value: 0.0,
         });
         self.noise_indices.insert(key, index);
+        Ok(index)
+    }
+    fn bind_random_factory(
+        &mut self,
+        name: &str,
+        root: &R::Positional,
+    ) -> Result<usize, DecodeError> {
+        let name = codec::identifier(name)?;
+        if let Some(&index) = self.factory_indices.get(&name) {
+            return Ok(index);
+        }
+        let index = self.factories.len();
+        self.factories
+            .push(root.from_hash_of(&name).fork_positional());
+        self.factory_indices.insert(name, index);
         Ok(index)
     }
     fn noise(&mut self, index: usize) -> f64 {
@@ -322,6 +358,27 @@ impl<S: MaterialSurfaceQueries> Context<S> {
         }
         self.secondary
     }
+    fn with_nested<T>(
+        &mut self,
+        eval: impl FnOnce(&mut Self) -> Result<T, MaterialRuleError>,
+    ) -> Result<T, MaterialRuleError> {
+        if self.nested_depth >= 256 {
+            return Err(MaterialRuleError::from_mod(std::io::Error::other(
+                "nested material evaluation depth",
+            )));
+        }
+        self.nested_depth += 1;
+        match eval(self) {
+            Ok(value) => {
+                self.nested_depth -= 1;
+                Ok(value)
+            }
+            Err(error) => {
+                self.nested_depth -= 1;
+                Err(error)
+            }
+        }
+    }
 }
 struct Compiled<R: RandomSource> {
     kind: Kind<R>,
@@ -330,6 +387,10 @@ struct Compiled<R: RandomSource> {
 }
 enum Kind<R: RandomSource> {
     Simple(MaterialCondition),
+    Mod {
+        inner: Arc<dyn mod_types::ModMaterialCondition>,
+        compiled: Option<Box<dyn mod_types::ModMaterialConditionEvaluator>>,
+    },
     Biome(BTreeSet<String>),
     /// `Biome` for queries that number their biomes: a bit per index.
     BiomeIds(Vec<u64>),
@@ -362,6 +423,10 @@ where
     fn clone(&self) -> Self {
         match self {
             Self::Simple(condition) => Self::Simple(condition.clone()),
+            Self::Mod { inner, .. } => Self::Mod {
+                inner: inner.clone(),
+                compiled: None,
+            },
             Self::Biome(names) => Self::Biome(names.clone()),
             Self::BiomeIds(bits) => Self::BiomeIds(bits.clone()),
             Self::Constant(value) => Self::Constant(*value),
@@ -449,6 +514,7 @@ impl<R: RandomSource> Compiled<R> {
         match &mut self.kind {
             Kind::Not(child) => child.reset_for_chunk(),
             Kind::Simple(_)
+            | Kind::Mod { .. }
             | Kind::Biome(_)
             | Kind::BiomeIds(_)
             | Kind::Constant(_)
@@ -499,9 +565,13 @@ impl<R: RandomSource> Compiled<R> {
     fn compile<S: MaterialSurfaceQueries>(
         condition: MaterialCondition,
         root: &R::Positional,
-        context: &mut Context<S>,
+        context: &mut Context<R, S>,
         depth: usize,
-    ) -> Result<Self, DecodeError> {
+    ) -> Result<Self, DecodeError>
+    where
+        R: Send + 'static,
+        R::Positional: 'static + Send,
+    {
         if depth >= 256 {
             return Err(DecodeError::Field("material condition depth"));
         }
@@ -550,6 +620,18 @@ impl<R: RandomSource> Compiled<R> {
                     random: root.from_hash_of(&random_name).fork_positional(),
                 }
             }
+            MaterialCondition::Mod { id, inner, .. } => {
+                let evaluator =
+                    mod_types::compile_mod_condition(inner.as_ref(), root, context, depth + 1)
+                        .map_err(|source| DecodeError::Mod {
+                            id: id.to_string(),
+                            source,
+                        })?;
+                Kind::Mod {
+                    inner,
+                    compiled: Some(evaluator),
+                }
+            }
             other => Kind::Simple(other),
         };
         Ok(Self {
@@ -567,7 +649,7 @@ impl<R: RandomSource> Compiled<R> {
     /// bound `BiomeTag` both compile it.
     fn bind_biomes<S: MaterialSurfaceQueries>(
         names: Vec<String>,
-        context: &mut Context<S>,
+        context: &mut Context<R, S>,
     ) -> Result<Self, DecodeError> {
         let names = names
             .iter()
@@ -607,8 +689,13 @@ impl<R: RandomSource> Compiled<R> {
     }
     fn test<S: MaterialSurfaceQueries>(
         &mut self,
-        context: &mut Context<S>,
-    ) -> Result<bool, MaterialRuleError> {
+        context: &mut Context<R, S>,
+        root: &R::Positional,
+    ) -> Result<bool, MaterialRuleError>
+    where
+        R: Send + 'static,
+        R::Positional: 'static + Send,
+    {
         if let Kind::Constant(value) = self.kind {
             return Ok(value);
         }
@@ -631,7 +718,7 @@ impl<R: RandomSource> Compiled<R> {
             return Ok(value >= *min && value <= *max);
         }
         if let Kind::Not(child) = &mut self.kind {
-            return child.test(context).map(|value| !value);
+            return child.test(context, root).map(|value| !value);
         }
         let column = matches!(
             self.kind,
@@ -648,6 +735,26 @@ impl<R: RandomSource> Compiled<R> {
                 .ok_or(MaterialRuleError::CachedConditionUnavailable);
         }
         self.revision = revision;
+        if let Kind::Mod { inner, compiled } = &mut self.kind {
+            if compiled.is_none() {
+                let inner = inner.clone();
+                let evaluator = mod_types::compile_mod_condition(
+                    inner.as_ref(),
+                    root,
+                    context,
+                    context.nested_depth + 1,
+                )
+                .map_err(|cause| MaterialRuleError::Mod(Arc::from(cause)))?;
+                *compiled = Some(evaluator);
+            }
+            let result = mod_types::test_mod_condition(
+                compiled.as_deref_mut().expect("compiled above"),
+                context,
+                root,
+            )?;
+            self.result = Some(result);
+            return Ok(result);
+        }
         let result = match &self.kind {
             Kind::Biome(names) => names.contains(
                 context
@@ -741,7 +848,7 @@ impl<R: RandomSource> Compiled<R> {
 /// owned together; updates invalidate exactly the corresponding vanilla caches.
 pub struct MaterialConditions<R: RandomSource, S: MaterialSurfaceQueries> {
     root: R::Positional,
-    context: Context<S>,
+    context: Context<R, S>,
     conditions: Vec<Compiled<R>>,
     rules: Vec<CompiledRule<R>>,
     /// The rule `add_shared_rule` lent from its `CompiledSurfaceRule`, until `finish_shared` returns it.
@@ -780,9 +887,12 @@ impl<R: RandomSource, S: MaterialSurfaceQueries> MaterialConditions<R, S> {
                 minimum: 0,
                 noises: Vec::new(),
                 noise_indices: BTreeMap::new(),
+                factories: Vec::new(),
+                factory_indices: BTreeMap::new(),
                 possible_biomes,
                 biome: None,
                 biome_id: None,
+                nested_depth: 0,
             },
             conditions: Vec::new(),
             rules: Vec::new(),
@@ -791,7 +901,11 @@ impl<R: RandomSource, S: MaterialSurfaceQueries> MaterialConditions<R, S> {
     }
     /// Compile a condition at the current context revision. Gradient bounds and
     /// named random factories are bound now, before the first evaluation.
-    pub fn add(&mut self, condition: MaterialCondition) -> Result<usize, DecodeError> {
+    pub fn add(&mut self, condition: MaterialCondition) -> Result<usize, DecodeError>
+    where
+        R: Send + 'static,
+        R::Positional: 'static + Send,
+    {
         if self.conditions.len() >= 8192 {
             return Err(DecodeError::Field("material condition count"));
         }
@@ -817,11 +931,15 @@ impl<R: RandomSource, S: MaterialSurfaceQueries> MaterialConditions<R, S> {
         self.context.stone_below = stone_below;
         self.context.water_height = water_height;
     }
-    pub fn test(&mut self, index: usize) -> Result<bool, MaterialRuleError> {
+    pub fn test(&mut self, index: usize) -> Result<bool, MaterialRuleError>
+    where
+        R: Send + 'static,
+        R::Positional: 'static + Send,
+    {
         self.conditions
             .get_mut(index)
             .ok_or(MaterialRuleError::UnknownCondition)?
-            .test(&mut self.context)
+            .test(&mut self.context, &self.root)
     }
     /// Direct biome lookup for the outer column scan, independent of condition caching.
     pub fn biome_at(&mut self, position: BlockPos) -> Result<Option<Arc<str>>, MaterialRuleError> {

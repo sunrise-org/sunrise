@@ -1,5 +1,8 @@
 //! Immutable material-rule definitions with a world-seeded density compiler.
-use super::{MaterialCondition, MaterialConditionRegistry, MaterialRule, codec::identifier};
+use super::{
+    DeferredMaterialRule, MaterialCondition, MaterialConditionRegistry, MaterialRule,
+    codec::identifier,
+};
 use crate::{
     registry::{BlockStateId, BlockStateJsonCodec},
     worldgen::{
@@ -12,6 +15,7 @@ use crate::{
 };
 use serde_json::value::RawValue;
 use std::{
+    cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
@@ -31,6 +35,10 @@ enum Definition {
         blocks: [BlockStateId; 3],
         chance: f32,
         roots: [usize; 3],
+    },
+    Mod {
+        id: Box<str>,
+        inner: Arc<dyn super::mod_types::ModMaterialRule>,
     },
 }
 
@@ -64,27 +72,41 @@ impl MaterialRuleLibrary {
                 return Err(DecodeError::Field("duplicate material rule"));
             }
         }
-        let mut loader = Loader {
-            raw,
-            values: BTreeMap::new(),
-            active: BTreeSet::new(),
-            conditions,
-            blocks,
-            roots: Vec::new(),
-            nodes: 0,
+        let session = RuleSession {
+            loader: RefCell::new(Loader {
+                raw,
+                values: BTreeMap::new(),
+                active: BTreeSet::new(),
+                conditions,
+                blocks,
+                roots: Vec::new(),
+                nodes: 0,
+            }),
+            pending: RefCell::new(Vec::new()),
         };
+        let names: Vec<_> = session.loader.borrow().raw.keys().cloned().collect(); // ORDER-FREE: sorted keys
         // ORDER-FREE: sorted keys
-        for name in loader.raw.keys().cloned().collect::<Vec<_>>() {
-            loader.resolve(&name, 0)?;
+        for name in names {
+            session.resolve(&name, 0)?;
         }
-        let roots = densities
-            .decode_functions(&loader.roots.iter().map(String::as_str).collect::<Vec<_>>())?;
-        Ok(Self {
+        let roots = {
+            let loader = session.loader.borrow();
+            densities
+                .decode_functions(&loader.roots.iter().map(String::as_str).collect::<Vec<_>>())?
+        };
+        let pending = session.pending.into_inner();
+        let loader = session.loader.into_inner();
+        let mut library = Self {
             definitions: loader.values,
             roots,
             compiler: DensityCompiler::new_seeded(densities.into_graph(), seed, legacy),
             compiled: BTreeMap::new(),
-        })
+        };
+        for (cell, definition) in pending {
+            let compiled = library.compile(&definition)?;
+            cell.fill((*compiled).clone());
+        }
+        Ok(library)
     }
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.definitions.keys().map(String::as_str) // ORDER-FREE: sorted keys
@@ -166,6 +188,10 @@ impl MaterialRuleLibrary {
                     .positive_y_bounds(self.roots[roots[0]])?
                     .unwrap_or([i32::MIN, i32::MAX]),
             },
+            Definition::Mod { id, inner } => MaterialRule::Mod {
+                id: id.clone(),
+                inner: inner.clone(),
+            },
         });
         self.compiled.insert(key, value.clone());
         Ok(value)
@@ -180,36 +206,55 @@ struct Loader<'a, 'b> {
     roots: Vec<String>,
     nodes: usize,
 }
-impl Loader<'_, '_> {
-    fn resolve(&mut self, name: &str, depth: usize) -> Result<Arc<Definition>, DecodeError> {
+struct RuleSession<'a, 'b> {
+    loader: RefCell<Loader<'a, 'b>>,
+    pending: RefCell<Vec<(Arc<DeferredMaterialRule>, Arc<Definition>)>>,
+}
+impl RuleSession<'_, '_> {
+    fn resolve(&self, name: &str, depth: usize) -> Result<Arc<Definition>, DecodeError> {
         if depth >= 256 {
             return Err(DecodeError::Field("material rule depth"));
         }
-        if let Some(value) = self.values.get(name) {
-            return Ok(value.clone());
+        let existing = self.loader.borrow().values.get(name).cloned();
+        if let Some(value) = existing {
+            return Ok(value);
         }
-        if !self.active.insert(name.to_owned()) {
-            return Err(DecodeError::Field("cyclic material rule"));
+        {
+            let mut loader = self.loader.borrow_mut();
+            if !loader.active.insert(name.to_owned()) {
+                return Err(DecodeError::Field("cyclic material rule"));
+            }
         }
-        let raw = self
-            .raw
-            .get(name)
-            .ok_or(DecodeError::Field("missing material rule"))?
-            .clone();
+        let raw = self.loader.borrow().raw.get(name).cloned();
+        let Some(raw) = raw else {
+            self.loader.borrow_mut().active.remove(name);
+            return Err(DecodeError::Field("missing material rule"));
+        };
         if !raw.get().starts_with('{') {
+            self.loader.borrow_mut().active.remove(name);
             return Err(DecodeError::Field(
                 "material rule definition must be direct",
             ));
         }
-        let value = self.node(&raw, depth + 1)?;
-        self.active.remove(name);
-        self.values.insert(name.to_owned(), value.clone());
+        let decoded = self.node(&raw, depth + 1, false);
+        let mut loader = self.loader.borrow_mut();
+        loader.active.remove(name);
+        let value = decoded?;
+        loader.values.insert(name.to_owned(), value.clone());
         Ok(value)
     }
-    fn node(&mut self, raw: &RawValue, depth: usize) -> Result<Arc<Definition>, DecodeError> {
-        self.nodes += 1;
-        if depth >= 256 || self.nodes > 65536 {
-            return Err(DecodeError::Field("material rule size"));
+    fn node(
+        &self,
+        raw: &RawValue,
+        depth: usize,
+        allow_nbt: bool,
+    ) -> Result<Arc<Definition>, DecodeError> {
+        {
+            let mut loader = self.loader.borrow_mut();
+            loader.nodes += 1;
+            if depth >= 256 || loader.nodes > 65536 {
+                return Err(DecodeError::Field("material rule size"));
+            }
         }
         if raw.get().starts_with('"') {
             let name = identifier(&serde_json::from_str::<String>(raw.get())?)?;
@@ -221,13 +266,15 @@ impl Loader<'_, '_> {
         let kind = identifier(&serde_json::from_str::<String>(
             required(&object, "type")?.get(),
         )?)?;
-        let block = |name| {
-            self.blocks
+        let decode_block = |name| {
+            self.loader
+                .borrow()
+                .blocks
                 .decode(required(&object, name)?.get(), false)
                 .map_err(|e| DecodeError::Registry(e.to_string()))
         };
         let value = match kind.as_str() {
-            "minecraft:block" => Definition::Block(block("result_state")?),
+            "minecraft:block" => Definition::Block(decode_block("result_state")?),
             "minecraft:bandlands" => Definition::Bandlands,
             "minecraft:sequence" => {
                 let children: Vec<Box<RawValue>> =
@@ -235,20 +282,28 @@ impl Loader<'_, '_> {
                 Definition::Sequence(
                     children
                         .iter()
-                        .map(|child| self.node(child, depth + 1))
+                        .map(|child| self.node(child, depth + 1, allow_nbt))
                         .collect::<Result<_, _>>()?,
                 )
             }
-            "minecraft:condition" => Definition::Condition(
-                self.conditions
-                    .decode(required(&object, "if_true")?.get())?,
-                self.node(required(&object, "then_run")?, depth + 1)?,
-            ),
+            "minecraft:condition" => {
+                let conditions = self.loader.borrow().conditions;
+                let if_true = required(&object, "if_true")?.get();
+                let condition = if allow_nbt {
+                    conditions.decode_at_depth_nested(if_true, depth + 1)?
+                } else {
+                    conditions.decode_at_depth(if_true, depth + 1)?
+                };
+                Definition::Condition(
+                    condition,
+                    self.node(required(&object, "then_run")?, depth + 1, allow_nbt)?,
+                )
+            }
             "minecraft:ore_vein" => {
                 let blocks = [
-                    block("ore_block")?,
-                    block("raw_ore_block")?,
-                    block("filler_block")?,
+                    decode_block("ore_block")?,
+                    decode_block("raw_ore_block")?,
+                    decode_block("filler_block")?,
                 ];
                 let chance = number_text(required(&object, "raw_ore_chance")?)?
                     .parse::<f32>()
@@ -256,9 +311,10 @@ impl Loader<'_, '_> {
                 if !(0.0..=1.0).contains(&chance) {
                     return Err(DecodeError::Field("raw ore chance"));
                 }
-                let base = self.roots.len();
+                let mut loader = self.loader.borrow_mut();
+                let base = loader.roots.len();
                 for name in ["density", "richness", "filler_gap"] {
-                    self.roots.push(required(&object, name)?.get().to_owned());
+                    loader.roots.push(required(&object, name)?.get().to_owned());
                 }
                 Definition::Ore {
                     blocks,
@@ -266,10 +322,162 @@ impl Loader<'_, '_> {
                     roots: [base, base + 1, base + 2],
                 }
             }
-            _ => return Err(DecodeError::Field("material rule type")),
+            other => {
+                let value: serde_json::Value = serde_json::from_str(raw.get())?;
+                let (blocks, conditions) = {
+                    let loader = self.loader.borrow();
+                    (loader.blocks, loader.conditions)
+                };
+                let scope =
+                    super::mod_types::MaterialDecodeScope::new(Some(blocks), None, Some(self))
+                        .with_registry(conditions)
+                        .with_depth(depth + 1);
+                match super::mod_types::decode_mod_rule(other, &value, &scope)? {
+                    MaterialRule::Mod { id, inner } => Definition::Mod { id, inner },
+                    _ => return Err(DecodeError::Field("material rule type")),
+                }
+            }
         };
         Ok(Arc::new(value))
     }
+    fn decode_nested_rule_inner(
+        &self,
+        json: &str,
+        depth: usize,
+    ) -> Result<MaterialRule, DecodeError> {
+        if depth >= 256 {
+            return Err(DecodeError::Field("material rule depth"));
+        }
+        let raw: Box<RawValue> = serde_json::from_str(json)?;
+        let definition = self.node(&raw, depth, true)?;
+        // A mod rule is already decoded; deferring it would hide the inner
+        // type from MaterialRuleRef::downcast_ref until the library fills.
+        if let Definition::Mod { id, inner } = definition.as_ref() {
+            return Ok(MaterialRule::Mod {
+                id: id.clone(),
+                inner: inner.clone(),
+            });
+        }
+        Ok(self.defer(definition))
+    }
+    fn defer(&self, definition: Arc<Definition>) -> MaterialRule {
+        let cell = DeferredMaterialRule::new();
+        self.pending.borrow_mut().push((cell.clone(), definition));
+        MaterialRule::Deferred(cell)
+    }
+}
+impl super::mod_types::NestedRuleDecode for RuleSession<'_, '_> {
+    fn decode_nested_rule(&self, json: &str, depth: usize) -> Result<MaterialRule, DecodeError> {
+        self.decode_nested_rule_inner(json, depth)
+    }
+}
+
+/// Decode a nested rule when no library is loading: kinds that need neither
+/// block lookup nor density compilation still decode; others refuse.
+pub(super) fn decode_rule_without_library(
+    json: &str,
+    blocks: Option<&BlockStateJsonCodec<'_>>,
+    conditions: Option<&dyn super::mod_types::NestedConditionDecode>,
+    registry: Option<&MaterialConditionRegistry>,
+    depth: usize,
+) -> Result<MaterialRule, DecodeError> {
+    let raw: Box<RawValue> = serde_json::from_str(json)?;
+    decode_standalone_rule(&raw, depth, &mut 0, blocks, conditions, registry, true)
+}
+
+fn decode_standalone_rule(
+    raw: &RawValue,
+    depth: usize,
+    nodes: &mut usize,
+    blocks: Option<&BlockStateJsonCodec<'_>>,
+    conditions: Option<&dyn super::mod_types::NestedConditionDecode>,
+    registry: Option<&MaterialConditionRegistry>,
+    allow_nbt: bool,
+) -> Result<MaterialRule, DecodeError> {
+    *nodes += 1;
+    if depth >= 256 || *nodes > 65536 {
+        return Err(DecodeError::Field("material rule size"));
+    }
+    if raw.get().starts_with('"') {
+        return Err(DecodeError::Field("material rule library is unavailable"));
+    }
+    if raw.get().starts_with('"') {
+        return Err(DecodeError::Field("material rule library is unavailable"));
+    }
+    let object: Object = serde_json::from_str(raw.get())?;
+    let kind = identifier(&serde_json::from_str::<String>(
+        required(&object, "type")?.get(),
+    )?)?;
+    let decode_block = |name| {
+        let Some(blocks) = blocks else {
+            return Err(DecodeError::Field("material block lookup is unavailable"));
+        };
+        blocks
+            .decode(required(&object, name)?.get(), false)
+            .map_err(|e| DecodeError::Registry(e.to_string()))
+    };
+    Ok(match kind.as_str() {
+        "minecraft:block" => MaterialRule::Block(decode_block("result_state")?),
+        "minecraft:bandlands" => MaterialRule::Bandlands,
+        "minecraft:sequence" => {
+            let children: Vec<Box<RawValue>> =
+                serde_json::from_str(required(&object, "sequence")?.get())?;
+            MaterialRule::Sequence(
+                children
+                    .iter()
+                    .map(|child| {
+                        decode_standalone_rule(
+                            child,
+                            depth + 1,
+                            nodes,
+                            blocks,
+                            conditions,
+                            registry,
+                            allow_nbt,
+                        )
+                    })
+                    .collect::<Result<_, _>>()?,
+            )
+        }
+        "minecraft:condition" => {
+            let if_true = required(&object, "if_true")?.get();
+            let condition = if let Some(conditions) = conditions {
+                conditions.decode_nested_condition(if_true, depth + 1)?
+            } else if let Some(registry) = registry {
+                if allow_nbt {
+                    registry.decode_at_depth_nested(if_true, depth + 1)?
+                } else {
+                    registry.decode_at_depth(if_true, depth + 1)?
+                }
+            } else if allow_nbt {
+                MaterialCondition::from_json_at_depth_nested(if_true, depth + 1)?
+            } else {
+                MaterialCondition::from_json_at_depth(if_true, depth + 1)?
+            };
+            MaterialRule::Condition {
+                if_true: condition,
+                then_run: Box::new(decode_standalone_rule(
+                    required(&object, "then_run")?,
+                    depth + 1,
+                    nodes,
+                    blocks,
+                    conditions,
+                    registry,
+                    allow_nbt,
+                )?),
+            }
+        }
+        "minecraft:ore_vein" => {
+            return Err(DecodeError::Field("material rule library is unavailable"));
+        }
+        other => {
+            let value: serde_json::Value = serde_json::from_str(raw.get())?;
+            let scope =
+                super::mod_types::MaterialDecodeScope::standalone(blocks, conditions, registry)
+                    .with_depth(depth + 1);
+            super::mod_types::decode_mod_rule(other, &value, &scope)?
+        }
+    })
 }
 
 #[cfg(test)]

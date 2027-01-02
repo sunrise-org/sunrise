@@ -1,0 +1,24 @@
+ids = [
+    "trait:MaterialConditionType",
+    "trait:MaterialCondition",
+    "trait:MaterialConditionEvaluator",
+    "trait:MaterialRuleType",
+    "trait:MaterialRule",
+    "trait:MaterialRuleEvaluator",
+    "trait:MaterialDecodeContext",
+    "trait:MaterialCompileContext",
+    "trait:MaterialEvalContext",
+    "trait:MaterialRandom",
+    "type:MaterialNoise",
+    "type:MaterialRandomFactory",
+    "type:MaterialDensity",
+    "type:MaterialVerticalAnchor",
+    "type:CompiledMaterialCondition",
+    "type:CompiledMaterialRule",
+    "type:MaterialConditionRef",
+    "type:MaterialRuleRef",
+    "type:MaterialRuleError",
+    "trait:MaterialRulesRegistrar",
+]
+why = "Adds mod material condition and rule types (#8731): Registrar::register_material_condition_type and register_material_rule_type register a MaterialConditionType or MaterialRuleType. Noise settings whose \"type\" names one decode through MaterialDecodeContext, which decodes nested conditions and, from a rule type, nested rules; a condition type refuses nested rule() at load because a nested rule inside a condition type is not supported. Decode binds the config only. A decoded MaterialCondition or MaterialRule then compiles once per worker through MaterialCompileContext, which binds noise, random factory and density handles, nested parts, sea level, vertical anchors and possible biomes, returning CompiledMaterialCondition and CompiledMaterialRule. The compiled MaterialConditionEvaluator and MaterialRuleEvaluator run per position through MaterialEvalContext, whose queries include preliminary_surface and preliminary_surface_at (renamed from density and density_at), independent biome, depth, water, gradient, band, bound noise, bound density and positional random getters, each returning Result where a failed query fails the evaluation naming the type. test_compiled and apply_compiled evaluate a compiled condition or rule with no per-position lookup. Mods that wrap vanilla surface kinds, or that decide a block from a nested sequence, needed it; data packs could only name vanilla's material types."
+migrate = "Additive: nothing to change."

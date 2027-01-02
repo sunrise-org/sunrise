@@ -504,9 +504,9 @@ enum BiomeOverride<'a> {
     Bound(Arc<ResolvedBiomeSource>),
 }
 
-impl<R: RandomSource + 'static> Pipeline<R>
+impl<R: RandomSource + Send + 'static> Pipeline<R>
 where
-    R::Positional: Clone + Send + Sync,
+    R::Positional: Clone + Send + Sync + 'static,
 {
     fn new(
         data: Arc<GeneratorData>,
@@ -1618,9 +1618,10 @@ where
         })
     }
 }
-impl<R: RandomSource + 'static> super::structure::start::StartContext for StructureQueries<'_, R>
+impl<R: RandomSource + Send + 'static> super::structure::start::StartContext
+    for StructureQueries<'_, R>
 where
-    R::Positional: Clone + Send + Sync,
+    R::Positional: Clone + Send + Sync + 'static,
 {
     fn is_old_chunk(&self, chunk: ChunkPos) -> bool {
         self.pipeline
@@ -2115,9 +2116,9 @@ trait SeededPipeline: Send + Sync {
         query: &JigsawQuery<'_>,
     ) -> Option<JigsawPieces>;
 }
-impl<R: RandomSource + 'static> SeededPipeline for Pipeline<R>
+impl<R: RandomSource + Send + 'static> SeededPipeline for Pipeline<R>
 where
-    R::Positional: Clone + Send + Sync,
+    R::Positional: Clone + Send + Sync + 'static,
 {
     fn generate_stage(
         &self,

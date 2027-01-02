@@ -92,7 +92,6 @@ use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 use sunrise_core::noise::{NoiseBuildError, NormalNoise, Normalization};
 
-#[derive(Debug)]
 pub enum DecodeError {
     Json(serde_json::Error),
     Field(&'static str),
@@ -102,6 +101,36 @@ pub enum DecodeError {
     InvalidIdentifier(String),
     MissingRegistryEntry(String),
     Registry(String),
+    /// A registered mod material condition or rule type failed to decode.
+    Mod {
+        /// Registered type id, `modid:slope_condition`.
+        id: String,
+        /// The type's own decode error.
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
+impl std::fmt::Debug for DecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Json(error) => f.debug_tuple("Json").field(error).finish(),
+            Self::Field(field) => f.debug_tuple("Field").field(field).finish(),
+            Self::Noise(error) => f.debug_tuple("Noise").field(error).finish(),
+            Self::Graph(error) => f.debug_tuple("Graph").field(error).finish(),
+            Self::Sample(error) => f.debug_tuple("Sample").field(error).finish(),
+            Self::InvalidIdentifier(name) => {
+                f.debug_tuple("InvalidIdentifier").field(name).finish()
+            }
+            Self::MissingRegistryEntry(error) => {
+                f.debug_tuple("MissingRegistryEntry").field(error).finish()
+            }
+            Self::Registry(error) => f.debug_tuple("Registry").field(error).finish(),
+            Self::Mod { id, source } => f
+                .debug_struct("Mod")
+                .field("id", id)
+                .field("source", &source.to_string())
+                .finish(),
+        }
+    }
 }
 impl std::fmt::Display for DecodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -113,10 +142,27 @@ impl std::fmt::Display for DecodeError {
             Self::Sample(error) => error.fmt(f),
             Self::InvalidIdentifier(name) => write!(f, "invalid registry identifier: {name}"),
             Self::MissingRegistryEntry(error) | Self::Registry(error) => f.write_str(error),
+            Self::Mod { id, source } => {
+                write!(f, "mod material type {id} failed: {source}")
+            }
         }
     }
 }
-impl std::error::Error for DecodeError {}
+impl std::error::Error for DecodeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Json(error) => Some(error),
+            Self::Noise(error) => Some(error),
+            Self::Graph(error) => Some(error),
+            Self::Sample(error) => Some(error),
+            Self::Mod { source, .. } => Some(source.as_ref()),
+            Self::Field(_)
+            | Self::InvalidIdentifier(_)
+            | Self::MissingRegistryEntry(_)
+            | Self::Registry(_) => None,
+        }
+    }
+}
 impl From<String> for DecodeError {
     fn from(value: String) -> Self {
         Self::Registry(value)
