@@ -1,4 +1,4 @@
-//! A server-side roll of `LivingEntity.dropFromLootTable`, collected instead of spawned.
+//! A server-side roll of `LivingEntity.dropFromLootTable`, collected instead of spawned: for a live entity, or for a kind created and never spawned.
 
 #[cfg(test)]
 #[path = "death_loot_tests.rs"]
@@ -7,11 +7,14 @@ mod tests;
 use crate::game::{
     ServerGame,
     server_side::{
-        loot_rolls::{DamageRoll, EntityAsk, EntityRoll, RollFailure, kept},
+        loot_facts::OffWorldMob,
+        loot_rolls::{DamageRoll, EntityAsk, EntityRoll, RollFailure, Subject, kept},
         native_mob_refs::mob_body,
     },
 };
-use mod_api::{DeathLootError, EntityRef, Identifier, LivingRef, LootDamageSource, PlayerRef};
+use mod_api::{
+    DeathLootError, EntityRef, Identifier, LevelRef, LivingRef, LootDamageSource, PlayerRef,
+};
 use std::num::NonZeroI64;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::{
@@ -23,6 +26,16 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::health::HurtSource;
 use sunrise_sim::mobs::drops;
 use sunrise_world::attribute_map::ValueKind;
+
+/// THIS_ENTITY's half of a death roll, its table known to exist.
+struct DeathRoll {
+    this: Subject,
+    /// The entity `enchanted_entity_loot` is asked about; none for one that never lived.
+    living: Option<LivingRef>,
+    table: String,
+    seed: Option<NonZeroI64>,
+    origin: [f64; 3],
+}
 
 impl ServerGame<'_> {
     pub fn entity_roll_death_loot(
@@ -48,8 +61,8 @@ impl ServerGame<'_> {
         let origin = self
             .target_position(lp, target)
             .ok_or(DeathLootError::StaleEntity)?;
-        let damage_type = source.damage_type.to_string();
-        if self.health_resources.damage.id(&damage_type).is_none() {
+        let damage_type = source.damage_type.as_str();
+        if self.health_resources.damage.id(damage_type).is_none() {
             return Err(DeathLootError::UnknownDamageType);
         }
         let mob = match target {
@@ -64,7 +77,81 @@ impl ServerGame<'_> {
         if !world_items!(self).has_loot_table(&table) {
             return Err(DeathLootError::UnknownTable);
         }
+        let this = self
+            .loot_subject(lp, target)
+            .ok_or(DeathLootError::StaleEntity)?;
+        let roll = DeathRoll {
+            this,
+            living: Some(LivingRef::new(entity)),
+            table,
+            seed,
+            origin,
+        };
+        self.roll_death(lp, roll, source, last_damage_player)
+    }
 
+    /// `LevelRef::roll_entity_loot`: [`Self::entity_roll_death_loot`] for a `kind` created at `origin` and never spawned.
+    pub fn level_roll_entity_loot(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        level: LevelRef,
+        kind: &Identifier,
+        table: Option<&Identifier>,
+        origin: [f64; 3],
+        source: LootDamageSource<'_>,
+        last_damage_player: Option<PlayerRef>,
+    ) -> Result<Vec<ItemStack>, DeathLootError> {
+        if !self.is_logical_server() {
+            return Err(DeathLootError::Unavailable);
+        }
+        if !self.level_handle_current(lp, level) || lp.common.lv.dim().key() != level.dimension() {
+            return Err(DeathLootError::StaleEntity);
+        }
+        let kind = self
+            .res
+            .mob_types()
+            .get(kind.as_str())
+            .cloned()
+            .ok_or(DeathLootError::UnknownKind)?;
+        let damage_type = source.damage_type.as_str();
+        if self.health_resources.damage.id(damage_type).is_none() {
+            return Err(DeathLootError::UnknownDamageType);
+        }
+        let table = table.map_or_else(
+            || drops::entity_type_loot_table(&kind.id),
+            ToString::to_string,
+        );
+        if !world_items!(self).has_loot_table(&table) {
+            return Err(DeathLootError::UnknownTable);
+        }
+        let [x, y, z] = origin;
+        let mob = OffWorldMob::new(kind, Vec3::new(x, y, z), self.world_variants());
+        let roll = DeathRoll {
+            this: Subject::OffWorld(Box::new(mob)),
+            living: None,
+            table,
+            seed: None,
+            origin,
+        };
+        self.roll_death(lp, roll, source, last_damage_player)
+    }
+
+    /// The `ENTITY` roll of `death` with `source` and the credited player resolved.
+    fn roll_death(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        death: DeathRoll,
+        source: LootDamageSource<'_>,
+        last_damage_player: Option<PlayerRef>,
+    ) -> Result<Vec<ItemStack>, DeathLootError> {
+        let DeathRoll {
+            this,
+            living,
+            table,
+            seed,
+            origin,
+        } = death;
+        let damage_type = source.damage_type.as_str();
         let resolve = |handle: Option<EntityRef>| {
             handle
                 .map(|e| {
@@ -95,7 +182,6 @@ impl ServerGame<'_> {
             .transpose()?;
 
         let subject = |t: Target| self.loot_subject(lp, t).ok_or(DeathLootError::StaleEntity);
-        let this = subject(target)?;
         let attacker_subject = attacker.map(subject).transpose()?;
         let direct_subject = if direct == attacker {
             None
@@ -117,7 +203,7 @@ impl ServerGame<'_> {
                 .unwrap_or_default()
         };
         let hurt = HurtSource {
-            damage_type: &damage_type,
+            damage_type,
             causing: wire_id(attacker),
             direct: wire_id(direct),
             position,
@@ -135,12 +221,12 @@ impl ServerGame<'_> {
             },
             credited: credit.as_ref().map(|(subject, luck)| (subject, *luck)),
             damage: Some(DamageRoll {
-                kind: &damage_type,
+                kind: damage_type,
                 source_pos,
             }),
             seed,
-            ask: Some(EntityAsk {
-                entity: LivingRef::new(entity),
+            ask: living.map(|entity| EntityAsk {
+                entity,
                 source: &hurt,
                 attacker: source.causing,
             }),

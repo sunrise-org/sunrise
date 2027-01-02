@@ -101,6 +101,11 @@ any other value is held to -1024 through 1024 (the `minecraft:luck` attribute's 
 adds at most 4096 rolls to a pool. A mod that wants the player's luck reads the `minecraft:luck`
 attribute and passes it.
 
+`LevelRef::roll_entity_loot(host, kind, table, origin, source, last_damage_player)` is
+`EntityRef::roll_death_loot` for an entity type rather than a live entity: the death table of a
+`kind` created at `origin` and never spawned, for a mob farm or a loot preview. Nothing joins the
+level and nothing drops.
+
 `fluid_shape(host, pos)` is `FluidState.getShape`: no box for no fluid, else one block-local box
 up to the fluid's height, a full block under the same fluid. `has_collisions(host, aabb)` asks
 whether any block collision shape is in a box, with `visit_block_collisions`'s walk and

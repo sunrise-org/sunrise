@@ -3,8 +3,8 @@
 use super::commands::Target;
 use crate::game::ServerGame;
 use crate::game::loot_facts::{
-    EntityReadScope, LootShares, OwnedPlayerReads, OwnedPlayerSnapshot, RemovedReads, RollCapture,
-    StoreEntityReads, level_id_for_loan, loot_operands,
+    EntityReadScope, LootShares, OffWorldMob, OwnedPlayerReads, OwnedPlayerSnapshot, RemovedReads,
+    RollCapture, StoreEntityReads, level_id_for_loan, loot_operands,
 };
 use crate::game::server_side::level_loan::{LevelLoanScope, LoanFault};
 use crate::game::server_side::levels::{LevelId, Levels};
@@ -39,6 +39,8 @@ pub(in crate::game) enum Subject {
         key: EntityKey,
         baby: bool,
     },
+    /// A mob no level holds: created for the roll and dropped with it.
+    OffWorld(Box<OffWorldMob>),
     Player(OwnedPlayerSnapshot),
     Removed(sunrise_sim::health::DamageEntity),
     /// An entity of another loaded level, with what the roll captured of it there.
@@ -71,7 +73,7 @@ impl SubjectReads<'_> {
 }
 
 impl Subject {
-    /// None for a store entity that is gone or whose type has no registry row.
+    /// None for a store entity that is gone or an entity whose type has no registry row.
     pub(in crate::game) fn reads<'a>(
         &'a self,
         scope: EntityReadScope<'a>,
@@ -80,6 +82,7 @@ impl Subject {
             Self::Store { key, baby } => {
                 StoreEntityReads::new(scope, *key, *baby).map(SubjectReads::Store)
             }
+            Self::OffWorld(mob) => StoreEntityReads::off_world(scope, mob).map(SubjectReads::Store),
             Self::Player(snapshot) => Some(SubjectReads::Player(snapshot.reads(scope))),
             Self::Removed(entity) => RemovedReads::new(scope, *entity).map(SubjectReads::Removed),
             // Only a roll that holds the other levels reads it (`project`).

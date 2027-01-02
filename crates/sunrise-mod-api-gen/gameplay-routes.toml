@@ -4011,6 +4011,7 @@ server = [
     "LevelDatapacksBackend::datapack_block_predicate_test",
     "LevelDatapacksBackend::datapack_block_state_provider_state",
     "LevelDatapacksBackend::level_recipe_for",
+    "LevelDatapacksBackendMut::level_roll_entity_loot",
     "LevelDatapacksBackendMut::level_roll_loot",
     "LevelDimensionBackend::level_is_village",
     "LevelDimensionBackend::level_portal_destination",

@@ -45,12 +45,15 @@ use sunrise_level::loot_caps::{
 };
 use sunrise_level::world::World;
 use sunrise_sim::crafting::Recipes;
+use sunrise_sim::entity_nbt::{EntityTagWriter, MobSave, write_mob};
 use sunrise_sim::lan::player_record::PlayerBody;
 use sunrise_sim::mobs::ai::brain_target;
 use sunrise_sim::mobs::variants::VariantTables;
-use sunrise_sim::mobs::{Mob, Species, Who, drops, raider};
+use sunrise_sim::mobs::{
+    Mob, MobSyncedRef, MobSyncedWork, MobType, Species, Who, drops, living_random, raider,
+};
 use sunrise_sim::store::base::{
-    EntityBase, EntityPose, SHARED_FLAG_SPRINTING, SHARED_FLAG_SWIMMING,
+    DEFAULT_MAX_AIR, EntityBase, EntityPose, SHARED_FLAG_SPRINTING, SHARED_FLAG_SWIMMING,
 };
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ServerOccupant;
@@ -987,6 +990,8 @@ struct CapturedPlayer {
 pub(in crate::game) struct RollCapture {
     acting: Option<PlayerBody>,
     entities: FxHashMap<EntityKey, StoredCompound>, // LOOKUP
+    /// The compound of the roll's one off-world mob, which has no key to file it under.
+    off_world: Option<StoredCompound>,
     players: FxHashMap<PlayerBody, CapturedPlayer>, // LOOKUP
     texts: Vec<CapturedText>,
 }
@@ -1032,8 +1037,12 @@ impl RollReads {
 }
 
 impl RollCapture {
-    fn entity_nbt(&self, key: EntityKey) -> Option<&StoredCompound> {
-        self.entities.get(&key)
+    /// The compound of the entity `key`, or of the off-world mob for no key.
+    fn entity_nbt(&self, key: Option<EntityKey>) -> Option<&StoredCompound> {
+        match key {
+            Some(key) => self.entities.get(&key),
+            None => self.off_world.as_ref(),
+        }
     }
 
     fn player_nbt(&self, body: PlayerBody) -> Option<&StoredCompound> {
@@ -1217,8 +1226,8 @@ impl ServerGame<'_> {
                 continue;
             }
             let (seat, target) = match subject {
-                // No live entity resolves text for a removed one: its reads refuse the line.
-                Subject::Removed(_) | Subject::Far(_) => continue,
+                // No live entity resolves text for a removed or an off-world one: its reads refuse the line.
+                Subject::Removed(_) | Subject::OffWorld(_) | Subject::Far(_) => continue,
                 Subject::Store { key, .. } => {
                     (ServerOccupant::Entity(*key), self.store_target(lp, *key))
                 }
@@ -1278,6 +1287,12 @@ impl ServerGame<'_> {
             match subject {
                 // A far one brings what was captured in its own level.
                 Subject::Removed(_) | Subject::Far(_) => {}
+                // Nothing rides, carries or is targeted by it.
+                Subject::OffWorld(mob) => {
+                    if needs.needs_nbt() {
+                        capture.off_world = self.off_world_nbt(mob);
+                    }
+                }
                 Subject::Store { key, .. } => seats.push((ServerOccupant::Entity(*key), 0)),
                 Subject::Player(snapshot) => {
                     if let Some(body) = snapshot.body {
@@ -1327,6 +1342,29 @@ impl ServerGame<'_> {
         capture
     }
 
+    /// The saved compound of an off-world mob: what its body holds, with no retained tag, leash or attachment to add.
+    fn off_world_nbt(&self, off_world: &OffWorldMob) -> Option<StoredCompound> {
+        let mut out = EntityTagWriter::from_saved(Tag::Compound(Compound::new()));
+        write_mob(
+            &off_world.mob,
+            &off_world.base,
+            off_world.synced.read(),
+            &mut out,
+            Some(self.common.pack.assets.registry),
+            |_| None,
+            self.common.res.items(),
+            MobSave {
+                include_id: false,
+                game_time: self.level_data.game_time,
+                variants: Some(self.world_variants()),
+            },
+        );
+        match out.finish() {
+            Tag::Compound(nbt) => Some(StoredCompound(nbt)),
+            _ => None,
+        }
+    }
+
     /// The saved compound of whatever occupies `seat`, as `/data get` reads it.
     fn capture_saved(
         &mut self,
@@ -1352,13 +1390,41 @@ impl ServerGame<'_> {
     }
 }
 
-/// `LootEntityFacts` of one live store entity, projected from its `EntityBase` and body; the scoreboard holder is its UUID text.
+/// A mob created with no `finalizeSpawn` and never spawned, for a roll that reads one no level holds.
+pub(in crate::game) struct OffWorldMob {
+    base: EntityBase,
+    mob: Mob,
+    synced: MobSyncedWork,
+}
+
+impl OffWorldMob {
+    /// `kind` at `at`, its variants the defaults of `variants`. No mod part's goals or behaviours are staged: nothing would ever flush them.
+    pub(in crate::game) fn new(kind: Arc<MobType>, at: Vec3, variants: &VariantTables) -> Self {
+        let (random, uuid) = living_random();
+        // A provisional id: loot facts carry none, and no store holds this base to find it by one.
+        let id = EntityId::new(1).expect("a provisional id is nonzero");
+        let base = EntityBase::new(id, kind.type_key, uuid, at, DEFAULT_MAX_AIR);
+        let mut mob = Mob::remote_with_random(kind, base.yaw, random);
+        // `NeutralMob.NO_ANGER_END_TIME`, which a save settles on a live mob.
+        mob.extra.anger_end = -1;
+        let synced = MobSyncedWork::for_mob(&mob, Some(variants));
+        Self { base, mob, synced }
+    }
+
+    #[cfg(test)]
+    pub(in crate::game) fn mob(&self) -> &Mob {
+        &self.mob
+    }
+}
+
+/// `LootEntityFacts` of one entity, live in the store or an [`OffWorldMob`], projected from its `EntityBase` and body; the scoreboard holder is its UUID text.
 pub(in crate::game) struct StoreEntityReads<'a> {
     scope: EntityReadScope<'a>,
-    key: EntityKey,
+    /// `None` for an off-world mob, which no level table answers for.
+    key: Option<EntityKey>,
     base: &'a EntityBase,
     mob: Option<&'a Mob>,
-    synced: Option<sunrise_sim::mobs::MobSyncedRef<'a>>,
+    synced: Option<MobSyncedRef<'a>>,
     row: EntityTypeRow,
     baby: bool,
     holder: HolderScores<'a>,
@@ -1380,12 +1446,41 @@ impl<'a> StoreEntityReads<'a> {
             .store
             .base(key)
             .filter(|base| !base.is_removed())?;
+        let mob = scope.level.bodies.mobs.get(key);
+        let synced = sunrise_sim::mobs::mob_synced_ref(&scope.level.store, key);
+        Self::of(scope, Some(key), base, mob, synced, baby)
+    }
+
+    /// `None` when the mob's type has no row in `tags`.
+    pub(in crate::game) fn off_world(
+        scope: EntityReadScope<'a>,
+        off_world: &'a OffWorldMob,
+    ) -> Option<Self> {
+        let OffWorldMob { base, mob, synced } = off_world;
+        Self::of(
+            scope,
+            None,
+            base,
+            Some(mob),
+            Some(synced.read()),
+            mob.is_baby(),
+        )
+    }
+
+    fn of(
+        scope: EntityReadScope<'a>,
+        key: Option<EntityKey>,
+        base: &'a EntityBase,
+        mob: Option<&'a Mob>,
+        synced: Option<MobSyncedRef<'a>>,
+        baby: bool,
+    ) -> Option<Self> {
         Some(Self {
             scope,
             key,
             base,
-            mob: scope.level.bodies.mobs.get(key),
-            synced: sunrise_sim::mobs::mob_synced_ref(&scope.level.store, key),
+            mob,
+            synced,
             row: scope.tags.entity_row(base.kind)?,
             baby,
             holder: HolderScores::entity(scope.scores, base.uuid),
@@ -1438,9 +1533,11 @@ impl LootSlotSource for StoreEntityReads<'_> {
 
 impl LootEntityReads for StoreEntityReads<'_> {
     fn kind_facts(&self) -> EntityKindFacts<'_> {
+        let bodies = &self.scope.level.bodies;
         let living = self.mob.is_some()
-            || self.scope.level.bodies.armor_stands.get(self.key).is_some()
-            || self.scope.level.bodies.dragons.get(self.key).is_some();
+            || self.key.is_some_and(|key| {
+                bodies.armor_stands.get(key).is_some() || bodies.dragons.get(key).is_some()
+            });
         let (Some(mob), Some(synced)) = (self.mob, self.synced) else {
             return EntityKindFacts {
                 living,
@@ -1498,7 +1595,7 @@ impl LootEntityReads for StoreEntityReads<'_> {
     fn vehicle(&self) -> Option<LootEntityFacts<'_>> {
         self.vehicle
             .get_or_init(|| {
-                let seat = vehicle_seat(self.scope.level, ServerOccupant::Entity(self.key));
+                let seat = vehicle_seat(self.scope.level, ServerOccupant::Entity(self.key?));
                 related_reads(self.scope, seat)
             })
             .as_deref()
@@ -1508,7 +1605,7 @@ impl LootEntityReads for StoreEntityReads<'_> {
     fn passenger(&self) -> Option<LootEntityFacts<'_>> {
         self.passenger
             .get_or_init(|| {
-                let seat = passenger_seat(self.scope.level, ServerOccupant::Entity(self.key));
+                let seat = passenger_seat(self.scope.level, ServerOccupant::Entity(self.key?));
                 related_reads(self.scope, seat)
             })
             .as_deref()
@@ -1519,7 +1616,7 @@ impl LootEntityReads for StoreEntityReads<'_> {
         self.targeted
             .get_or_init(|| {
                 let acting = self.scope.capture.and_then(|capture| capture.acting);
-                let seat = target_seat(self.scope.level, self.key, acting);
+                let seat = target_seat(self.scope.level, self.key?, acting);
                 related_reads(self.scope, seat)
             })
             .as_deref()
@@ -1550,12 +1647,12 @@ impl LootEntityReads for StoreEntityReads<'_> {
             .level
             .bodies
             .hooks
-            .get(self.key)
+            .get(self.key?)
             .map(|hook| hook.open_water)
     }
 
     fn resolve_text(&self, text: &serde_json::Value) -> Result<serde_json::Value, LootError> {
-        captured_text(self.scope, Some(ServerOccupant::Entity(self.key)), text)
+        captured_text(self.scope, self.key.map(ServerOccupant::Entity), text)
     }
 }
 
