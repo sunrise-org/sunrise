@@ -4,8 +4,19 @@
 use crate::game::ClientGame;
 use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::mesher::Vertex;
+use sunrise_gameplay_common::game::api_values::TryIntoApi as _;
 use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 use sunrise_sim::store::key::EntityKey;
+
+/// What `ThrownItemRenderer.extractRenderState` adds for `shot`: the item it supplies. No payload for
+/// a projectile that is no `ItemSupplier`.
+pub(in crate::game) fn thrown_item_payload(shot: &Projectile) -> mod_api::EntityRenderPayload {
+    if !shot.is_item_supplier() {
+        return mod_api::EntityRenderPayload::None;
+    }
+    let item = shot.supplied_item();
+    mod_api::EntityRenderPayload::thrown_item(item.and_then(|stack| stack.try_into_api().ok()))
+}
 
 impl ClientGame<'_> {
     /// Draws thrown item `a` (`key`) at `at` (`c` camera-relative), lit by `packed`; true when drawn.
@@ -56,6 +67,7 @@ impl ClientGame<'_> {
                 eye_height,
                 camera,
             );
+            entity.payload = thrown_item_payload(a);
             self.apply_render_state_modifiers(lp, entity_type, None, Some(id), &mut entity);
             if let Some(resolved) = resolved {
                 let block = at.map(|x| x.floor() as i32);

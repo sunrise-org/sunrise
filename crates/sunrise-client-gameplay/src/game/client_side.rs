@@ -847,6 +847,9 @@ mod text_mesh_tests;
 #[cfg(feature = "client")]
 #[path = "mobs/thrown_item_draw.rs"]
 pub(in crate::game) mod thrown_item_draw;
+#[cfg(all(test, feature = "client"))]
+#[path = "mobs/thrown_item_render_state_tests.rs"]
+mod thrown_item_render_state_tests;
 #[cfg(feature = "client")]
 #[path = "world/tick_script.rs"]
 pub(in crate::game) mod tick_script;

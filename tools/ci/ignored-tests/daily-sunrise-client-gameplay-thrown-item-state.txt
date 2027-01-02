@@ -1,0 +1,2 @@
+sunrise-client-gameplay game::client_side::thrown_item_render_state_tests::a_flying_items_new_components_are_read_on_the_next_frame lib daily child-process
+sunrise-client-gameplay game::client_side::thrown_item_render_state_tests::a_flying_potions_new_contents_are_drawn_on_the_next_frame lib daily child-process

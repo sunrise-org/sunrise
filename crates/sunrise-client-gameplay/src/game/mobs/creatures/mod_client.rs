@@ -971,10 +971,11 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             // `ThrownItemRenderer` for a fireball: the item `Fireball.getItem`
-            // returns (a fire charge until `setItem` gave it another), its model
+            // returns (a fire charge until the server sends another; nothing for an
+            // empty stack, which has no sprite below either), its model
             // at the renderer's scale for the kind. `packed` is already 15, the
             // renderer's full bright.
-            if let Some(stack) = a.item.as_ref() {
+            if let Some(stack) = a.item.as_ref().filter(|stack| stack.count > 0) {
                 let mut owner = super::item_draw::owner_at(at, 0.0, a.entity_type());
                 owner.entity_id = Some(wire);
                 let state = self.resolve_item(lp, stack, DisplayContext::Ground, Some(&owner), 0);

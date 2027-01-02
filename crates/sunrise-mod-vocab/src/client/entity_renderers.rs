@@ -74,6 +74,13 @@ pub enum EntityRenderPayload {
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
+    /// A thrown-item entity's item; build it with [`EntityRenderPayload::thrown_item`].
+    #[non_exhaustive]
+    ThrownItem {
+        /// The one item it holds (`ItemSupplier.getItem`), as of this frame; `None` while its
+        /// synced stack is empty.
+        item: Option<crate::ItemStack>,
+    },
 }
 
 impl EntityRenderPayload {
@@ -85,6 +92,11 @@ impl EntityRenderPayload {
     /// An experience orb's payload with its `value`.
     pub fn experience_orb(value: i32) -> Self {
         Self::ExperienceOrb { value }
+    }
+
+    /// A thrown-item entity's payload holding `item`, or `None` for an empty synced stack.
+    pub fn thrown_item(item: Option<crate::ItemStack>) -> Self {
+        Self::ThrownItem { item }
     }
 }
 
@@ -133,6 +145,18 @@ impl EntityRenderState {
     pub fn attachments(&self) -> Option<&crate::EntityRenderAttachments> {
         match &self.payload {
             EntityRenderPayload::General(attachments) => Some(attachments),
+            _ => None,
+        }
+    }
+
+    /// The item a thrown-item entity holds (`ItemSupplier.getItem`, which `ThrownItemRenderer`
+    /// extracts): a snowball, egg, ender pearl, experience bottle, splash or lingering potion,
+    /// small or large fireball, or a content mod's thrown type. Its count is 1 and it has every
+    /// component the server synced, as of this frame. None for any other entity, and while the
+    /// synced stack is empty. An eye of ender has no render state for mods yet, so no item either.
+    pub fn thrown_item(&self) -> Option<&crate::ItemStack> {
+        match &self.payload {
+            EntityRenderPayload::ThrownItem { item } => item.as_ref(),
             _ => None,
         }
     }
@@ -583,6 +607,28 @@ mod tests {
     fn entity_render_state_and_payload_stay_within_size_budget() {
         assert!(std::mem::size_of::<EntityRenderState>() <= 232);
         assert!(std::mem::size_of::<EntityRenderPayload>() <= 72);
+    }
+
+    #[test]
+    fn only_a_thrown_items_payload_answers_thrown_item() {
+        let of = |payload| {
+            EntityRenderStateBuilder::new(7, 0.5, [0.0; 3], [0.0; 3])
+                .payload(payload)
+                .build()
+        };
+        let stack = crate::ItemStack::new(crate::ItemKey(3), 1).unwrap();
+        let held = of(EntityRenderPayload::thrown_item(Some(stack.clone())));
+        assert_eq!(held.thrown_item(), Some(&stack));
+        assert_eq!((held.attachments(), held.orb_value()), (None, None));
+        for other in [
+            EntityRenderPayload::thrown_item(None),
+            EntityRenderPayload::None,
+            EntityRenderPayload::primed_tnt(80.0),
+            EntityRenderPayload::experience_orb(5),
+            EntityRenderPayload::General(crate::EntityRenderAttachments::default()),
+        ] {
+            assert_eq!(of(other.clone()).thrown_item(), None, "{other:?}");
+        }
     }
 
     #[test]

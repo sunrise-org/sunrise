@@ -499,15 +499,7 @@ impl crate::game::ClientGame<'_> {
             None => Some(ItemStack::new("minecraft:air", 0)),
             Some(_) => self.to_stack(wire),
         } {
-            let projectiles = &mut lp.common.lv.bodies.projectiles;
-            if let Some(p) = projectiles
-                .get_mut(key)
-                .filter(|p| matches!(p.kind, ProjectileKind::Potion(..)))
-            {
-                p.set_thrown_item(Some(stack));
-            } else {
-                remote_projectile_item(projectiles, key, stack);
-            }
+            remote_projectile_item(&mut lp.common.lv.bodies.projectiles, key, stack);
         }
         for (index, _, value) in values {
             let bodies = &mut lp.common.lv.bodies;
@@ -2030,17 +2022,26 @@ pub(in crate::game) mod tests {
             Some(("minecraft:diamond", 1)),
             "one of it, as `setItem` keeps"
         );
-        // The default fire charge goes back when the server sends an empty stack.
-        remote_projectile_item(&mut column, key(13), ItemStack::new("minecraft:air", 1));
-        assert_eq!(
-            column
-                .get(key(13))
-                .unwrap()
-                .item
-                .as_ref()
-                .map(|i| (&*i.item, i.count)),
-            Some(("minecraft:fire_charge", 1))
-        );
+        // A packet stores the stack without `Fireball.setItem`, so an empty one stays empty and
+        // draws nothing: only `setItem` puts the default fire charge back.
+        for id in [12, 13] {
+            for empty in [
+                ItemStack::new("minecraft:air", 1),
+                ItemStack::new("minecraft:diamond", 0),
+            ] {
+                remote_projectile_item(&mut column, key(id), empty);
+                let shot = column.get(key(id)).unwrap();
+                assert_eq!(shot.supplied_item(), None);
+                assert_eq!(shot.item_sprite(), None);
+            }
+            let charge = ItemStack::new("minecraft:fire_charge", 1);
+            remote_projectile_item(&mut column, key(id), charge.clone());
+            assert_eq!(
+                column.get(key(id)).unwrap().supplied_item(),
+                Some(charge),
+                "the next stack is drawn again"
+            );
+        }
         // A snowball is no `Fireball`, but a `ThrowableItemProjectile` with its own item (#6916).
         remote_projectile_item(&mut column, key(14), ItemStack::new("minecraft:diamond", 4));
         assert_eq!(column.get(key(14)).unwrap().item, None);
@@ -2061,6 +2062,44 @@ pub(in crate::game) mod tests {
             column.get(key(14)).unwrap().item_sprite(),
             Some("item/snowball")
         );
+    }
+
+    #[test]
+    fn a_guest_draws_no_thrown_potion_or_bottle_the_server_sends_empty() {
+        // `ThrowableItemProjectile.getItem` answers the synced stack, `ItemStack.EMPTY` included.
+        let splash = ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:healing");
+        let lingering = ItemStack::new("minecraft:lingering_potion", 1);
+        let mut column = tracked([
+            (12, ProjectileKind::potion(splash.clone())),
+            (13, ProjectileKind::potion(lingering.clone())),
+            (14, ProjectileKind::ExperienceBottle),
+        ]);
+        let bottle = ItemStack::new("minecraft:experience_bottle", 1);
+        for (id, kind, own) in [
+            (12, "minecraft:splash_potion", splash),
+            (13, "minecraft:lingering_potion", lingering),
+            (14, "minecraft:experience_bottle", bottle),
+        ] {
+            assert_eq!(
+                column.get(key(id)).unwrap().drawn_item().as_ref(),
+                Some(&own)
+            );
+            for empty in [ItemStack::new("minecraft:air", 0), ItemStack::new(kind, 0)] {
+                remote_projectile_item(&mut column, key(id), empty);
+                let shot = column.get(key(id)).unwrap();
+                assert_eq!(shot.drawn_item(), None, "{kind}");
+                assert_eq!(shot.item_sprite(), None, "{kind}");
+                assert_eq!(shot.entity_type(), kind);
+            }
+            // The next stack is drawn again, one of it.
+            let mut three = own.clone();
+            three.count = 3;
+            remote_projectile_item(&mut column, key(id), three);
+            assert_eq!(
+                column.get(key(id)).unwrap().drawn_item().as_ref(),
+                Some(&own)
+            );
+        }
     }
 }
 

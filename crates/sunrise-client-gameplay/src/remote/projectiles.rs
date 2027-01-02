@@ -193,17 +193,17 @@ pub fn shulker_bullet_trail_at(at: Vec3, random: &mut impl RandomSource) -> [f64
     ]
 }
 
-/// Applies `DATA_ITEM_STACK` (entry 8) for fireballs and non-potion throwables on a remote client.
+/// Applies `DATA_ITEM_STACK` (entry 8) for fireballs and throwables on a remote client.
 pub fn remote_projectile_item(
     projectiles: &mut SlotColumn<Projectile>,
     key: EntityKey,
     stack: ItemStack,
 ) {
     if let Some(p) = projectiles.get_mut(key) {
-        match p.kind {
-            ProjectileKind::Potion(..) => {}
-            _ if p.kind.is_throwable_item() => p.set_thrown_item_wire(stack),
-            _ => p.set_item(stack),
+        if p.kind.is_throwable_item() {
+            p.set_thrown_item_wire(stack);
+        } else {
+            p.set_item_wire(stack);
         }
     }
 }

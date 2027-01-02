@@ -51,6 +51,7 @@ impl EntityRenderer for Bolt {
 | `painting()` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame()` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
 | `attachments()` | A general entity's frozen synced attachments (below); none for other entity families. |
+| `thrown_item()` | The item a thrown-item entity holds (`ItemSupplier.getItem`), one of it with every component the server synced, read again each frame: snowballs, eggs, ender pearls, experience bottles, splash and lingering potions, small and large fireballs, and a content mod's thrown types. None for any other entity, and while the synced stack is empty. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
 also has the partial tick, the game time and the entity's light. What `submit` draws replaces the
@@ -221,7 +222,8 @@ Registered renderers draw these routes:
 
 - content-defined thrown types: a `data/<id>/sunrise/entity_type/<name>.json` using the
   `minecraft:snowball` template ([content mods](../content-mods.md)) draws the renderer's geometry
-  instead of its flying item. Without a renderer, it draws its item;
+  instead of its flying item, and reads that item from `thrown_item()`. Without a renderer, it draws
+  its item;
 - living types drawn as mobs, vanilla's (`minecraft:zombie`) and the content mods' living types: the
   renderer draws instead of the model and its vanilla layers;
 - primed TNT (`minecraft:tnt`): the renderer draws instead of the flashing TNT cube, and reads
