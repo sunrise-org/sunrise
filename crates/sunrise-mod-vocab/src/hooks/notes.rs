@@ -895,7 +895,11 @@ handle, an entity the client doesn't track and a level it doesn't show:
   - the attribute sync;
   - both tooltips.
 
-  A worn stack is asked again only when it changes (`ItemStack.matches`), so the answer must be the same for the
+  `EquipmentSlotGroup::Named` coverage is hook-local: a named modifier applies and displays only in its covered
+  slots for that answer, is never persisted in the stack component or sent on the vanilla wire, and a stored or
+  received non-vanilla group name is inert until a hook adds it with coverage. Tooltip headings for a named group
+  read `item.modifiers.<group name>`, falling back to the group name. A worn stack is asked again only when it
+  changes (`ItemStack.matches`), so the answer must be the same for the
   same stack. With no mod listening, or none changing a stack's list, nothing is copied. A player's attack speed
   still reads its held item type's `attack_speed`, not the stack's (see #549).
 - `get_enchantment_level` (`GetEnchantmentLevelEvent`) edits the enchantments gameplay sees on a stack:
