@@ -142,8 +142,13 @@ impl crate::game::ClientGame<'_> {
                 }
                 Screen::GameModeSwitcher => self.close_gamemode_switcher(lp, false),
                 Screen::Dead => {
-                    if self.client.chat_ui.death_confirm.is_some() {
-                        self.death_confirm_answer(lp, false)?;
+                    // MC-254668: Escape dismisses the confirmation, it does
+                    // not answer no (which respawns). Same 20-tick delay as
+                    // `death_key`.
+                    if let Some(opened) = self.client.chat_ui.death_confirm
+                        && opened.elapsed().as_millis() >= 1000
+                    {
+                        self.death_confirm_dismiss(lp);
                     }
                 }
                 Screen::Stats | Screen::Friends => self.set_screen(lp, Screen::Paused),
