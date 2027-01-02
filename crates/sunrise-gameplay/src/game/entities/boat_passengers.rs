@@ -6,6 +6,8 @@ use sunrise_game_data::scoreboard::pushable_by;
 use sunrise_gameplay_common::game::{
     boats_common::{boat_pushes, push_impulse},
     commands_common::{CommandsCommonGameExt2, Target},
+    native_hooks::ModGameExt1 as _,
+    native_living_body::NativeLivingBodyGameExt4 as _,
     passengers_common::{boat_seat_facing, turn_mob_in_boat},
 };
 use sunrise_sim::{
@@ -531,8 +533,12 @@ impl crate::game::ServerGame<'_> {
                         ppos,
                         target,
                         player_id,
-                        pb.intersects(area) && pushable_by(None, team, true),
-                        pb.intersects(bb) && pushable_by(team, None, true),
+                        pb.intersects(area)
+                            && !self.player_climbing(lp, player_id)
+                            && pushable_by(None, team, true),
+                        matches!(target, Target::Player)
+                            && pb.intersects(bb)
+                            && pushable_by(team, None, true),
                     )
                 })
                 .collect();
@@ -713,6 +719,58 @@ impl crate::game::ServerGame<'_> {
             self.change_velocity(lp, mob, |vel| vel.add_vector(v));
             self.edit_server(lp)
                 .request_sync(mob, sunrise_sim::store::entity_store::SyncBits::NEEDS);
+        }
+    }
+
+    /// `LivingEntity.onClimbable`, which also makes a player unpushable.
+    fn player_climbing(&self, lp: &crate::game::server_side::ServerTurn, player_id: u32) -> bool {
+        self.effect_living_ref(lp, Some(player_id as i32))
+            .and_then(|living| self.living_is_climbing(lp, living))
+            .unwrap_or(false)
+    }
+
+    /// `LivingEntity.pushEntities` -> `AbstractBoat.push(player)` for the acting guest at its post-travel pose.
+    pub(in crate::game::server_side) fn push_boats_from_guest(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        feet: Vec3,
+        bb: Aabb,
+    ) {
+        if !self.common.clock.runs_normally() || lp.common.lv.bodies.boats.is_empty() {
+            return;
+        }
+        let Some(player_id) = lp.common.pl.player.as_ref().map(|p| p.entity_id as u32) else {
+            return;
+        };
+        let player = self.level_occupant(lp, player_id);
+        let climbing = self.player_climbing(lp, player_id);
+        for boat in keys_near(lp, bb, Family::Boat) {
+            let riding = lp.common.lv.store.riding();
+            if player.is_some_and(|at| {
+                riding.root_of(at) == riding.root_of(ServerOccupant::Entity(boat))
+            }) {
+                continue;
+            }
+            let Some((id, pos, boat_bb, _, _)) = boat_facts(lp, boat) else {
+                continue;
+            };
+            let boat_team = self.team_with_owner(lp, id, || None);
+            if !boat_bb.intersects(bb)
+                || !boat_pushes(boat_bb, bb, false)
+                || !pushable_by(self.player_team(lp), boat_team, true)
+            {
+                continue;
+            }
+            let Some(v) = push_impulse(pos, feet) else {
+                continue;
+            };
+            if !self.has_seated_passengers(lp, id) {
+                self.change_velocity(lp, boat, |vel| vel.subtract(v));
+            }
+            if !climbing && let Some(p) = lp.common.pl.player.as_mut() {
+                p.velocity = p.velocity.add_vector(v);
+                p.request_sync(sunrise_sim::store::entity_store::SyncBits::NEEDS);
+            }
         }
     }
 

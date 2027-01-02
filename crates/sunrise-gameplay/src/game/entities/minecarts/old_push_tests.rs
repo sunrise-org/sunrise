@@ -410,8 +410,8 @@ fn an_empty_moving_cart_pushes_guests() {
     const GUEST: u32 = 40;
     for (boat_z, guest_first, expected_cart_z, expected_guest_z) in [
         (4.5, true, 0.14456583439065018, 0.04743416560934983),
-        (1.95, true, 0.14456583439065018, -0.011726633103210905),
-        (1.95, false, 0.192, -0.011726633103210905),
+        (1.95, true, 0.14456583439065018, 0.01785376625306946),
+        (1.95, false, 0.192, 0.01785376625306946),
     ] {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
