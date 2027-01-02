@@ -1,0 +1,19 @@
+ids = [
+    "type:EntityRenderPayload.Display",
+    "type:DisplayRenderState",
+    "type:DisplayRenderState.transformation",
+    "type:DisplayRenderState.billboard",
+    "type:DisplayRenderState.brightness",
+    "type:DisplayRenderState.view_range",
+    "type:DisplayRenderState.shadow_radius",
+    "type:DisplayRenderState.shadow_strength",
+    "type:DisplayRenderState.width",
+    "type:DisplayRenderState.height",
+    "type:DisplayRenderState.glow_color",
+    "type:DisplayRenderState.block",
+    "type:DisplayRenderState.item",
+    "type:DisplayRenderState.item_display",
+    "handle:EntityRenderState::display",
+]
+why = "Adds the block and item display entity renderer route (#1296): the tagged EntityRenderPayload gains a Display variant carrying DisplayRenderState (the evaluated transformation, billboard, optional brightness override, live view range, culling width and height and glow colour, evaluated shadow radius and strength, and the shown block state or item with its display context), and EntityRenderState::display reads it. With no renderer or modifier registered the route takes two relaxed atomic loads and draws the stock block model or item unchanged. A registered renderer replaces the block model or item after vanilla visibility and the first render state; render-state modifiers run once per entity for every visible display. A failed draw falls back to the stock geometry for that frame."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::display(), and match EntityRenderPayload::Display for a block or item display's frame. Existing renderers need no changes."

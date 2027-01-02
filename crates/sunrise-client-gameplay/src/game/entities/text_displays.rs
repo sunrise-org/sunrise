@@ -13,6 +13,7 @@ use sunrise_client::{
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::{Tag, clone_tag};
 use sunrise_game_data::text::Text;
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_items::items::{ItemStack, Items};
 use sunrise_sim::store::{
     base::EntityBase,
@@ -396,26 +397,32 @@ impl DisplayView<'_> {
         lerp_dvec3(self.previous_position(), self.position(), partial)
     }
 
+    /// The live `view_range` multiplier (`Display.DATA_VIEW_RANGE_ID`).
+    pub fn view_range(&self) -> f32 {
+        self.body.display().data_view_range_id
+    }
+
+    /// The live culling width and height in blocks (`Display.DATA_WIDTH_ID`, `DATA_HEIGHT_ID`).
+    pub fn culling_size(&self) -> [f32; 2] {
+        let slots = self.body.display();
+        [slots.data_width_id, slots.data_height_id]
+    }
+
     /// `Display.shouldRenderAtSqrDistance`: strict `<`, uninterpolated position, live `view_range`.
     pub fn in_range(&self, camera: glam::DVec3, view_scale: f64) -> bool {
-        in_view_range(
-            self.position(),
-            camera,
-            self.body.display().data_view_range_id,
-            view_scale,
-        )
+        in_view_range(self.position(), camera, self.view_range(), view_scale)
     }
 
     /// `Entity.noCulling` as `Display.updateCulling` leaves it for the live width and height.
     pub fn no_culling(&self) -> bool {
-        let slots = self.body.display();
-        display_render::no_culling(slots.data_width_id, slots.data_height_id)
+        let [width, height] = self.culling_size();
+        display_render::no_culling(width, height)
     }
 
     /// `Display.cullingBoundingBox` at the display's position for the live width and height.
     pub fn culling_box(&self) -> (glam::DVec3, glam::DVec3) {
-        let slots = self.body.display();
-        display_render::culling_box(self.position(), slots.data_width_id, slots.data_height_id)
+        let [width, height] = self.culling_size();
+        display_render::culling_box(self.position(), width, height)
     }
 
     /// `Display.getInterpolatedBoundingBox(float)`.
@@ -468,6 +475,12 @@ impl DisplayView<'_> {
     /// The live glow colour override, -1 for none.
     pub fn glow_color(&self) -> i32 {
         self.body.display().data_glow_color_override_id
+    }
+
+    /// The live glow colour override as 0xRRGGBB, or none when unset.
+    pub fn glow_override(&self) -> Option<i32> {
+        let glow = self.glow_color();
+        (glow != -1).then_some(glow & 0xFF_FFFF)
     }
 
     /// The transformation progress at `partial`.
@@ -1352,12 +1365,10 @@ impl ClientGame<'_> {
     ) -> Option<u32> {
         let id = display.wire as u32;
         let vanilla = display.is_glowing().then(|| {
-            let glow = display.glow_color();
-            if glow != -1 {
-                glow as u32 & 0xFF_FFFF
-            } else {
-                super::glowing::team_color(self.client_mob_team(lp, id))
-            }
+            display.glow_override().map_or_else(
+                || super::glowing::team_color(self.client_mob_team(lp, id)),
+                |g| g as u32,
+            )
         });
         self.entity_outline(lp, id, display.kind(), vanilla)
     }
@@ -1425,11 +1436,109 @@ impl ClientGame<'_> {
                 let shown_item = display.render.shown_item.clone();
                 let shown_item_display = display.render.shown_item_display;
                 let outline = self.display_outline(lp, display);
+                let light = Self::display_light(&lp.common.lv.world, &d, position, on_fire);
+                let kind = shows.kind();
+                let resolved = super::native_entity_renderers::block_item_display_renderer(
+                    shows == Shows::Block,
+                );
+                if resolved.is_some()
+                    || super::native_render_state_modifiers::has_render_state_modifiers(kind)
+                {
+                    let [cull_width, cull_height] = display.culling_size();
+                    let billboard = match d.billboard {
+                        1 => mod_api::Billboard::Vertical,
+                        2 => mod_api::Billboard::Horizontal,
+                        3 => mod_api::Billboard::Center,
+                        _ => mod_api::Billboard::Fixed,
+                    };
+                    let brightness = (d.brightness != -1).then(|| {
+                        let packed = d.brightness as u32;
+                        [((packed >> 4) & 15) as u8, ((packed >> 20) & 15) as u8]
+                    });
+                    let item_display = (shows == Shows::Item).then(|| {
+                        mod_api::ItemDisplayContext::ALL
+                            .get(usize::from(shown_item_display))
+                            .copied()
+                            .unwrap_or(mod_api::ItemDisplayContext::None)
+                    });
+                    let mut entity = mod_api::EntityRenderStateBuilder::new(
+                        id as u32,
+                        partial_f32,
+                        position.to_array(),
+                        camera.to_array(),
+                    )
+                    .age(display.pose.tick_count as f32 + partial_f32)
+                    .rotation(rotation[0], rotation[1])
+                    // EntityTypes.BLOCK_DISPLAY and ITEM_DISPLAY: sized(0.0F, 0.0F), eye height 0.
+                    .size([0.0, 0.0], 0.0)
+                    .payload(mod_api::EntityRenderPayload::Display(Box::new(
+                        mod_api::__private::built::DisplayRenderState {
+                            transformation: mod_api::Transformation {
+                                translation: d.translation,
+                                left_rotation: d.left_rotation,
+                                scale: d.scale,
+                                right_rotation: d.right_rotation,
+                            },
+                            billboard,
+                            brightness,
+                            view_range: display.view_range(),
+                            shadow_radius: d.shadow_radius,
+                            shadow_strength: d.shadow_strength,
+                            width: cull_width,
+                            height: cull_height,
+                            glow_color: display.glow_override(),
+                            block: shown_block.and_then(|state| state.try_into_api().ok()),
+                            item: shown_item
+                                .as_ref()
+                                .and_then(|stack| stack.try_into_api().ok()),
+                            item_display,
+                        }
+                        .into(),
+                    )))
+                    .build();
+                    self.apply_render_state_modifiers(
+                        lp,
+                        kind,
+                        None,
+                        (id != 0).then_some(id as u32),
+                        &mut entity,
+                    );
+                    if let Some(resolved) = resolved {
+                        let entity_start = out.len();
+                        let cell = [
+                            position.x.floor() as i32,
+                            position.y.floor() as i32,
+                            position.z.floor() as i32,
+                        ];
+                        if self.mod_entity_renderer_geometry_prepared(
+                            lp,
+                            &resolved,
+                            &entity,
+                            kind,
+                            position - camera,
+                            Some(position),
+                            camera,
+                            None,
+                            cell,
+                            light,
+                            out,
+                        ) {
+                            if let Some(rgb) = outline {
+                                self.mark_outline(&out[entity_start..], rgb);
+                            }
+                            self.mark_motion(
+                                entity_start,
+                                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id as u32),
+                            );
+                            self.mark_motion(out.len(), 0);
+                            continue;
+                        }
+                    }
+                }
                 let pose = d.pose((position - camera).as_vec3().to_array(), rotation, angles);
                 if !pose.m.into_iter().all(f32::is_finite) {
                     continue;
                 }
-                let light = Self::display_light(&lp.common.lv.world, &d, position, on_fire);
                 if let Some(state) = shown_block {
                     let effective_light = self.block_display_light(state, light);
                     translucent.scratch.clear();

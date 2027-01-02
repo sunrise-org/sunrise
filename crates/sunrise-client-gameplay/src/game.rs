@@ -501,6 +501,10 @@ pub(in crate::game) use client_side::native_biome_colors;
 #[allow(unused_imports)]
 pub use client_side::native_block_entity_draw;
 #[cfg(feature = "client")]
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(in crate::game) use client_side::native_block_item_display_renderers_tests;
+#[cfg(feature = "client")]
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::native_block_sprites;
 #[cfg(feature = "client")]

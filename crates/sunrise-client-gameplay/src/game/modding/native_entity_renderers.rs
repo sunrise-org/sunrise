@@ -8,8 +8,9 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
-//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), item frames
+//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), block and item displays
+//! (`minecraft:block_display`, `minecraft:item_display`), and a mod's general entity types (by
 //! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
 //! of its own; until then a registration for one of its types is kept and the type keeps its
 //! drawing.
@@ -85,6 +86,10 @@ static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for a block or item display, indexed by kind
+/// (0 block, 1 item): a frame checks only the queried kind's flag when that kind has none, so an
+/// unregistered sibling type never takes the table lock.
+static ANY_BLOCK_ITEM_DISPLAY: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
 
 /// Whether the last load resolved a renderer for any general entity type: a frame checks only this
 /// when none was registered, so the general route stays off the table lock.
@@ -104,6 +109,10 @@ const ITEM_FRAME: &str = "minecraft:item_frame";
 
 /// A glow item frame's entity type.
 const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
+/// A block display's entity type.
+const BLOCK_DISPLAY: &str = "minecraft:block_display";
+/// An item display's entity type.
+const ITEM_DISPLAY: &str = "minecraft:item_display";
 
 /// Keeps the mods' registrations, once per process (false when they already were).
 pub(in crate::game) fn register(
@@ -137,6 +146,10 @@ pub struct EntityRendererTable {
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
     glow_item_frame: Option<RegisteredEntityRenderer>,
+    /// A block display (`minecraft:block_display`).
+    block_display: Option<RegisteredEntityRenderer>,
+    /// An item display (`minecraft:item_display`).
+    item_display: Option<RegisteredEntityRenderer>,
     /// By the general type's slot in the frozen catalog (`GeneralTypeCatalog::slot`).
     general: Vec<Option<RegisteredEntityRenderer>>,
 }
@@ -162,6 +175,8 @@ impl EntityRendererTable {
             painting: None,
             item_frame: None,
             glow_item_frame: None,
+            block_display: None,
+            item_display: None,
             general: vec![None; general.len()],
         };
         let mut unknown = Vec::new();
@@ -183,6 +198,10 @@ impl EntityRendererTable {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
                 table.glow_item_frame = Some(renderer.clone());
+            } else if id == BLOCK_DISPLAY {
+                table.block_display = Some(renderer.clone());
+            } else if id == ITEM_DISPLAY {
+                table.item_display = Some(renderer.clone());
             } else if let Some(slot) = general.slot(id) {
                 table.general[slot] = Some(renderer.clone());
             } else if !known(id) {
@@ -236,6 +255,18 @@ impl EntityRendererTable {
             self.glow_item_frame.as_ref()
         } else {
             self.item_frame.as_ref()
+        }
+    }
+
+    /// The renderer of a block or item display, when a mod registered one for that type.
+    pub(in crate::game) fn block_item_display(
+        &self,
+        block: bool,
+    ) -> Option<&RegisteredEntityRenderer> {
+        if block {
+            self.block_display.as_ref()
+        } else {
+            self.item_display.as_ref()
         }
     }
 }
@@ -316,6 +347,23 @@ pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntit
         .cloned()
 }
 
+/// The renderer the last resource load resolved for a block or item display, when a mod
+/// registered one for that type: with none registered for the queried kind, one flag check and
+/// no lock, even when the sibling kind has a renderer.
+pub(in crate::game) fn block_item_display_renderer(
+    block: bool,
+) -> Option<RegisteredEntityRenderer> {
+    if !ANY_BLOCK_ITEM_DISPLAY[usize::from(!block)].load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .block_item_display(block)
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// A frame's immutable renderer table. Capture it once, releasing the lock before calling mods.
 pub(in crate::game) fn general_renderers() -> Option<Arc<EntityRendererTable>> {
     if !ANY_GENERAL.load(Ordering::Relaxed) {
@@ -355,6 +403,7 @@ impl crate::game::ClientGame<'_> {
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
+        let any_block_item_display = [table.block_display.is_some(), table.item_display.is_some()];
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
         ANY_LIVING.store(any_living, Ordering::Relaxed);
@@ -362,6 +411,9 @@ impl crate::game::ClientGame<'_> {
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
+        for (flag, any) in ANY_BLOCK_ITEM_DISPLAY.iter().zip(any_block_item_display) {
+            flag.store(any, Ordering::Relaxed);
+        }
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
         self.resolve_render_state_modifiers(&rows);

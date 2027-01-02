@@ -34,6 +34,55 @@ impl From<ToolUse> for super::ToolUse {
     }
 }
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+pub struct DisplayRenderState {
+    pub transformation: crate::Transformation,
+    pub billboard: crate::Billboard,
+    pub brightness: Option<[u8; 2]>,
+    pub view_range: f32,
+    pub shadow_radius: f32,
+    pub shadow_strength: f32,
+    pub width: f32,
+    pub height: f32,
+    pub glow_color: Option<i32>,
+    pub block: Option<crate::BlockState>,
+    pub item: Option<crate::ItemStack>,
+    pub item_display: Option<crate::ItemDisplayContext>,
+}
+impl From<DisplayRenderState> for super::DisplayRenderState {
+    fn from(v: DisplayRenderState) -> Self {
+        let DisplayRenderState {
+            transformation,
+            billboard,
+            brightness,
+            view_range,
+            shadow_radius,
+            shadow_strength,
+            width,
+            height,
+            glow_color,
+            block,
+            item,
+            item_display,
+        } = v;
+        Self {
+            transformation,
+            billboard,
+            brightness,
+            view_range,
+            shadow_radius,
+            shadow_strength,
+            width,
+            height,
+            glow_color,
+            block,
+            item,
+            item_display,
+        }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct LootDrops<'a> {
     pub table: &'a str,

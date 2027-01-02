@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A block or item display's frame.
+    Display(Box<DisplayRenderState>),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A block or item display's own frame ([`DisplayRenderState`]); none for any other entity.
+    pub fn display(&self) -> Option<&DisplayRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Display(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +379,44 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a block or item display's frame adds to [`EntityRenderState`]: the display's evaluated
+/// transformation at the frame's partial tick, billboard, brightness, shadow and live culling
+/// size, glow colour, and the block state or item stack it shows with its display context. The
+/// renderer is asked only after vanilla's visibility checks pass and the first render state
+/// exists, and it replaces the block model or item; the glow outline marking stays around the
+/// replacement, while shadow, fire and the name tag stay on the replica route. Text displays are
+/// a separate route and do not set this.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct DisplayRenderState {
+    /// The display's evaluated transformation at the frame's partial tick.
+    pub transformation: crate::Transformation,
+    /// `Display.BillboardConstraints`.
+    pub billboard: crate::Billboard,
+    /// Brightness override `[block, sky]`, each 0..=15; none for world light.
+    pub brightness: Option<[u8; 2]>,
+    /// `Display.viewRange` multiplier, live from the synced data.
+    pub view_range: f32,
+    /// Blob shadow radius, evaluated at the partial tick.
+    pub shadow_radius: f32,
+    /// Blob shadow strength, evaluated at the partial tick.
+    pub shadow_strength: f32,
+    /// Live culling width in blocks (`Display.width`); 0 means vanilla culls by its fallback box.
+    pub width: f32,
+    /// Live culling height in blocks (`Display.height`); 0 means vanilla culls by its fallback box.
+    pub height: f32,
+    /// Live glow colour override as 0xRRGGBB; none for no override.
+    pub glow_color: Option<i32>,
+    /// The block state a block display shows; none for an item display or an unmappable state.
+    pub block: Option<crate::BlockState>,
+    /// The item stack an item display shows; none for a block display or an empty or unmappable
+    /// stack.
+    pub item: Option<crate::ItemStack>,
+    /// `ItemDisplayContext` for an item display; none for a block display.
+    pub item_display: Option<crate::ItemDisplayContext>,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the

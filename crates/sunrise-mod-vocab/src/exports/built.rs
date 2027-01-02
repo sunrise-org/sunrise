@@ -1,5 +1,6 @@
 mod __private {
     mod built {
+        pub use crate::built::DisplayRenderState;
         pub use crate::built::ItemFrameRenderState;
         pub use crate::built::LivingRenderState;
         pub use crate::built::PaintingRenderState;
