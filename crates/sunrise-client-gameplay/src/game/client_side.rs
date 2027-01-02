@@ -1817,7 +1817,7 @@ pub struct ClientState {
     /// CushionModel's baked layer.
     pub(in crate::game::client_side) cushion_model: Option<sunrise_client::mobs::Part>,
     /// Models drawn only once such an entity shows up (lead knots, wind charges...).
-    pub(in crate::game::client_side) entity_models: EntityModels,
+    pub(in crate::game) entity_models: EntityModels,
     pub(in crate::game::client_side) dragon_model: Option<sunrise_client::mobs::Part>,
     /// Map textures waiting for the next HUD batch to upload them.
     pub(in crate::game::client_side) map_patches: Vec<sunrise_client::font::Patch>,

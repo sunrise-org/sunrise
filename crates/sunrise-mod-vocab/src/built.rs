@@ -550,6 +550,19 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
 }
 
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+pub struct FangsRenderState {
+    pub bite: f32,
+    pub started: bool,
+}
+impl From<FangsRenderState> for super::FangsRenderState {
+    fn from(v: FangsRenderState) -> Self {
+        let FangsRenderState { bite, started } = v;
+        Self { bite, started }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct ContainerLootFilled<'a> {
     pub table: &'a str,

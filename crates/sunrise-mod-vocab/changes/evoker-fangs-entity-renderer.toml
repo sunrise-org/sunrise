@@ -1,0 +1,9 @@
+ids = [
+    "type:EntityRenderPayload.Fangs",
+    "type:FangsRenderState",
+    "type:FangsRenderState.bite",
+    "type:FangsRenderState.started",
+    "handle:EntityRenderState::fangs",
+]
+why = "Adds the evoker fangs entity renderer route: the tagged EntityRenderPayload gains a Fangs variant carrying FangsRenderState (the pre-computed bite progress, rising from 0 to 1 as the jaws sink, and the started flag), and EntityRenderState::fangs reads it. With no renderer or modifier registered the route does relaxed atomic loads only and draws its stock jaw model unchanged. A registered renderer for minecraft:evoker_fangs draws instead of the jaws after the started and bite == 0 gates; render-state modifiers run once for every started fangs with bite != 0, and a failed draw falls back to the stock jaws for that frame only."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::fangs(), and match EntityRenderPayload::Fangs for an evoker fangs' frame. Existing renderers need no changes."

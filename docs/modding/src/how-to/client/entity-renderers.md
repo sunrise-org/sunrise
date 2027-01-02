@@ -1,8 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
-your own renderer. This is the counterpart of
+mod's), primed TNT, experience orbs, paintings, item frames, evoker fangs and your own general
+entity types with your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
 view to it, once a frame.
@@ -50,6 +50,7 @@ impl EntityRenderer for Bolt {
 | `orb_value()` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting()` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame()` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `fangs()` | An evoker fangs' own frame (`FangsRenderState`, below); none for any other entity. |
 | `attachments()` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -170,6 +171,17 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### An evoker fangs' frame
+
+An evoker fangs' state has a `fangs()` payload (`FangsRenderState`). The renderer is only asked for
+started fangs whose bite is not 0; unstarted fangs and fully sunk fangs (`bite == 0`) draw nothing,
+with or without a renderer. Crit particles stay with the tick and are not replaced.
+
+| `FangsRenderState` | Meaning |
+| --- | --- |
+| `bite` | `EvokerFangs.getAnimationProgress(partial)`: 0 at the start, rising to 1 as the jaws sink. The vanilla jaw poses read it. |
+| `started` | The attack has started; always true when a renderer is asked. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -245,6 +257,10 @@ Registered renderers draw these routes:
   `item_frame()`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- evoker fangs (`minecraft:evoker_fangs`): the renderer draws instead of the jaw model, and reads
+  `fangs()`. `age` is the client's live tick count plus the partial tick. Yaw and pitch are the
+  entity's current rotation, not interpolated. Unstarted fangs and fully sunk fangs (`bite == 0`)
+  are not asked. Without a renderer, the jaws are unchanged.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through

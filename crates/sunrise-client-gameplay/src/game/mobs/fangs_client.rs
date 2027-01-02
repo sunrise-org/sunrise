@@ -31,19 +31,28 @@ impl ClientGame<'_> {
         alpha: f64,
         out: &mut Vec<sunrise_client_render::render_geometry::Vertex>,
     ) {
-        let Some(model) = self.client.entity_models.evoker_fangs.as_ref() else {
-            return;
-        };
-        let Some(r) = self
+        let stock = self
             .client
-            .gui
-            .atlas
-            .sprites
-            .get("entity/illager/evoker_fangs")
-            .copied()
-        else {
+            .entity_models
+            .evoker_fangs
+            .as_ref()
+            .and_then(|model| {
+                let r = self
+                    .client
+                    .gui
+                    .atlas
+                    .sprites
+                    .get("entity/illager/evoker_fangs")
+                    .copied()?;
+                Some((model, r))
+            });
+        let resolved = super::native_entity_renderers::evoker_fangs_renderer();
+        let modified = super::native_render_state_modifiers::has_render_state_modifiers(
+            "minecraft:evoker_fangs",
+        );
+        if resolved.is_none() && !modified && stock.is_none() {
             return;
-        };
+        }
         let partial = alpha as f32;
         let store = self.client.replica_store.view();
         for (key, f) in lp.common.lv.bodies.fangs.iter() {
@@ -64,6 +73,74 @@ impl ClientGame<'_> {
             if bite == 0.0 {
                 continue;
             }
+            let pos = base.position();
+            let at = [pos.x, pos.y, pos.z];
+            let at_vec = glam::DVec3::from_array(at);
+            if resolved.is_some() || modified {
+                let ticks = self
+                    .client
+                    .replicas
+                    .live_pose(key)
+                    .map_or(0, |p| p.tick_count);
+                let mut entity = mod_api::EntityRenderStateBuilder::new(
+                    wire.get(),
+                    partial,
+                    at,
+                    camera.to_array(),
+                )
+                .age(ticks as f32 + partial)
+                .rotation(base.yaw, base.pitch)
+                // EntityTypes.EVOKER_FANGS: sized(0.5F, 0.8F), default eyeHeight 0.85 * 0.8.
+                .size([0.5, 0.8], 0.68)
+                .payload(mod_api::EntityRenderPayload::Fangs(
+                    mod_api::__private::built::FangsRenderState {
+                        bite,
+                        started: f.started,
+                    }
+                    .into(),
+                ))
+                .build();
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:evoker_fangs",
+                    None,
+                    (wire.get() != 0).then_some(wire.get()),
+                    &mut entity,
+                );
+                if let Some(resolved) = &resolved {
+                    let block = [
+                        at[0].floor() as i32,
+                        at[1].floor() as i32,
+                        at[2].floor() as i32,
+                    ];
+                    let light = lp.common.lv.world.light(block[0], block[1], block[2]);
+                    let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        resolved,
+                        &entity,
+                        "minecraft:evoker_fangs",
+                        at_vec - camera,
+                        Some(at_vec),
+                        camera,
+                        None,
+                        block,
+                        packed,
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            let Some((model, r)) = stock else {
+                continue;
+            };
+            let light = lp.common.lv.world.light(
+                at[0].floor() as i32,
+                at[1].floor() as i32,
+                at[2].floor() as i32,
+            );
+            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let mut poses = Poses::new(model);
             let amount = (bite * 2.0).min(1.0);
             let amount = 1.0 - amount * amount * amount;
@@ -77,19 +154,10 @@ impl ClientGame<'_> {
             root[6] = pre;
             root[7] = pre;
             root[8] = pre;
-            let pos = base.position();
-            let at = [pos.x, pos.y, pos.z];
-            let light = lp.common.lv.world.light(
-                at[0].floor() as i32,
-                at[1].floor() as i32,
-                at[2].floor() as i32,
-            );
-            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-            let base_matrix =
-                glam::Mat4::from_translation((glam::DVec3::from_array(at) - camera).as_vec3())
-                    * glam::Mat4::from_rotation_y((90.0 - base.yaw) * trig::DEG_TO_RAD)
-                    * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
-                    * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0));
+            let base_matrix = glam::Mat4::from_translation((at_vec - camera).as_vec3())
+                * glam::Mat4::from_rotation_y((90.0 - base.yaw) * trig::DEG_TO_RAD)
+                * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
+                * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0));
             sunrise_client::mobs::render::draw(
                 model,
                 base_matrix,
