@@ -180,6 +180,15 @@ still come from the masters. While winit holds its own pointer grab (`CursorGrab
 grab mode winit's X11 backend supports), an X server speaking XInput 2.1 or later sends a client
 each master raw event twice, so mouse look turned twice as far (#3022); each slave's arrives once.
 
+## cpal
+
+`third_party/cpal` is [cpal](https://github.com/RustAudio/cpal) 0.16.0 by the cpal contributors,
+licensed under Apache-2.0 (`LICENSE` in that folder), without its examples. One change, cpal's own from
+0.17.0 ([RustAudio/cpal#1052](https://github.com/RustAudio/cpal/pull/1052)): its macOS backend passes
+Core Audio mutable variables for the sizes Core Audio writes back. They were immutable, which is
+undefined behavior: an optimized build could take the device list to be empty and have Core Audio
+write it through a dangling pointer, a crash (#2503).
+
 ## Pixelify Sans
 
 `crates/sunrise-theme/fonts/PixelifySans-*.ttf` is [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans)

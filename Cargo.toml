@@ -1,5 +1,5 @@
 [workspace]
-exclude = ["crates/sunrise-telemetry-server", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys", "third_party/winit", "tools/fixtures/paper-trace-mod", "tools/fixtures/mod-pipeline-bench", "tools/fixtures/cross-line-proof"]
+exclude = ["crates/sunrise-telemetry-server", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys", "third_party/winit", "third_party/cpal", "tools/fixtures/paper-trace-mod", "tools/fixtures/mod-pipeline-bench", "tools/fixtures/cross-line-proof"]
 members = [
     "crates/sunrise-mod-vocab",
     "crates/sunrise-game-discovery",
@@ -124,6 +124,9 @@ naga = { path = "third_party/naga" }
 libmimalloc-sys = { path = "third_party/libmimalloc-sys" }
 # winit 0.30.13 whose X11 raw motion comes from the slave pointers, once each under its pointer grab (#3022; THIRD_PARTY_NOTICES.md).
 winit = { path = "third_party/winit" }
+# cpal 0.16.0 with 0.17.0's fix for the Core Audio sizes it read through immutable variables: an optimized build
+# could crash listing macOS's devices (#2503; THIRD_PARTY_NOTICES.md). Drop this and the folder on moving to cpal 0.17 or later.
+cpal = { path = "third_party/cpal" }
 
 # Line tables keep file:line in backtraces; full debug info made every
 # example and test binary hundreds of megabytes and slow to link.

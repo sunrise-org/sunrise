@@ -4488,6 +4488,15 @@ mod tests {
         assert!(cards_changed(Some("0 [PCH ]"), Some("0 [PCH ]\n 1 [USB ]")));
     }
 
+    /// Listing Core Audio's devices crashed with cpal optimized in some ways (#2503), this one
+    /// among them:
+    /// `cargo test -p sunrise-client-render --features audio --config 'profile.dev.package.cpal.opt-level=3'`
+    #[cfg(all(target_os = "macos", feature = "audio"))]
+    #[test]
+    fn core_audio_devices_are_listed() {
+        assert!(card_fingerprint().is_some());
+    }
+
     /// The mixer live without an output device, and the button click's event: a sound
     /// holds a channel, and a stopped channel is let go at the next update.
     fn live_audio() -> Audio {
