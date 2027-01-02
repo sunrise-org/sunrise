@@ -1102,7 +1102,7 @@ fn serve_inner(
     let opening = Opening {
         world,
         sync: preload_sync_data(
-            &res.core.item_data,
+            res.item_data(),
             items.clone(),
             res.biomes(),
             items.loot_generation_arc(),

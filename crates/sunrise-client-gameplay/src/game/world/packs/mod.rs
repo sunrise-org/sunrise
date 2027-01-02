@@ -713,6 +713,7 @@ impl crate::game::ClientGame<'_> {
                 .resources_changed(game.client.renderer.0.as_deref_mut());
             game.pack = pack;
             game.client.client_pack = client_pack;
+            game.draw_with_item_defaults();
             // The joined level's environment for the frame has the packs' layers over its type.
             game.build_level_environments();
             game.client.standalone_geometry = standalone_geometry;
@@ -960,7 +961,7 @@ fn stage_pack_with_emissive(
                 res.facts(),
                 context.chunk.biomes.clone(),
                 context.chunk.light.clone(),
-                &res.core.item_data,
+                res.item_data(),
             )?;
             pack.additional_data = data_packs_with_icons(mod_sources).into();
             let textures = prepare_renderer_textures(&client_pack);

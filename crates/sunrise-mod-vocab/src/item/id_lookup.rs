@@ -8,7 +8,7 @@ use crate::{Identifier, ItemKey};
 ///
 /// A hook often lends a context that is not a [`Host`](crate::Host): a crafting recipe's
 /// `dyn LoopContext` (`CraftingRecipeKind::assemble`) or `dyn CraftingRemainders` (`remaining_items`), a reload
-/// listener's `dyn ReloadContext`, or a level view (`dyn LevelHost` and its sub-traits,
+/// listener's `dyn ReloadContext`, a data load's `dyn DataLoadContext`, or a level view (`dyn LevelHost` and its sub-traits,
 /// including the `&mut dyn LevelRandomHost` of `pre_remove_side_effects`). Besides the
 /// blanket impl for every `Host`, only those `dyn` forms implement this trait, so a concrete
 /// type that implements `LevelHost` or `LoopContext` without `Host` is passed as `&dyn …`
@@ -49,6 +49,7 @@ item_id_lookup_through_registry!(
     dyn crate::LoopContext + '_,
     dyn crate::CraftingRemainders + '_,
     dyn crate::ReloadContext + '_,
+    dyn crate::DataLoadContext + '_,
     dyn crate::LevelHost + '_,
     dyn crate::LevelRandomHost + '_,
     dyn crate::HitHost + '_,

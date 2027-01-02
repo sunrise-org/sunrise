@@ -415,7 +415,7 @@ pub(crate) mod tests {
                     let sync = Arc::new(SyncData::empty());
                     sunrise_gameplay::game::server_side::lan::sync::install_wire_reload(
                         &game.options.resources,
-                        &game.res.core.item_data,
+                        game.res.item_data(),
                         &game.pack_files(),
                         Some(sync.clone()),
                         game.adv.tree.clone(),

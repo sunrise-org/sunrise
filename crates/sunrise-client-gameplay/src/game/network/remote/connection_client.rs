@@ -628,6 +628,8 @@ impl crate::game::ClientGame<'_> {
                 r.datapack_vanilla_values = None;
             }
         }
+        // A (re)configured connection sends its world's overrides again as it joins.
+        self.install_item_defaults(self.common.res.startup());
         self.install_server_items();
         self.reset_creative_contents();
         self.refresh_creative_search_tags();

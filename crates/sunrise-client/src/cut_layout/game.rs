@@ -437,6 +437,9 @@ mod published_shape_game_tests;
 #[path = "game/blocks/random_order_tests.rs"]
 mod random_order_tests;
 #[cfg(test)]
+#[path = "game/modding/reload_default_components_tests.rs"]
+mod reload_default_components_tests;
+#[cfg(test)]
 #[path = "game/network/remote_mob_use_tests.rs"]
 mod remote_mob_use_tests;
 #[cfg(test)]

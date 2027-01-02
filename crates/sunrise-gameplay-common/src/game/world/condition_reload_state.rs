@@ -2,6 +2,8 @@ use super::*;
 use crate::game::native_datapack_values::DatapackVanillaValues;
 
 pub struct StagedWorldTables {
+    /// The game's resources with this load's item defaults.
+    pub resources: Arc<Resources>,
     pub tables: Option<WorldTables>,
     pub advancements: Arc<sunrise_sim::advancements::Tree>,
     pub health: sunrise_sim::health::HealthResources,
@@ -11,6 +13,7 @@ pub struct StagedWorldTables {
 }
 
 pub struct PreparedWorldReload {
+    pub resources: Arc<Resources>,
     pub structure_spawns: sunrise_sim::mobs::spawn_selection::StructureSpawns,
     pub advancements: Arc<sunrise_sim::advancements::Tree>,
     pub tables: Option<WorldTables>,

@@ -161,6 +161,7 @@ impl crate::game::ClientGame<'_> {
         lp.common.pl.stats = Default::default();
         self.common.score.replace_board(Default::default());
         self.common.server_items = None;
+        self.install_item_defaults(self.common.res.startup());
         self.common.recipe_tables.clear_session();
         self.reset_client_recipe_book(lp);
         self.refresh_recipe_property_context();
@@ -999,7 +1000,8 @@ impl crate::game::ClientGame<'_> {
         list_name: Option<&str>,
     ) -> Result<RemoteOpening> {
         let root = &self.common.options.resources;
-        let item_data = Arc::clone(&self.common.res.core.item_data);
+        // Another server's overrides may still be in effect: a transfer connects before it leaves.
+        let item_data = Arc::clone(self.common.res.startup().item_data());
         let builtin = builtin_registries(root).ok_or("Resources are incomplete: registries.json is missing or invalid. Click \"Prepare again\" in the launcher (or run sunrise-prepare), then try again.")?;
         let lang = Arc::new(sunrise_sim::lang_load::load_language(root));
         let info = self
@@ -1404,5 +1406,3 @@ use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::entity_initialization_common::EntityInitializationCommonGameExt1 as _;
-
-use sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks as _;

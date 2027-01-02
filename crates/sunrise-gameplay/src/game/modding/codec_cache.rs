@@ -158,7 +158,7 @@ impl ServerGame<'_> {
         );
         let lazy = tables.filter(|_| sync.is_none()).map(|tables| LazyInputs {
             resources: &self.common.options.resources,
-            item_data: &self.common.res.core.item_data,
+            item_data: self.common.res.item_data(),
             loot_generation: items.loot_generation_arc(),
             tag_generation: tables.tag_generation(),
         });

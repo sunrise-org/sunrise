@@ -584,6 +584,10 @@ impl VanillaTerrain {
     pub fn spawn_conditions(&self) -> (u8, i64) {
         self.structure_mobs.conditions()
     }
+    /// Finalize this world's future generated mobs with `item_data`.
+    pub fn set_item_data(&self, item_data: &Arc<ItemData>) {
+        self.structure_mobs.set_item_data(item_data);
+    }
     /// Publish this world's builtin generation to future structure finalizations and
     /// monster-room spawner draws.
     pub fn set_mob_maps(&self, snapshot: &Arc<crate::neoforge_mob_maps::NeoForgeMobMaps>) {

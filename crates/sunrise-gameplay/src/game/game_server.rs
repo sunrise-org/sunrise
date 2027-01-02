@@ -575,6 +575,7 @@ impl crate::game::ServerGame<'_> {
         self.common.server_items = None;
         self.server.world_tables.0 = None;
         sunrise_sim::data_map_net::serve(None);
+        self.common.install_resources(self.common.res.startup());
         let released = self.server.session.0.release();
         self.server.world_adopted = false;
         self.server.startup_ticket_restore_pending = false;

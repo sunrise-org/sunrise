@@ -27,7 +27,9 @@ use sunrise_core::{
 use sunrise_game_data::{Result, text::Text};
 use sunrise_gameplay_common::game::collision_source::Mover;
 use sunrise_gameplay_common::game::native_hooks::base::GameHooks as _;
+use sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks as _;
 use sunrise_gameplay_common::game::native_hooks::data_maps_updated::GameHooks as _;
+use sunrise_gameplay_common::game::native_hooks::default_components_bound::GameHooks as _;
 use sunrise_gameplay_common::game::passengers_common::is_minecart_kind;
 use sunrise_gameplay_common::game::remote::DryChanges;
 use sunrise_gameplay_common::game::remote::DryPlace;
@@ -432,6 +434,9 @@ impl crate::game::ClientGame<'_> {
             C::CustomPayload(p) if p.channel == sunrise_sim::data_map_net::SYNC_CHANNEL => {
                 self.apply_synced_data_maps(lp, &p.data)?;
             }
+            C::CustomPayload(p) if p.channel == sunrise_sim::item_defaults_net::CHANNEL => {
+                self.apply_synced_item_defaults(lp, &p.data)?;
+            }
             C::CustomPayload(p)
                 if p.channel == sunrise_sim::lan::commands::selector_sync::CHANNEL =>
             {
@@ -762,6 +767,62 @@ impl crate::game::ClientGame<'_> {
             _ => {}
         }
         Ok(())
+    }
+    /// Apply one `sunrise:item_defaults` play payload: the server world's whole set of overrides,
+    /// over this client's startup defaults.
+    pub(in crate::game) fn apply_synced_item_defaults(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        data: &[u8],
+    ) -> Result<()> {
+        let resources = sunrise_sim::item_defaults_net::decode(data)
+            .map_err(Into::into)
+            .and_then(|overrides| self.common.res.with_item_overrides(&overrides))
+            .map_err(|error| {
+                DetailedPacketError(format!("Failed to handle item default sync: {error}"))
+            })?;
+        self.install_item_defaults(resources);
+        self.install_server_items();
+        self.refresh_creative_search_tags();
+        self.native_default_components_bound(
+            lp,
+            mod_api::TagsUpdateCause::ClientPacketReceived {
+                integrated_server: self.client.integrated.is_some(),
+            },
+        );
+        Ok(())
+    }
+    /// Play and draw with `resources`' item defaults.
+    pub(in crate::game) fn install_item_defaults(
+        &mut self,
+        resources: Arc<sunrise_gameplay_common::game::Resources>,
+    ) {
+        if Arc::ptr_eq(resources.item_data(), self.common.res.item_data()) {
+            return;
+        }
+        self.common.install_resources(resources);
+        self.draw_with_item_defaults();
+        if let Some(enchantments) = self
+            .client
+            .remote
+            .as_mut()
+            .and_then(|remote| remote.enchantments.as_mut())
+        {
+            Arc::make_mut(enchantments).bind_item_defaults(self.common.res.item_defaults());
+        }
+        self.reset_creative_contents();
+    }
+    /// Draw stacks over the defaults the game plays with, whatever the pack was loaded over.
+    pub(in crate::game) fn draw_with_item_defaults(&mut self) {
+        self.common
+            .pack
+            .bind_item_defaults(self.common.res.item_data());
+        let models = &self.common.pack.item_models;
+        let renderer = &mut self.client.client_pack.item_renderer;
+        if !Arc::ptr_eq(&renderer.models, models) {
+            *renderer = Arc::new(renderer.with_models(Arc::clone(models)));
+            self.client.prepared_items.borrow_mut().clear();
+        }
     }
     /// Apply one `sunrise:data_map_sync` play payload on a remote client
     /// (`ClientRegistryManager.handleDataMapSync:39-53`).

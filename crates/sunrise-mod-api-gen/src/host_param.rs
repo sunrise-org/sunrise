@@ -169,7 +169,7 @@ pub(super) fn context_param(hook: &Hook) -> Option<HostParam> {
 pub(super) fn phase_engine_type(phase: PhaseContext) -> &'static str {
     match phase {
         PhaseContext::Registration => "&mod_api::RegistrationContext",
-        PhaseContext::DataLoad => "&sunrise_world::native_load_context::LoadContext<'_>",
+        PhaseContext::DataLoad => "&dyn mod_api::DataLoadContext",
         PhaseContext::Loop => "&sunrise_world::native_load_context::LoopContext",
         PhaseContext::Worldgen => "&mod_api::OwningWorldgen<'_>",
         PhaseContext::ChunkDisk => "&mod_api::OwningChunkDisk<'_>",

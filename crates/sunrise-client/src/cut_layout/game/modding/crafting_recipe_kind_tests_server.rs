@@ -30,7 +30,7 @@ fn unregistered_serializer_failed_reload_preserves_previous_recipes() {
                         "recipe_probe:literal".into(),
                         serde_json::json!({"type":"recipe_probe:literal"}),
                     )],
-                    game.res.core.item_data.context(),
+                    game.res.item_data().context(),
                 )
                 .unwrap();
                 game.reload_datapacks(lp, false, &[]).unwrap();

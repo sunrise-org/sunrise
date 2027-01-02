@@ -236,7 +236,7 @@ impl crate::game::ServerGame<'_> {
                 let loot_generation = items.loot_generation_arc();
                 sunrise_gameplay_common::game::lan_common::sync::sync_data(
                     &self.common.options.resources,
-                    &self.common.res.core.item_data,
+                    self.common.res.item_data(),
                     items,
                     &sunrise_gameplay_common::game::pack_files(&self.server.world_tables.0),
                     &loot_generation,

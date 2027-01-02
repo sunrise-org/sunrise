@@ -118,7 +118,7 @@ fn registered_crafting_remainder_drops_through_server_item_toss() {
                             serde_json::json!({"type":"recipe_probe:machine_json","duration":42}),
                         ),
                     ],
-                    game.res.core.item_data.context(),
+                    game.res.item_data().context(),
                 )
                 .unwrap();
                 let scratch = tempfile::tempdir().unwrap();

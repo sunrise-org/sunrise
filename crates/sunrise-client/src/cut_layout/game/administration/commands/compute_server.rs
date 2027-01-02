@@ -41,12 +41,9 @@ pub(crate) mod tests {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("value.json"), value.to_string()).unwrap();
         }
-        Arc::get_mut(&mut loaded.resources)
-            .unwrap()
-            .rest
-            .get_mut()
-            .unwrap()
-            .providers = sunrise_level::providers::Providers::load(&fixture);
+        let resources = Arc::get_mut(&mut loaded.resources).unwrap();
+        let rest = Arc::get_mut(&mut resources.rest).unwrap();
+        rest.get_mut().unwrap().providers = sunrise_level::providers::Providers::load(&fixture);
         std::fs::remove_dir_all(&fixture).unwrap();
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
         options.resources = root.clone();

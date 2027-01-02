@@ -35,7 +35,7 @@ mod command_exploration_map_tests {
                 data: Some(&game.pack.data_changes),
                 registry: game.pack.assets.registry,
                 biomes: &game.res.core.biomes,
-                item_data: &game.res.core.item_data,
+                item_data: game.res.item_data(),
             },
             42,
         )

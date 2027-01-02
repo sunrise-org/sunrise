@@ -50,6 +50,17 @@ impl BoundItemTags {
         Some(Self(tags))
     }
 
+    /// The members of `tag` by its id, without `#`. None for a tag this generation does not have
+    /// or could not bind.
+    pub fn named(&self, tag: &str) -> Option<&[ItemKey]> {
+        Some(&self.0.get(tag)?.as_ref()?.ordered)
+    }
+
+    /// Whether `item` is in the tag [`named`](Self::named) finds.
+    pub fn named_contains(&self, tag: &str, item: ItemKey) -> Option<bool> {
+        Some(self.0.get(tag)?.as_ref()?.membership.contains(&item))
+    }
+
     pub(super) fn contains(&self, tag: TagKey<ItemKey>, item: ItemKey) -> Option<bool> {
         Some(
             self.members(tag)?

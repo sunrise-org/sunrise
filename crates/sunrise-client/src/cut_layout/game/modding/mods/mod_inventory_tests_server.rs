@@ -115,7 +115,7 @@ fn code_only_reload_publishes_one_new_inventory_after_prepare_and_preserves_old_
                 let read = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                     sunrise_gameplay::game::server_side::lan::sync::server_sources(
                         &game.options.resources,
-                        &game.res.core.item_data,
+                        game.res.item_data(),
                         game.items(),
                         &game.pack_files(),
                     )

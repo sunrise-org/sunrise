@@ -1519,7 +1519,7 @@ pub struct ItemRenderer {
     item_ids: Arc<HashMap<String, i32>>,
     /// The enabled packs' OptiFine CIT rules and their swapped bakes; `None`
     /// without rules.
-    pub cit: Option<cit::CitModels>,
+    pub cit: Option<Arc<cit::CitModels>>,
     glint_atlas: Mutex<glint_atlas::GlintAtlas>,
     block_glint_atlas: Mutex<glint_atlas::GlintAtlas>,
     shield_glint_atlas: Mutex<glint_atlas::GlintAtlas>,
@@ -1637,7 +1637,25 @@ impl ItemRenderer {
             return None;
         }
         Some(Self {
-            models: Arc::clone(&self.models),
+            glint_atlas: Mutex::default(),
+            block_glint_atlas: Mutex::default(),
+            shield_glint_atlas: Mutex::default(),
+            ..self.with_models(Arc::clone(&self.models))
+        })
+    }
+
+    /// This renderer drawing stacks over `models`' prototypes, with nothing resolved yet.
+    pub fn with_models(&self, models: Arc<ItemModels>) -> Self {
+        let atlas = |atlas: &Mutex<glint_atlas::GlintAtlas>| {
+            Mutex::new(
+                atlas
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone(),
+            )
+        };
+        Self {
+            models,
             library: Arc::clone(&self.library),
             sprites: FileSprites::new(self.sprites.root.clone()),
             baked: Mutex::default(),
@@ -1651,11 +1669,11 @@ impl ItemRenderer {
             skull_textures: self.skull_textures.clone(),
             grass: self.grass.clone(),
             item_ids: Arc::clone(&self.item_ids),
-            cit: None,
-            glint_atlas: Mutex::default(),
-            block_glint_atlas: Mutex::default(),
-            shield_glint_atlas: Mutex::default(),
-        })
+            cit: self.cit.clone(),
+            glint_atlas: atlas(&self.glint_atlas),
+            block_glint_atlas: atlas(&self.block_glint_atlas),
+            shield_glint_atlas: atlas(&self.shield_glint_atlas),
+        }
     }
 
     /// Prepare item/block/shield glint atlases after the device exists, defaulting `mipmapLevels`
@@ -1845,7 +1863,7 @@ impl ItemRenderer {
             parts,
             skull_textures,
             grass,
-            cit,
+            cit: cit.map(Arc::new),
         };
         if drawn {
             let definitions = load_definitions(root.source(), |text| {

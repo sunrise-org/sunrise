@@ -14,7 +14,7 @@ use sunrise_protocol::{
     attachment_sync, collider_sync, connection_groups, general_entity,
     packets::custom_payload::{
         CAULDRON_ENTRIES_CHANNEL, CAULDRON_USE_CHANNEL, DATA_MAP_KNOWN_CHANNEL,
-        DATA_MAP_KNOWN_REPLY_CHANNEL, DATA_MAP_SYNC_CHANNEL,
+        DATA_MAP_KNOWN_REPLY_CHANNEL, DATA_MAP_SYNC_CHANNEL, ITEM_DEFAULTS_CHANNEL,
     },
     payload_negotiation::{Error, Flow, ManifestBuilder, Phase, RegistrationPhase},
 };
@@ -80,6 +80,12 @@ pub(super) const DECLARATIONS: &[Declaration] = &[
     Declaration {
         phase: Phase::Play,
         id: DATA_MAP_SYNC_CHANNEL,
+        flow: Flow::ToClient,
+        version: "1",
+    },
+    Declaration {
+        phase: Phase::Play,
+        id: ITEM_DEFAULTS_CHANNEL,
         flow: Flow::ToClient,
         version: "1",
     },

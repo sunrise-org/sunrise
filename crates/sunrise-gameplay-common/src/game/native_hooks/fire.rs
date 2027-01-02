@@ -6,7 +6,7 @@ use super::*;
 use crate::game::{native_level_signals::ReadLevel, native_surface::FrictionView};
 use mod_api::{
     BlockEntityDataView, BlockRemovalEffects, BlockSoundCause, BlockSoundType, ComponentType,
-    RandomSource, SettingValue, Spawner,
+    DefaultComponentOverrides, RandomSource, SettingValue, Spawner,
 };
 
 include!(concat!(env!("OUT_DIR"), "/mod_api_fire_generated.rs"));

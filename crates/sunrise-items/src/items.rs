@@ -1139,6 +1139,40 @@ impl Items {
         self.with_synced_tags(block_tags, item_tags, None)
     }
 
+    /// This table with `defaults` as the items' default components, rebuilding only `changed`.
+    /// Tags, registries and what items keep from registration stay as they are.
+    pub fn with_item_defaults<'a>(
+        &self,
+        defaults: &ItemDefaults,
+        changed: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Self> {
+        let mut table = self.clone();
+        let infos = Arc::make_mut(&mut table.items);
+        let visibility = Arc::make_mut(&mut table.mob_visibility);
+        for name in changed {
+            let (Some(old), Some(components)) = (infos.get(name), defaults.entries().get(name))
+            else {
+                return Err(format!("default components for unknown item {name}").into());
+            };
+            let id = Arc::clone(&old.id);
+            let fixed = ItemFixed {
+                block: old.block,
+                crafting_remainder: old.crafting_remainder.clone(),
+                template: old.template.clone(),
+                arm_pose: old.arm_pose,
+            };
+            let info = ItemInfo::from_components(&id, components, fixed)?;
+            match worn_mob_visibility(components, self.entity_type_tags.members()) {
+                Some(parsed) => visibility.insert(id.clone(), parsed),
+                None => visibility.remove(&id),
+            };
+            infos.insert(id, info);
+        }
+        table.component_defaults = ingredient_defaults::component_defaults(defaults)?;
+        Arc::make_mut(&mut table.enchantments).bind_item_defaults(defaults);
+        Ok(table)
+    }
+
     /// This table with a server's block, item and fluid tags in place of its own
     /// (`ClientboundUpdateTagsPacket`): each tag's members in the order sent,
     /// which is `TagLoader`'s. `None` keeps this table's tags of that kind.
@@ -1535,6 +1569,231 @@ fn mob_visibilities(
         .collect()
 }
 
+/// What an item keeps from its registration, whatever its default components become.
+struct ItemFixed {
+    block: Option<BlockStateId>,
+    crafting_remainder: Option<String>,
+    template: Option<Arc<str>>,
+    arm_pose: Option<sunrise_core::arm_pose::ArmPose>,
+}
+
+impl ItemInfo {
+    fn from_components(id: &Arc<str>, c: &Value, fixed: ItemFixed) -> Result<Self> {
+        let name: &str = id;
+        let ItemFixed {
+            block,
+            crafting_remainder,
+            template,
+            arm_pose,
+        } = fixed;
+        let tool = c["minecraft:tool"]["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| ToolRule {
+                blocks: match &r["blocks"] {
+                    Value::String(s) => vec![s.clone()],
+                    Value::Array(a) => a
+                        .iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect(),
+                    _ => vec![],
+                },
+                speed: r["speed"].as_f64().map(|v| v as f32),
+                correct: r["correct_for_drops"].as_bool(),
+            })
+            .collect();
+        let modifier = |kind: &str| -> f32 {
+            c["minecraft:attribute_modifiers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|m| {
+                    m["type"].as_str() == Some(kind) && m["operation"].as_str() == Some("add_value")
+                })
+                .filter_map(|m| m["amount"].as_f64())
+                .sum::<f64>() as f32
+        };
+        let food = c.get("minecraft:food").map(|f| {
+            (
+                f["nutrition"].as_u64().unwrap_or(0) as u32,
+                f["saturation"].as_f64().unwrap_or(0.0) as f32,
+            )
+        });
+        let can_always_eat = c
+            .get("minecraft:food")
+            .and_then(|f| f.get("can_always_eat"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let prototype = sunrise_core::json_nbt::json_to_tag(c)?;
+        let (damage, extra) = crate::item_data::decode_components(Some(&prototype));
+        let component_prototype = ItemStack {
+            item: id.clone(),
+            count: 1,
+            damage,
+            extra,
+        };
+        let villager_food = component_prototype.villager_food(None);
+        let consumable = component_prototype.consumable(None).cloned();
+        let death_protection = component_prototype
+            .death_protection(None)
+            .map(<[_]>::to_vec);
+        if (c.get("minecraft:consumable").is_some() && consumable.is_none())
+            || (c.get("minecraft:death_protection").is_some() && death_protection.is_none())
+        {
+            return Err(format!("{name}: invalid consume effect component").into());
+        }
+        // Item.getDefaultMaxStackSize: a removed component is 1, not 64; the item_defaults producers own the 1..=99 pack and native bounds.
+        let max_stack = prototype_int(
+            name,
+            &prototype,
+            "minecraft:max_stack_size",
+            1..=i32::MAX,
+            1,
+        )?;
+        // ItemStack.getMaxDamage: no component is undamageable.
+        let max_damage = prototype_int(name, &prototype, "minecraft:max_damage", 1..=i32::MAX, 0)?;
+        let item_damage = prototype_int(name, &prototype, "minecraft:damage", 0..=i32::MAX, 0)?;
+        let bundle = is_vanilla_bundle(name) || template.as_deref().is_some_and(is_vanilla_bundle);
+        Ok(Self {
+            id: id.clone(),
+            component_prototype,
+            max_stack: max_stack as u32,
+            max_damage: max_damage as u32,
+            damage: item_damage,
+            block,
+            tool,
+            tool_default_speed: c["minecraft:tool"]["default_mining_speed"]
+                .as_f64()
+                .unwrap_or(1.0) as f32,
+            tool_damage_per_block: c
+                .get("minecraft:tool")
+                .map(|t| t["damage_per_block"].as_u64().unwrap_or(1) as u32),
+            can_destroy_blocks_in_creative: c["minecraft:tool"]["can_destroy_blocks_in_creative"]
+                .as_bool()
+                .unwrap_or(true),
+            food,
+            can_always_eat,
+            kinetic_timing: c
+                .get("minecraft:kinetic_weapon")
+                .and_then(crate::kinetic_weapon::UseTiming::from_json),
+            death_protection,
+            consumable,
+            use_cooldown: c
+                .get("minecraft:use_cooldown")
+                .and_then(crate::cooldowns::UseCooldown::from_json),
+            model: c["minecraft:item_model"]
+                .as_str()
+                .unwrap_or(name)
+                .to_owned(),
+            glider: c["minecraft:glider"].is_object(),
+            swappable: c["minecraft:equippable"]["swappable"]
+                .as_bool()
+                .unwrap_or(true),
+            equip_dispensable: c["minecraft:equippable"]["dispensable"]
+                .as_bool()
+                .unwrap_or(true),
+            equip_damage_on_hurt: c["minecraft:equippable"]["damage_on_hurt"]
+                .as_bool()
+                .unwrap_or(true),
+            equip_sound: c["minecraft:equippable"]["equip_sound"]
+                .as_str()
+                .map(str::to_owned),
+            jukebox_song: c["minecraft:jukebox_playable"].as_str().map(str::to_owned),
+            dye: c["minecraft:dye"].as_str().map(str::to_owned),
+            cushion_color: c["minecraft:cushion/color"].as_str().map(str::to_owned),
+            block_transformer: c["minecraft:block_transformer"].as_str().map(str::to_owned),
+            bundle,
+            components: c
+                .as_object()
+                .map(|c| c.keys().cloned().collect())
+                .unwrap_or_default(),
+            custom_components: c
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(name, _)| !name.starts_with("minecraft:"))
+                .map(|(name, value)| {
+                    (
+                        name.clone(),
+                        sunrise_game_data::scoreboard::json_to_tag(value),
+                    )
+                })
+                .collect(),
+            crafting_remainder,
+            template,
+            villager_food,
+            use_speed: c["minecraft:use_effects"]["speed_multiplier"]
+                .as_f64()
+                .unwrap_or(0.2) as f32,
+            can_sprint: c["minecraft:use_effects"]["can_sprint"]
+                .as_bool()
+                .unwrap_or(false),
+            interact_vibrations: c["minecraft:use_effects"]["interact_vibrations"]
+                .as_bool()
+                .unwrap_or(true),
+            blocks_attacks: BlocksAttacks::parse(&c["minecraft:blocks_attacks"]),
+            arm_pose,
+            disable_blocking_seconds: c["minecraft:weapon"]["disable_blocking_for_seconds"]
+                .as_f64()
+                .unwrap_or(0.0) as f32,
+            weapon_damage: c["minecraft:weapon"].is_object().then(|| {
+                c["minecraft:weapon"]["item_damage_per_attack"]
+                    .as_u64()
+                    .unwrap_or(1) as u32
+            }),
+            equip_asset: c["minecraft:equippable"]["asset_id"]
+                .as_str()
+                .map(str::to_owned),
+            equip_camera_overlay: c["minecraft:equippable"]["camera_overlay"]
+                .as_str()
+                .map(str::to_owned),
+            equip_slot: c["minecraft:equippable"]["slot"]
+                .as_str()
+                .map(str::to_owned),
+            modifiers: c["minecraft:attribute_modifiers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| {
+                    Some(crate::item_data::ModifierRow::new(
+                        m["type"].as_str()?,
+                        m["id"].as_str()?,
+                        m["amount"].as_f64()?,
+                        m["operation"].as_str().unwrap_or("add_value"),
+                        m["slot"].as_str().unwrap_or("any"),
+                    ))
+                })
+                .collect(),
+            fuel: c
+                .get("minecraft:cooking_fuel")
+                .map(|f| (f["burn_time"].clone(), f["speed_multiplier"].clone())),
+            brewing_fuel: c
+                .get("minecraft:brewing_fuel")
+                .map(|f| (f["uses"].clone(), f["speed_multiplier"].clone())),
+            compostable: c.get("minecraft:compostable").map(|f| f["layers"].clone()),
+            remainder: c["minecraft:use_remainder"]["id"]
+                .as_str()
+                .or(c["minecraft:crafting_remainder"]["id"].as_str())
+                .or(c["minecraft:crafting_remainder"].as_str())
+                .map(str::to_owned),
+            attack_damage: modifier("minecraft:attack_damage"),
+            attack_speed: modifier("minecraft:attack_speed"),
+        })
+    }
+
+    /// Whether an item could load with `components` as its defaults.
+    pub fn check_components(id: &str, components: &Value) -> Result<()> {
+        let fixed = ItemFixed {
+            block: None,
+            crafting_remainder: None,
+            template: None,
+            arm_pose: None,
+        };
+        Self::from_components(&Arc::from(id), components, fixed).map(drop)
+    }
+}
+
 /// The item's `equippable.slot` and `mob_visibility`, when both are set.
 /// `getVisibilityPercent` multiplies only when the stack is in that slot.
 fn worn_mob_visibility(
@@ -1791,212 +2050,17 @@ impl Items {
         let mut order = Vec::new();
         for (name, c) in defaults.entries() {
             let id: Arc<str> = Arc::from(name.as_str());
-            let tool = c["minecraft:tool"]["rules"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|r| ToolRule {
-                    blocks: match &r["blocks"] {
-                        Value::String(s) => vec![s.clone()],
-                        Value::Array(a) => a
-                            .iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect(),
-                        _ => vec![],
-                    },
-                    speed: r["speed"].as_f64().map(|v| v as f32),
-                    correct: r["correct_for_drops"].as_bool(),
-                })
-                .collect();
-            let modifier = |kind: &str| -> f32 {
-                c["minecraft:attribute_modifiers"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|m| {
-                        m["type"].as_str() == Some(kind)
-                            && m["operation"].as_str() == Some("add_value")
-                    })
-                    .filter_map(|m| m["amount"].as_f64())
-                    .sum::<f64>() as f32
+            let fixed = ItemFixed {
+                block: block_for_item.get(name.as_str()).copied(),
+                crafting_remainder: CRAFT_REMAINDERS
+                    .iter()
+                    .find(|(item, _)| *item == name)
+                    .map(|(_, rest)| (*rest).to_owned())
+                    .or_else(|| mod_remainders.get(name).cloned()),
+                template: mod_templates.get(name).map(|t| Arc::from(t.as_str())),
+                arm_pose: mod_arm_poses.get(name).copied(),
             };
-            let food = c.get("minecraft:food").map(|f| {
-                (
-                    f["nutrition"].as_u64().unwrap_or(0) as u32,
-                    f["saturation"].as_f64().unwrap_or(0.0) as f32,
-                )
-            });
-            let can_always_eat = c
-                .get("minecraft:food")
-                .and_then(|f| f.get("can_always_eat"))
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let prototype = sunrise_core::json_nbt::json_to_tag(c)?;
-            let (damage, extra) = crate::item_data::decode_components(Some(&prototype));
-            let component_prototype = ItemStack {
-                item: id.clone(),
-                count: 1,
-                damage,
-                extra,
-            };
-            let villager_food = component_prototype.villager_food(None);
-            let consumable = component_prototype.consumable(None).cloned();
-            let death_protection = component_prototype
-                .death_protection(None)
-                .map(<[_]>::to_vec);
-            if (c.get("minecraft:consumable").is_some() && consumable.is_none())
-                || (c.get("minecraft:death_protection").is_some() && death_protection.is_none())
-            {
-                return Err(format!("{name}: invalid consume effect component").into());
-            }
-            // Item.getDefaultMaxStackSize: a removed component is 1, not 64; the item_defaults producers own the 1..=99 pack and native bounds.
-            let max_stack = prototype_int(
-                name,
-                &prototype,
-                "minecraft:max_stack_size",
-                1..=i32::MAX,
-                1,
-            )?;
-            // ItemStack.getMaxDamage: no component is undamageable.
-            let max_damage =
-                prototype_int(name, &prototype, "minecraft:max_damage", 1..=i32::MAX, 0)?;
-            let item_damage = prototype_int(name, &prototype, "minecraft:damage", 0..=i32::MAX, 0)?;
-            let template: Option<Arc<str>> = mod_templates.get(name).map(|t| Arc::from(t.as_str()));
-            let bundle =
-                is_vanilla_bundle(name) || template.as_deref().is_some_and(is_vanilla_bundle);
-            items.insert(
-                id.clone(),
-                ItemInfo {
-                    id: id.clone(),
-                    component_prototype,
-                    max_stack: max_stack as u32,
-                    max_damage: max_damage as u32,
-                    damage: item_damage,
-                    block: block_for_item.get(name.as_str()).copied(),
-                    tool,
-                    tool_default_speed: c["minecraft:tool"]["default_mining_speed"]
-                        .as_f64()
-                        .unwrap_or(1.0) as f32,
-                    tool_damage_per_block: c
-                        .get("minecraft:tool")
-                        .map(|t| t["damage_per_block"].as_u64().unwrap_or(1) as u32),
-                    can_destroy_blocks_in_creative:
-                        c["minecraft:tool"]["can_destroy_blocks_in_creative"]
-                            .as_bool()
-                            .unwrap_or(true),
-                    food,
-                    can_always_eat,
-                    kinetic_timing: c
-                        .get("minecraft:kinetic_weapon")
-                        .and_then(crate::kinetic_weapon::UseTiming::from_json),
-                    death_protection,
-                    consumable,
-                    use_cooldown: c
-                        .get("minecraft:use_cooldown")
-                        .and_then(crate::cooldowns::UseCooldown::from_json),
-                    model: c["minecraft:item_model"]
-                        .as_str()
-                        .unwrap_or(name)
-                        .to_owned(),
-                    glider: c["minecraft:glider"].is_object(),
-                    swappable: c["minecraft:equippable"]["swappable"]
-                        .as_bool()
-                        .unwrap_or(true),
-                    equip_dispensable: c["minecraft:equippable"]["dispensable"]
-                        .as_bool()
-                        .unwrap_or(true),
-                    equip_damage_on_hurt: c["minecraft:equippable"]["damage_on_hurt"]
-                        .as_bool()
-                        .unwrap_or(true),
-                    equip_sound: c["minecraft:equippable"]["equip_sound"]
-                        .as_str()
-                        .map(str::to_owned),
-                    jukebox_song: c["minecraft:jukebox_playable"].as_str().map(str::to_owned),
-                    dye: c["minecraft:dye"].as_str().map(str::to_owned),
-                    cushion_color: c["minecraft:cushion/color"].as_str().map(str::to_owned),
-                    block_transformer: c["minecraft:block_transformer"].as_str().map(str::to_owned),
-                    bundle,
-                    components: c
-                        .as_object()
-                        .map(|c| c.keys().cloned().collect())
-                        .unwrap_or_default(),
-                    custom_components: c
-                        .as_object()
-                        .into_iter()
-                        .flatten()
-                        .filter(|(name, _)| !name.starts_with("minecraft:"))
-                        .map(|(name, value)| {
-                            (
-                                name.clone(),
-                                sunrise_game_data::scoreboard::json_to_tag(value),
-                            )
-                        })
-                        .collect(),
-                    crafting_remainder: CRAFT_REMAINDERS
-                        .iter()
-                        .find(|(item, _)| *item == name)
-                        .map(|(_, rest)| (*rest).to_owned())
-                        .or_else(|| mod_remainders.get(name).cloned()),
-                    template,
-                    villager_food,
-                    use_speed: c["minecraft:use_effects"]["speed_multiplier"]
-                        .as_f64()
-                        .unwrap_or(0.2) as f32,
-                    can_sprint: c["minecraft:use_effects"]["can_sprint"]
-                        .as_bool()
-                        .unwrap_or(false),
-                    interact_vibrations: c["minecraft:use_effects"]["interact_vibrations"]
-                        .as_bool()
-                        .unwrap_or(true),
-                    blocks_attacks: BlocksAttacks::parse(&c["minecraft:blocks_attacks"]),
-                    arm_pose: mod_arm_poses.get(name).copied(),
-                    disable_blocking_seconds: c["minecraft:weapon"]["disable_blocking_for_seconds"]
-                        .as_f64()
-                        .unwrap_or(0.0) as f32,
-                    weapon_damage: c["minecraft:weapon"].is_object().then(|| {
-                        c["minecraft:weapon"]["item_damage_per_attack"]
-                            .as_u64()
-                            .unwrap_or(1) as u32
-                    }),
-                    equip_asset: c["minecraft:equippable"]["asset_id"]
-                        .as_str()
-                        .map(str::to_owned),
-                    equip_camera_overlay: c["minecraft:equippable"]["camera_overlay"]
-                        .as_str()
-                        .map(str::to_owned),
-                    equip_slot: c["minecraft:equippable"]["slot"]
-                        .as_str()
-                        .map(str::to_owned),
-                    modifiers: c["minecraft:attribute_modifiers"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|m| {
-                            Some(crate::item_data::ModifierRow::new(
-                                m["type"].as_str()?,
-                                m["id"].as_str()?,
-                                m["amount"].as_f64()?,
-                                m["operation"].as_str().unwrap_or("add_value"),
-                                m["slot"].as_str().unwrap_or("any"),
-                            ))
-                        })
-                        .collect(),
-                    fuel: c
-                        .get("minecraft:cooking_fuel")
-                        .map(|f| (f["burn_time"].clone(), f["speed_multiplier"].clone())),
-                    brewing_fuel: c
-                        .get("minecraft:brewing_fuel")
-                        .map(|f| (f["uses"].clone(), f["speed_multiplier"].clone())),
-                    compostable: c.get("minecraft:compostable").map(|f| f["layers"].clone()),
-                    remainder: c["minecraft:use_remainder"]["id"]
-                        .as_str()
-                        .or(c["minecraft:crafting_remainder"]["id"].as_str())
-                        .or(c["minecraft:crafting_remainder"].as_str())
-                        .map(str::to_owned),
-                    attack_damage: modifier("minecraft:attack_damage"),
-                    attack_speed: modifier("minecraft:attack_speed"),
-                },
-            );
+            items.insert(id.clone(), ItemInfo::from_components(&id, c, fixed)?);
             order.push(id);
         }
         let registry_order = registry_order(root, &order);

@@ -1,5 +1,6 @@
 use super::*;
 use sunrise_gameplay_common::game::command_registries::CommandRegistriesGameExt1 as _;
+use sunrise_gameplay_common::game::native_hooks::build_creative_mode_tab_contents::GameHooks as _;
 use sunrise_gameplay_common::game::{api_values, load_conditions};
 use sunrise_items::items::{EntityTypeTags, LoadEntityTags, PredicateNames};
 use {
@@ -24,6 +25,7 @@ impl crate::game::ServerGame<'_> {
             "install_world_tables must run at a settled boundary",
         );
         let PreparedWorldReload {
+            resources,
             structure_spawns,
             tables,
             advancements,
@@ -36,6 +38,7 @@ impl crate::game::ServerGame<'_> {
             data,
         } = prepared;
         self.server.fns.0.data = data;
+        self.install_world_item_defaults(lp, resources);
         self.close_stonecutters_for_reload(lp);
         lan::sync::forget_server_sources();
         if let Some(tables) = &tables
@@ -48,7 +51,7 @@ impl crate::game::ServerGame<'_> {
             };
             lan::sync::install_server_sources(
                 &self.common.options.resources,
-                &self.common.res.core.item_data,
+                self.common.res.item_data(),
                 &overlay,
                 sources.clone(),
             );
@@ -99,7 +102,7 @@ impl crate::game::ServerGame<'_> {
         // dialogs, and the commands' ids of them) stay the hub's.
         lan::sync::install_wire_reload(
             &self.common.options.resources,
-            &self.common.res.core.item_data,
+            self.common.res.item_data(),
             &self.pack_files(),
             wire.clone(),
             advancements.clone(),
@@ -147,7 +150,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             match lan::sync::server_data_load(
                 &self.common.options.resources,
-                &self.common.res.core.item_data,
+                self.common.res.item_data(),
             ) {
                 Ok(context) => Some(context),
                 Err(error) => {
@@ -232,6 +235,7 @@ impl crate::game::ServerGame<'_> {
         staged: super::condition_reload_state::StagedWorldTables,
     ) -> Result<()> {
         self.common.res.items().encoder_cache().clear();
+        self.install_world_item_defaults(lp, staged.resources);
         self.common.world_biomes_base = staged
             .tables
             .as_ref()
@@ -394,6 +398,7 @@ impl crate::game::ServerGame<'_> {
         root: &std::path::Path,
     ) -> Result<PreparedWorldReload> {
         let super::condition_reload_state::StagedWorldTables {
+            resources,
             tables,
             advancements,
             health,
@@ -402,10 +407,9 @@ impl crate::game::ServerGame<'_> {
             data,
             ..
         } = self.stage_world_tables(lp, stack, true, root)?;
-        let items = tables.as_ref().map_or_else(
-            || self.common.res.shared_items(),
-            |tables| tables.items.clone(),
-        );
+        let items = tables
+            .as_ref()
+            .map_or_else(|| resources.shared_items(), |tables| tables.items.clone());
         let parts = self.prepare_parts(&items)?;
         let mut wire_tags = sunrise_sim::lan::data::WorldTags::new(items.clone(), &health.damage);
         if let Some(tables) = &tables {
@@ -442,7 +446,7 @@ impl crate::game::ServerGame<'_> {
                 None => {
                     let sources = lan::sync::prepare_server_sources(
                         root,
-                        &self.common.res.core.item_data,
+                        resources.item_data(),
                         &items,
                         &overlay,
                     )?;
@@ -453,7 +457,7 @@ impl crate::game::ServerGame<'_> {
             Some(
                 lan::sync::prepare_wire_reload(
                     root,
-                    &self.common.res.core.item_data,
+                    resources.item_data(),
                     &overlay,
                     &kept,
                     &sources,
@@ -469,6 +473,7 @@ impl crate::game::ServerGame<'_> {
         };
         overlay.conditions.check_errors()?;
         Ok(PreparedWorldReload {
+            resources,
             advancements,
             structure_spawns: sunrise_sim::mobs::spawn_selection::StructureSpawns::load(root),
             tables,
@@ -533,6 +538,62 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_world_tables(&self) -> Option<&WorldTables> {
         self.server.world_tables.0.as_ref()
     }
+    /// Ask the mods for this load's item default overrides, now that `items` has its item tags,
+    /// and give `items` the result. Always over the startup defaults, never the last load's.
+    fn stage_item_defaults(
+        &self,
+        root: &std::path::Path,
+        data: &sunrise_level::datapack::DataPacks,
+        startup: &Arc<Resources>,
+        items: &mut Items,
+    ) -> Result<Arc<Resources>> {
+        use sunrise_gameplay_common::game::native_hooks::reload_default_components as hook;
+        if !mod_api::__private::listened(mod_api::HookId::ReloadDefaultComponents) {
+            return Ok(Arc::clone(startup));
+        }
+        let load = lan::sync::server_data_load(root, startup.item_data())?;
+        let mut edits =
+            hook::DefaultComponentEdits::new(data, items, startup.item_data().defaults())
+                .ok_or("item default overrides need the published item keys")?;
+        hook::native_reload_default_components(
+            &sunrise_level::api_context::LoadReader(&load).context(),
+            |listen| edits.register_listener(listen),
+        );
+        let overrides = edits.finish();
+        let resources = startup.with_item_overrides(&overrides)?;
+        if !overrides.is_empty() {
+            *items = items.with_item_defaults(
+                resources.item_defaults(),
+                overrides.keys().map(String::as_str),
+            )?;
+        }
+        Ok(resources)
+    }
+    /// Play with a load's item defaults: the game's item tables, the levels' saves and mob
+    /// generation. Stacks are left alone, whatever their count.
+    fn install_world_item_defaults(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        resources: Arc<Resources>,
+    ) {
+        if Arc::ptr_eq(resources.item_data(), self.common.res.item_data()) {
+            return;
+        }
+        for terrain in lp.common.lv.end.locator().into_iter().chain(
+            self.server
+                .levels
+                .0
+                .iter_home()
+                .filter_map(|(_, level)| level.common.end.locator()),
+        ) {
+            terrain.set_item_data(resources.item_data());
+        }
+        for save in self.server.session.0.saves() {
+            save.set_items(resources.shared_items());
+        }
+        self.common.install_resources(resources);
+        self.reset_creative_contents();
+    }
     /// Load the world's data packs' content tables (`None`: the world has no
     /// packs, and `Resources.rest` stays in use). This re-reads the tables,
     /// so it runs once per world open and on `/reload`.
@@ -566,11 +627,12 @@ impl crate::game::ServerGame<'_> {
         // Tag files are not conditional. Collect the candidate's static holders
         // and pending tags before registry codecs can inspect them.
         let tag_files = sunrise_world::loot::PackOverlay::new(&files);
+        let startup = self.common.res.startup();
         let mut items = self.common.res.items().with_pack_tags(
             root,
             self.common.pack.assets.registry,
             &tag_files,
-            self.common.res.item_defaults(),
+            startup.item_defaults(),
             if reload {
                 LoadEntityTags::Reload(&self.items().entity_type_tags)
             } else {
@@ -582,6 +644,7 @@ impl crate::game::ServerGame<'_> {
         }
         items.share_encoder_cache(self.common.res.items());
         class_tags::install(&mut items, self.common.res.facts());
+        let resources = self.stage_item_defaults(root, &data, &startup, &mut items)?;
         use sunrise_sim::lan::data::{
             BIOME_REGISTRY, REGISTRY_KINDS, SyncData, bind_static_layer, is_dynamic_registry,
         };
@@ -691,7 +754,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             let (packed, admission) = SyncData::stage_registry_definitions(
                 root,
-                self.common.res.item_defaults(),
+                resources.item_defaults(),
                 &registry_overlay,
                 &read_errors,
                 &items.component_registry,
@@ -898,7 +961,7 @@ impl crate::game::ServerGame<'_> {
         let loot = sunrise_world::loot::LootData::load_candidate_with_damage(
             root,
             &overlay,
-            self.common.res.core.item_data.defaults(),
+            resources.item_defaults(),
             &health.damage,
             &loot_tags,
         );
@@ -906,7 +969,7 @@ impl crate::game::ServerGame<'_> {
             &mut items,
             root,
             &overlay,
-            self.common.res.item_defaults(),
+            resources.item_defaults(),
         );
         // Refused with the other registry errors.
         let transformers = self.block_transformers(&packed_registry_definitions);
@@ -920,23 +983,18 @@ impl crate::game::ServerGame<'_> {
         // hold its files so it is read once.
         let _recipe_files = sunrise_world::json_folder::read(&root.join("data/minecraft/recipe"));
         let sources = if reload {
-            lan::sync::prepare_server_sources(
-                root,
-                &self.common.res.core.item_data,
-                &items,
-                &overlay,
-            )
+            lan::sync::prepare_server_sources(root, resources.item_data(), &items, &overlay)
         } else {
             lan::sync::load_sources(
                 root,
-                &self.common.res.core.item_data,
+                resources.item_data(),
                 &items,
                 self.common.options.execution_role.data_load_origin(),
                 &overlay,
             )
         };
         let loot = loot.and_then(|candidate| {
-            let context = lan::sync::server_data_load(root, &self.common.res.core.item_data)?;
+            let context = lan::sync::server_data_load(root, resources.item_data())?;
             Ok((candidate, context))
         });
         let modded = mod_api::__private::installed_code_ids().next().is_some()
@@ -1024,7 +1082,7 @@ impl crate::game::ServerGame<'_> {
             &items,
             sunrise_sim::banner::Banners::stage(
                 root,
-                self.common.res.item_defaults(),
+                resources.item_defaults(),
                 &packed_registry_definitions,
                 banner_tags,
             ),
@@ -1218,6 +1276,7 @@ impl crate::game::ServerGame<'_> {
             )
         };
         Ok(super::condition_reload_state::StagedWorldTables {
+            resources,
             tables: Some(WorldTables {
                 conditions,
                 suffocation,

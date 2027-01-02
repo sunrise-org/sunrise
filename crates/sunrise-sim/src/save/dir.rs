@@ -36,7 +36,7 @@ pub struct SaveDir {
     pub root: PathBuf,
     pub(super) save_reporting: writes::SaveReporting,
     /// The loaded catalog for stack encoding; absent for metadata-only readers.
-    items: Option<Arc<crate::items::Items>>,
+    items: std::sync::RwLock<Option<Arc<crate::items::Items>>>,
     pub(super) regions: Arc<RegionCache>,
     pub(super) entity_regions: Arc<RegionCache>,
     /// `PersistentEntitySectionManager` leaves a failed read pending for the life of the level.
@@ -363,7 +363,7 @@ impl SaveDir {
                 crate::chunk_io::PROCESS_REPORTS.clone(),
             ),
             root,
-            items,
+            items: std::sync::RwLock::new(items),
             regions: Default::default(),
             entity_regions: Default::default(),
             failed_entity_reads: Default::default(),
@@ -427,9 +427,15 @@ impl SaveDir {
         }
     }
 
-    pub(super) fn items_for_save(&self) -> Result<&Arc<crate::items::Items>> {
+    /// Encode later saves' stacks with `items`; records already queued keep theirs.
+    pub fn set_items(&self, items: Arc<crate::items::Items>) {
+        *self.items.write().unwrap() = Some(items);
+    }
+    pub(super) fn items_for_save(&self) -> Result<Arc<crate::items::Items>> {
         self.items
-            .as_ref()
+            .read()
+            .unwrap()
+            .clone()
             .ok_or_else(|| "cannot save chunks without a loaded item catalog".into())
     }
     /// Mark this as a server-owned world save, not a remote cache.
@@ -900,7 +906,7 @@ impl SaveDir {
     ) -> Result<()> {
         biomes.ensure_saveable()?;
         let encoding = Arc::new(Encoding {
-            items: self.items_for_save()?.clone(),
+            items: self.items_for_save()?,
             registry,
             biomes: biomes.clone(),
             tables: self.tables.get().cloned(),
@@ -951,7 +957,7 @@ impl SaveDir {
         biomes: &Biomes,
     ) -> Result<usize> {
         biomes.ensure_saveable()?;
-        let items = self.items_for_save()?;
+        let items = &self.items_for_save()?;
         if let Some(result) = self.save_disk_sync(chunks, registry, biomes, items) {
             return result;
         }

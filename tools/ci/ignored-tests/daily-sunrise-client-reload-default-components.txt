@@ -1,0 +1,5 @@
+# `reload_default_components` over a real world, `/reload` and a joined client (#8769).
+# Rows: PACKAGE TEST TARGET daily REASON.
+sunrise-client cut_layout::game::reload_default_components_tests::a_joined_client_follows_the_overrides_until_it_leaves lib daily resources
+sunrise-client cut_layout::game::reload_default_components_tests::a_world_without_a_listener_plays_on_the_startup_defaults lib daily resources
+sunrise-client cut_layout::game::reload_default_components_tests::data_pack_overrides_limit_stacks_and_reload_recomputes_them lib daily resources

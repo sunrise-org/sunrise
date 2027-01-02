@@ -2273,7 +2273,7 @@ impl<'a> ServerGame<'a> {
         let inventory = sunrise_mod_package::enabled::EnabledMods::read(&root)?;
         sync_server_construct_settings(
             &inventory,
-            res.core.item_data.context(),
+            res.item_data().context(),
             options.execution_role,
             &options.mods.settings,
         );

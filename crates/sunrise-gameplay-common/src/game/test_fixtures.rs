@@ -380,7 +380,9 @@ pub fn resolve_parts<'g, G: super::SideGame<'g>>(
 pub fn fixture_facts_mut(
     resources: &mut std::sync::Arc<super::Resources>,
 ) -> &mut sunrise_items::blocks::BlockFacts {
-    std::sync::Arc::get_mut(&mut std::sync::Arc::get_mut(resources).unwrap().core.facts).unwrap()
+    let resources = std::sync::Arc::get_mut(resources).unwrap();
+    let core = std::sync::Arc::get_mut(&mut resources.core).unwrap();
+    std::sync::Arc::get_mut(&mut core.facts).unwrap()
 }
 
 pub fn prepare_game_boot(

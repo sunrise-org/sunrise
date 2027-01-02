@@ -232,7 +232,7 @@ impl<G> Persistent<G> {
                 continue;
             }
             match self.save.items_for_save() {
-                Ok(items) => settle_loaded_song(entity, None, items),
+                Ok(items) => settle_loaded_song(entity, None, &items),
                 Err(_) => log::warn!(
                     "Sunrise: jukebox at {pos:?} keeps its saved song clock unchecked: no item catalog is loaded"
                 ),

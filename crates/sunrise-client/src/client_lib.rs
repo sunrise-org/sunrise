@@ -79,6 +79,7 @@ pub use sunrise_sim::custom_registry_net;
 pub use sunrise_sim::data_cmd;
 pub use sunrise_sim::data_map_net;
 pub use sunrise_sim::datapack_net;
+pub use sunrise_sim::item_defaults_net;
 pub mod debug_chart;
 pub mod debug_entries;
 pub mod debug_keys;

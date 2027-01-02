@@ -127,7 +127,7 @@ pub fn load_world_rest<P: RestPresentation + Sync>(
         let sources = startup::time("rest.recipe_sources", || {
             crate::game::lan_common::sync::initial_sources(
                 root,
-                &resources.core.item_data,
+                resources.item_data(),
                 &items,
                 overlay,
             )

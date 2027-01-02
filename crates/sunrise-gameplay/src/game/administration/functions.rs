@@ -518,7 +518,7 @@ impl crate::game::ServerGame<'_> {
                 terrain = Some(
                     opening
                         .prepare_terrain(
-                            &game.common.res,
+                            &tables.resources,
                             &pack,
                             &options,
                             &game.server.settings,
@@ -542,12 +542,12 @@ impl crate::game::ServerGame<'_> {
             })?;
             let wire = super::lan::sync::prepare_world_sync_data(
                 &resources,
-                &self.common.res.core.item_data,
+                tables.resources.item_data(),
                 &sunrise_gameplay_common::game::pack_files(&tables.tables),
                 &tables.health.damage,
                 biomes.map(|biomes| (biomes.table.clone(), biomes.differs_from_preload())),
                 tables.tables.as_ref().map_or_else(
-                    || self.common.res.shared_items(),
+                    || tables.resources.shared_items(),
                     |tables| tables.items.clone(),
                 ),
                 tables.tables.as_ref().map(|tables| &tables.pack_tags),

@@ -47,6 +47,14 @@ running them. This work does not run on the tick. Server world tables, including
 Contributions share a list, so a failed contributed file cannot be attributed to a particular mod.
 The original pack trees remain separate from the launcher's code-only horizon-mixins input.
 
+To change items' default components from data packs or item tags, use
+`Hooks::reload_default_components`. It runs when a world opens and on every `/reload`, after the tags
+are bound: `event.defaults.files(&converter)` reads the packs' files as a listener's context does,
+`event.defaults.items_in_tag(&tag)` lists a tag's items, and `event.defaults.set` or `remove`
+declares an override. Every run starts from the startup defaults, so an override that is not
+declared again is gone, and stacks that already exist keep their count. The game sends the result to
+Sunrise clients. `Hooks::modify_default_components` stays the hook for fixed defaults, applied once at startup.
+
 Client-side asset reads use [client asset reload listeners](https://github.com/sunrise-org/sunrise/blob/main/crates/sunrise-mod-vocab/src/client/client_reload.rs)
 through `Hooks::add_client_reload_listeners`; server listeners cannot read `assets/`. During
 registration, `event.listeners.get_registry().iter()`, `event.listeners.get_graph().iter()` and

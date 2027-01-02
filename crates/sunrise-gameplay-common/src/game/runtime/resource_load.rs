@@ -817,7 +817,7 @@ pub fn finish_core(
     let suffocation =
         sunrise_sim::mobs::suffocation::bind(collision.clone(), &motion.causes_suffocation)?;
     let resources = Resources {
-        core: WorldCore {
+        core: Arc::new(WorldCore {
             item_data,
             facts: Arc::new(facts),
             biomes,
@@ -829,8 +829,9 @@ pub fn finish_core(
                 root,
             )),
             threads,
-        },
-        rest: std::sync::OnceLock::new(),
+        }),
+        rest: Arc::new(std::sync::OnceLock::new()),
+        world_items: None,
     };
     Ok(Arc::new(resources))
 }

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// The same registries a vanilla client finishes configuring, in network ID order.
 /// Known-pack entries have already been filled from local resources by configuration.
@@ -76,11 +76,29 @@ pub fn live_holders(
     }
 }
 
+type ItemNames = crate::fast_hash::FxHashMap<String, serde_json::Value>; // LOOKUP
+
+/// Every item prototype's own `minecraft:item_name`.
+fn item_names(
+    // LOOKUP
+    prototypes: &std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, serde_json::Value>, // LOOKUP
+    >,
+) -> ItemNames {
+    prototypes
+        .iter() // ORDER-FREE: sorted keys, collected into a lookup map
+        .filter_map(|(id, components)| {
+            Some((id.clone(), components.get("minecraft:item_name")?.clone()))
+        })
+        .collect()
+}
+
 /// Display names from the pinned en_us language file.
 #[derive(Default)]
 pub struct Names {
-    map: HashMap<String, String>,
-    item_names: crate::fast_hash::FxHashMap<String, serde_json::Value>, // LOOKUP
+    map: Arc<HashMap<String, String>>,
+    item_names: ItemNames,
     /// The block registry, which says whether an item is a block's (`Item.Properties.useBlockDescriptionPrefix`).
     blocks: Option<&'static sunrise_world::registry::BlockRegistry>,
 }
@@ -88,7 +106,7 @@ impl Names {
     pub fn load(root: &sunrise_assets::resource_source::ResourceSource) -> Self {
         Self {
             // Share Language::english pack-order and lenient reader rules instead of duplicating them.
-            map: sunrise_game_data::lang::Language::english(&[root]),
+            map: Arc::new(sunrise_game_data::lang::Language::english(&[root])),
             item_names: crate::fast_hash::FxHashMap::default(),
             blocks: None,
         }
@@ -106,13 +124,24 @@ impl Names {
         blocks: &'static sunrise_world::registry::BlockRegistry,
     ) -> Self {
         self.blocks = Some(blocks);
-        self.item_names = prototypes
-            .iter() // ORDER-FREE: sorted keys, collected into a lookup map
-            .filter_map(|(id, components)| {
-                Some((id.clone(), components.get("minecraft:item_name")?.clone()))
-            })
-            .collect();
+        self.item_names = item_names(prototypes);
         self
+    }
+    /// These names over other default components, or `None` when no item's name changed.
+    pub fn rebound_item_names(
+        &self,
+        // LOOKUP
+        prototypes: &std::collections::BTreeMap<
+            String,
+            std::collections::BTreeMap<String, serde_json::Value>, // LOOKUP
+        >,
+    ) -> Option<Self> {
+        let item_names = item_names(prototypes);
+        (item_names != self.item_names).then(|| Self {
+            map: Arc::clone(&self.map),
+            item_names,
+            blocks: self.blocks,
+        })
     }
     /// Whether `id` is the item of a block of the same id, which takes its block's `block.*`
     /// description id (a mod block item, whose prototype carries no `item_name`).

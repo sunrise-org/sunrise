@@ -2171,8 +2171,7 @@ impl crate::game::CommonGame<'_> {
         let side = self.options.execution_role.loop_side();
         let context = self
             .res
-            .core
-            .item_data
+            .item_data()
             .context()
             .loop_context_with_capture(side, captured);
         self.loop_context_readers(context)
@@ -2235,7 +2234,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         lp: &mut crate::game::Turn<Self::TurnSide>,
     ) -> sunrise_game_data::Result<()> {
         let role = self.options.execution_role;
-        let load = self.res.core.item_data.context();
+        let load = self.res.item_data().context();
         let context = if load.origin() == role.data_load_origin() {
             self.loop_context_readers(load.captured_loop_context(role.loop_side()))
         } else {

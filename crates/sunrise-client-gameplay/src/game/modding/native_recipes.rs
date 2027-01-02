@@ -307,7 +307,7 @@ mod tests {
                 game.items(),
                 &overlay,
                 files,
-                game.res.core.item_data.context(),
+                game.res.item_data().context(),
             )
             .unwrap();
             let sources = server.recipe_content(&types);

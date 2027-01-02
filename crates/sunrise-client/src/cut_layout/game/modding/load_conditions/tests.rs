@@ -1026,7 +1026,7 @@ fn first_open_conditions_see_static_tags_and_admitted_biomes() {
             assert!(game.recipes().recipe("demo:unknown_biome").is_none());
             let sync = sunrise_gameplay_common::game::lan_common::sync::sync_data(
                 &game.common.options.resources,
-                &game.common.res.core.item_data,
+                game.common.res.item_data(),
                 game.items(),
                 &sunrise_gameplay_common::game::pack_files(&game.server.world_tables.0),
                 &game.items().loot_generation_arc(),

@@ -1,0 +1,3 @@
+# Play-phase sync of item default components over loopback (#8769).
+sunrise-client-lib a_sunrise_client_gets_the_overrides_before_any_stack test:item_defaults_sync daily network
+sunrise-client-lib a_vanilla_client_joins_without_the_overrides test:item_defaults_sync daily network

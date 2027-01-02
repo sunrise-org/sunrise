@@ -19,6 +19,7 @@ pub const RESERVED_ENGINE_CHANNELS: &[&str] = &[
     "sunrise:datapack_offer",
     "sunrise:datapack_registries",
     "sunrise:general_entity",
+    "sunrise:item_defaults",
     "sunrise:levels",
     "sunrise:menu_data",
     "sunrise:menu_extra",

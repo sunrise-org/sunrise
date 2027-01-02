@@ -1,0 +1,8 @@
+ids = [
+    "hook:reload_default_components",
+    "type:ReloadDefaultComponentsEvent",
+    "trait:DefaultComponentOverrides",
+    "type:DefaultComponentError",
+]
+why = "`modify_default_components` runs once at startup, so a mod could not change an item's defaults from a world's data packs or item tags. `reload_default_components` runs at world open and on every `/reload`, after the packs are selected and the item tags are bound, and its overrides are synced to Sunrise clients (#8769)."
+migrate = "Nothing: `modify_default_components` is unchanged. To drive defaults from data packs or tags, implement `Hooks::reload_default_components` and call `event.defaults.set(item, &component, value)`; read files with `event.defaults.files(&converter)` and tags with `event.defaults.items_in_tag(&tag)`. A `DataLoadContext` is now also an `ItemIdLookup`, so `context.item_key_of(&id)` resolves an item."

@@ -1091,7 +1091,7 @@ impl crate::game::ServerGame<'_> {
             &self.common.res.behaviours().table,
         )?;
         let sync = super::lan::sync::preload_sync_data(
-            &self.common.res.core.item_data,
+            self.common.res.item_data(),
             items.clone(),
             self.common.res.biomes(),
             items.loot_generation_arc(),

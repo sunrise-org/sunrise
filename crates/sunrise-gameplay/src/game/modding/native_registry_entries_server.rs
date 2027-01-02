@@ -15,7 +15,7 @@ impl ServerGame<'_> {
                 let tags = self.server.world_tables.0.as_ref()?.tag_generation();
                 sunrise_gameplay_common::game::lan_common::sync::sync_data(
                     &self.common.options.resources,
-                    &self.common.res.core.item_data,
+                    self.common.res.item_data(),
                     self.items(),
                     &self.pack_files(),
                     &self.items().loot_generation_arc(),

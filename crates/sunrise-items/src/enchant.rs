@@ -359,6 +359,31 @@ pub struct Enchantments {
     providers: Arc<BTreeMap<String, EnchantmentProvider>>, // LOOKUP
 }
 
+fn item_props(
+    defaults: &sunrise_world::item_defaults::ItemDefaults,
+) -> Arc<FxHashMap<Arc<str>, ItemProps>> {
+    let mut props = FxHashMap::default(); // LOOKUP
+    for (id, c) in defaults.entries() {
+        props.insert(
+            Arc::from(id.as_str()),
+            ItemProps {
+                enchantable: c["minecraft:enchantable"]["value"].as_u64().unwrap_or(0) as u32,
+                repairable: string_list(&c["minecraft:repairable"]["items"]),
+                glint: c["minecraft:enchantment_glint_override"].codec_bool(),
+                rarity: c["minecraft:rarity"]
+                    .as_str()
+                    .unwrap_or("common")
+                    .to_owned(),
+                trim_material: c["minecraft:provides_trim_material"]
+                    .as_str()
+                    .map(str::to_owned),
+                brewing_fuel: c.get("minecraft:brewing_fuel").is_some(),
+            },
+        );
+    }
+    Arc::new(props)
+}
+
 fn string_list(v: &Value) -> Vec<String> {
     match v {
         Value::String(s) => vec![s.clone()],
@@ -778,25 +803,6 @@ impl Enchantments {
             .enumerate()
             .map(|(i, e)| (e.id.clone(), i))
             .collect();
-        let mut props = FxHashMap::default(); // LOOKUP
-        for (id, c) in defaults.entries() {
-            props.insert(
-                Arc::from(id.as_str()),
-                ItemProps {
-                    enchantable: c["minecraft:enchantable"]["value"].as_u64().unwrap_or(0) as u32,
-                    repairable: string_list(&c["minecraft:repairable"]["items"]),
-                    glint: c["minecraft:enchantment_glint_override"].codec_bool(),
-                    rarity: c["minecraft:rarity"]
-                        .as_str()
-                        .unwrap_or("common")
-                        .to_owned(),
-                    trim_material: c["minecraft:provides_trim_material"]
-                        .as_str()
-                        .map(str::to_owned),
-                    brewing_fuel: c.get("minecraft:brewing_fuel").is_some(),
-                },
-            );
-        }
         Ok(Self {
             list,
             index,
@@ -805,7 +811,7 @@ impl Enchantments {
             tags,
             entity_tags: Default::default(),
             damage_tags: Arc::new(damage_tags),
-            props: Arc::new(props),
+            props: item_props(defaults),
             lang: Arc::new(lang),
             primary_answers: Default::default(),
             support_answers: Default::default(),
@@ -1018,6 +1024,10 @@ impl Enchantments {
     }
     pub fn translate(&self, key: &str) -> Option<&str> {
         self.lang.get(key).map(String::as_str)
+    }
+    /// Read the enchanting facts of the items' default components again.
+    pub fn bind_item_defaults(&mut self, defaults: &sunrise_world::item_defaults::ItemDefaults) {
+        self.props = item_props(defaults);
     }
     pub fn props(&self, item: &str) -> Option<&ItemProps> {
         self.props.get(item)

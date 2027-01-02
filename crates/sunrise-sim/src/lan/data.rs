@@ -433,6 +433,8 @@ pub struct SyncData {
     /// to Sunrise clients (vanilla clients never receive custom static registry tags).
     pub custom_registry_tags: Vec<RegistryTags>,
     pub features: Vec<String>,
+    /// The world's changes to the items' startup default components, sent to Sunrise clients.
+    pub item_overrides: Arc<sunrise_world::item_defaults::DefaultOverrides>,
     /// Vanilla's command tree (the commands report), when found.
     pub commands: Option<super::commands::CommandTree>,
     /// ClientboundUpdateRecipesPacket's payload.
@@ -655,6 +657,7 @@ impl SyncData {
             tags,
             custom_registry_tags: self.custom_registry_tags.clone(),
             features: self.features.clone(),
+            item_overrides: Arc::clone(&self.item_overrides),
             commands: self.commands.clone(),
             recipes: self.recipes.clone(),
             stonecutter_buttons: self.stonecutter_buttons.clone(),
@@ -723,6 +726,7 @@ impl SyncData {
             },
             custom_registry_tags: Vec::new(),
             features: Vec::new(),
+            item_overrides: Arc::default(),
             commands: None,
             recipes: recipes.data,
             stonecutter_buttons: Arc::default(),
@@ -1253,6 +1257,7 @@ impl SyncData {
             tags,
             custom_registry_tags,
             features: vec!["minecraft:vanilla".to_owned()],
+            item_overrides: Arc::clone(defaults.overrides()),
             commands: startup::time("sync.commands", || {
                 super::commands::CommandTree::load(resources)
             }),

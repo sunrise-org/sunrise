@@ -901,6 +901,8 @@ pub struct Hub {
     /// Criteria `CriteriaTriggers.TICK` granted to players, for the game to tell the mods.
     pub native_advancement_grants: Vec<TickGrants>,
     pub native_reload_pending: bool,
+    /// The last reload changed the item default overrides its players still have to receive.
+    resend_item_overrides: bool,
     /// Whether any native mod is loaded: `Input` and `Sneak` events only exist for them, so
     /// the hub queues none otherwise. The game sets it before each poll.
     pub mods_loaded: bool,
@@ -1631,6 +1633,7 @@ impl Hub {
             attachment_codec_context: sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
             native_advancement_grants: Vec::new(),
             native_reload_pending: false,
+            resend_item_overrides: false,
             mods_loaded: false,
             hidden: Default::default(),
             teams: Vec::new(),
@@ -2360,6 +2363,10 @@ impl Hub {
         g.send(&C::SetHeldSlot(play::SetHeldSlot {
             slot: players.view(g.player).expect(NO_RECORD).selected as i32,
         }));
+        // A stack is a patch over its item's defaults: send those before any stack.
+        if !self.sync.item_overrides.is_empty() {
+            crate::item_defaults_net::send(&g.sender, &self.sync.item_overrides);
+        }
         // PlayerList.placeNewPlayer: ClientboundUpdateRecipesPacket.
         g.send(&raw(ids::UPDATE_RECIPES, self.sync.recipes.clone()));
         // OnDatapackSyncEvent.sendRecipes: the recipes the native mods asked
@@ -4209,6 +4216,7 @@ impl Hub {
         sync: Arc<SyncData>,
         owners: &mut AdvancementOwners<'_, impl PlayerProgress>,
     ) {
+        self.resend_item_overrides |= self.sync.item_overrides != sync.item_overrides;
         if let Err(refused) = self.replace_sync(sync.clone()) {
             log::error!("reload kept the negotiated world clock ids: {refused:?}");
         }
@@ -4272,8 +4280,12 @@ impl Hub {
     ) {
         self.native_reload_pending = false;
         let sync = self.sync.clone();
+        let resend_item_overrides = std::mem::take(&mut self.resend_item_overrides);
         // broadcastAll(ClientboundUpdateTagsPacket), then synced data maps for negotiated peers.
         for guest in self.online_players() {
+            if resend_item_overrides {
+                crate::item_defaults_net::send(&guest.sender, &sync.item_overrides);
+            }
             guest.send(&C::UpdateTags(sync.tags_for_brand(&guest.brand)));
             crate::data_map_net::sync_connection(&guest.sender);
         }

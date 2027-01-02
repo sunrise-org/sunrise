@@ -19,7 +19,7 @@ impl SaveDir {
             self.wait_for_chunk_writes_below(MAX_ASYNC_CHUNK_WRITES / 2)?;
         }
         Ok(Arc::new(Encoding {
-            items: self.items_for_save()?.clone(),
+            items: self.items_for_save()?,
             registry,
             biomes: biomes.clone(),
             tables: self.tables.get().cloned(),

@@ -821,7 +821,7 @@ fn pack_assembly_reports_a_missing_water_default() {
         let items = sunrise_client::item_render::ItemRenderer::load_for_server(
             &root,
             client_pack.render.model_library.clone(),
-            &game.res.core.item_data,
+            game.res.item_data(),
         )
         .unwrap();
         let assembled_pack = PackResources::assemble(

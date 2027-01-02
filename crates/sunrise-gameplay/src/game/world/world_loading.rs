@@ -983,7 +983,7 @@ pub fn make_streaming(
         dir: &worldgen_dir,
         registry: pack.assets.registry,
         biomes: &biomes,
-        item_data: &res.core.item_data,
+        item_data: res.item_data(),
     };
     let mut locator = None;
     // Record the codec of the generator that actually builds the level.

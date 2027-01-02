@@ -1400,12 +1400,15 @@ pub fn falling_block_visible(state: BlockStateId, cell: BlockStateId) -> bool {
 /// recipes, biomes, mobs, collision and motion. Read-only and `Send + Sync`,
 /// so the client and an integrated server thread can share one copy.
 pub struct Resources {
-    pub core: WorldCore,
-    pub rest: std::sync::OnceLock<WorldRest>,
+    pub core: Arc<WorldCore>,
+    pub rest: Arc<std::sync::OnceLock<WorldRest>>,
+    /// The open world's item defaults over the startup ones, and the item table built from them.
+    world_items: Option<resource_tables::WorldItems>,
 }
 
 pub struct WorldCore {
-    pub item_data: Arc<sunrise_world::item_defaults::ItemData>,
+    /// The startup defaults; `Resources::item_data` answers what the open world plays with.
+    item_data: Arc<sunrise_world::item_defaults::ItemData>,
     facts: Arc<BlockFacts>,
     pub biomes: Arc<Biomes>,
     environment: Environment,
@@ -3833,7 +3836,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         res: &Resources,
         loop_side: sunrise_world::native_load_context::LoopSide,
     ) -> Arc<sunrise_world::native_load_context::LoopContext> {
-        Arc::new(res.core.item_data.context().loop_context(loop_side, []))
+        Arc::new(res.item_data().context().loop_context(loop_side, []))
     }
 
     #[inline(never)]

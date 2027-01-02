@@ -585,6 +585,7 @@ pub mod register_sprite_sources;
 pub mod register_texture_atlases;
 pub mod register_villager_professions;
 pub mod registered_potions;
+pub mod reload_default_components;
 pub mod remove_block;
 pub mod render_arm;
 pub mod render_frame_post;

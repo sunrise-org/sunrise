@@ -889,7 +889,7 @@ fn a_listening_part_places_the_recipe_through_the_real_stage() {
                                 "review:recipe".into(),
                                 serde_json::json!({"type": "review:furnace"}),
                             )],
-                            game.res.core.item_data.context(),
+                            game.res.item_data().context(),
                         )
                         .unwrap();
                         game.recipe_tables.install_test_recipes(recipes);
@@ -1228,7 +1228,7 @@ fn remote_catalogue_keeps_declared_tab_order() {
                                 "review:recipe".into(),
                                 serde_json::json!({"type": "review:furnace"}),
                             )],
-                            game.res.core.item_data.context(),
+                            game.res.item_data().context(),
                         )
                         .unwrap();
                         game.server.world_tables.0.as_mut().unwrap().recipes = recipes;
@@ -1362,7 +1362,7 @@ fn mod_book_router_places_without_ack_and_ghosts_selected_variant() {
                                 "review:recipe".into(),
                                 serde_json::json!({"type": "review:furnace"}),
                             )],
-                            game.res.core.item_data.context(),
+                            game.res.item_data().context(),
                         )
                         .unwrap();
                         game.recipe_tables.install_test_recipes(recipes);

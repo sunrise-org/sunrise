@@ -583,7 +583,7 @@ fn generic_client_entries_use_only_builtin_synced_and_negotiated_tables() {
                     }
                     let sync = sunrise_gameplay::game::lan::sync::sync_data(
                         &game.options.resources,
-                        &game.res.core.item_data,
+                        game.res.item_data(),
                         game.items(),
                         &game.pack_files(),
                         &game.items().loot_generation_arc(),

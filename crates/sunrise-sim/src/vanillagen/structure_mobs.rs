@@ -134,13 +134,40 @@ fn fill_behind<T: Send + Sync + 'static>(
     }
 }
 
-pub struct StructureMobFinalizer {
+/// What mobs are finalized with, loaded over one generation of item defaults.
+#[derive(Clone)]
+struct Source {
     root: PathBuf,
     item_data: Arc<ItemData>,
-    dimension: String,
     items: Arc<MobItems>,
     /// Shared with the thread `load_behind` starts.
     data: Arc<OnceLock<Option<Data>>>,
+}
+impl Source {
+    fn new(root: PathBuf, item_data: Arc<ItemData>) -> Self {
+        Self {
+            items: shared_mob_items(&root, &item_data),
+            root,
+            item_data,
+            data: Arc::default(),
+        }
+    }
+    fn data(&self) -> Option<&Data> {
+        self.data
+            .get_or_init(|| {
+                let data = load(&self.root, self.item_data.defaults(), &self.items);
+                if data.is_none() {
+                    log::error!("Sunrise: no mob data, structure mobs are finalized when loaded");
+                }
+                data
+            })
+            .as_ref()
+    }
+}
+
+pub struct StructureMobFinalizer {
+    source: std::sync::RwLock<Source>,
+    dimension: String,
     /// The level's difficulty (0 peaceful to 3 hard) and overworld clock.
     difficulty: AtomicU8,
     day_time: AtomicI64,
@@ -149,17 +176,22 @@ pub struct StructureMobFinalizer {
 impl StructureMobFinalizer {
     pub fn new(root: PathBuf, dimension: &str, item_data: Arc<ItemData>) -> Self {
         Self {
-            items: shared_mob_items(&root, &item_data),
-            root,
-            item_data,
+            source: std::sync::RwLock::new(Source::new(root, item_data)),
             dimension: dimension.to_owned(),
-            data: Arc::new(OnceLock::new()),
             difficulty: AtomicU8::new(2),
             day_time: AtomicI64::new(0),
             mob_maps: std::sync::RwLock::new(Arc::clone(
                 crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
             )),
         }
+    }
+    /// Finalize later mobs with `item_data`; a finalization under way keeps the one it has.
+    pub fn set_item_data(&self, item_data: &Arc<ItemData>) {
+        let mut source = self.source.write().unwrap();
+        *source = Source::new(source.root.clone(), Arc::clone(item_data));
+    }
+    fn source(&self) -> Source {
+        self.source.read().unwrap().clone()
     }
     pub fn set_mob_maps(&self, snapshot: &Arc<crate::neoforge_mob_maps::NeoForgeMobMaps>) {
         *self.mob_maps.write().unwrap() = Arc::clone(snapshot);
@@ -414,7 +446,8 @@ impl StructureMobs for StructureMobFinalizer {
         structures: &[String],
         random: &mut dyn PieceRandom,
     ) -> bool {
-        let Some(data) = self.data() else {
+        let source = self.source();
+        let Some(data) = source.data() else {
             return false;
         };
         let mut raw = Tag::Compound(nbt.clone());
@@ -448,22 +481,14 @@ impl StructureMobs for StructureMobFinalizer {
 }
 
 impl StructureMobFinalizer {
-    fn data(&self) -> Option<&Data> {
-        self.data
-            .get_or_init(|| {
-                let data = load(&self.root, self.item_data.defaults(), &self.items);
-                if data.is_none() {
-                    log::error!("Sunrise: no mob data, structure mobs are finalized when loaded");
-                }
-                data
-            })
-            .as_ref()
-    }
     pub fn load_behind(&self) {
-        let root = self.root.clone();
-        let item_data = self.item_data.clone();
-        let items = self.items.clone();
-        let _ = fill_behind(&self.data, "Structure mobs", move || {
+        let Source {
+            root,
+            item_data,
+            items,
+            data,
+        } = self.source();
+        let _ = fill_behind(&data, "Structure mobs", move || {
             load(&root, item_data.defaults(), &items)
         });
     }
@@ -485,7 +510,8 @@ impl StructureMobFinalizer {
             &mut Option<Group>,
         ) -> (finalize::SpawnEvent, LocalDifficulty),
     ) -> Option<Vec<GeneratedMob>> {
-        let data = self.data()?;
+        let source = self.source();
+        let data = source.data()?;
         let maps = Arc::clone(&self.mob_maps.read().unwrap());
         let (mut level, difficulty) = self.context(data, &maps, biome, &[]);
         // The finalizer uses local ids; the primary's provisional id came from the
@@ -822,11 +848,11 @@ mod tests {
         let overworld =
             StructureMobFinalizer::new(root.clone(), "minecraft:overworld", item_data.clone());
         let nether = StructureMobFinalizer::new(root, "minecraft:the_nether", item_data);
-        let items = &overworld.data().unwrap().items;
-        assert!(Arc::ptr_eq(items, &nether.data().unwrap().items));
+        let sources = [overworld.source(), nether.source()];
+        let [items, shared] = sources.each_ref().map(|s| &s.data().unwrap().items);
+        assert!(Arc::ptr_eq(items, shared));
         let items = Arc::downgrade(items);
-        drop(overworld);
-        drop(nether);
+        drop((sources, overworld, nether));
         assert!(items.upgrade().is_none());
     }
 
@@ -842,9 +868,9 @@ mod tests {
             crate::test_resources::item_data(&root, DataLoadOrigin::ServerDataLoad).unwrap();
         let first =
             StructureMobFinalizer::new(root.clone(), "minecraft:overworld", item_data.clone());
-        let mut second = StructureMobFinalizer::new(root, "minecraft:overworld", item_data);
+        let second = StructureMobFinalizer::new(root, "minecraft:overworld", item_data);
         // Resource decoding can be shared; the two worlds' published snapshots cannot.
-        second.data = first.data.clone();
+        second.source.write().unwrap().data = first.source().data;
         let mut desert = NeoForgeMobMaps::default();
         desert.set_villager_types(BTreeMap::from([("minecraft:plains".into(), 1)]));
         let desert = Arc::new(desert);
@@ -1247,12 +1273,15 @@ mod tests {
         finalizer.load_behind();
         // The thread has to fill the cell on its own, before anyone asks.
         for _ in 0..1000 {
-            if finalizer.data.get().is_some() {
+            if finalizer.source().data.get().is_some() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(finalizer.data.get().is_some(), "the thread filled nothing");
-        assert!(finalizer.data().is_none());
+        assert!(
+            finalizer.source().data.get().is_some(),
+            "the thread filled nothing"
+        );
+        assert!(finalizer.source().data().is_none());
     }
 }

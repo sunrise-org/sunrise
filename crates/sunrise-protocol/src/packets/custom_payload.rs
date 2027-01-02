@@ -61,6 +61,9 @@ pub const DATA_MAP_KNOWN_CHANNEL: &str = "sunrise:data_map_known";
 pub const DATA_MAP_KNOWN_REPLY_CHANNEL: &str = "sunrise:data_map_known_reply";
 pub const DATA_MAP_SYNC_CHANNEL: &str = "sunrise:data_map_sync";
 
+/// Play payload for a world's changes to the items' default components.
+pub const ITEM_DEFAULTS_CHANNEL: &str = "sunrise:item_defaults";
+
 /// Common payload with a directional unknown-id limit, excluding the identifier.
 /// Registered payloads use their own codec constraints, not this discard cap.
 pub struct PayloadCodec<const CLIENTBOUND: bool, const PLAY: bool>;
@@ -96,7 +99,9 @@ fn uses_registered_payload_codec(channel: &str, play: bool, clientbound: bool) -
         // Configuration both ways (the capability), play clientbound only.
         crate::menu_extra::CHANNEL => !play || clientbound,
         "sunrise:recipe_transfer" | CAULDRON_USE_CHANNEL => play,
-        CAULDRON_ENTRIES_CHANNEL | DATA_MAP_SYNC_CHANNEL => play && clientbound,
+        CAULDRON_ENTRIES_CHANNEL | DATA_MAP_SYNC_CHANNEL | ITEM_DEFAULTS_CHANNEL => {
+            play && clientbound
+        }
         DATA_MAP_KNOWN_CHANNEL => !play && clientbound,
         DATA_MAP_KNOWN_REPLY_CHANNEL => !play && !clientbound,
         crate::passage_sync::CROSS_CHANNEL => play && !clientbound,
@@ -263,6 +268,7 @@ mod tests {
             ("sunrise:data_map_known", [false, true, false, false]),
             ("sunrise:data_map_known_reply", [true, false, false, false]),
             ("sunrise:data_map_sync", [false, false, false, true]),
+            ("sunrise:item_defaults", [false, false, false, true]),
         ] {
             for ((play, clientbound), registered) in
                 [(false, false), (false, true), (true, false), (true, true)]
@@ -294,6 +300,7 @@ mod tests {
         assert!(is_reserved_channel("sunrise:data_map_known"));
         assert!(is_reserved_channel("sunrise:data_map_known_reply"));
         assert!(is_reserved_channel("sunrise:data_map_sync"));
+        assert!(is_reserved_channel("sunrise:item_defaults"));
         assert!(is_reserved_channel("sunrise:datapack_registries"));
         assert!(is_reserved_channel("sunrise:datapack_offer"));
         assert!(is_reserved_channel("sunrise:perf"));

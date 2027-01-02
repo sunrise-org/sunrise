@@ -4,6 +4,7 @@
 use crate::native_load_context::LoadContext;
 use serde_json::{Map, Value};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap},
     fs, io,
     path::{Path, PathBuf},
@@ -324,9 +325,19 @@ pub const VANILLA_STACK_CEILING: i32 = 99;
 /// process and answer every load alike, so a load only adds entries.
 static RAISED_STACK_SIZES: RwLock<BTreeMap<String, i32>> = RwLock::new(BTreeMap::new()); // LOOKUP
 
+/// Per-world `max_stack_size` override ceilings for the active resource load.
+static OVERRIDE_STACK_SIZES: RwLock<BTreeMap<String, i32>> = RwLock::new(BTreeMap::new()); // LOOKUP
+
 /// The highest count and stack size a codec takes for `item` (a namespaced id): vanilla's 99, or
-/// the default a native mod raised past it.
+/// the default raised past it by a native mod or active default-component override.
 pub fn stack_ceiling(item: &str) -> i32 {
+    if let Some(&size) = OVERRIDE_STACK_SIZES
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(item)
+    {
+        return size;
+    }
     RAISED_STACK_SIZES
         .read()
         .unwrap_or_else(|e| e.into_inner())
@@ -386,6 +397,29 @@ fn validate_pack_ints(item: &str, components: &mut Value) -> io::Result<()> {
     Ok(())
 }
 
+/// The value an override stores for `component`, or why its codec refuses it.
+pub fn override_value(component: &str, value: &Value) -> Result<Value, String> {
+    let checked = Value::Object(Map::from_iter([(component.to_owned(), value.clone())]));
+    validate_component_map(&checked)?;
+    let tag = sunrise_core::json_nbt::json_to_tag(value).map_err(|error| error.to_string())?;
+    let Some((_, min, _)) = PACK_BOUNDED_INTS.iter().find(|(key, ..)| *key == component) else {
+        if crate::component_value::types::builtin_component_id(component).is_some() {
+            crate::component_value::source::from_component_tag(component, &tag)
+                .map_err(|error| error.to_string())?;
+        }
+        return Ok(value.clone());
+    };
+    let whole = value.as_i64().or_else(|| {
+        let number = value.as_f64()?;
+        (number.fract() == 0.0).then_some(number as i64)
+    });
+    let n = whole.ok_or("is not an integer")?;
+    if !(i64::from(*min)..=MAX_STACK_SIZE).contains(&n) {
+        return Err(format!("is {n} (range {min}..={MAX_STACK_SIZE})"));
+    }
+    Ok(n.into())
+}
+
 // Root-keyed caches must also distinguish two snapshots of the same files.
 fn next_generation() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -406,6 +440,25 @@ pub fn native_modify_default_components(
 
 type Prototypes = BTreeMap<String, BTreeMap<String, Value>>;
 
+/// Component changes over a load's defaults, by item then component id; `None` removes one.
+pub type DefaultOverrides = BTreeMap<String, BTreeMap<String, Option<Value>>>;
+
+fn apply(entries: &mut BTreeMap<String, Value>, changes: &DefaultOverrides) {
+    // ORDER-FREE: sorted keys
+    for (item, components) in changes {
+        let Some(Value::Object(defaults)) = entries.get_mut(item) else {
+            continue;
+        };
+        // ORDER-FREE: sorted keys
+        for (component, value) in components {
+            match value {
+                Some(value) => defaults.insert(component.clone(), value.clone()),
+                None => defaults.remove(component),
+            };
+        }
+    }
+}
+
 /// One owning load's published defaults and metadata, shared across loader workers.
 pub struct ItemData {
     root: PathBuf,
@@ -418,6 +471,10 @@ impl ItemData {
     pub fn load(root: &Path, context: LoadContext) -> io::Result<Self> {
         let mut defaults = read(root)?;
         defaults.apply_native(&context);
+        Ok(Self::publish(root.to_owned(), context, defaults))
+    }
+
+    fn publish(root: PathBuf, context: LoadContext, defaults: ItemDefaults) -> Self {
         let prototypes = defaults
             .entries()
             .iter()
@@ -428,12 +485,21 @@ impl ItemData {
             .collect::<serde_json::Result<Prototypes>>()
             .map(Arc::new)
             .map_err(Arc::new);
-        Ok(Self {
-            root: root.to_owned(),
+        Self {
+            root,
             context,
             defaults,
             prototypes,
-        })
+        }
+    }
+
+    /// This load's data with `overrides` over its defaults, as a new generation.
+    pub fn with_overrides(&self, overrides: &DefaultOverrides) -> io::Result<Self> {
+        Ok(Self::publish(
+            self.root.clone(),
+            self.context.clone(),
+            self.defaults.with_overrides(overrides)?,
+        ))
     }
 
     pub fn root(&self) -> &Path {
@@ -464,6 +530,9 @@ pub struct ItemDefaults {
     /// The entries as NBT, built once for every reader of this snapshot
     /// (`loot::copy::component_defaults`).
     pub(crate) compounds: OnceLock<Arc<HashMap<String, Compound>>>,
+    overrides: Arc<DefaultOverrides>,
+    /// The startup values under `overrides`.
+    replaced: DefaultOverrides,
 }
 
 impl ItemDefaults {
@@ -479,6 +548,8 @@ impl ItemDefaults {
             entries,
             generation: next_generation(),
             compounds: OnceLock::new(),
+            overrides: Arc::default(),
+            replaced: DefaultOverrides::new(),
         })
     }
 
@@ -489,6 +560,84 @@ impl ItemDefaults {
     /// Identity for caches of metadata derived from this snapshot.
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// What a world changed over the startup defaults.
+    pub fn overrides(&self) -> &Arc<DefaultOverrides> {
+        &self.overrides
+    }
+
+    /// Publish this snapshot's overridden `max_stack_size` ceilings for stack codecs.
+    pub fn install_stack_ceilings(&self) {
+        let mut ceilings = BTreeMap::new();
+        // ORDER-FREE: sorted keys
+        for (item, components) in self.overrides.as_ref() {
+            if let Some(value) = components.get(STACK_SIZE) {
+                let ceiling = value
+                    .as_ref()
+                    .and_then(Value::as_i64)
+                    .map(|n| (n as i32).max(VANILLA_STACK_CEILING))
+                    .unwrap_or(VANILLA_STACK_CEILING);
+                ceilings.insert(item.clone(), ceiling);
+            }
+        }
+        *OVERRIDE_STACK_SIZES
+            .write()
+            .unwrap_or_else(|e| e.into_inner()) = ceilings;
+    }
+
+    /// The entries as startup loaded them, without a world's overrides.
+    pub fn startup_entries(&self) -> Cow<'_, BTreeMap<String, Value>> {
+        if self.replaced.is_empty() {
+            return Cow::Borrowed(&self.entries);
+        }
+        let mut entries = self.entries.clone();
+        apply(&mut entries, &self.replaced);
+        Cow::Owned(entries)
+    }
+
+    fn with_overrides(&self, overrides: &DefaultOverrides) -> io::Result<Self> {
+        let startup = self.startup_entries();
+        let mut checked = DefaultOverrides::new();
+        let mut replaced = DefaultOverrides::new();
+        // ORDER-FREE: sorted keys
+        for (item, components) in overrides {
+            let Some(Value::Object(defaults)) = startup.get(item) else {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("default component override for unknown item {item}"),
+                ));
+            };
+            // ORDER-FREE: sorted keys
+            for (component, value) in components {
+                let value = value
+                    .as_ref()
+                    .map(|value| override_value(component, value))
+                    .transpose()
+                    .map_err(|error| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!("{item}: {component} {error}"),
+                        )
+                    })?;
+                let old = defaults.get(component).cloned();
+                for (values, value) in [(&mut checked, value), (&mut replaced, old)] {
+                    values
+                        .entry(item.clone())
+                        .or_default()
+                        .insert(component.clone(), value);
+                }
+            }
+        }
+        let mut entries = startup.into_owned();
+        apply(&mut entries, &checked);
+        Ok(Self {
+            entries,
+            generation: next_generation(),
+            compounds: OnceLock::new(),
+            overrides: Arc::new(checked),
+            replaced,
+        })
     }
 
     /// Apply the registration-time event before the snapshot is shared.
@@ -538,7 +687,87 @@ pub fn read(root: &Path) -> io::Result<ItemDefaults> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use super::{DefaultOverrides, ItemDefaults, override_value};
+    use serde_json::json;
+    use std::{collections::BTreeMap, fs};
+
+    fn change(component: &str, value: Option<serde_json::Value>) -> DefaultOverrides {
+        BTreeMap::from([(
+            "test:item".to_owned(),
+            BTreeMap::from([(component.to_owned(), value)]),
+        )])
+    }
+
+    #[test]
+    fn overrides_replace_each_other_over_the_startup_defaults() {
+        let startup = ItemDefaults::decode(
+            br#"{"test:item":{"minecraft:max_stack_size":16,"minecraft:rarity":"common"},"test:other":{}}"#,
+        )
+        .unwrap();
+        let sized = startup
+            .with_overrides(&change("minecraft:max_stack_size", Some(json!(75))))
+            .unwrap();
+        assert_eq!(sized.entries()["test:item"]["minecraft:max_stack_size"], 75);
+        assert_eq!(*sized.startup_entries(), *startup.entries());
+        assert_ne!(sized.generation(), startup.generation());
+
+        let plain = sized
+            .with_overrides(&change("minecraft:rarity", None))
+            .unwrap();
+        assert_eq!(
+            plain.entries()["test:item"],
+            json!({"minecraft:max_stack_size": 16})
+        );
+        assert_eq!(**plain.overrides(), change("minecraft:rarity", None));
+        assert_eq!(*plain.startup_entries(), *startup.entries());
+
+        let reset = plain.with_overrides(&DefaultOverrides::new()).unwrap();
+        assert_eq!(reset.entries(), startup.entries());
+    }
+
+    #[test]
+    fn overrides_of_unknown_items_and_bad_values_are_refused() {
+        let startup = ItemDefaults::decode(br#"{"test:other":{}}"#).unwrap();
+        let size = change("minecraft:max_stack_size", Some(json!(2)));
+        assert!(startup.with_overrides(&size).is_err());
+
+        let size = |value| override_value("minecraft:max_stack_size", &value);
+        assert_eq!(size(json!(1)), Ok(json!(1)));
+        assert_eq!(size(json!(i32::MAX)), Ok(json!(i32::MAX)));
+        for bad in [
+            json!(0),
+            json!(-1),
+            json!(i64::from(i32::MAX) + 1),
+            json!("64"),
+        ] {
+            assert!(size(bad.clone()).is_err(), "{bad}");
+        }
+        assert!(override_value("minecraft:rarity", &json!("rare")).is_ok());
+        assert!(override_value("minecraft:rarity", &json!(123)).is_err());
+        assert!(override_value("minecraft:rarity", &json!("not_a_rarity")).is_err());
+        assert!(override_value("minecraft:enchantment_glint_override", &json!(true)).is_ok());
+        assert!(override_value("minecraft:enchantment_glint_override", &json!("yes")).is_err());
+    }
+
+    #[test]
+    fn override_stack_ceilings_publish_and_revert() {
+        let startup =
+            ItemDefaults::decode(br#"{"test:override_ceiling":{"minecraft:max_stack_size":64}}"#)
+                .unwrap();
+        let raised = startup
+            .with_overrides(&BTreeMap::from([(
+                "test:override_ceiling".to_owned(),
+                BTreeMap::from([("minecraft:max_stack_size".to_owned(), Some(json!(250)))]),
+            )]))
+            .unwrap();
+        raised.install_stack_ceilings();
+        assert_eq!(super::stack_ceiling("test:override_ceiling"), 250);
+        assert!(super::stack_count_in_range("test:override_ceiling", 250));
+        assert!(!super::stack_count_in_range("test:override_ceiling", 251));
+        startup.install_stack_ceilings();
+        assert_eq!(super::stack_ceiling("test:override_ceiling"), 99);
+        assert!(!super::stack_count_in_range("test:override_ceiling", 250));
+    }
 
     #[test]
     fn a_load_shares_one_snapshot_and_the_next_load_reads_changes() {

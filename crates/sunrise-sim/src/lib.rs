@@ -158,6 +158,7 @@ pub mod hotbar;
 pub mod hunger;
 pub mod item_attributes;
 pub mod item_damage;
+pub mod item_defaults_net;
 pub mod item_models;
 pub mod item_names;
 pub mod item_sync;

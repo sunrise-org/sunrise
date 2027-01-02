@@ -153,9 +153,9 @@ pub fn identity(
         hash = hash_entries(hash, "sunrise:nbt_components/v1", &components);
         // Defaults are not sent in a stack patch. Both peers must therefore
         // agree on their values as well as the registered wire IDs, native
-        // mods' changes included.
+        // mods' changes included. A world's overrides are synced in play instead.
         let mut defaults = Vec::new();
-        for (item, components) in item_defaults.entries() {
+        for (item, components) in item_defaults.startup_entries().iter() {
             for (name, value) in components.as_object().into_iter().flatten() {
                 if sunrise_protocol::item::custom::id(name).is_some() {
                     defaults.push((defaults.len() as u64, format!("{item}\0{name}\0{value}")));

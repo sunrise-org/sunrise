@@ -40,7 +40,7 @@ use {
 };
 
 const TIMEOUT: Duration = Duration::from_secs(15);
-const PLAYER: &str = "DataMapProof";
+pub(super) const PLAYER: &str = "DataMapProof";
 
 struct FuelMap;
 
@@ -148,7 +148,7 @@ impl Hooks for ProofMod {
     }
 }
 
-fn write(path: &Path, content: &str) {
+pub(super) fn write(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, content).unwrap();
 }
@@ -167,7 +167,7 @@ fn request(root: &Path) -> sunrise_gameplay::game::world_loading::WorldRequest {
     request
 }
 
-fn item(host: &dyn mod_api::Host, id: &str) -> ItemKey {
+pub(super) fn item(host: &dyn mod_api::Host, id: &str) -> ItemKey {
     host.item_key(&Identifier::parse(id).unwrap()).unwrap()
 }
 
@@ -182,7 +182,7 @@ fn pump_once(
     client.poll_remote(clp).unwrap();
 }
 
-fn pump_until(
+pub(super) fn pump_until(
     server: &mut ServerGame<'_>,
     slp: &mut ServerTurn,
     client: &mut ClientGame<'_>,
@@ -195,6 +195,72 @@ fn pump_until(
         pump_once(server, slp, client, clp);
         std::thread::yield_now();
     }
+}
+
+/// Open the world saved at `save_root` and join its integrated server with one client.
+pub(super) fn with_joined_pair(
+    save_root: &Path,
+    mods: mod_api::Mods,
+    test: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn, &mut ClientGame<'_>, &mut ClientTurn),
+) {
+    mod_platform::testing::with_mods(mods, || {
+        with_client_game(|client| {
+            client.with_here(|client, clp| {
+                with_game(|server| {
+                    server.with_turn(|server, slp| {
+                        server.load_world(slp, request(save_root)).unwrap();
+                        for z in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
+                            for x in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
+                                let key = (x, z);
+                                fixture_resident_column(&mut slp.common.lv.world, key);
+                                Arc::make_mut(slp.common.lv.world.chunks.get_mut(&key).unwrap())
+                                    .lit = true;
+                            }
+                        }
+                        let mut saved = server.level.clone();
+                        saved.position = Some([0.5, 64.0, 0.5]);
+                        saved.dimension = slp.common.lv.dim().id().to_owned();
+                        saved.player_extra = Some(saved.player_tag(server.res.items()));
+                        slp.lv
+                            .chunk_ticking
+                            .tickets
+                            .add_spawn((0, 0), SpawnTicketKind::Player);
+                        open_fixture_hub(server, slp);
+                        let owner = offline_uuid(PLAYER);
+                        let (tasks, receiver) = mpsc::channel();
+                        let mut integrated = Integrated::stopped_for_test();
+                        integrated.tasks = tasks;
+                        let mut serving = Serving::fixture(0);
+                        serving.flags = integrated.flags.clone();
+                        serving.tasks = receiver;
+                        serving.owner = owner;
+                        server.server.serving = Some(serving);
+                        let host = server.server.lan.as_mut().unwrap();
+                        host.hub.singleplayer_owner = Some(owner);
+                        host.owner = Some(Owner {
+                            uuid: owner,
+                            saved: Some(Box::new(saved)),
+                        });
+                        let pipe = host.hub.lan.connect_local().unwrap();
+                        client.join_world_rest().unwrap();
+                        client.connect_local(clp, pipe, PLAYER).unwrap();
+                        client.client.integrated = Some(integrated);
+
+                        pump_until(server, slp, client, clp, |client, clp| {
+                            client
+                                .client
+                                .remote
+                                .as_ref()
+                                .is_some_and(|remote| remote.logged_in)
+                                && clp.common.pl.player.is_some()
+                        });
+
+                        test(server, slp, client, clp);
+                    });
+                });
+            });
+        });
+    });
 }
 
 fn with_joined_data_map_pair(
@@ -238,64 +304,18 @@ fn with_joined_data_map_pair(
         let probe = ProofMod {
             client_syncs: client_syncs.clone(),
         };
-        mod_platform::testing::with_mods(
+        with_joined_pair(
+            scratch.path(),
             vec![ModEntry::new("proof", Box::new(probe))].into(),
-            || {
-                with_client_game(|client| {
-                    client.with_here(|client, clp| {
-                        with_game(|server| {
-                            server.with_turn(|server, slp| {
-                                server.load_world(slp, request(scratch.path())).unwrap();
-                                for z in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
-                                    for x in -PLAYER_SPAWN_RADIUS..=PLAYER_SPAWN_RADIUS {
-                                        let key = (x, z);
-                                        fixture_resident_column(&mut slp.common.lv.world, key);
-                                        Arc::make_mut(
-                                            slp.common.lv.world.chunks.get_mut(&key).unwrap(),
-                                        )
-                                        .lit = true;
-                                    }
-                                }
-                                let mut saved = server.level.clone();
-                                saved.position = Some([0.5, 64.0, 0.5]);
-                                saved.dimension = slp.common.lv.dim().id().to_owned();
-                                saved.player_extra = Some(saved.player_tag(server.res.items()));
-                                slp.lv
-                                    .chunk_ticking
-                                    .tickets
-                                    .add_spawn((0, 0), SpawnTicketKind::Player);
-                                open_fixture_hub(server, slp);
-                                let owner = offline_uuid(PLAYER);
-                                let (tasks, receiver) = mpsc::channel();
-                                let mut integrated = Integrated::stopped_for_test();
-                                integrated.tasks = tasks;
-                                let mut serving = Serving::fixture(0);
-                                serving.flags = integrated.flags.clone();
-                                serving.tasks = receiver;
-                                serving.owner = owner;
-                                server.server.serving = Some(serving);
-                                let host = server.server.lan.as_mut().unwrap();
-                                host.hub.singleplayer_owner = Some(owner);
-                                host.owner = Some(Owner {
-                                    uuid: owner,
-                                    saved: Some(Box::new(saved)),
-                                });
-                                let pipe = host.hub.lan.connect_local().unwrap();
-                                client.join_world_rest().unwrap();
-                                client.connect_local(clp, pipe, PLAYER).unwrap();
-                                client.client.integrated = Some(integrated);
-
-                                pump_until(server, slp, client, clp, |client, clp| {
-                                    client.client.remote.as_ref().is_some_and(|remote| {
-                                        remote.logged_in && remote.client_data_maps_received
-                                    }) && clp.common.pl.player.is_some()
-                                });
-
-                                test(&pack, server, slp, client, clp, &client_syncs);
-                            });
-                        });
-                    });
+            |server, slp, client, clp| {
+                pump_until(server, slp, client, clp, |client, _| {
+                    client
+                        .client
+                        .remote
+                        .as_ref()
+                        .is_some_and(|remote| remote.client_data_maps_received)
                 });
+                test(&pack, server, slp, client, clp, &client_syncs);
             },
         );
     });

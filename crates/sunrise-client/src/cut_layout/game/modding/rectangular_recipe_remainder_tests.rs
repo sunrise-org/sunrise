@@ -77,7 +77,7 @@ fn rectangular_recipe_for_preserves_two_custom_remainder_cells() {
                         "rectangular:vertical".into(),
                         serde_json::json!({"type":"rectangular:vertical"}),
                     )],
-                    game.res.core.item_data.context(),
+                    game.res.item_data().context(),
                 )
                 .unwrap();
                 let scratch = tempfile::tempdir().unwrap();

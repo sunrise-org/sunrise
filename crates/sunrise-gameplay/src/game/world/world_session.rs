@@ -324,6 +324,11 @@ impl WorldSession {
         }
     }
 
+    /// The save directories the open world has open.
+    pub(in crate::game) fn saves(&self) -> &[Arc<SaveDir>] {
+        self.current.as_ref().map_or(&[], |bundle| &bundle.saves)
+    }
+
     /// Retire a save directory whose level closed for good; only a clean retirement takes it out of the session.
     pub fn retire_save(&mut self, save: &Arc<SaveDir>) -> std::result::Result<(), SessionError> {
         retire_one(save).map_err(|failure| SessionError(vec![failure]))?;

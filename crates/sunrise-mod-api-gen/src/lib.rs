@@ -709,6 +709,7 @@ mod tests {
                 Some(PhaseContext::ClientReloadListener),
             ),
             ("add_server_reload_listeners", 4, Some(PhaseContext::Reload)),
+            ("reload_default_components", 1, Some(PhaseContext::DataLoad)),
             (
                 "register_entity_layers",
                 6,

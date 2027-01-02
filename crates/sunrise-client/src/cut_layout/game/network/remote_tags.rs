@@ -290,7 +290,7 @@ pub(crate) mod tests {
                     let packet = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                         sync::sync_data(
                             &game.options.resources,
-                            &game.res.core.item_data,
+                            game.res.item_data(),
                             GameItems::items(game),
                             &game.pack_files(),
                             &GameItems::items(game).loot_generation_arc(),
@@ -442,7 +442,7 @@ pub(crate) mod tests {
                     ]);
                     let overlay = sunrise_world::loot::PackOverlay::new(&files);
                     let root = &game.options.resources;
-                    let item_data = &game.res.core.item_data;
+                    let item_data = game.res.item_data();
                     // Build the server's item catalog from its packs, not the client table whose
                     // item tags were intentionally replaced by the preceding empty update.
                     let server_items =
@@ -1289,7 +1289,7 @@ pub(crate) mod tests {
                     let packet = |game: &sunrise_gameplay::game::ServerGame<'_>| {
                         sync::sync_data(
                             &game.options.resources,
-                            &game.res.core.item_data,
+                            game.res.item_data(),
                             GameItems::items(game),
                             &game.pack_files(),
                             &GameItems::items(game).loot_generation_arc(),

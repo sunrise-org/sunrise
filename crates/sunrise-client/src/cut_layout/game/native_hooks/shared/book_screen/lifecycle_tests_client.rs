@@ -1051,7 +1051,7 @@ fn authoritative_custom_book_rebuilds_cached_geometry_without_observe_screen() {
                         "geometry:recipe".into(),
                         serde_json::json!({"type": "geometry:crafting"}),
                     )],
-                    game.res.core.item_data.context(),
+                    game.res.item_data().context(),
                 )
                 .unwrap();
                 game.recipe_tables.install_test_recipes(recipes);

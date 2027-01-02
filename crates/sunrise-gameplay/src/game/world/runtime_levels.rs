@@ -762,7 +762,7 @@ impl crate::game::ServerGame<'_> {
                             dir: &dir,
                             registry: self.common.pack.assets.registry,
                             biomes,
-                            item_data: &self.common.res.core.item_data,
+                            item_data: self.common.res.item_data(),
                         },
                         overrides,
                     )

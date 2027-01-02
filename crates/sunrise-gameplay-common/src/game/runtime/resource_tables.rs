@@ -3,7 +3,58 @@
 use super::*;
 use sunrise_level::chunk_streamer::ChunkWorkerContext;
 
+/// A world's effective item defaults, which its data packs layered over the startup ones.
+#[derive(Clone)]
+pub(in crate::game) struct WorldItems {
+    data: Arc<sunrise_world::item_defaults::ItemData>,
+    items: Arc<Items>,
+}
+
 impl Resources {
+    /// These resources with `overrides` over the startup item defaults, never over a previous
+    /// world's: no overrides gives back the startup tables themselves.
+    pub fn with_item_overrides(
+        self: &Arc<Self>,
+        overrides: &sunrise_world::item_defaults::DefaultOverrides,
+    ) -> Result<Arc<Self>> {
+        if overrides.is_empty() {
+            return Ok(self.startup());
+        }
+        let rest = self
+            .rest
+            .get()
+            .ok_or("item default overrides need the loaded item table")?;
+        let data = self.core.item_data.with_overrides(overrides)?;
+        data.prototypes()?;
+        let items = rest
+            .items
+            .with_item_defaults(data.defaults(), overrides.keys().map(String::as_str))?;
+        Ok(Arc::new(Self {
+            core: Arc::clone(&self.core),
+            rest: Arc::clone(&self.rest),
+            world_items: Some(WorldItems {
+                data: Arc::new(data),
+                items: Arc::new(items),
+            }),
+        }))
+    }
+    /// These resources as they were loaded, without a world's item defaults.
+    pub fn startup(self: &Arc<Self>) -> Arc<Self> {
+        if self.world_items.is_none() {
+            return Arc::clone(self);
+        }
+        Arc::new(Self {
+            core: Arc::clone(&self.core),
+            rest: Arc::clone(&self.rest),
+            world_items: None,
+        })
+    }
+    /// The item defaults and load metadata in effect.
+    pub fn item_data(&self) -> &Arc<sunrise_world::item_defaults::ItemData> {
+        self.world_items
+            .as_ref()
+            .map_or(&self.core.item_data, |world| &world.data)
+    }
     pub fn rest(&self) -> &WorldRest {
         self.rest
             .get()
@@ -16,13 +67,18 @@ impl Resources {
         self.core.facts.clone()
     }
     pub fn item_defaults(&self) -> &sunrise_world::item_defaults::ItemDefaults {
-        self.core.item_data.defaults()
+        self.item_data().defaults()
     }
     pub fn items(&self) -> &Items {
-        &self.rest().items
+        self.world_items
+            .as_ref()
+            .map_or_else(|| &self.rest().items, |world| &world.items)
     }
     pub fn shared_items(&self) -> Arc<Items> {
-        self.rest().items.clone()
+        self.world_items
+            .as_ref()
+            .map_or_else(|| &self.rest().items, |world| &world.items)
+            .clone()
     }
     pub fn recipes(&self) -> &Recipes {
         &self.rest().recipes
@@ -116,7 +172,33 @@ pub struct PackParts {
     pub item_ids: Arc<HashMap<String, i32>>,
 }
 
+impl CommonGame<'_> {
+    /// Play with `res`, whose item defaults the stack models and names follow.
+    pub fn install_resources(&mut self, res: Arc<Resources>) {
+        res.item_data().defaults().install_stack_ceilings();
+        self.pack.bind_item_defaults(res.item_data());
+        self.res = res;
+    }
+}
+
 impl PackResources {
+    /// Read the items' default components from `item_data`.
+    pub fn bind_item_defaults(&mut self, item_data: &sunrise_world::item_defaults::ItemData) {
+        let prototypes = item_data
+            .prototypes()
+            .expect("checked when these defaults were loaded");
+        if Arc::ptr_eq(prototypes, &self.item_models.prototypes) {
+            return;
+        }
+        if let Some(names) = self.names.rebound_item_names(prototypes) {
+            self.names = Arc::new(names);
+        }
+        self.item_models = Arc::new(sunrise_assets::item_model::ItemModels {
+            definitions: self.item_models.definitions.clone(),
+            prototypes: Arc::clone(prototypes),
+        });
+    }
+
     pub fn chunk_context_with(&self, biomes: Arc<Biomes>) -> Arc<ChunkWorkerContext> {
         let old = &self.chunk_context;
         if Arc::ptr_eq(&old.biomes, &biomes) {
