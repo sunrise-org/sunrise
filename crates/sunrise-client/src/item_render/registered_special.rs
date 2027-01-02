@@ -1,6 +1,7 @@
 //! Baking special model nodes at load and writing their layers atomically at draw time.
 use super::{
-    ItemDrawEnv, ItemRenderer, LayerGeometry, LayerRender, LayerTints, corners, glam_matrix,
+    ItemDrawEnv, ItemRenderer, LayerGeometry, LayerRender, LayerTints, SpecialModelInput, corners,
+    glam_matrix,
     registered_providers::{
         ItemProviderTables, decode_item_model, decode_range_property, decode_select_property,
         decode_tint_source,
@@ -237,6 +238,7 @@ impl ItemRenderer {
                 .select_property
                 .is_some()
                 .then_some(select_property_ref),
+            component_codec: Some(&self.component_codec),
         };
         ClientItem::from_json_with_decoders(text, &decoders)
     }
@@ -510,7 +512,7 @@ impl SpecialModelSubmission for PoseWriter<'_, '_, '_> {
             layer.failure = Some(SubmissionFailure::Fault(error.into()));
             return Err(error.into());
         }
-        let Some((stack, display)) = layer.env.special_model_stack(stack, display) else {
+        let Some((stack, nbt, display)) = layer.env.special_model_stack_nbt(stack, display) else {
             layer.failure = Some(SubmissionFailure::Nested);
             return Err("the nested special model stack or display context is unreadable".into());
         };
@@ -533,11 +535,24 @@ impl SpecialModelSubmission for PoseWriter<'_, '_, '_> {
             ..*layer.ctx
         };
         let start = layer.layers.len();
-        if layer
-            .renderer
-            .append_render_layers(layer.layers, &ancestor, &ctx, layer.env, None)
-            .is_break()
-        {
+        let outcome = if let Some(ref compound) = nbt {
+            let nested_env = NestedDrawEnv {
+                inner: layer.env,
+                target: std::ptr::from_ref(&stack),
+                components: compound,
+            };
+            layer
+                .renderer
+                .append_render_layers(layer.layers, &ancestor, &ctx, &nested_env, None)
+        } else {
+            layer
+                .renderer
+                .append_render_layers(layer.layers, &ancestor, &ctx, layer.env, None)
+        };
+        if let Some(compound) = nbt {
+            sunrise_core::nbt::discard_tag(sunrise_core::nbt::Tag::Compound(compound));
+        }
+        if outcome.is_break() {
             layer.failure = Some(SubmissionFailure::Nested);
             return Err("the nested special model refused its draw".into());
         }
@@ -548,5 +563,138 @@ impl SpecialModelSubmission for PoseWriter<'_, '_, '_> {
             layer.matrix = matrix * layer.matrix;
         }
         Ok(())
+    }
+}
+
+// Preserves raw NBT component tags for nested special-model stacks across recursive draws.
+struct NestedDrawEnv<'a> {
+    inner: &'a dyn ItemDrawEnv,
+    target: *const StackView,
+    components: &'a sunrise_core::nbt::Compound,
+}
+impl sunrise_assets::item_model::ItemEnv for NestedDrawEnv<'_> {
+    fn item_model_property(&self, property: &str, stack: &StackView) -> bool {
+        self.inner.item_model_property(property, stack)
+    }
+    fn item_model_range_property(
+        &self,
+        property: &sunrise_assets::item_model::RegisteredRangeProperty,
+        stack: &StackView,
+        ctx: &Context<'_>,
+    ) -> f32 {
+        self.inner.item_model_range_property(property, stack, ctx)
+    }
+    fn item_model_select_property(
+        &self,
+        property: &sunrise_assets::item_model::RegisteredSelectProperty,
+        stack: &StackView,
+        ctx: &Context<'_>,
+        keys: &mut dyn Iterator<Item = (usize, &sunrise_assets::item_model::RegisteredSelectKey)>,
+    ) -> Option<usize> {
+        self.inner
+            .item_model_select_property(property, stack, ctx, keys)
+    }
+    fn item_tint_source(
+        &self,
+        source: &sunrise_assets::item_model::RegisteredTintSource,
+        stack: &StackView,
+    ) -> i32 {
+        self.inner.item_tint_source(source, stack)
+    }
+    fn stack_fluid(&self, stack: &StackView) -> Option<&str> {
+        self.inner.stack_fluid(stack)
+    }
+    fn fluid_appearance(&self, fluid: &str) -> Option<sunrise_assets::item_model::FluidAppearance> {
+        self.inner.fluid_appearance(fluid)
+    }
+    fn item_model_update(
+        &self,
+        model: &sunrise_assets::item_model::RegisteredItemModel,
+        stack: &StackView,
+        ctx: &Context<'_>,
+        layers: &mut Vec<sunrise_assets::item_model::ModelChoice>,
+    ) {
+        self.inner.item_model_update(model, stack, ctx, layers);
+    }
+    fn potion_effect_color(&self, potion_contents: &Value) -> Option<i32> {
+        self.inner.potion_effect_color(potion_contents)
+    }
+    fn grass_color(&self, temperature: f64, downfall: f64) -> i32 {
+        self.inner.grass_color(temperature, downfall)
+    }
+    fn bundle_fullness(
+        &self,
+        stack: &StackView,
+        components: &sunrise_assets::item_model::Components,
+    ) -> f32 {
+        self.inner.bundle_fullness(stack, components)
+    }
+    fn component_matches(&self, stack: &StackView, predicate: &Value) -> bool {
+        self.inner.component_matches(stack, predicate)
+    }
+    fn stack_component_nbt(
+        &self,
+        stack: &StackView,
+        component: &str,
+    ) -> sunrise_assets::item_model::ComponentNbtLookup<'_> {
+        if std::ptr::eq(self.target, stack) {
+            sunrise_assets::item_model::lookup_component_in_compound(
+                Some(self.components),
+                component,
+            )
+        } else {
+            self.inner.stack_component_nbt(stack, component)
+        }
+    }
+    fn enchantment_in_tag(&self, enchantment: &str, tag: &str) -> bool {
+        self.inner.enchantment_in_tag(enchantment, tag)
+    }
+    fn is_keybind_down(&self, keybind: &str) -> bool {
+        self.inner.is_keybind_down(keybind)
+    }
+    fn has_shift_down(&self) -> bool {
+        self.inner.has_shift_down()
+    }
+    fn local_time(&self, pattern: &str, locale: &str, time_zone: Option<&str>) -> String {
+        self.inner.local_time(pattern, locale, time_zone)
+    }
+    fn random_float(&self) -> f32 {
+        self.inner.random_float()
+    }
+}
+impl ItemDrawEnv for NestedDrawEnv<'_> {
+    fn special_model_input(
+        &self,
+        stack: &StackView,
+        context: &Context<'_>,
+    ) -> Option<SpecialModelInput<'_>> {
+        self.inner.special_model_input(stack, context)
+    }
+    fn render_type(
+        &self,
+        handle: mod_api::RenderTypeRef,
+    ) -> Result<
+        sunrise_client_render::mod_pipelines::ResolvedRenderType<'static>,
+        mod_api::RenderTypeError,
+    > {
+        self.inner.render_type(handle)
+    }
+    fn special_model_stack(
+        &self,
+        stack: &ItemStack,
+        display: ItemDisplayContext,
+    ) -> Option<(StackView, DisplayContext)> {
+        self.inner.special_model_stack(stack, display)
+    }
+    fn special_model_stack_nbt(
+        &self,
+        stack: &ItemStack,
+        display: ItemDisplayContext,
+    ) -> Option<(
+        StackView,
+        Option<sunrise_core::nbt::Compound>,
+        DisplayContext,
+    )> {
+        self.inner.special_model_stack_nbt(stack, display)
     }
 }

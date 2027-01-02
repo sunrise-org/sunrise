@@ -827,11 +827,20 @@ fn defer_native(id: &str) -> bool {
 
 type TextProjection<'a> = dyn Fn(&Tag) -> Option<Tag> + 'a;
 
+/// Optional registry predicates for validating typed entity and block entity ids.
+#[derive(Clone, Copy, Default)]
+pub struct TypedDataRegistries<'a> {
+    pub has_entity_type: Option<&'a dyn Fn(&str) -> bool>,
+    pub has_block_entity_type: Option<&'a dyn Fn(&str) -> bool>,
+}
+
 #[derive(Clone, Copy)]
 struct Source<'a> {
     upgraded: bool,
     is_native: &'a dyn Fn(&str) -> bool,
     has_item: Option<&'a dyn Fn(&str) -> bool>,
+    has_entity_type: Option<&'a dyn Fn(&str) -> bool>,
+    has_block_entity_type: Option<&'a dyn Fn(&str) -> bool>,
     effects: EffectSource<'a>,
     project_text: Option<&'a TextProjection<'a>>,
     deferred_template: bool,
@@ -843,6 +852,8 @@ impl Source<'_> {
         upgraded: false,
         is_native: &no_native,
         has_item: None,
+        has_entity_type: None,
+        has_block_entity_type: None,
         effects: EffectSource::Decode,
         project_text: None,
         deferred_template: false,
@@ -1166,13 +1177,20 @@ fn effect_component(t: &Tag, consumable: bool, source: Source<'_>) -> Result<Val
     })
 }
 
-/// Decode against the pinned component registry plus the owning registry's native types.
-pub fn from_component_tag_with(id: &str, t: &Tag, is_native: fn(&str) -> bool) -> Result<Value> {
+/// Decode against the pinned component registry, native types, and optional typed-data registries.
+pub fn from_component_tag_with_registries(
+    id: &str,
+    t: &Tag,
+    is_native: &dyn Fn(&str) -> bool,
+    registries: TypedDataRegistries<'_>,
+) -> Result<Value> {
     component_tag(
         &identifier(id)?,
         t,
         Source {
-            is_native: &is_native,
+            is_native,
+            has_entity_type: registries.has_entity_type,
+            has_block_entity_type: registries.has_block_entity_type,
             ..Source::SAVED
         },
     )
@@ -1188,6 +1206,17 @@ pub fn recoded_component_tag(id: &str, t: &Tag) -> Result<Tag> {
         },
     )?
     .tag(super::Projection::Codec)
+}
+pub(crate) fn from_component_tag_with_dyn(
+    id: &str,
+    t: &Tag,
+    is_native: &dyn Fn(&str) -> bool,
+) -> Result<Value> {
+    from_component_tag_with_registries(id, t, is_native, TypedDataRegistries::default())
+}
+/// Decode against the pinned component registry plus the owning registry's native types.
+pub fn from_component_tag_with(id: &str, t: &Tag, is_native: fn(&str) -> bool) -> Result<Value> {
+    from_component_tag_with_dyn(id, t, &is_native)
 }
 /// Datafix output represents native stacks, whose template counts are not bounded by CODEC.
 pub fn from_upgraded_component_tag(id: &str, t: &Tag) -> Result<Value> {
@@ -1269,16 +1298,13 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
     let value = match name {
         "creative_slot_lock" => unit(t)?,
         "map_post_processing" | "additional_trade_cost" => int(t)?,
-        "custom_data" => {
+        "custom_data" | "bucket_entity_data" => {
             let compound = crate::custom_data::borrow(t)?;
             let value = Value::convert_compound(&compound, &[]);
             if let std::borrow::Cow::Owned(compound) = compound {
                 sunrise_core::nbt::discard_tag(Tag::Compound(compound));
             }
             value
-        }
-        "bucket_entity_data" => {
-            Value::convert_compound(crate::custom_data::borrow(t)?.as_ref(), &[])
         }
         "intangible_projectile" => unit(t)?,
         "map_decorations" => map(t, |v| {
@@ -1573,10 +1599,37 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
         "instrument" => holder(t, |v| instrument(v, source))?,
         "provides_trim_material" => holder(t, |v| trim_material(v, source))?,
         "entity_data" | "block_entity_data" => {
-            let mut entries = crate::custom_data::borrow(t)?.into_owned();
-            let id = ident(entries.get_str("id").ok_or("missing typed data id")?)?.to_tag()?;
-            entries.insert("id".into(), id);
-            Value::convert_nbt(&Tag::Compound(entries), &[])
+            let compound = crate::custom_data::borrow(t)?;
+            let mut entries = compound.into_owned();
+            let id_str = match entries
+                .get_str("id")
+                .ok_or_else(|| "missing typed data id".to_owned())
+                .and_then(string)
+                .and_then(|s| identifier(&s))
+            {
+                Ok(id) => id,
+                Err(error) => {
+                    sunrise_core::nbt::discard_tag(Tag::Compound(entries));
+                    return Err(error);
+                }
+            };
+            let allowed = if name == "entity_data" {
+                source.has_entity_type.is_none_or(|has| has(&id_str))
+            } else {
+                source.has_block_entity_type.is_none_or(|has| has(&id_str))
+            };
+            if !allowed {
+                sunrise_core::nbt::discard_tag(Tag::Compound(entries));
+                return Err(if name == "entity_data" {
+                    format!("unknown entity type {id_str}")
+                } else {
+                    format!("unknown block entity type {id_str}")
+                });
+            }
+            entries.insert("id".into(), Tag::String(id_str.as_str().into()));
+            let value = Value::convert_compound(&entries, &[]);
+            sunrise_core::nbt::discard_tag(Tag::Compound(entries));
+            value
         }
         "lodestone_tracker" => record(t, |r| {
             r.optional("target", |v| {
@@ -2875,5 +2928,68 @@ mod tests {
             .unwrap()
             .join()
             .unwrap();
+    }
+
+    #[test]
+    fn typed_entity_data_accepts_snbt_and_preserves_numeric_tags() {
+        let snbt = Tag::String("{id:\"frog\",Custom:{flag:1b}}".into());
+        let compound = Tag::compound([
+            ("id", Tag::String("minecraft:frog".into())),
+            ("Custom", Tag::compound([("flag", Tag::Byte(1))])),
+        ]);
+        let numeric_int = Tag::compound([
+            ("id", Tag::String("minecraft:frog".into())),
+            ("Custom", Tag::compound([("flag", Tag::Int(1))])),
+        ]);
+        let a = from_component_tag("minecraft:entity_data", &snbt).unwrap();
+        let b = from_component_tag("minecraft:entity_data", &compound).unwrap();
+        let c = from_component_tag("minecraft:entity_data", &numeric_int).unwrap();
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+
+        let bucket_snbt = Tag::String("{NoAI:1b}".into());
+        let bucket_byte = Tag::compound([("NoAI", Tag::Byte(1))]);
+        let bucket_int = Tag::compound([("NoAI", Tag::Int(1))]);
+        assert_eq!(
+            from_component_tag("minecraft:bucket_entity_data", &bucket_snbt).unwrap(),
+            from_component_tag("minecraft:bucket_entity_data", &bucket_byte).unwrap()
+        );
+        assert_ne!(
+            from_component_tag("minecraft:bucket_entity_data", &bucket_snbt).unwrap(),
+            from_component_tag("minecraft:bucket_entity_data", &bucket_int).unwrap()
+        );
+
+        let registries = TypedDataRegistries {
+            has_entity_type: Some(&|id| id == "minecraft:frog"),
+            has_block_entity_type: Some(&|id| id == "minecraft:chest"),
+        };
+        let chest_snbt = Tag::String("{id:\"chest\"}".into());
+        assert!(
+            from_component_tag_with_registries(
+                "minecraft:block_entity_data",
+                &chest_snbt,
+                &no_native,
+                registries,
+            )
+            .is_ok()
+        );
+        assert!(
+            from_component_tag_with_registries(
+                "minecraft:block_entity_data",
+                &snbt,
+                &no_native,
+                registries,
+            )
+            .is_err()
+        );
+        assert!(
+            from_component_tag_with_registries(
+                "minecraft:entity_data",
+                &chest_snbt,
+                &no_native,
+                registries,
+            )
+            .is_err()
+        );
     }
 }

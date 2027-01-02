@@ -186,25 +186,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "{}",
         json!({"row":"components","names":DATA_COMPONENT_TYPES.to_vec()})
     )?;
+    let builtin_registries = Path::new(prototypes_path)
+        .parent()
+        .and_then(sunrise_protocol::registry::Builtin::find)
+        .and_then(|p| sunrise_protocol::registry::Builtin::load(&p).ok())
+        .map(std::sync::Arc::new);
+    let component_codec =
+        sunrise_sim::item_models::component_select_codec_with_builtin(builtin_registries.clone());
+    let decoders = ItemModelDecoders {
+        component_codec: Some(&component_codec),
+        ..Default::default()
+    };
     let items_dir = root.join("assets/minecraft/items");
     let mut files: Vec<_> = fs::read_dir(&items_dir)?.collect::<Result<_, _>>()?;
     files.sort_by_key(|f| f.file_name());
     for file in files {
         let name = file.file_name().to_string_lossy().into_owned();
         let id = format!("minecraft:{}", name.trim_end_matches(".json"));
-        let ok = match ClientItem::from_json(&fs::read_to_string(file.path())?) {
-            Ok(item) => {
-                models.definitions.insert(id, item);
-                true
-            }
-            Err(_) => false,
-        };
+        let ok =
+            match ClientItem::from_json_with_decoders(&fs::read_to_string(file.path())?, &decoders)
+            {
+                Ok(item) => {
+                    models.definitions.insert(id, item);
+                    true
+                }
+                Err(_) => false,
+            };
         writeln!(output, "{}", json!({"row":"decode","name":name,"ok":ok}))?;
     }
     for line in BufReader::new(File::open(format!("{}.definitions", args[3]))?).lines() {
         let row: Value = serde_json::from_str(&line?)?;
         let name = row["name"].as_str().unwrap();
-        let ok = match ClientItem::from_json(row["json"].as_str().unwrap()) {
+        let ok = match ClientItem::from_json_with_decoders(row["json"].as_str().unwrap(), &decoders)
+        {
             Ok(item) => {
                 models
                     .definitions
@@ -280,13 +294,87 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .clone()
     };
 
+    let entity_ids = builtin_registries
+        .as_ref()
+        .and_then(|b| b.get("minecraft:entity_type"));
+    let block_entity_ids = builtin_registries
+        .as_ref()
+        .and_then(|b| b.get("minecraft:block_entity_type"));
+    let has_entity = |id: &str| entity_ids.is_some_and(|ids| ids.id(id).is_some());
+    let has_block_entity = |id: &str| block_entity_ids.is_some_and(|ids| ids.id(id).is_some());
+    let registries = sunrise_world::component_value::source::TypedDataRegistries {
+        has_entity_type: entity_ids.is_some().then_some(&has_entity as &_),
+        has_block_entity_type: block_entity_ids
+            .is_some()
+            .then_some(&has_block_entity as &_),
+    };
+
+    struct FixtureStackEnv<'a> {
+        inner: &'a Env,
+        root_stack: &'a sunrise_items::items::ItemStack,
+        root_view: *const StackView,
+    }
+    impl ItemEnv for FixtureStackEnv<'_> {
+        fn grass_color(&self, temperature: f64, downfall: f64) -> i32 {
+            self.inner.grass_color(temperature, downfall)
+        }
+        fn local_time(&self, pattern: &str, locale: &str, time_zone: Option<&str>) -> String {
+            self.inner.local_time(pattern, locale, time_zone)
+        }
+        fn bundle_fullness(&self, stack: &StackView, components: &Components) -> f32 {
+            self.inner.bundle_fullness(stack, components)
+        }
+        fn stack_component_nbt(
+            &self,
+            stack: &StackView,
+            component: &str,
+        ) -> ComponentNbtLookup<'_> {
+            if std::ptr::eq(self.root_view, stack) {
+                sunrise_sim::item_models::stack_component_nbt(self.root_stack, component)
+            } else {
+                ComponentNbtLookup::Unavailable
+            }
+        }
+    }
+
     for line in BufReader::new(File::open(&args[3])?).lines() {
         let row: Value = serde_json::from_str(&line?)?;
         let id = row["id"].as_str().unwrap();
-        let mut stack = StackView::new(
-            row["item"].as_str().unwrap(),
-            row["count"].as_i64().unwrap() as i32,
-        );
+        let item_id = row["item"].as_str().unwrap();
+        let count = row["count"].as_i64().unwrap() as i32;
+        let bundle_selected = row["bundle_selected"].as_i64().unwrap_or(-1) as i32;
+        let mut item_stack =
+            sunrise_items::items::ItemStack::new(item_id, count.clamp(0, 255) as u32);
+        let mut patch_compound = sunrise_core::nbt::Compound::new();
+        if let Some(components) = row["components"].as_object() {
+            for (key, value) in components {
+                if key.starts_with('!') {
+                    patch_compound.insert(
+                        key.as_str().into(),
+                        sunrise_core::nbt::Tag::Compound(sunrise_core::nbt::Compound::new()),
+                    );
+                } else {
+                    let tag = sunrise_world::component_value::json::decode_component_json_with_registries(
+                        key,
+                        value,
+                        &|_| false,
+                        registries,
+                    )
+                    .and_then(|v| v.to_tag())
+                    .or_else(|_| {
+                        sunrise_core::json_nbt::json_to_tag(value).map_err(|e| e.to_string())
+                    });
+                    if let Ok(tag) = tag {
+                        patch_compound.insert(key.as_str().into(), tag);
+                    }
+                }
+            }
+        }
+        let patch_tag = sunrise_core::nbt::Tag::Compound(patch_compound);
+        (item_stack.damage, item_stack.extra) =
+            sunrise_items::item_data::decode_components(Some(&patch_tag));
+        sunrise_core::nbt::discard_tag(patch_tag);
+        let mut stack = StackView::new(item_id, count);
         if let Some(components) = row["components"].as_object() {
             for (key, value) in components {
                 match key.strip_prefix('!') {
@@ -295,7 +383,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
             }
         }
-        stack.bundle_selected = row["bundle_selected"].as_i64().unwrap_or(-1) as i32;
+        stack.bundle_selected = bundle_selected;
         env.local_time = row["local_time"].as_str().unwrap_or("").to_owned();
         let context = DisplayContext::by_name(row["context"].as_str().unwrap()).unwrap();
         let owner = row["owner"].as_object().map(|o| {
@@ -320,7 +408,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             level: level.as_ref(),
             seed: row["seed"].as_i64().unwrap_or(0) as i32,
         };
-        let resolved = models.resolve(&stack, &ctx, &env);
+        let stack_env = FixtureStackEnv {
+            inner: &env,
+            root_stack: &item_stack,
+            root_view: std::ptr::from_ref(&stack),
+        };
+        let resolved = models.resolve(&stack, &ctx, &stack_env);
         let mut layers = Vec::new();
         for layer in &resolved.layers {
             let (kind, baked, extra) = match &layer.content {

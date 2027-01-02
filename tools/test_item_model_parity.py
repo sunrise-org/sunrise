@@ -191,6 +191,25 @@ def definitions():
     put('select_time', select('local_time', [('12-25', model)], pattern='MM-dd', fallback=other))
     put('select_time_bad', select('local_time', [('12-25', model)], pattern='Q{', fallback=other))
     put('select_component', select('component', [('minecraft:diamond_sword', model)], component='minecraft:item_model', fallback=other))
+    put('select_component_name', select('component', [
+        ([{'text': 'Styled', 'color': 'gold', 'bold': True, 'italic': False}], model),
+        ({'type': 'text', 'text': 'A', 'translate': 'item.minecraft.stick'}, other),
+        ({'type': 'translatable', 'text': 'A', 'translate': 'item.minecraft.stick'}, {'type': 'minecraft:empty'}),
+    ], component='minecraft:custom_name', fallback=other))
+    put('select_component_lore', select('component', [(['One', 'Two'], model)], component='minecraft:lore', fallback=other))
+    put('select_component_book', select('component', [({'title': 'Guide', 'author': 'Author', 'pages': ['Page 1']}, model)], component='minecraft:written_book_content', fallback=other))
+    put('select_component_book_bad', select('component', [({'author': 'Author', 'pages': []}, model)], component='minecraft:written_book_content'))
+    put('select_component_entity', select('component', [('{id:"frog",Custom:1b}', model)], component='minecraft:entity_data', fallback=other))
+    put('select_component_jukebox', select('component', [('13', model)], component='minecraft:jukebox_playable', fallback=other))
+    put('select_component_jukebox_bad', select('component', [({'song': 'minecraft:13'}, model)], component='minecraft:jukebox_playable'))
+    put('select_component_tooltip', select('component', [({'hidden_components': ['damage', 'lore', 'damage']}, model)], component='minecraft:tooltip_display', fallback=other))
+    put('select_component_cmd_color', select('component', [({'colors': [[1.0, 0.0, 0.0]]}, model)], component='minecraft:custom_model_data', fallback=other))
+    put('select_component_bucket_snbt', select('component', [('{NoAI:1b}', model)], component='minecraft:bucket_entity_data', fallback=other))
+    put('select_component_block_entity', select('component', [('{id:"chest"}', model)], component='minecraft:block_entity_data', fallback=other))
+    put('select_component_block_entity_bad', select('component', [('{id:"frog"}', model)], component='minecraft:block_entity_data'))
+    put('select_component_cmd_neg_zero', select('component', [({'floats': [-0.0]}, model)], component='minecraft:custom_model_data', fallback=other))
+    put('select_component_bundle', {'model': {'type': 'minecraft:bundle/selected_item'}})
+    put('select_component_transient_bad', select('component', [({}, model)], component='minecraft:creative_slot_lock'))
     put('select_unknown_prop', select('sunrise', [('a', model)]))
     ranges = lambda prop, entries, **extra: {'model': dict({'type': 'minecraft:range_dispatch', 'property': 'minecraft:' + prop,
         'entries': [{'threshold': t, 'model': m} for t, m in entries]}, **extra)}
@@ -299,7 +318,18 @@ def definition_cases(rows):
         ('minecraft:mace', {'minecraft:enchantments': {'minecraft:breach': 4, 'minecraft:wind_burst': 2}}, 1),
         ('minecraft:enchanted_book', {'minecraft:stored_enchantments': {'minecraft:density': 3}}, 1),
         ('minecraft:mace', {'!minecraft:enchantments': {}}, 1),
-        ('minecraft:mace', {'minecraft:enchantments': {'minecraft:density': 0}}, 1)]
+        ('minecraft:mace', {'minecraft:enchantments': {'minecraft:density': 0}}, 1),
+        ('minecraft:bread', {'minecraft:custom_name': {'text': 'Styled', 'color': 'gold', 'bold': True, 'italic': False}}, 1),
+        ('minecraft:stick', {'minecraft:lore': ['One', 'Two']}, 1),
+        ('minecraft:written_book', {'minecraft:written_book_content': {'title': {'raw': 'Guide'}, 'author': 'Author', 'pages': [{'raw': 'Page 1'}], 'resolved': False}}, 1),
+        ('minecraft:frog_spawn_egg', {'minecraft:entity_data': {'id': 'minecraft:frog', 'Custom': 1}}, 1),
+        ('minecraft:music_disc_13', {}, 1),
+        ('minecraft:stick', {'minecraft:tooltip_display': {'hidden_components': ['minecraft:lore', 'minecraft:damage']}}, 1),
+        ('minecraft:stick', {'minecraft:custom_model_data': {'colors': [-65536]}}, 1),
+        ('minecraft:cod_bucket', {'minecraft:bucket_entity_data': {'NoAI': True}}, 1),
+        ('minecraft:chest', {'minecraft:block_entity_data': {'id': 'minecraft:chest'}}, 1),
+        ('minecraft:stick', {'minecraft:custom_model_data': {'floats': [-0.0]}}, 1),
+        ('minecraft:bundle', {'minecraft:bundle_contents': [{'id': 'minecraft:bread', 'count': 1, 'components': {'minecraft:item_model': 'sunrise:select_component_name', 'minecraft:custom_name': {'text': 'Styled', 'color': 'gold', 'bold': True, 'italic': False}}}]}, 1)]
     for name in rows:
         for stack_index, (item, components, count) in enumerate(stacks):
             for context in ('gui', 'head', 'firstperson_lefthand', 'ground'):
@@ -310,7 +340,9 @@ def definition_cases(rows):
                                 'components': dict(components, **{'minecraft:item_model': name})}
                         if owner_state: case['owner'] = owner_state
                         if dimension: case['dimension'] = dimension
-                        if 'bundle_contents' in str(components) and count == 1 and 'diamond_sword' in str(components):
+                        if 'bundle_contents' in str(components) and count == 1 and 'minecraft:custom_name' in str(components):
+                            case['bundle_selected'] = 0
+                        elif 'bundle_contents' in str(components) and count == 1 and 'diamond_sword' in str(components):
                             case['bundle_selected'] = stack_index % 2
                         case['local_time'] = '12-25' if stack_index % 2 else '01-01'
                         cases.append(case)
@@ -346,8 +378,12 @@ def main():
     report_path = build / 'report.json'; report_path.unlink(missing_ok=True)
     oracle = lab.ROOT / 'mods/sunrise/src/test/java/dev/sunriselab/parity/VanillaItemModelOracle.java'
     crate = lab.ROOT / 'crates/sunrise-assets'
+    world_codecs = lab.ROOT / 'crates/sunrise-world/src/component_value'
     sources = [oracle, Path(__file__), lab.ROOT / 'tools/lab.py', lab.ROOT / 'tools/test_rust_parity.py', lab.ROOT / 'Cargo.toml',
-               lab.ROOT / 'Cargo.lock', crate / 'Cargo.toml', *sorted(crate.rglob('*.rs'))]
+               lab.ROOT / 'Cargo.lock', crate / 'Cargo.toml', *sorted(crate.rglob('*.rs')),
+               lab.ROOT / 'crates/sunrise-sim/examples/item_model_fixture.rs',
+               lab.ROOT / 'crates/sunrise-sim/src/item_models.rs',
+               *sorted(world_codecs.rglob('*.rs'))]
     tested = base.source_hashes(sources)
     resources = build / 'resources'
     extract(jars['client'], resources)
@@ -367,7 +403,7 @@ def main():
             subprocess.run(list(map(str, command)), cwd=lab.ROOT, check=True, timeout=3600, stdout=log, stderr=subprocess.STDOUT)
     dependencies = os.pathsep.join(map(str, [jars['client'], *baking.client_libraries()]))
     run(['javac', '--release', lock['minecraft']['java_major'], '-proc:none', '-cp', dependencies, '-d', classes, oracle], 'compile-java')
-    run(['cargo', 'build', '--locked', '-p', 'sunrise-assets', '--example', 'item_model_fixture'], 'compile-rust')
+    run(['cargo', 'build', '--locked', '-p', 'sunrise-sim', '--example', 'item_model_fixture'], 'compile-rust')
     metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--locked', '--no-deps', '--format-version', '1'], cwd=lab.ROOT))
     binary = Path(metadata['target_directory']) / 'debug/examples' / ('item_model_fixture.exe' if os.name == 'nt' else 'item_model_fixture')
     run(['java', '-Xmx2G', '-cp', str(classes) + os.pathsep + dependencies, 'dev.sunriselab.parity.VanillaItemModelOracle',
@@ -402,6 +438,55 @@ def main():
         rust_file.seek(rust_offsets[key])
         return json.loads(rust_file.readline())
 
+    expected_decode_ok = {
+        'sunrise:select_component_name',
+        'sunrise:select_component_lore',
+        'sunrise:select_component_book',
+        'sunrise:select_component_entity',
+        'sunrise:select_component_jukebox',
+        'sunrise:select_component_tooltip',
+        'sunrise:select_component_cmd_color',
+        'sunrise:select_component_bucket_snbt',
+        'sunrise:select_component_block_entity',
+        'sunrise:select_component_cmd_neg_zero',
+        'sunrise:select_component_bundle',
+    }
+    expected_decode_err = {
+        'sunrise:select_component_book_bad',
+        'sunrise:select_component_jukebox_bad',
+        'sunrise:select_component_block_entity_bad',
+        'sunrise:select_component_transient_bad',
+    }
+    positive_case_ids = {}
+    for c in cases:
+        comps = c.get('components', {})
+        item_model = comps.get('minecraft:item_model')
+        if item_model in expected_decode_ok and c.get('context') == 'gui' and not c.get('owner') and not c.get('dimension'):
+            if item_model == 'sunrise:select_component_name' and c['item'] == 'minecraft:bread':
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_lore' and 'minecraft:lore' in comps:
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_book' and 'minecraft:written_book_content' in comps:
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_entity' and 'minecraft:entity_data' in comps:
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_jukebox' and c['item'] == 'minecraft:music_disc_13':
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_tooltip' and 'minecraft:tooltip_display' in comps:
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_cmd_color' and 'colors' in comps.get('minecraft:custom_model_data', {}):
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_bucket_snbt' and 'minecraft:bucket_entity_data' in comps:
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_block_entity' and 'minecraft:block_entity_data' in comps:
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_cmd_neg_zero' and 'floats' in comps.get('minecraft:custom_model_data', {}):
+                positive_case_ids[c['id']] = item_model
+            elif item_model == 'sunrise:select_component_bundle' and c.get('bundle_selected') == 0 and 'minecraft:custom_name' in str(comps.get('minecraft:bundle_contents', [])):
+                positive_case_ids[c['id']] = item_model
+    positive_hits = set()
+    seen_decode_ok = set()
+    seen_decode_err = set()
     for left in rows_of(build / 'client.jsonl'):
         if left['row'] == 'unbaked':
             unbaked.append(left['name'])
@@ -416,14 +501,23 @@ def main():
             continue
         if key[0] == 'decode':
             decoded += 1
+            if key[1] in expected_decode_ok:
+                assert left['ok'] is True, f'Expected vanilla decode success for {key[1]}'
+                seen_decode_ok.add(key[1])
+            if key[1] in expected_decode_err:
+                assert left['ok'] is False, f'Expected vanilla decode failure for {key[1]}'
+                seen_decode_err.add(key[1])
             if left['ok'] != right['ok']:
                 mismatch_count += 1
                 if len(mismatches) < 5:
                     mismatches.append(('decode', key[1], left, right))
             continue
         if 'error' in left:
+            assert key[1] not in positive_case_ids, f'Positive component-select case {positive_case_ids[key[1]]} ({key[1]}) errored in vanilla oracle: {left["error"]}'
             skipped += 1
             continue
+        if key[1] in positive_case_ids:
+            positive_hits.add(positive_case_ids[key[1]])
         compared += 1
         left.pop('derived', None)  # an input Sunrise received, not an output
         for side in (left, right):
@@ -437,6 +531,10 @@ def main():
                 mismatches.append(('case', key[1], left, right))
     rust_file.close()
     assert vanilla_keys == rust_offsets.keys(), 'The two sides produced different rows'
+    if not focused:
+        assert seen_decode_ok == expected_decode_ok, f'Missing positive decode checks: {expected_decode_ok - seen_decode_ok}'
+        assert seen_decode_err == expected_decode_err, f'Missing negative decode checks: {expected_decode_err - seen_decode_err}'
+        assert positive_hits == expected_decode_ok, f'Missing positive component-select cases: {expected_decode_ok - positive_hits}'
     if mismatch_count:
         for kind, name, left, right in mismatches:
             print(kind, name, '\nvanilla:', json.dumps(left)[:1500], '\nrust:   ', json.dumps(right)[:1500])

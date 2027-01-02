@@ -28,8 +28,8 @@ use json::{
 pub use json::{identifier, optional_transformation};
 pub use mod_properties::{is_skull_kind, register_skull_kinds};
 pub use properties::{
-    CompassTarget, ConditionProperty, NeedleState, NumericProperty, SelectProperty, TimeSource,
-    TintSource, Wobbler, positive_modulo,
+    CompassTarget, ConditionProperty, NeedleState, NumericProperty, SelectProperty,
+    SharedComponentCodec, TimeSource, TintSource, Wobbler, positive_modulo,
 };
 pub use special::{SpecialKind, SpecialModel};
 
@@ -415,6 +415,70 @@ impl PartialEq for RegisteredSelectProperty {
     }
 }
 
+/// Borrowed or converted live component lookup for `minecraft:component` select evaluation.
+pub enum ComponentNbtLookup<'a> {
+    Unavailable,
+    Absent,
+    Removed,
+    Present(std::borrow::Cow<'a, sunrise_core::nbt::Tag>),
+}
+
+/// Opaque decoded component value returned by [`ComponentSelectCodec`].
+#[derive(Clone)]
+pub struct DecodedComponent(pub Arc<dyn std::any::Any + Send + Sync>);
+impl std::fmt::Debug for DecodedComponent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DecodedComponent")
+    }
+}
+
+/// Decode and compare persistent item components for `minecraft:component` select properties.
+pub trait ComponentSelectCodec: Send + Sync {
+    fn is_persistent(&self, component: &str) -> bool;
+    fn decode_json(
+        &self,
+        component: &str,
+        value: &Value,
+    ) -> std::result::Result<DecodedComponent, SelectCaseDecodeError>;
+    fn eq(&self, a: &DecodedComponent, b: &DecodedComponent) -> bool;
+    fn select_nbt(
+        &self,
+        component: &str,
+        tag: &sunrise_core::nbt::Tag,
+        cases: &mut dyn Iterator<Item = (usize, &DecodedComponent)>,
+    ) -> Option<usize>;
+    fn select_json(
+        &self,
+        component: &str,
+        value: &Value,
+        cases: &mut dyn Iterator<Item = (usize, &DecodedComponent)>,
+    ) -> Option<usize>;
+}
+
+/// Borrow one component patch entry or removal marker from a raw NBT `components` compound.
+pub fn lookup_component_in_compound<'a>(
+    components: Option<&'a sunrise_core::nbt::Compound>,
+    component: &str,
+) -> ComponentNbtLookup<'a> {
+    let Some(map) = components else {
+        return ComponentNbtLookup::Absent;
+    };
+    let short = component.strip_prefix("minecraft:");
+    if let Some(tag) = map
+        .get_str(component)
+        .or_else(|| short.and_then(|s| map.get_str(s)))
+    {
+        return ComponentNbtLookup::Present(std::borrow::Cow::Borrowed(tag));
+    }
+    let removed = format!("!{component}");
+    if map.get_str(&removed).is_some()
+        || short.is_some_and(|s| map.get_str(&format!("!{s}")).is_some())
+    {
+        return ComponentNbtLookup::Removed;
+    }
+    ComponentNbtLookup::Absent
+}
+
 /// Optional decode-time provider callbacks for item definitions, checked ahead of built-in
 /// decoders so registered overrides take effect.
 #[derive(Clone, Copy, Default)]
@@ -424,6 +488,7 @@ pub struct ItemModelDecoders<'a> {
     pub item_model: Option<&'a ItemModelLoader<'a>>,
     pub range_property: Option<&'a RangePropertyLoader<'a>>,
     pub select_property: Option<&'a SelectPropertyLoader<'a>>,
+    pub component_codec: Option<&'a Arc<dyn ComponentSelectCodec>>,
 }
 
 /// One `items/<name>.json` file: a model tree plus the client properties.
@@ -558,12 +623,12 @@ impl ItemModelNode {
         }
     }
 }
-/// One `when` value on a [`SwitchCase`]: canonical JSON for built-in properties, or a typed
-/// [`RegisteredSelectKey`] decoded by a registered select property's case decoder.
+/// One `when` value on a [`SwitchCase`]: canonical JSON, a typed [`RegisteredSelectKey`], or a decoded component.
 #[derive(Clone, Debug)]
 pub enum SwitchCaseValue {
     Json(Value),
     Registered(RegisteredSelectKey),
+    Component(DecodedComponent),
 }
 
 #[derive(Clone, Debug)]
@@ -662,6 +727,13 @@ impl ItemModelNode {
                                 SwitchCaseValue::Registered(b),
                                 SelectProperty::Registered(bound),
                             ) => (bound.case_eq)(a, b).map_err(DecodeError)?,
+                            (
+                                SwitchCaseValue::Component(a),
+                                SwitchCaseValue::Component(b),
+                                SelectProperty::Component {
+                                    codec: Some(codec), ..
+                                },
+                            ) => codec.0.eq(a, b),
                             _ => unreachable!("all cases of a select use the same decoder"),
                         };
                         if equal {
@@ -792,6 +864,13 @@ impl SwitchCase {
             SelectProperty::Registered(bound) => {
                 bound.decode_case(value).map(SwitchCaseValue::Registered)
             }
+            SelectProperty::Component {
+                component,
+                codec: Some(codec),
+            } => codec
+                .0
+                .decode_json(component, value)
+                .map(SwitchCaseValue::Component),
             _ => property
                 .decode_value(value)
                 .map_err(|e| SelectCaseDecodeError::Mismatch(e.0)),
@@ -840,6 +919,9 @@ impl<'a> ComponentsView<'a> {
             Some(patched) => patched.as_ref(),
             None => self.prototype.get(key),
         }
+    }
+    pub fn prototype(&self, key: &str) -> Option<&'a Value> {
+        self.prototype.get(key)
     }
     pub fn contains_key(&self, key: &str) -> bool {
         self.get(key).is_some()
@@ -1011,6 +1093,10 @@ pub trait ItemEnv {
     fn component_matches(&self, _stack: &StackView, _predicate: &Value) -> bool {
         false
     }
+    /// Borrow or convert a single component from the resolved item stack without full-patch projection.
+    fn stack_component_nbt(&self, _stack: &StackView, _component: &str) -> ComponentNbtLookup<'_> {
+        ComponentNbtLookup::Unavailable
+    }
     /// Membership in the level's enchantment registry tags.
     fn enchantment_in_tag(&self, _enchantment: &str, _tag: &str) -> bool {
         false
@@ -1033,6 +1119,88 @@ pub trait ItemEnv {
 /// An [`ItemEnv`] with the trait defaults.
 pub struct NoEnv;
 impl ItemEnv for NoEnv {}
+
+// Preserves raw NBT component tags for a nested bundle item without projecting through JSON.
+struct NestedNbtEnv<'a> {
+    inner: &'a dyn ItemEnv,
+    target: *const StackView,
+    components: Option<&'a sunrise_core::nbt::Compound>,
+}
+impl ItemEnv for NestedNbtEnv<'_> {
+    fn item_model_property(&self, property: &str, stack: &StackView) -> bool {
+        self.inner.item_model_property(property, stack)
+    }
+    fn item_model_range_property(
+        &self,
+        property: &RegisteredRangeProperty,
+        stack: &StackView,
+        ctx: &Context,
+    ) -> f32 {
+        self.inner.item_model_range_property(property, stack, ctx)
+    }
+    fn item_model_select_property(
+        &self,
+        property: &RegisteredSelectProperty,
+        stack: &StackView,
+        ctx: &Context,
+        keys: &mut dyn Iterator<Item = (usize, &RegisteredSelectKey)>,
+    ) -> Option<usize> {
+        self.inner
+            .item_model_select_property(property, stack, ctx, keys)
+    }
+    fn item_tint_source(&self, source: &RegisteredTintSource, stack: &StackView) -> i32 {
+        self.inner.item_tint_source(source, stack)
+    }
+    fn stack_fluid(&self, stack: &StackView) -> Option<&str> {
+        self.inner.stack_fluid(stack)
+    }
+    fn fluid_appearance(&self, fluid: &str) -> Option<FluidAppearance> {
+        self.inner.fluid_appearance(fluid)
+    }
+    fn item_model_update(
+        &self,
+        model: &RegisteredItemModel,
+        stack: &StackView,
+        ctx: &Context,
+        layers: &mut Vec<ModelChoice>,
+    ) {
+        self.inner.item_model_update(model, stack, ctx, layers);
+    }
+    fn potion_effect_color(&self, potion_contents: &Value) -> Option<i32> {
+        self.inner.potion_effect_color(potion_contents)
+    }
+    fn grass_color(&self, temperature: f64, downfall: f64) -> i32 {
+        self.inner.grass_color(temperature, downfall)
+    }
+    fn bundle_fullness(&self, stack: &StackView, components: &Components) -> f32 {
+        self.inner.bundle_fullness(stack, components)
+    }
+    fn component_matches(&self, stack: &StackView, predicate: &Value) -> bool {
+        self.inner.component_matches(stack, predicate)
+    }
+    fn stack_component_nbt(&self, stack: &StackView, component: &str) -> ComponentNbtLookup<'_> {
+        if std::ptr::eq(self.target, stack) {
+            lookup_component_in_compound(self.components, component)
+        } else {
+            self.inner.stack_component_nbt(stack, component)
+        }
+    }
+    fn enchantment_in_tag(&self, enchantment: &str, tag: &str) -> bool {
+        self.inner.enchantment_in_tag(enchantment, tag)
+    }
+    fn is_keybind_down(&self, keybind: &str) -> bool {
+        self.inner.is_keybind_down(keybind)
+    }
+    fn has_shift_down(&self) -> bool {
+        self.inner.has_shift_down()
+    }
+    fn local_time(&self, pattern: &str, locale: &str, time_zone: Option<&str>) -> String {
+        self.inner.local_time(pattern, locale, time_zone)
+    }
+    fn random_float(&self) -> f32 {
+        self.inner.random_float()
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Resolution
@@ -1401,24 +1569,38 @@ impl<F: FnMut(Layer, &StackView) -> ControlFlow<()>> Resolve<'_, '_, F> {
                 fallback,
             } => {
                 let child = compose(parent, transformation);
-                let chosen = if let SelectProperty::Registered(property) = property {
-                    let mut keys = cases.iter().enumerate().flat_map(|(index, case)| {
-                        case.values.iter().filter_map(move |value| match value {
-                            SwitchCaseValue::Registered(key) => Some((index, key)),
-                            SwitchCaseValue::Json(_) => None,
-                        })
-                    });
-                    self.env
-                        .item_model_select_property(property, self.stack, self.ctx, &mut keys)
-                        .and_then(|index| cases.get(index))
-                } else {
-                    self.select_value(property).and_then(|v| {
+                let chosen = match property {
+                    SelectProperty::Registered(property) => {
+                        let mut keys = cases.iter().enumerate().flat_map(|(index, case)| {
+                            case.values.iter().filter_map(move |value| match value {
+                                SwitchCaseValue::Registered(key) => Some((index, key)),
+                                SwitchCaseValue::Json(_) | SwitchCaseValue::Component(_) => None,
+                            })
+                        });
+                        self.env
+                            .item_model_select_property(property, self.stack, self.ctx, &mut keys)
+                            .and_then(|index| cases.get(index))
+                    }
+                    SelectProperty::Component {
+                        component,
+                        codec: Some(codec),
+                    } => {
+                        let mut keys = cases.iter().enumerate().flat_map(|(index, case)| {
+                            case.values.iter().filter_map(move |value| match value {
+                                SwitchCaseValue::Component(v) => Some((index, v)),
+                                SwitchCaseValue::Json(_) | SwitchCaseValue::Registered(_) => None,
+                            })
+                        });
+                        self.select_component_case(component, &*codec.0, &mut keys)
+                            .and_then(|index| cases.get(index))
+                    }
+                    _ => self.select_value(property).and_then(|v| {
                         cases.iter().find(|c| {
                             c.values.iter().any(
                                 |key| matches!(key, SwitchCaseValue::Json(value) if value == &v),
                             )
                         })
-                    })
+                    }),
                 }
                 .map(|case| &case.model);
                 match (chosen, fallback) {
@@ -1490,16 +1672,50 @@ impl<F: FnMut(Layer, &StackView) -> ControlFlow<()>> Resolve<'_, '_, F> {
                 self.fluid_container(container, parent, display_transform)
             }
             ItemModelNode::BundleSelectedItem => {
-                if let Some(selected) = self.bundle_selected()
-                    && let Some(oversized_in_gui) = self.models.visit_layers(
-                        &selected,
-                        self.ctx,
-                        self.env,
-                        display_transform,
-                        self.visit,
-                    )?
-                {
-                    self.oversized_in_gui = oversized_in_gui;
+                if let Some(selected) = self.bundle_selected() {
+                    let bundle_nbt = self
+                        .env
+                        .stack_component_nbt(self.stack, "minecraft:bundle_contents");
+                    let raw_components = match &bundle_nbt {
+                        ComponentNbtLookup::Present(tag) => match tag.as_ref() {
+                            sunrise_core::nbt::Tag::List(items) => {
+                                usize::try_from(self.stack.bundle_selected)
+                                    .ok()
+                                    .and_then(|i| items.get(i))
+                                    .and_then(|entry| match entry.get("components") {
+                                        Some(sunrise_core::nbt::Tag::Compound(c)) => Some(c),
+                                        _ => None,
+                                    })
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    let oversized_in_gui = if matches!(bundle_nbt, ComponentNbtLookup::Present(_)) {
+                        let nested_env = NestedNbtEnv {
+                            inner: self.env,
+                            target: std::ptr::from_ref(&selected),
+                            components: raw_components,
+                        };
+                        self.models.visit_layers(
+                            &selected,
+                            self.ctx,
+                            &nested_env,
+                            display_transform,
+                            self.visit,
+                        )?
+                    } else {
+                        self.models.visit_layers(
+                            &selected,
+                            self.ctx,
+                            self.env,
+                            display_transform,
+                            self.visit,
+                        )?
+                    };
+                    if let Some(oversized_in_gui) = oversized_in_gui {
+                        self.oversized_in_gui = oversized_in_gui;
+                    }
                 }
                 ControlFlow::Continue(())
             }
@@ -1668,6 +1884,29 @@ impl<F: FnMut(Layer, &StackView) -> ControlFlow<()>> Resolve<'_, '_, F> {
             }
         }
     }
+    fn select_component_case(
+        &self,
+        component: &str,
+        codec: &dyn ComponentSelectCodec,
+        keys: &mut dyn Iterator<Item = (usize, &DecodedComponent)>,
+    ) -> Option<usize> {
+        match self.env.stack_component_nbt(self.stack, component) {
+            ComponentNbtLookup::Present(tag) => codec.select_nbt(component, &tag, keys),
+            ComponentNbtLookup::Removed => None,
+            ComponentNbtLookup::Absent => self
+                .components
+                .prototype(component)
+                .and_then(|v| codec.select_json(component, v, keys)),
+            ComponentNbtLookup::Unavailable => match self.stack.patch.get(component) {
+                Some(Some(v)) => codec.select_json(component, v, keys),
+                Some(None) => None,
+                None => self
+                    .components
+                    .prototype(component)
+                    .and_then(|v| codec.select_json(component, v, keys)),
+            },
+        }
+    }
     fn select_value(&self, property: &SelectProperty) -> Option<Value> {
         let owner = self.ctx.owner;
         match property {
@@ -1727,7 +1966,7 @@ impl<F: FnMut(Layer, &StackView) -> ControlFlow<()>> Resolve<'_, '_, F> {
             SelectProperty::ContextDimension => {
                 self.ctx.level.map(|l| Value::String(l.dimension.clone()))
             }
-            SelectProperty::Component(component) => self.component(component).cloned(),
+            SelectProperty::Component { component, .. } => self.component(component).cloned(),
         }
     }
     fn numeric(&self, property: &NumericProperty) -> f32 {

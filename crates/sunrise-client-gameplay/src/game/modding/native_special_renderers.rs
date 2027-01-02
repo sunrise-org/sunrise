@@ -50,3 +50,22 @@ pub(in crate::game::client_side) fn nested_stack(
     let stack = stack_value(stack).ok()?;
     Some((stack_view(&stack), display))
 }
+
+/// Convert a submitted nested stack together with its raw NBT components compound.
+pub(in crate::game::client_side) fn nested_stack_with_nbt(
+    stack: &ItemStack,
+    display: ItemDisplayContext,
+) -> Option<(
+    StackView,
+    Option<sunrise_core::nbt::Compound>,
+    DisplayContext,
+)> {
+    let display = engine_display_context(display)?;
+    i32::try_from(stack.count()).ok()?;
+    let stack = stack_value(stack).ok()?;
+    let nbt = match sunrise_items::item_data::components_tag(stack.damage, stack.data()) {
+        Some(sunrise_core::nbt::Tag::Compound(compound)) => compound,
+        _ => sunrise_core::nbt::Compound::new(),
+    };
+    Some((stack_view(&stack), Some(nbt), display))
+}

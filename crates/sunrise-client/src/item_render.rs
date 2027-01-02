@@ -297,6 +297,20 @@ pub trait ItemDrawEnv: ItemEnv {
     ) -> Option<(StackView, DisplayContext)> {
         None
     }
+
+    /// Resolve a mod-submitted stack together with its raw NBT components compound.
+    fn special_model_stack_nbt(
+        &self,
+        stack: &mod_api::ItemStack,
+        display: ItemDisplayContext,
+    ) -> Option<(
+        StackView,
+        Option<sunrise_core::nbt::Compound>,
+        DisplayContext,
+    )> {
+        self.special_model_stack(stack, display)
+            .map(|(view, display)| (view, None, display))
+    }
 }
 
 /// The game services and stack identity the special renderer reads during this draw.
@@ -1517,6 +1531,8 @@ pub struct ItemRenderer {
     grass: Vec<i32>,
     /// `minecraft:item` registry ids (`Item.getId`).
     item_ids: Arc<HashMap<String, i32>>,
+    /// Typed component decoder for `minecraft:select` (`minecraft:component`).
+    component_codec: Arc<dyn sunrise_assets::item_model::ComponentSelectCodec>,
     /// The enabled packs' OptiFine CIT rules and their swapped bakes; `None`
     /// without rules.
     pub cit: Option<cit::CitModels>,
@@ -1651,6 +1667,7 @@ impl ItemRenderer {
             skull_textures: self.skull_textures.clone(),
             grass: self.grass.clone(),
             item_ids: Arc::clone(&self.item_ids),
+            component_codec: Arc::clone(&self.component_codec),
             cit: None,
             glint_atlas: Mutex::default(),
             block_glint_atlas: Mutex::default(),
@@ -1824,11 +1841,17 @@ impl ItemRenderer {
             Vec::new()
         };
         let item_ids = Arc::new(sunrise_sim::item_models::load_item_ids(root.prepared()));
+        let builtin_registries = sunrise_protocol::registry::Builtin::find(root.prepared())
+            .and_then(|p| sunrise_protocol::registry::Builtin::load(&p).ok())
+            .map(Arc::new);
+        let component_codec =
+            sunrise_sim::item_models::component_select_codec_with_builtin(builtin_registries);
         let mut renderer = Self {
             glint_atlas: Mutex::default(),
             block_glint_atlas: Mutex::default(),
             shield_glint_atlas: Mutex::default(),
             item_ids,
+            component_codec,
             models: Arc::new(ItemModels {
                 definitions: BTreeMap::new(),
                 prototypes,
