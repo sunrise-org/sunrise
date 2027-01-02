@@ -548,6 +548,19 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
         }
     }
 }
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+#[derive(sunrise_mod_api_macros::Wire)]
+pub struct FallingBlockRenderState {
+    pub block: Option<crate::BlockState>,
+    pub start_pos: [i32; 3],
+}
+impl From<FallingBlockRenderState> for super::FallingBlockRenderState {
+    fn from(v: FallingBlockRenderState) -> Self {
+        let FallingBlockRenderState { block, start_pos } = v;
+        Self { block, start_pos }
+    }
+}
 
 // exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.

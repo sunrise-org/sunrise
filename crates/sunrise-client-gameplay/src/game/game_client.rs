@@ -349,29 +349,76 @@ impl crate::game::ClientGame<'_> {
             ) {
                 continue;
             }
-            let Some((_, tint)) = self.falling_block_face_sprite(f.state) else {
-                continue;
-            };
-            let (age, rotation) = (f.age, f.rotation);
-            self.run_stock_render_state_modifiers(lp, "minecraft:falling_block", id, || {
+            // The renderer replaces the baked model and its tint/offset finishing, which stay vanilla-only; on failure vanilla draws unchanged.
+            // Render-state modifiers run once for every block that passes vanilla visibility, including one with no face sprite.
+            let resolved = super::client_side::native_entity_renderers::falling_block_renderer();
+            if resolved.is_some()
+                || super::client_side::native_render_state_modifiers::has_render_state_modifiers(
+                    "minecraft:falling_block",
+                )
+            {
                 let partial = alpha as f32;
                 let at = [
                     previous.x + (position.x - previous.x) * alpha,
                     previous.y + (position.y - previous.y) * alpha,
                     previous.z + (position.z - previous.z) * alpha,
                 ];
-                super::client_side::native_render_state_modifiers::basic_entity_render_state(
+                // EntityTypes.FALLING_BLOCK: sized(0.98F, 0.98F), default eyeHeight 0.85 * 0.98.
+                let mut entity = mod_api::EntityRenderStateBuilder::new(
                     id,
                     partial,
-                    age as f32 + partial,
-                    rotation[0],
-                    rotation[1],
                     at,
-                    [0.98, 0.98],
-                    0.98 * 0.85,
-                    camera,
+                    camera.to_array(),
                 )
-            });
+                .age(f.age as f32 + partial)
+                .rotation(f.rotation[0], f.rotation[1])
+                .size([0.98, 0.98], 0.98 * 0.85)
+                .payload(mod_api::EntityRenderPayload::FallingBlock(
+                    mod_api::__private::built::FallingBlockRenderState {
+                        block: sunrise_gameplay_common::game::api_values::TryIntoApi::try_into_api(
+                            &f.state,
+                        )
+                        .ok(),
+                        start_pos: [f.start_pos.x, f.start_pos.y, f.start_pos.z],
+                    }
+                    .into(),
+                ))
+                .build();
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:falling_block",
+                    None,
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                if let Some(resolved) = resolved {
+                    let start = out.len();
+                    self.mark_motion(
+                        start,
+                        sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
+                    );
+                    let light = lp.common.lv.world.light(x, y + 1, z);
+                    let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        &resolved,
+                        &entity,
+                        "minecraft:falling_block",
+                        glam::DVec3::from_array(at) - camera,
+                        Some(glam::DVec3::from_array(at)),
+                        camera,
+                        None,
+                        [x, y, z],
+                        packed,
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            let Some((_, tint)) = self.falling_block_face_sprite(f.state) else {
+                continue;
+            };
             let Some(f) = lp.common.lv.bodies.falling.get(key) else {
                 continue;
             };

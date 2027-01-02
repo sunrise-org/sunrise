@@ -1,0 +1,9 @@
+ids = [
+    "type:EntityRenderPayload.FallingBlock",
+    "type:FallingBlockRenderState",
+    "type:FallingBlockRenderState.block",
+    "type:FallingBlockRenderState.start_pos",
+    "handle:EntityRenderState::falling_block",
+]
+why = "Adds the falling block entity renderer route: the tagged EntityRenderPayload gains a FallingBlock variant carrying FallingBlockRenderState (the carried BlockState and DATA_START_POS start_pos), and EntityRenderState::falling_block reads it. With no renderer or modifier registered the route does one relaxed atomic load and draws its stock baked model unchanged. A registered renderer draws instead of the baked model and its tint/offset finishing, after vanilla visibility checks pass; render-state modifiers run once for every block that passes visibility, including a sprite-less one."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::falling_block(), and match EntityRenderPayload::FallingBlock for a falling block's frame. Existing renderers need no changes."

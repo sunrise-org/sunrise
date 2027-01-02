@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A falling block's frame.
+    FallingBlock(FallingBlockRenderState),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A falling block's own frame ([`FallingBlockRenderState`]); none for any other entity.
+    pub fn falling_block(&self) -> Option<&FallingBlockRenderState> {
+        match &self.payload {
+            EntityRenderPayload::FallingBlock(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +379,24 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a falling block's frame adds to [`EntityRenderState`]: the block state it carries
+/// (`FallingBlockEntity.blockState`) and the cell it started falling from
+/// (`FallingBlockEntity` DATA_START_POS, which selects weighted block models). `block` is
+/// none only when the carried state has no mod-facing mapping. The route asks a renderer
+/// only after vanilla's own visibility checks pass, so a block vanilla would hide (inside
+/// the block it is becoming) is never asked about. Render-state modifiers run once for every
+/// block that passes vanilla visibility, including one with no face sprite, and a registered
+/// renderer draws a sprite-less block too.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FallingBlockRenderState {
+    /// The carried block state; none when it has no mod-facing mapping.
+    pub block: Option<crate::BlockState>,
+    /// `DATA_START_POS`: the cell the fall started from.
+    pub start_pos: [i32; 3],
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
