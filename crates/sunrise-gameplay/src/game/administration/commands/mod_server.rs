@@ -2889,7 +2889,8 @@ mod persistent_component_tests {
     }
 
     fn native_persistent_components_are_available_to_give_case() {
-        sunrise_protocol::item::custom::install(1000, vec!["example:marker".into()]).unwrap();
+        sunrise_protocol::item::custom::install(1000, vec!["example:marker".into()], vec![])
+            .unwrap();
         crate::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let console_body = Box::new(sunrise_sim::motion::PlayerMotion::new(

@@ -523,6 +523,7 @@ pub fn register_components(root: &std::path::Path) -> sunrise_game_data::Result<
     let mut names = Vec::with_capacity(entries.len());
     let mut instance_identity = Vec::new();
     let mut shared = Vec::new();
+    let mut server_only = Vec::new();
     let mut registered = Vec::with_capacity(entries.len());
     for entry in entries {
         let reg = entry.answer;
@@ -549,11 +550,14 @@ pub fn register_components(root: &std::path::Path) -> sunrise_game_data::Result<
         if reg.shared_value {
             shared.push(component);
         }
+        if reg.sync == mod_api::ComponentSync::ServerOnly {
+            server_only.push(id.clone());
+        }
         registered.push(reg);
         names.push(id);
     }
     let first = i32::try_from(types.names.len())?;
-    sunrise_protocol::item::custom::install(first, names)
+    sunrise_protocol::item::custom::install(first, names, server_only)
         .map_err(|error| format!("invalid native component registration: {error}"))?;
     sunrise_items::item_data::install_instance_identity_components(instance_identity);
     mod_api::__private::install_shared_components(shared);

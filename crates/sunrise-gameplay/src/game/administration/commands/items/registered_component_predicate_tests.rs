@@ -16,6 +16,7 @@ fn item_predicates_read_a_registered_component_type_case() {
     sunrise_protocol::item::custom::install(
         1000,
         vec!["example:stored".into(), "example:level".into()],
+        vec![],
     )
     .unwrap();
     let mut resources = None;

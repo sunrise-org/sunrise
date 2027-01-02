@@ -426,6 +426,35 @@ impl crate::game::ServerGame<'_> {
         out.count = out.count.max(1);
         Some(out)
     }
+    /// The server-only entries a stack carries, by component name.
+    fn server_only_entries(stack: &ItemStack) -> Vec<(String, sunrise_core::nbt::Tag)> {
+        let Some(data) = stack.data() else {
+            return Vec::new();
+        };
+        data.preserved_components()
+            .iter()
+            .filter(|(name, _)| {
+                sunrise_protocol::item::custom::is_server_only(
+                    name.strip_prefix('!').unwrap_or(name),
+                )
+            })
+            .cloned()
+            .collect()
+    }
+    /// A stack's redacted identity: its component patch with server-only
+    /// entries removed, as the client that sent it back saw it.
+    fn redacted_components(
+        items: &sunrise_items::items::Items,
+        stack: &ItemStack,
+    ) -> sunrise_core::nbt::Tag {
+        match sunrise_items::item_data::encode_components(stack, items) {
+            Some(mut patch) => {
+                sunrise_protocol::item::custom::redact_server_only_patch(&mut patch);
+                patch
+            }
+            None => sunrise_core::nbt::Tag::compound([] as [(&str, sunrise_core::nbt::Tag); 0]),
+        }
+    }
     /// Ordinary click routing. A scoped override calls this inside its action on Continue;
     /// an unsubscribed click uses it directly. False means the route refused the click.
     pub(in crate::game) fn lan_default_container_click(
@@ -1324,6 +1353,81 @@ impl crate::game::ServerGame<'_> {
                     return;
                 }
                 let slot = p.slot as usize;
+                let (old, current) = {
+                    let Some(host) = self.server.lan.as_mut() else {
+                        return;
+                    };
+                    let mut players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                    let player = players
+                        .parts(host.hub.guests[gi].player)
+                        .expect("a listed guest row has a reachable player record");
+                    (
+                        player.view().menu_slot(slot),
+                        (0..46)
+                            .filter_map(|s| player.view().menu_slot(s))
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                let mut item = item;
+                if sunrise_protocol::item::custom::has_server_only() {
+                    // Track removed server-only data per player, keyed by item
+                    // and redacted components, so a creative move or swap
+                    // restores it on the matching write and an unrelated stack
+                    // of the same item does not inherit it. Registering every
+                    // current slot first makes swaps work in either packet
+                    // order; restoring consumes one entry.
+                    let items = self.items();
+                    let additions: Vec<sunrise_sim::lan::guest::RemovedServerOnly> = current
+                        .iter()
+                        .filter_map(|stack| {
+                            let entries = Self::server_only_entries(stack);
+                            (!entries.is_empty()).then(|| {
+                                sunrise_sim::lan::guest::RemovedServerOnly {
+                                    item: stack.item.to_string(),
+                                    redacted: Self::redacted_components(items, stack),
+                                    entries,
+                                }
+                            })
+                        })
+                        .collect();
+                    let restore_key = item
+                        .as_ref()
+                        .filter(|stack| Self::server_only_entries(stack).is_empty())
+                        .map(|stack| {
+                            (
+                                stack.item.to_string(),
+                                Self::redacted_components(items, stack),
+                            )
+                        });
+                    let Some(host) = self.server.lan.as_mut() else {
+                        return;
+                    };
+                    let taken = host.hub.guests.update(gi, |g| {
+                        for addition in additions {
+                            if !g.removed_server_only.contains(&addition) {
+                                g.removed_server_only.push(addition);
+                            }
+                        }
+                        if g.removed_server_only.len() > 128 {
+                            let excess = g.removed_server_only.len() - 128;
+                            g.removed_server_only.drain(..excess);
+                        }
+                        restore_key.and_then(|(item_id, redacted)| {
+                            g.removed_server_only
+                                .iter()
+                                .position(|entry| {
+                                    entry.item == item_id && entry.redacted == redacted
+                                })
+                                .map(|index| g.removed_server_only.remove(index))
+                        })
+                    });
+                    if let (Some(stack), Some(taken)) = (item.as_mut(), taken) {
+                        for (name, value) in taken.entries {
+                            stack.data_mut().set_other(&name, Some(value));
+                        }
+                    }
+                }
                 let Some(host) = self.server.lan.as_mut() else {
                     return;
                 };
@@ -1332,7 +1436,6 @@ impl crate::game::ServerGame<'_> {
                 let mut player = players
                     .parts(host.hub.guests[gi].player)
                     .expect("a listed guest row has a reachable player record");
-                let old = player.view().menu_slot(slot);
                 player.set_menu_slot(slot, item.clone());
                 // InventoryMenu.setRemoteSlot: the client has it, so broadcastChanges sends nothing back.
                 host.hub

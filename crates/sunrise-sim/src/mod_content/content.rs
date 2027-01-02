@@ -1212,7 +1212,7 @@ fn patch_components(
 ) -> std::result::Result<(), String> {
     for (key, value) in patch {
         let kind = key.strip_prefix('!').unwrap_or(key);
-        if !known.contains(kind) && sunrise_protocol::item::custom::id(kind).is_none() {
+        if !known.contains(kind) && !sunrise_protocol::item::custom::known(kind) {
             return Err(format!("{kind} is not a known component type"));
         }
         if kind == key {
@@ -1246,7 +1246,7 @@ fn component_patch(components: &BTreeMap<String, serde_json::Value>) -> Result<V
     components
         .iter()
         .map(|(key, value)| {
-            if !key.starts_with('!') && sunrise_protocol::item::custom::id(key).is_some() {
+            if !key.starts_with('!') && sunrise_protocol::item::custom::known(key) {
                 let tag = sunrise_game_data::scoreboard::json_to_tag(value);
                 sunrise_core::nbt::validate_component_value(&tag)
                     .map_err(|error| format!("component {key}: {error}"))?;

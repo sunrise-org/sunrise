@@ -195,7 +195,10 @@ impl SlotDisplay {
                     } => {
                         w.varint(0);
                         w.string(asset);
-                        w.nbt(description);
+                        match crate::item::custom::redacted_text(description) {
+                            Some(tag) => w.nbt(&tag),
+                            None => w.nbt(description),
+                        }
                         w.bool(*decal);
                     }
                 }

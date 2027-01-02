@@ -35,7 +35,7 @@ pub fn timelines_and_markers(
 /// Adds the entries mods registered to the built-in registries an export lists for the game alone,
 /// so that commands know them and data that names them is kept. Each list stays sorted.
 pub fn add_mod_entries(registries: &mut Registries) {
-    let components = sunrise_protocol::item::custom::entries().map(|(_, name)| name.to_owned());
+    let components = sunrise_protocol::item::custom::known_entries().map(str::to_owned);
     let attributes = mod_api::__private::attribute_declarations().iter();
     let consume_effects = sunrise_world::component_value::consume_effects::entries();
     let block_entities = sunrise_game_data::block_entity_types::current().into_iter();

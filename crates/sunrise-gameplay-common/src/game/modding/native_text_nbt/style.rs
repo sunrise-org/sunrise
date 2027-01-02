@@ -189,7 +189,7 @@ impl Codec<'_> {
         normalize_template_patch(
             tag,
             &|id| self.item_exists(id),
-            |id| sunrise_protocol::item::custom::id(id).is_some(),
+            sunrise_protocol::item::custom::known,
             &|tag| self.canonical_text_tag(tag),
         )
         .map_err(|_| Error::Malformed)

@@ -7,7 +7,7 @@ use sunrise_protocol::item::{Component, Hashed, NoNames, Stack, custom, persiste
 #[test]
 fn custom_instance_identity_component_reaches_hashed_patch_and_stale_hash_fails() {
     let first = i32::try_from(persistent::BUILTIN_COMPONENT_COUNT).unwrap();
-    custom::install(first, vec!["example:stack_id".into()]).unwrap();
+    custom::install(first, vec!["example:stack_id".into()], vec![]).unwrap();
     let id = persistent::component_id("example:stack_id").unwrap();
 
     let mut server_stack = Stack::new(1, 1);

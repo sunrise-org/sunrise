@@ -101,7 +101,7 @@ impl Codec<BossEvent> for BossEvent {
                 fog,
             } => {
                 w.varint(0);
-                w.nbt(name);
+                TrustedComponent::write(name, w);
                 w.f32(*progress);
                 w.varint(*color);
                 w.varint(*overlay);
@@ -114,7 +114,7 @@ impl Codec<BossEvent> for BossEvent {
             }
             BossAction::UpdateName { name } => {
                 w.varint(3);
-                w.nbt(name);
+                TrustedComponent::write(name, w);
             }
             BossAction::UpdateStyle { color, overlay } => {
                 w.varint(4);
@@ -287,9 +287,9 @@ impl Codec<SetPlayerTeam> for SetPlayerTeam {
                 color: None,
                 options: 0,
             });
-            w.nbt(&p.display_name);
-            w.nbt(&p.prefix);
-            w.nbt(&p.suffix);
+            TrustedComponent::write(&p.display_name, w);
+            TrustedComponent::write(&p.prefix, w);
+            TrustedComponent::write(&p.suffix, w);
             w.varint(p.name_tag_visibility);
             w.varint(p.collision_rule);
             <Opt<VarInt>>::write(&p.color, w);

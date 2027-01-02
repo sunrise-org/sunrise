@@ -36,7 +36,7 @@ pub trait NativeGiveStackGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let allow_custom = self.side_allow_custom_components();
         item_nbt::item_from_snbt_with(
             snbt,
-            |id| allow_custom && sunrise_protocol::item::custom::id(id).is_some(),
+            |id| allow_custom && sunrise_protocol::item::custom::known(id),
             |id| self.items().get(id).is_some(),
         )
         .and_then(|mut stack| {
@@ -80,7 +80,7 @@ pub trait NativeGiveStackGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let value = item_nbt::item_to_json_with(
             Some(&engine),
             self.items(),
-            |id| allow_custom && sunrise_protocol::item::custom::id(id).is_some(),
+            |id| allow_custom && sunrise_protocol::item::custom::known(id),
             |id| self.items().get(id).is_some(),
         )
         .map_err(map_json_error)?;
@@ -94,7 +94,7 @@ pub trait NativeGiveStackGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let allow_custom = self.side_allow_custom_components();
         let Some(mut stack) = item_nbt::item_from_json_with(
             json,
-            |id| allow_custom && sunrise_protocol::item::custom::id(id).is_some(),
+            |id| allow_custom && sunrise_protocol::item::custom::known(id),
             |id| self.items().get(id).is_some(),
         )
         .map_err(map_json_error)?

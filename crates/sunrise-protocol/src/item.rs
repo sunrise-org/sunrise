@@ -546,11 +546,20 @@ impl Component {
             Self::Int(v) => w.varint(*v),
             Self::Unit => {}
             Self::Bool(v) => w.bool(*v),
-            Self::Text(t) | Self::Nbt(t) => w.nbt(t),
+            Self::Text(t) => match custom::redacted_text(t) {
+                Some(tag) => w.nbt(&tag),
+                None => w.nbt(t),
+            },
+            Self::Nbt(t) => w.nbt(t),
             Self::Ident(s) => w.string(s),
             Self::Lore(lines) => {
                 w.varint(lines.len() as i32);
-                lines.iter().for_each(|l| w.nbt(l));
+                for l in lines {
+                    match custom::redacted_text(l) {
+                        Some(tag) => w.nbt(&tag),
+                        None => w.nbt(l),
+                    }
+                }
             }
             Self::Enchantments(list) | Self::StewEffects(list) => {
                 w.varint(list.len() as i32);
@@ -666,11 +675,17 @@ impl Component {
                 w.varint(b.generation);
                 w.varint(b.pages.len() as i32);
                 for (i, page) in b.pages.iter().enumerate() {
-                    w.nbt(page);
+                    match custom::redacted_text(page) {
+                        Some(tag) => w.nbt(&tag),
+                        None => w.nbt(page),
+                    }
                     match b.pages_filtered.get(i).and_then(Option::as_ref) {
                         Some(f) => {
                             w.bool(true);
-                            w.nbt(f);
+                            match custom::redacted_text(f) {
+                                Some(tag) => w.nbt(&tag),
+                                None => w.nbt(f),
+                            }
                         }
                         None => w.bool(false),
                     }

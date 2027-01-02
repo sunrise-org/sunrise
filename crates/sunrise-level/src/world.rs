@@ -1838,7 +1838,7 @@ fn read_components(components: &sunrise_core::nbt::Compound) -> Option<sunrise_c
         if !id.contains(':') {
             id.insert_str(0, "minecraft:");
         }
-        let value = if sunrise_protocol::item::custom::id(&id).is_some() {
+        let value = if sunrise_protocol::item::custom::known(&id) {
             Some(value.clone())
         } else {
             sunrise_world::component_value::source::recoded_component_tag(&id, value).ok()

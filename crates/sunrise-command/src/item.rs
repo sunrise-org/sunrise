@@ -1228,7 +1228,7 @@ fn tooltip_display(value: &Tag, reg: &Registries) -> Result<Tag, String> {
         let key = key.to_string_lossy();
         if !reg.ids("minecraft:data_component_type").contains(&key)
             && !reg.persistent_components.contains(&key)
-            && sunrise_protocol::item::custom::id(&key).is_none()
+            && !sunrise_protocol::item::custom::known(&key)
         {
             return Err(format!("Unknown data component type: {key}"));
         }

@@ -57,7 +57,10 @@ impl TrimMaterial {
     }
     pub(super) fn write(&self, w: &mut Writer) {
         w.string(&self.palette_id);
-        w.nbt(&self.description);
+        match crate::item::custom::redacted_text(&self.description) {
+            Some(tag) => w.nbt(&tag),
+            None => w.nbt(&self.description),
+        }
     }
 }
 impl TrimPattern {
@@ -70,7 +73,10 @@ impl TrimPattern {
     }
     pub(super) fn write(&self, w: &mut Writer) {
         w.string(&self.asset_id);
-        w.nbt(&self.description);
+        match crate::item::custom::redacted_text(&self.description) {
+            Some(tag) => w.nbt(&tag),
+            None => w.nbt(&self.description),
+        }
         w.bool(self.decal);
     }
 }

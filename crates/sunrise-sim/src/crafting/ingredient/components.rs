@@ -40,7 +40,7 @@ fn validate_key(id: &str, visited: &mut HashSet<String>, items: &Items) -> Resul
                 .iter()
                 .any(|name| name == id)
             || sunrise_command::item::DECODED_COMPONENTS.contains(&id)
-            || sunrise_protocol::item::custom::id(id).is_some()
+            || sunrise_protocol::item::custom::known(id)
     };
     let id = component_id(id)?;
     if sunrise_world::item_defaults::is_transient_component(&id) {

@@ -89,7 +89,7 @@ impl Codec<ServerLink> for ServerLink {
             }
             ServerLinkKind::Custom(tag) => {
                 Bool::write(&false, w);
-                Nbt::write(tag, w);
+                TrustedComponent::write(tag, w);
             }
         }
         Str::write(&v.link, w);

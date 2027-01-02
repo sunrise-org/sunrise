@@ -551,8 +551,8 @@ pub trait ChatCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if let Some(entry) = reg.by_registry.get_mut("minecraft:entity_type") {
             entry.ids.clone_from(&reg.entity_types);
         }
-        // Native component names supply both wire IDs and command components.
-        for (_, name) in sunrise_protocol::item::custom::entries() {
+        // Known native component names supply command components for both audiences.
+        for name in sunrise_protocol::item::custom::known_entries() {
             if !reg.persistent_components.iter().any(|entry| entry == name) {
                 reg.persistent_components.push(name.to_owned());
             }

@@ -24,7 +24,7 @@ impl mod_api::Component for Charge {
 
 #[test]
 fn a_shared_value_is_sent_as_it_is_now() {
-    custom::install(122, vec!["test:charge".into()]).unwrap();
+    custom::install(122, vec!["test:charge".into()], vec![]).unwrap();
     mod_api::testing::with_shared_components(&["test:charge"], || {
         let mut stack = ItemStack::new("minecraft:stone", 1);
         stack.data_mut().set_other("test:charge", Some(Tag::Int(1)));

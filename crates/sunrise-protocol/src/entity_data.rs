@@ -665,11 +665,17 @@ fn write_value(kind: i32, v: &Value, w: &mut Writer) {
         Value::Long(l) => w.varlong(*l),
         Value::Float(f) => w.f32(*f),
         Value::String(s) => w.string(s),
-        Value::Text(t) => w.nbt(t),
+        Value::Text(t) => match crate::item::custom::redacted_text(t) {
+            Some(tag) => w.nbt(&tag),
+            None => w.nbt(t),
+        },
         Value::OptText(t) => {
             w.bool(t.is_some());
             if let Some(t) = t {
-                w.nbt(t);
+                match crate::item::custom::redacted_text(t) {
+                    Some(tag) => w.nbt(&tag),
+                    None => w.nbt(t),
+                }
             }
         }
         Value::Item(s) => Slot::write(s, w),
@@ -708,11 +714,17 @@ fn write_value(kind: i32, v: &Value, w: &mut Writer) {
             Ident::write(&v.asset_id, w);
             w.bool(v.title.is_some());
             if let Some(t) = &v.title {
-                w.nbt(t);
+                match crate::item::custom::redacted_text(t) {
+                    Some(tag) => w.nbt(&tag),
+                    None => w.nbt(t),
+                }
             }
             w.bool(v.author.is_some());
             if let Some(a) = &v.author {
-                w.nbt(a);
+                match crate::item::custom::redacted_text(a) {
+                    Some(tag) => w.nbt(&tag),
+                    None => w.nbt(a),
+                }
             }
         }
     }

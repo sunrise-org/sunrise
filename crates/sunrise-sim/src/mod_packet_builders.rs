@@ -313,7 +313,10 @@ pub fn encode_container_click(
                         .then(|| sunrise_protocol::item::custom::id(name))
                         .flatten()
                 });
-            if id.is_none() {
+            if id.is_none()
+                && !(registry == "minecraft:data_component_type"
+                    && sunrise_protocol::item::custom::is_server_only(name))
+            {
                 missing
                     .borrow_mut()
                     .get_or_insert_with(|| format!("{field}.components.{name}"));
@@ -352,6 +355,10 @@ pub fn encode_container_click(
                 let (removed, name) = key
                     .strip_prefix('!')
                     .map_or((false, key.as_str()), |name| (true, name));
+                // Server-only components are stripped from the wire, not refused.
+                if sunrise_protocol::item::custom::is_server_only(name) {
+                    continue;
+                }
                 let id = builtin
                     .get("minecraft:data_component_type")
                     .and_then(|ids| ids.id(name))

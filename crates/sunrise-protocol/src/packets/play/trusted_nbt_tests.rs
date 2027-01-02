@@ -63,7 +63,8 @@ fn assert_trusted_limits_for<P: Codec<P> + std::fmt::Debug + PartialEq>(
 #[test]
 fn a_chat_hover_item_with_a_registered_mod_component_decodes() {
     // This test binary installs no other custom types; ids far past the built-in ones.
-    crate::item::custom::install(1_000_000, vec!["sunrise_test:hover_marker".into()]).unwrap();
+    crate::item::custom::install(1_000_000, vec!["sunrise_test:hover_marker".into()], vec![])
+        .unwrap();
     let hover_event = |component: &str| {
         Tag::compound([
             ("action", Tag::String("show_item".into())),

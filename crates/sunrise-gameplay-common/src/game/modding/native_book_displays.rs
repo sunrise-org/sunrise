@@ -53,7 +53,7 @@ impl<'__carrier, S: crate::game::SideGame<'__carrier>> DisplayResources
             .ids("minecraft:data_component_type")
             .iter()
             .any(|name| name == id)
-            || sunrise_protocol::item::custom::id(id).is_some()
+            || sunrise_protocol::item::custom::known(id)
     }
     fn trim_pattern(&self, id: &str) -> bool {
         self.0

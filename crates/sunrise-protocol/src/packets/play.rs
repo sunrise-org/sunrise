@@ -223,7 +223,10 @@ impl Codec<DialogHolder> for DialogHolder {
             Self::Registry(id) => w.varint(id + 1),
             Self::Direct(tag) => {
                 w.varint(0);
-                w.nbt(tag);
+                match crate::item::custom::redacted_text(tag) {
+                    Some(tag) => w.nbt(&tag),
+                    None => w.nbt(tag),
+                }
             }
         }
     }

@@ -18,7 +18,7 @@ const FIRST_CUSTOM_ID: i32 = 122;
 
 #[test]
 fn custom_bundle_contents_survive_save_wire_and_nested_pouches() {
-    custom::install(FIRST_CUSTOM_ID, vec!["runes:pouch_contents".into()]).unwrap();
+    custom::install(FIRST_CUSTOM_ID, vec!["runes:pouch_contents".into()], vec![]).unwrap();
     let mut component_names = vec![String::new(); FIRST_CUSTOM_ID as usize];
     component_names[sunrise_protocol::item::component::BUNDLE_CONTENTS as usize] =
         "minecraft:bundle_contents".into();

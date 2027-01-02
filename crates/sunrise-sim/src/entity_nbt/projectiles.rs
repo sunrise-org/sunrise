@@ -678,7 +678,7 @@ fn decode_throwable_components(raw: &Tag, items: &crate::items::Items) -> Option
             let known = type_ids.iter().any(|entry| entry == &id)
                 || reg.persistent_components.iter().any(|entry| entry == &id)
                 || sunrise_command::item::DECODED_COMPONENTS.contains(&id.as_str())
-                || sunrise_protocol::item::custom::id(&id).is_some();
+                || sunrise_protocol::item::custom::known(&id);
             if !known {
                 continue;
             }

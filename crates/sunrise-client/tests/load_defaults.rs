@@ -121,7 +121,7 @@ fn default_components_reader_baseline() -> client::Result<()> {
         })
         .is_ok()
     );
-    sunrise_protocol::item::custom::install(0, vec!["probe:marker".into()]).unwrap();
+    sunrise_protocol::item::custom::install(0, vec!["probe:marker".into()], vec![]).unwrap();
 
     let context = LoadContext::new(
         DataLoadOrigin::ClientPreload,

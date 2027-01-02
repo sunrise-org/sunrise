@@ -5767,7 +5767,8 @@ pub(in crate::game) mod tests {
         }
         // Component registration is process-global. Exercise the identity path
         // deterministically, without depending on another test's registration.
-        sunrise_protocol::item::custom::install(1000, vec!["lazy_damage:test".into()]).unwrap();
+        sunrise_protocol::item::custom::install(1000, vec!["lazy_damage:test".into()], vec![])
+            .unwrap();
         use super::sync::{
             SyncCache, cached_sync_data, initialize_world_sync_data, prepare_sync_reload,
         };

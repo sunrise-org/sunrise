@@ -21,6 +21,7 @@ fn custom_components_survive_save_wire_and_nested_stacks() {
     custom::install(
         FIRST_CUSTOM_ID,
         vec!["sample:charge".into(), "sample:mode".into()],
+        vec![],
     )
     .unwrap();
     let mut component_names = vec![String::new(); FIRST_CUSTOM_ID as usize];

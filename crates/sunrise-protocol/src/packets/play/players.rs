@@ -184,7 +184,7 @@ impl Codec<PlayerInfoUpdate> for PlayerInfoUpdate {
                 let name = e.display_name.clone().flatten();
                 w.bool(name.is_some());
                 if let Some(t) = &name {
-                    w.nbt(t);
+                    TrustedComponent::write(t, w);
                 }
             }
             if v.actions & 64 != 0 {

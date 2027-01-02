@@ -527,8 +527,12 @@ impl Codec<Tag> for OptionalCompoundTag {
             matches!(v, Tag::Compound(_)),
             "OptionalCompoundTag::write requires Tag::Compound or Tag::End"
         );
-        w.try_nbt(v, nbt::Limits::unlimited_heap())
-            .expect("OptionalCompoundTag must be validated before write");
+        let redacted = crate::item::custom::redacted_text(v);
+        w.try_nbt(
+            redacted.as_ref().unwrap_or(v),
+            nbt::Limits::unlimited_heap(),
+        )
+        .expect("OptionalCompoundTag must be validated before write");
     }
 }
 /// Network NBT with `NbtAccounter.unlimitedHeap()` limits.
@@ -538,9 +542,16 @@ impl Codec<Tag> for TrustedNbt {
         r.nbt_within(nbt::Limits::unlimited_heap())
     }
     fn write(v: &Tag, w: &mut Writer) {
-        w.nbt_within(v, nbt::Limits::unlimited_heap())
+        // TrustedComponent, TrustedStyle and TrustedCompound delegate here, so
+        // client-bound text and compounds redact at packet encoding.
+        let redacted = crate::item::custom::redacted_text(v);
+        w.nbt_within(
+            redacted.as_ref().unwrap_or(v),
+            nbt::Limits::unlimited_heap(),
+        );
     }
 }
+
 /// `ByteBufCodecs.TRUSTED_COMPOUND_TAG`: unlimited-heap NBT with a required compound root.
 pub struct TrustedCompound;
 impl Codec<Tag> for TrustedCompound {
@@ -569,7 +580,7 @@ impl Codec<Tag> for TrustedCompound {
 /// them (`Hooks::component_types`), so text carrying an item with one (a `show_item` hover)
 /// decodes as vanilla's `DataComponentPatch.CODEC` does through the full component registry.
 fn native_component(id: &str) -> bool {
-    crate::item::custom::id(id).is_some()
+    crate::item::custom::known(id)
 }
 
 /// `ComponentSerialization.TRUSTED_STREAM_CODEC` and `TRUSTED_CONTEXT_FREE_STREAM_CODEC`:

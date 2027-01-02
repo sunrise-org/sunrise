@@ -32,7 +32,7 @@ fn advancement_icons_reach_local_and_remote_ui_surfaces() {
     let refused = matches!(case.as_str(), "refused" | "invalid");
     if refused {
         // Process-isolated: never changes another test's installed codec table.
-        custom::install(1_000_000, vec!["sunrise_test:refused".into()]).unwrap();
+        custom::install(1_000_000, vec!["sunrise_test:refused".into()], vec![]).unwrap();
     }
     struct NoSources;
     impl sunrise_world::rows::RegistryRows for NoSources {

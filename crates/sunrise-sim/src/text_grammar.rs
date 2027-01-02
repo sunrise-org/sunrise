@@ -227,8 +227,7 @@ fn hover(event: &Map<String, Value>, ctx: &Grammar<'_>) -> Option<Value> {
                             |item| item(item_id),
                         )
                 };
-                let is_native =
-                    |comp_id: &str| sunrise_protocol::item::custom::id(comp_id).is_some();
+                let is_native = |comp_id: &str| sunrise_protocol::item::custom::known(comp_id);
                 let normalized = if ctx.snbt {
                     sunrise_world::component_value::json::normalize_template_patch_snbt_json(
                         patch, &is_native, &has_item,

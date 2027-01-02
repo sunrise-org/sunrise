@@ -1,0 +1,3 @@
+ids = ["type:ComponentSync", "type:ComponentType"]
+why = "ServerOnly component types stay in the known-component registry so persistence, parse, declared defaults, ingredients and loot lookups accept the id. They still get no wire id, are omitted from registry sync, and client-bound text redacts them from hover and display patches."
+migrate = "No registration change. ServerOnly ids remain valid in saved stacks, SNBT, JSON, ingredients and loot. Do not expect a ServerOnly value on a client stack or in client-bound hover text."

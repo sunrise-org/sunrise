@@ -15,11 +15,15 @@ use sunrise_protocol::{
 #[test]
 fn registration_limits_and_defaults_are_bound_to_the_connection() {
     assert_eq!(
-        custom::install(122, vec!["minecraft:Bad".into()]),
+        custom::install(122, vec!["minecraft:Bad".into()], vec![]),
         Err(InstallError::InvalidName)
     );
     assert_eq!(
-        custom::install(122, vec!["sample:x".into(), "sample:x".into()]),
+        custom::install(122, vec!["sample:x".into(), "sample:x".into()], vec![]),
+        Err(InstallError::DuplicateName)
+    );
+    assert_eq!(
+        custom::install(122, vec!["sample:x".into()], vec!["sample:x".into()]),
         Err(InstallError::DuplicateName)
     );
     custom::install(
@@ -29,13 +33,18 @@ fn registration_limits_and_defaults_are_bound_to_the_connection() {
             "minecraft:custom_tag".into(),
             "sample:a".into(),
         ],
+        vec!["sample:secret".into()],
     )
     .unwrap();
     assert_eq!(custom::id("minecraft:custom_tag"), Some(122));
     assert_eq!(custom::id("sample:a"), Some(123));
     assert_eq!(custom::id("sample:z"), Some(124));
+    assert!(custom::known("sample:secret"));
+    assert_eq!(custom::id("sample:secret"), None);
+    assert!(custom::is_server_only("sample:secret"));
+    assert!(custom::entries().all(|(_, name)| name != "sample:secret"));
     assert_eq!(
-        custom::install(122, vec![]),
+        custom::install(122, vec![], vec![]),
         Err(InstallError::AlreadyInstalled)
     );
 
@@ -110,6 +119,7 @@ fn registration_limits_and_defaults_are_bound_to_the_connection() {
         r#"{"sample:a":{"value":5},"!minecraft:repairable":{}}"#,
         false,
     );
+    let secret = make("secret", r#"{"sample:secret":{"value":7}}"#, false);
     let removal = make("remove", r#"{"!sample:a":{}}"#, true);
     let bad = make("bad", r#"{"missing:type":{}}"#, false);
     let bad_block = make("badblock", r#"{"!missing:type":{}}"#, true);
@@ -120,6 +130,7 @@ fn registration_limits_and_defaults_are_bound_to_the_connection() {
     let mut accepted = Vec::new();
     for (candidate, valid) in [
         (good, true),
+        (secret, true),
         (bad, false),
         (removal, true),
         (bad_block, false),
@@ -129,7 +140,7 @@ fn registration_limits_and_defaults_are_bound_to_the_connection() {
     }
     assert_eq!(
         accepted.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
-        ["good", "remove"]
+        ["good", "secret", "remove"]
     );
     fs::write(
         base.join("facts.json"),

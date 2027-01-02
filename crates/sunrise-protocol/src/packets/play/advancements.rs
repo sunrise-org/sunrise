@@ -131,8 +131,8 @@ impl Codec<UpdateAdvancements> for UpdateAdvancements {
             }
             w.bool(a.display.is_some());
             if let Some(d) = &a.display {
-                w.nbt(&d.title);
-                w.nbt(&d.description);
+                TrustedComponent::write(&d.title, w);
+                TrustedComponent::write(&d.description, w);
                 crate::item::Template::write(&d.icon, w);
                 w.varint(d.frame);
                 w.i32(

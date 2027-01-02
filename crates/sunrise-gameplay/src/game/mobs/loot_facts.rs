@@ -121,7 +121,7 @@ impl LoadedRegistries {
             }
             // The prepared report holds vanilla's types; a mod's register at startup.
             RegistryKind::DataComponentType => {
-                prepared() || sunrise_protocol::item::custom::id(id).is_some()
+                prepared() || sunrise_protocol::item::custom::known(id)
             }
             _ => prepared(),
         }

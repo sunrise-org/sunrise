@@ -125,7 +125,7 @@ pub fn component_to_tag(kind: i32, value: &Component, names: &dyn Names) -> Resu
 }
 
 pub(super) fn is_native_component(name: &str) -> bool {
-    super::custom::id(name).is_some()
+    super::custom::known(name)
 }
 
 pub(crate) fn special_value(

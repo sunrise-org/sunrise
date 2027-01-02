@@ -193,6 +193,15 @@ pub struct GuestMove {
     pub sneaking: bool,
 }
 
+/// Server-only entries removed from one stack, with the redacted identity
+/// (item id and redacted component patch) that restores them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RemovedServerOnly {
+    pub item: String,
+    pub redacted: sunrise_core::nbt::Tag,
+    pub entries: Vec<(String, sunrise_core::nbt::Tag)>,
+}
+
 pub struct Guest {
     /// The player record this row names, from allocation to retirement.
     pub player: PlayerKey,
@@ -377,6 +386,10 @@ pub struct Guest {
     pub sent_effects: Vec<SentEffect>,
     /// What the client believes the inventory menu holds (for change detection).
     pub menu_sent: Vec<Option<ItemStack>>,
+    /// Server-only component data removed from this player's stacks by
+    /// redaction, keyed by item and redacted components, restored when a
+    /// creative slot write brings the matching redacted stack back.
+    pub removed_server_only: Vec<RemovedServerOnly>,
     /// `AbstractContainerMenu.remoteCarried` for the always-present inventory menu.
     pub(super) inventory_carried_sent: Option<ItemStack>,
     /// `remoteCarried` for the open window, including menus run by Game rather than Hub.
@@ -911,6 +924,7 @@ impl Guest {
             native_menu: Vec::new(),
             sent_effects: Vec::new(),
             menu_sent: vec![None; 46],
+            removed_server_only: Vec::new(),
             inventory_carried_sent: None,
             open_carried_sent: None,
             component_hashes: Default::default(),
