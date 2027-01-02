@@ -612,9 +612,20 @@ pub(crate) enum GatePoint {
 }
 
 #[cfg(test)]
+impl GatePoint {
+    fn index(self) -> usize {
+        match self {
+            Self::LogSync => 0,
+            Self::RecordForce => 1,
+        }
+    }
+}
+
+#[cfg(test)]
 #[derive(Debug, Default)]
 struct GateState {
     hits: u32,
+    counts: [u32; 2],
     entered: bool,
     released: bool,
 }
@@ -654,6 +665,24 @@ impl IoGate {
         Self::new(point, nth, Some(kind))
     }
 
+    pub(crate) fn count(point: GatePoint) -> Arc<Self> {
+        Self::new(point, u32::MAX, None)
+    }
+
+    pub(crate) fn hits(&self) -> u32 {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .hits
+    }
+
+    pub(crate) fn hits_at(&self, point: GatePoint) -> u32 {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .counts[point.index()]
+    }
+
     pub(crate) fn wait_entered(&self, timeout: std::time::Duration) -> bool {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let (state, _) = self
@@ -674,10 +703,11 @@ impl IoGate {
     }
 
     fn pass(&self, point: GatePoint) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.counts[point.index()] += 1;
         if point != self.point {
             return Ok(());
         }
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.hits += 1;
         if state.hits != self.nth {
             return Ok(());
@@ -1436,6 +1466,218 @@ pub struct Reconciled {
     pub effects: DecidedEffects,
 }
 
+/// One publication in a grouped settlement: its record, prepared files, decision and result slot.
+struct SettlementEntry {
+    id: CommitId,
+    file: Option<SaveFile>,
+    canonical: Option<Canonical>,
+    wanted: Option<Generation>,
+    decision: Option<Decision>,
+    result: Option<io::Result<Reconciled>>,
+    stage: SettlementStage,
+}
+
+/// How far one settlement entry has progressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SettlementStage {
+    Done,
+    Installed,
+    Ready,
+}
+
+impl SettlementEntry {
+    fn failed(id: CommitId, file: Option<SaveFile>, error: io::Error) -> Self {
+        Self {
+            id,
+            file,
+            canonical: None,
+            wanted: None,
+            decision: None,
+            result: Some(Err(error)),
+            stage: SettlementStage::Done,
+        }
+    }
+
+    fn decided(id: CommitId, file: SaveFile, decision: Decision) -> Self {
+        Self {
+            id,
+            file: Some(file),
+            canonical: None,
+            wanted: None,
+            decision: Some(decision.clone()),
+            result: Some(Ok(Reconciled {
+                decision,
+                effects: DecidedEffects::default(),
+            })),
+            stage: SettlementStage::Done,
+        }
+    }
+}
+
+fn failure_of(entry: &SettlementEntry) -> (io::ErrorKind, String) {
+    entry
+        .result
+        .as_ref()
+        .and_then(|result| result.as_ref().err())
+        .map_or((io::ErrorKind::Other, String::new()), |error| {
+            (error.kind(), error.to_string())
+        })
+}
+
+fn fail_entry(
+    entries: &mut [SettlementEntry],
+    failed_files: &mut BTreeMap<SaveFile, usize>,
+    at: usize,
+    error: io::Error,
+) {
+    let file = entries[at].file.clone();
+    entries[at].result = Some(Err(error));
+    entries[at].stage = SettlementStage::Done;
+    entries[at].canonical = None;
+    entries[at].wanted = None;
+    entries[at].decision = None;
+    if let Some(file) = file {
+        failed_files.entry(file).or_insert(at);
+    }
+}
+
+/// A grouped settlement plan: its prepared entries and the files held in flight for its unlocked force.
+pub struct DeferredSettlement {
+    entries: Vec<SettlementEntry>,
+    marked: Vec<SaveFile>,
+    #[cfg(test)]
+    gate: Option<Arc<IoGate>>,
+}
+
+impl DeferredSettlement {
+    /// Forces each affected region file and folder once per attempt with the publisher lock released, verifies every prepared entry, and reinstalls a failed entry's wanted generation before the next attempt, as single-record reconciliation does.
+    pub fn force(&mut self) {
+        let mut failed_files = BTreeMap::<SaveFile, usize>::new(); // LOOKUP
+        for attempt in 0..FORCE_ATTEMPTS {
+            let mut files = BTreeMap::<PathBuf, Option<io::Error>>::new(); // LOOKUP
+            let mut folders = BTreeMap::<PathBuf, Option<io::Error>>::new(); // LOOKUP
+            for entry in &self.entries {
+                if entry.stage != SettlementStage::Installed {
+                    continue;
+                }
+                let Some(canonical) = &entry.canonical else {
+                    continue;
+                };
+                match canonical {
+                    Canonical::Region { path, .. } => {
+                        files.entry(path.clone()).or_default();
+                        folders.entry(parent_folder(path)).or_default();
+                    }
+                    Canonical::File { path } => {
+                        folders.entry(parent_folder(path)).or_default();
+                    }
+                }
+            }
+            if files.is_empty() && folders.is_empty() {
+                break;
+            }
+            #[cfg(test)]
+            let gate = self.gate.clone();
+            // ORDER-FREE: sorted keys
+            for (path, failed) in &mut files {
+                #[cfg(test)]
+                let gated = gate_pass(&gate, GatePoint::RecordForce).err();
+                #[cfg(not(test))]
+                let gated: Option<io::Error> = None;
+                *failed = gated.or_else(|| region::sync_file(path).err());
+            }
+            // ORDER-FREE: sorted keys
+            for (folder, failed) in &mut folders {
+                *failed = region::sync_dir(folder).err();
+            }
+            let mut failures: Vec<(usize, io::Error)> = Vec::new();
+            for i in 0..self.entries.len() {
+                if self.entries[i].stage != SettlementStage::Installed {
+                    continue;
+                }
+                let outcome = {
+                    let entry = &self.entries[i];
+                    if entry.file.is_none() {
+                        continue;
+                    }
+                    let Some(canonical) = &entry.canonical else {
+                        continue;
+                    };
+                    let path = canonical.path();
+                    let forced = match canonical {
+                        Canonical::Region { .. } => files.get(path).and_then(Option::as_ref),
+                        Canonical::File { .. } => None,
+                    }
+                    .or_else(|| folders.get(&parent_folder(path)).and_then(Option::as_ref));
+                    if let Some(error) = forced {
+                        Err(copied(error))
+                    } else {
+                        match &entry.wanted {
+                            Some(wanted) => match canonical.matches(wanted) {
+                                Ok(true) => Ok(()),
+                                Ok(false) => {
+                                    Err(io::Error::other("the prepared generation did not verify"))
+                                }
+                                Err(error) => Err(error),
+                            },
+                            None => Err(io::Error::other(
+                                "a settlement entry has no wanted generation",
+                            )),
+                        }
+                    }
+                };
+                match outcome {
+                    Ok(()) => self.entries[i].stage = SettlementStage::Ready,
+                    Err(error) => failures.push((i, error)),
+                }
+            }
+            if failures.is_empty() {
+                break;
+            }
+            if attempt + 1 == FORCE_ATTEMPTS {
+                for (i, error) in failures {
+                    fail_entry(&mut self.entries, &mut failed_files, i, error);
+                }
+                break;
+            }
+            for (i, error) in failures {
+                let reinstalled = {
+                    let entry = &self.entries[i];
+                    match (&entry.canonical, &entry.wanted) {
+                        (Some(canonical), Some(wanted)) => {
+                            canonical.install(wanted, entry.id, attempt + 1, None)
+                        }
+                        _ => Err(error),
+                    }
+                };
+                if let Err(error) = reinstalled {
+                    fail_entry(&mut self.entries, &mut failed_files, i, error);
+                }
+            }
+        }
+        let failures: BTreeMap<SaveFile, (io::ErrorKind, String)> = failed_files
+            .iter()
+            .map(|(file, &at)| (file.clone(), failure_of(&self.entries[at])))
+            .collect();
+        for entry in &mut self.entries {
+            let Some(file) = &entry.file else {
+                continue;
+            };
+            let Some((kind, message)) = failures.get(file) else {
+                continue;
+            };
+            let kept = entry.result.as_ref().is_some_and(|result| result.is_err());
+            if !kept {
+                entry.result = Some(Err(io::Error::new(*kind, message.clone())));
+                entry.stage = SettlementStage::Done;
+                entry.canonical = None;
+                entry.wanted = None;
+                entry.decision = None;
+            }
+        }
+    }
+}
+
 struct Request<'a> {
     id: CommitId,
     target: RecordGen,
@@ -1461,6 +1703,9 @@ pub struct GroupPublication {
     file: SaveFile,
     region: usize,
     state: GroupState,
+    sync_region: bool,
+    #[cfg(test)]
+    gate: Option<Arc<IoGate>>,
 }
 
 enum GroupState {
@@ -1510,6 +1755,11 @@ impl GroupPublication {
 
     /// Group step 1's force, without the world lock: each staged region file, pinned payload and folder once, before any intent names them.
     pub fn force_staged(group: &mut [Self], regions: &[&mut RegionFile]) {
+        if !group.first().is_some_and(|entry| entry.sync_region) {
+            return;
+        }
+        #[cfg(test)]
+        let gate = group.first().and_then(|entry| entry.gate.clone());
         let mut files = BTreeMap::<usize, Option<io::Error>>::new(); // LOOKUP
         let mut folders = BTreeMap::<PathBuf, Option<io::Error>>::new(); // LOOKUP
         for entry in group.iter() {
@@ -1527,6 +1777,11 @@ impl GroupPublication {
         }
         // ORDER-FREE: sorted keys
         for (&at, failed) in &mut files {
+            #[cfg(test)]
+            if let Err(error) = gate_pass(&gate, GatePoint::RecordForce) {
+                *failed = Some(error);
+                continue;
+            }
             *failed = regions[at].sync_all().err();
         }
         for entry in group.iter_mut() {
@@ -1556,7 +1811,7 @@ impl GroupPublication {
         }
     }
 
-    /// Group steps 4 and 5, without the world lock: every submitted header installed, each region file and folder forced once, then each record verified.
+    /// Group steps 4 and 5, without the world lock: every submitted header installed, each region file and folder forced once when syncing, then each record verified.
     pub fn install_and_force(group: &mut [Self], regions: &mut [&mut RegionFile]) {
         let mut files = BTreeMap::<usize, Option<io::Error>>::new(); // LOOKUP
         for entry in group.iter_mut() {
@@ -1578,16 +1833,24 @@ impl GroupPublication {
             }
         }
         let mut folders = BTreeMap::<PathBuf, Option<io::Error>>::new(); // LOOKUP
-        // ORDER-FREE: sorted keys
-        for (&at, failed) in &mut files {
-            *failed = regions[at].sync_all().err();
-            folders
-                .entry(parent_folder(regions[at].path()))
-                .or_default();
-        }
-        // ORDER-FREE: sorted keys
-        for (folder, failed) in &mut folders {
-            *failed = region::sync_dir(folder).err();
+        #[cfg(test)]
+        let gate = group.first().and_then(|entry| entry.gate.clone());
+        if group.first().is_some_and(|entry| entry.sync_region) {
+            // ORDER-FREE: sorted keys
+            for (&at, failed) in &mut files {
+                #[cfg(test)]
+                let gated = gate_pass(&gate, GatePoint::RecordForce).err();
+                #[cfg(not(test))]
+                let gated: Option<io::Error> = None;
+                *failed = gated.or_else(|| regions[at].sync_all().err());
+                folders
+                    .entry(parent_folder(regions[at].path()))
+                    .or_default();
+            }
+            // ORDER-FREE: sorted keys
+            for (folder, failed) in &mut folders {
+                *failed = region::sync_dir(folder).err();
+            }
         }
         for entry in group.iter_mut() {
             let at = entry.region;
@@ -1788,17 +2051,19 @@ impl WorldOwnership {
         region: &mut RegionFile,
         change: RegionChange<'_>,
         candidate: Option<PublicationCandidate>,
+        sync_region: bool,
     ) -> Published {
         self.publisher()
-            .publish_region(file, region, change, candidate)
+            .publish_region(file, region, change, candidate, sync_region)
     }
 
     pub fn stage_group(
         &mut self,
         inputs: Vec<GroupInput<'_>>,
         regions: &mut [&mut RegionFile],
+        sync_region: bool,
     ) -> Vec<GroupPublication> {
-        self.publisher().stage_group(inputs, regions)
+        self.publisher().stage_group(inputs, regions, sync_region)
     }
 
     pub fn submit_group(
@@ -2458,6 +2723,394 @@ impl<'a> Publisher<'a> {
         self.state().rollback_of(file, kind)
     }
 
+    /// How many publications are still waiting for a durable decision.
+    pub fn undecided_count(&self) -> usize {
+        self.state().authority.reconcile_order().len()
+    }
+
+    /// Every publication still waiting for a durable decision, in reconciliation order.
+    pub fn undecided_ids(&self) -> Vec<CommitId> {
+        self.state().authority.reconcile_order()
+    }
+
+    /// The undecided publications of one dimension's region records, in reconciliation order; other dimensions and non-region records are left to their own settlement.
+    pub fn undecided_ids_in_dimension(&self, dimension: &str) -> Vec<CommitId> {
+        let core = self.state();
+        core.authority
+            .reconcile_order()
+            .into_iter()
+            .filter(|id| {
+                core.authority
+                    .publications()
+                    .intent(*id)
+                    .is_some_and(|intent| {
+                        matches!(
+                            &intent.target.file,
+                            SaveFile::Region { dimension: named, .. } if named.as_ref() == dimension
+                        )
+                    })
+            })
+            .collect()
+    }
+
+    /// How many undecided publications one dimension's region records still hold.
+    pub fn undecided_count_in_dimension(&self, dimension: &str) -> usize {
+        self.undecided_ids_in_dimension(dimension).len()
+    }
+
+    /// The first of `ids` whose record a group commit or settlement currently holds in flight, if any; callers drop the publisher lock and wait for it instead of failing the settlement.
+    pub fn in_flight_among(&self, ids: &[CommitId]) -> Option<SaveFile> {
+        let core = self.state();
+        ids.iter().find_map(|id| {
+            let intent = core.authority.publications().intent(*id)?;
+            core.in_flight
+                .contains(&intent.target.file)
+                .then(|| intent.target.file.clone())
+        })
+    }
+
+    /// Plans the grouped settlement of `ids`: missing intents in one append, then each record's decision and install, fencing every settled file for the unlocked force.
+    pub fn prepare_settlement(&mut self, ids: &[CommitId]) -> io::Result<DeferredSettlement> {
+        self.resolve_pending_update()?;
+        self.flush_pending()?;
+        self.log.log.ensure_open()?;
+        let mut entries = Vec::with_capacity(ids.len());
+        let mut intents: Vec<Option<PublishIntent>> = Vec::with_capacity(ids.len());
+        let mut missing = Vec::new();
+        let mut fresh = BTreeSet::new(); // LOOKUP
+        for &id in ids {
+            let (intent, decision, in_flight) = {
+                let core = self.state();
+                let intent = core.authority.publications().intent(id).cloned();
+                let decision = core.authority.publications().decision(id).cloned();
+                let in_flight = intent
+                    .as_ref()
+                    .is_some_and(|intent| core.in_flight.contains(&intent.target.file));
+                (intent, decision, in_flight)
+            };
+            let Some(intent) = intent else {
+                entries.push(SettlementEntry::failed(
+                    id,
+                    None,
+                    io::Error::other("unknown commit"),
+                ));
+                intents.push(None);
+                continue;
+            };
+            let file = intent.target.file.clone();
+            if let Some(decision) = decision {
+                entries.push(SettlementEntry::decided(id, file, decision));
+                intents.push(None);
+                continue;
+            }
+            if in_flight {
+                entries.push(SettlementEntry::failed(
+                    id,
+                    Some(file),
+                    io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "a group commit of this record is in flight",
+                    ),
+                ));
+                intents.push(None);
+                continue;
+            }
+            if !self.log.log.has_intent(id) && fresh.insert(id) {
+                missing.push(LogEntry::Intent(intent.clone()));
+            }
+            entries.push(SettlementEntry {
+                id,
+                file: Some(file),
+                canonical: None,
+                wanted: None,
+                decision: None,
+                result: None,
+                stage: SettlementStage::Ready,
+            });
+            intents.push(Some(intent));
+        }
+        if !missing.is_empty() {
+            self.log.log.append(&missing)?;
+        }
+        let mut failed_files = BTreeMap::<SaveFile, usize>::new(); // LOOKUP
+        for i in 0..entries.len() {
+            let Some(intent) = intents[i].take() else {
+                continue;
+            };
+            let file = intent.target.file.clone();
+            if let Some(&at) = failed_files.get(&file) {
+                let (kind, message) = failure_of(&entries[at]);
+                entries[i].result = Some(Err(io::Error::new(kind, message)));
+                entries[i].stage = SettlementStage::Done;
+                continue;
+            }
+            let id = entries[i].id;
+            if let Some(decision) = self.log.log.decision_on_disk(id) {
+                entries[i].decision = Some(decision);
+                entries[i].stage = SettlementStage::Ready;
+                continue;
+            }
+            let superseding = self.state().authority.supersession_fence(&intent.target);
+            if let Some(superseding) = superseding {
+                entries[i].decision = Some(Decision::RolledBack(superseding));
+                entries[i].stage = SettlementStage::Ready;
+                continue;
+            }
+            let canonical = match self.layout.canonical(&file) {
+                Ok(canonical) => canonical,
+                Err(error) => {
+                    fail_entry(&mut entries, &mut failed_files, i, error);
+                    continue;
+                }
+            };
+            let pick = match canonical.matches(&intent.prepared) {
+                Ok(true) => Selected::New,
+                Ok(false) => Selected::Old,
+                Err(error) => {
+                    fail_entry(&mut entries, &mut failed_files, i, error);
+                    continue;
+                }
+            };
+            let selected = {
+                let mut core = self.core_mut();
+                match core.authority.select_install(id, pick) {
+                    Ok(wanted) => {
+                        let wanted = wanted.clone();
+                        core.invalidate_region(&file);
+                        Ok(wanted)
+                    }
+                    Err(why) => Err(refusal_error(why)),
+                }
+            };
+            let wanted = match selected {
+                Ok(wanted) => wanted,
+                Err(error) => {
+                    fail_entry(&mut entries, &mut failed_files, i, error);
+                    continue;
+                }
+            };
+            let installed = match canonical.matches(&wanted) {
+                Ok(true) => Ok(()),
+                Ok(false) => canonical.install(&wanted, id, 0, None),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = installed {
+                fail_entry(&mut entries, &mut failed_files, i, error);
+                continue;
+            }
+            let decision = match pick {
+                Selected::New => Decision::Durable(intent.target.clone()),
+                Selected::Old => {
+                    let seq = self
+                        .state()
+                        .authority
+                        .publications()
+                        .last_decided_seq(&file)
+                        .unwrap_or(0);
+                    Decision::RolledBack(RecordGen {
+                        file: file.clone(),
+                        seq,
+                    })
+                }
+            };
+            entries[i].canonical = Some(canonical);
+            entries[i].wanted = Some(wanted);
+            entries[i].decision = Some(decision);
+            entries[i].stage = SettlementStage::Installed;
+        }
+        let failures: BTreeMap<SaveFile, (io::ErrorKind, String)> = failed_files
+            .iter()
+            .map(|(file, &at)| (file.clone(), failure_of(&entries[at])))
+            .collect();
+        for entry in &mut entries {
+            let Some(file) = &entry.file else {
+                continue;
+            };
+            let Some((kind, message)) = failures.get(file) else {
+                continue;
+            };
+            let kept = entry.result.as_ref().is_some_and(|result| result.is_err());
+            if !kept {
+                entry.result = Some(Err(io::Error::new(*kind, message.clone())));
+                entry.stage = SettlementStage::Done;
+                entry.canonical = None;
+                entry.wanted = None;
+                entry.decision = None;
+            }
+        }
+        let mut marked = Vec::new();
+        {
+            let mut core = self.core_mut();
+            for entry in &entries {
+                let Some(file) = &entry.file else {
+                    continue;
+                };
+                if entry.result.as_ref().is_some_and(|result| result.is_err()) {
+                    continue;
+                }
+                if core.in_flight.insert(file.clone()) {
+                    marked.push(file.clone());
+                }
+            }
+        }
+        #[cfg(test)]
+        let gate = self.log.log.gate.clone();
+        Ok(DeferredSettlement {
+            entries,
+            marked,
+            #[cfg(test)]
+            gate,
+        })
+    }
+
+    /// Plans the grouped settlement of every unretired predecessor of `files`, decided ones still to clean up and retire.
+    pub fn prepare_predecessor_settlement(
+        &mut self,
+        files: &[SaveFile],
+    ) -> io::Result<DeferredSettlement> {
+        let targets: BTreeSet<SaveFile> = files.iter().cloned().collect(); // LOOKUP
+        let earlier: Vec<CommitId> = {
+            let core = self.state();
+            core.unretired
+                .iter()
+                .copied()
+                .filter(|id| {
+                    core.authority
+                        .publications()
+                        .intent(*id)
+                        .is_some_and(|intent| targets.contains(&intent.target.file))
+                })
+                .collect()
+        };
+        self.prepare_settlement(&earlier)
+    }
+
+    /// Completes a grouped settlement: one append for all new decisions, one for all retirements, cleanup, and the release of every fenced file.
+    pub fn finish_settlement(
+        &mut self,
+        settlement: DeferredSettlement,
+    ) -> Vec<(CommitId, io::Result<Reconciled>)> {
+        let DeferredSettlement {
+            mut entries,
+            marked,
+            ..
+        } = settlement;
+        let ready = self
+            .resolve_pending_update()
+            .and_then(|()| self.flush_pending())
+            .and_then(|()| self.log.log.ensure_open());
+        let mut decisions = Vec::new();
+        let mut failed_files = BTreeMap::<SaveFile, usize>::new(); // LOOKUP
+        for i in 0..entries.len() {
+            if entries[i].stage != SettlementStage::Ready || entries[i].result.is_some() {
+                continue;
+            }
+            if let Some(file) = &entries[i].file
+                && let Some(&at) = failed_files.get(file)
+            {
+                let (kind, message) = failure_of(&entries[at]);
+                entries[i].result = Some(Err(io::Error::new(kind, message)));
+                entries[i].stage = SettlementStage::Done;
+                continue;
+            }
+            let id = entries[i].id;
+            let Some(decision) = entries[i].decision.clone() else {
+                fail_entry(
+                    &mut entries,
+                    &mut failed_files,
+                    i,
+                    io::Error::other("a ready settlement entry has no decision"),
+                );
+                continue;
+            };
+            let prepared = match &ready {
+                Ok(()) => {
+                    let mut core = self.core_mut();
+                    core.authority
+                        .prepare_decision(id, decision.clone())
+                        .map_err(refusal_error)
+                }
+                Err(error) => Err(copied(error)),
+            };
+            match prepared {
+                Ok(prepared) => decisions.push((i, prepared, decision)),
+                Err(error) => {
+                    fail_entry(&mut entries, &mut failed_files, i, error);
+                }
+            }
+        }
+        let log_entries: Vec<LogEntry> = decisions
+            .iter()
+            .filter(|(_, prepared, _)| self.log.log.decision_on_disk(prepared.id()).is_none())
+            .map(|(_, prepared, _)| prepared.entry())
+            .collect();
+        let forced = if log_entries.is_empty() {
+            Ok(())
+        } else {
+            self.log.log.append(&log_entries)
+        };
+        for (i, prepared, decision) in decisions {
+            let applied = match &forced {
+                Ok(()) => {
+                    let mut core = self.core_mut();
+                    core.authority
+                        .apply_forced_decision(prepared.forced())
+                        .map_err(refusal_error)
+                }
+                Err(error) => Err(copied(error)),
+            };
+            match applied {
+                Ok(effects) => {
+                    entries[i].result = Some(Ok(Reconciled { decision, effects }));
+                }
+                Err(error) => {
+                    entries[i].result = Some(Err(error));
+                }
+            }
+            entries[i].stage = SettlementStage::Done;
+            entries[i].canonical = None;
+            entries[i].wanted = None;
+        }
+        for entry in &mut entries {
+            if entry.result.is_none() {
+                entry.result = Some(Err(io::Error::other(
+                    "the settlement entry was not forced or decided",
+                )));
+                entry.stage = SettlementStage::Done;
+            }
+        }
+        let mut cleaned = Vec::new();
+        for entry in &entries {
+            if !entry.result.as_ref().is_some_and(|result| result.is_ok()) {
+                continue;
+            }
+            match self.cleanup_files(entry.id) {
+                Ok(true) => cleaned.push(entry.id),
+                Ok(false) => {}
+                Err(error) => log::warn!(
+                    "Sunrise: ownership cleanup of commit {} is retried: {error}",
+                    entry.id.0
+                ),
+            }
+        }
+        let count = cleaned.len();
+        if let Err(error) = self.retire_all(cleaned) {
+            log::warn!("Sunrise: retiring {count} ownership commits is retried: {error}");
+        }
+        if !marked.is_empty() {
+            self.core_mut().end_publishing(&marked);
+        }
+        entries
+            .into_iter()
+            .map(|entry| {
+                let result = entry
+                    .result
+                    .unwrap_or_else(|| Err(io::Error::other("the settlement left no result")));
+                (entry.id, result)
+            })
+            .collect()
+    }
+
     /// The reader fence: every undecided publication of `file` is reconciled first; one that stays undecided refuses the read.
     pub fn settle_readers(&mut self, file: &SaveFile) -> io::Result<()> {
         self.resolve_pending_update()?;
@@ -2556,12 +3209,31 @@ impl<'a> Publisher<'a> {
                 })
                 .collect()
         };
-        for id in earlier {
-            let undecided = self.state().authority.publications().decision(id).is_none();
-            if undecided && self.reconcile(id).is_err() {
+        if earlier.is_empty() {
+            return Ok(());
+        }
+        let fallback = {
+            let core = self.state();
+            earlier
+                .iter()
+                .copied()
+                .find(|id| core.authority.publications().decision(*id).is_none())
+                .unwrap_or(earlier[0])
+        };
+        let mut settlement = match self.prepare_predecessor_settlement(std::slice::from_ref(file)) {
+            Ok(settlement) => settlement,
+            Err(_) => return Err(fallback),
+        };
+        settlement.force();
+        for (id, result) in self.finish_settlement(settlement) {
+            if result.is_err() {
                 return Err(id);
             }
-            if self.cleanup(id).is_err() {
+        }
+        // ORDER-FREE: sorted keys
+        let core = self.state();
+        for id in earlier {
+            if core.unretired.contains(&id) {
                 return Err(id);
             }
         }
@@ -2575,6 +3247,7 @@ impl<'a> Publisher<'a> {
         region: &mut RegionFile,
         change: RegionChange<'_>,
         candidate: Option<PublicationCandidate>,
+        sync_region: bool,
     ) -> Published {
         if let Err(e) = self.resolve_pending_update() {
             return self.rolled_back(file, e.kind());
@@ -2730,17 +3403,20 @@ impl<'a> Publisher<'a> {
                 len: 0,
             },
         };
-        self.commit(Request {
-            id,
-            target,
-            old,
-            prepared,
-            occurrences,
-            obligations,
-            canonical,
-            cached: Some(region),
-            staged,
-        })
+        self.commit(
+            Request {
+                id,
+                target,
+                old,
+                prepared,
+                occurrences,
+                obligations,
+                canonical,
+                cached: Some(region),
+                staged,
+            },
+            sync_region,
+        )
     }
 
     /// Group steps 1 and 2: predecessors settled, each region admitted once, then every record fenced, staged unforced and pinned; one input per record, in order.
@@ -2748,6 +3424,7 @@ impl<'a> Publisher<'a> {
         &mut self,
         inputs: Vec<GroupInput<'_>>,
         regions: &mut [&mut RegionFile],
+        sync_region: bool,
     ) -> Vec<GroupPublication> {
         if let Err(error) = self.resolve_pending_update() {
             return inputs
@@ -2756,6 +3433,9 @@ impl<'a> Publisher<'a> {
                     state: GroupState::done(self.rollback_of(&input.file, error.kind())),
                     file: input.file,
                     region: input.region,
+                    sync_region,
+                    #[cfg(test)]
+                    gate: self.log.log.gate.clone(),
                 })
                 .collect();
         }
@@ -2790,6 +3470,9 @@ impl<'a> Publisher<'a> {
                     file,
                     region: at,
                     state,
+                    sync_region,
+                    #[cfg(test)]
+                    gate: self.log.log.gate.clone(),
                 }
             })
             .collect()
@@ -3089,7 +3772,7 @@ impl<'a> Publisher<'a> {
         }
     }
 
-    /// Group steps 6 and 7: every verified record's `Decided` in one log append and force, a failed one reconciled alone; then the group's readers wake and its outcomes post in order.
+    /// Group steps 6 and 7: every verified syncing record's `Decided` in one log append and force, a failed one reconciled alone, a verified sync-off one left undecided and unretired until a later region force settles it; then the group's readers wake and its outcomes post in order.
     pub fn decide_group(
         &mut self,
         group: &mut [GroupPublication],
@@ -3113,10 +3796,11 @@ impl<'a> Publisher<'a> {
             Ok(()) => {
                 let mut core = self.core_mut();
                 for (at, entry) in group.iter_mut().enumerate() {
+                    let sync_region = entry.sync_region;
                     let Some(open) = entry.open_mut() else {
                         continue;
                     };
-                    if !open.submitted || open.failure.is_some() {
+                    if !open.submitted || open.failure.is_some() || !sync_region {
                         continue;
                     }
                     match core
@@ -3161,6 +3845,7 @@ impl<'a> Publisher<'a> {
         let mut touched = BTreeMap::<usize, PhysicalSaveFile>::new(); // LOOKUP
         for entry in group.iter_mut() {
             let file = entry.file.clone();
+            let sync_region = entry.sync_region;
             let published = match &mut entry.state {
                 GroupState::Done(_) => continue,
                 GroupState::Open(open) => match open.effects.take() {
@@ -3172,6 +3857,14 @@ impl<'a> Publisher<'a> {
                         effects,
                         refused: Vec::new(),
                     },
+                    None if !sync_region && open.submitted && open.failure.is_none() => {
+                        self.core_mut().authority.defer_decision(open.id);
+                        Published::plain(WriteOutcome::Deferred {
+                            file: file.clone(),
+                            r#gen: open.target.clone(),
+                            commit: open.id,
+                        })
+                    }
                     None => {
                         let kind = open
                             .failure
@@ -3328,21 +4021,24 @@ impl<'a> Publisher<'a> {
                 return self.rolled_back(file, e.kind());
             }
         };
-        self.commit(Request {
-            id,
-            target,
-            old,
-            prepared,
-            occurrences,
-            obligations,
-            canonical,
-            cached: None,
-            staged: None,
-        })
+        self.commit(
+            Request {
+                id,
+                target,
+                old,
+                prepared,
+                occurrences,
+                obligations,
+                canonical,
+                cached: None,
+                staged: None,
+            },
+            true,
+        )
     }
 
     /// Steps 3 to 8 for a prepared publication.
-    fn commit(&mut self, mut request: Request<'_>) -> Published {
+    fn commit(&mut self, mut request: Request<'_>, sync_region: bool) -> Published {
         let id = request.id;
         let file = request.target.file.clone();
         let refusal = {
@@ -3389,26 +4085,45 @@ impl<'a> Publisher<'a> {
                 }
             };
         }
-        let attempt = (|| -> io::Result<Reconciled> {
+        let attempt = (|| -> io::Result<Option<Reconciled>> {
             self.flush_pending()?;
             request
                 .canonical
                 .install(&request.prepared, id, 0, request.cached.as_deref_mut())?;
-            self.record_force_gate()?;
-            request.canonical.force(request.cached.as_deref())?;
+            let force = sync_region || matches!(&request.canonical, Canonical::File { .. });
+            if force {
+                self.record_force_gate()?;
+                request.canonical.force(request.cached.as_deref())?;
+            }
             if !request.canonical.matches(&request.prepared)? {
                 return Err(io::Error::other("the prepared generation did not verify"));
             }
-            self.decide(id, Decision::Durable(request.target.clone()))
+            if force {
+                self.decide(id, Decision::Durable(request.target.clone()))
+                    .map(Some)
+            } else {
+                Ok(None)
+            }
         })();
         let (outcome, effects) = match attempt {
-            Ok(done) => (
+            Ok(Some(done)) => (
                 WriteOutcome::Durable {
                     file: file.clone(),
                     r#gen: request.target.clone(),
                 },
                 done.effects,
             ),
+            Ok(None) => {
+                self.core_mut().authority.defer_decision(id);
+                (
+                    WriteOutcome::Deferred {
+                        file: file.clone(),
+                        r#gen: request.target.clone(),
+                        commit: id,
+                    },
+                    DecidedEffects::default(),
+                )
+            }
             Err(e) => {
                 {
                     let mut core = self.core_mut();
@@ -3598,30 +4313,39 @@ impl<'a> Publisher<'a> {
     /// Reconciles every intent the log left undecided, in ascending `target.seq` per file; a failed file keeps its later intents fenced.
     pub fn reconcile_open(&mut self) -> Vec<(CommitId, io::Result<Reconciled>)> {
         let order = self.state().authority.reconcile_order();
-        if let Err(error) = self.resolve_pending_update() {
-            return order
-                .into_iter()
-                .map(|id| (id, Err(copied(&error))))
-                .collect();
-        }
+        let files: BTreeMap<CommitId, SaveFile> = {
+            let core = self.state();
+            order
+                .iter()
+                .filter_map(|id| {
+                    core.authority
+                        .publications()
+                        .intent(*id)
+                        .map(|intent| (*id, intent.target.file.clone()))
+                })
+                .collect()
+        }; // LOOKUP
+        let mut settlement = match self.prepare_settlement(&order) {
+            Ok(settlement) => settlement,
+            Err(error) => {
+                return order
+                    .into_iter()
+                    .map(|id| (id, Err(copied(&error))))
+                    .collect();
+            }
+        };
+        settlement.force();
         let mut failed = BTreeSet::new(); // LOOKUP
         let mut results = Vec::new();
-        for id in order {
-            let file = self
-                .state()
-                .authority
-                .publications()
-                .intent(id)
-                .map(|i| i.target.file.clone());
-            let Some(file) = file else {
+        for (id, result) in self.finish_settlement(settlement) {
+            let Some(file) = files.get(&id) else {
                 continue;
             };
-            if failed.contains(&file) {
+            if failed.contains(file) {
                 continue;
             }
-            let result = self.reconcile(id);
             if result.is_err() {
-                failed.insert(file);
+                failed.insert(file.clone());
             }
             results.push((id, result));
         }
@@ -3804,6 +4528,26 @@ impl<'a> Publisher<'a> {
             log::warn!("Sunrise: the ownership log is not compacted: {e}");
         }
         self.state().unretired.iter().copied().collect() // ORDER-FREE: sorted keys
+    }
+
+    /// After a region force: every undecided publication is reconciled to a decision, then cleanup and retirement drain.
+    pub fn settle_deferred(&mut self) -> io::Result<()> {
+        let mut failure = None;
+        for (id, result) in self.reconcile_open() {
+            if let Err(error) = result {
+                failure.get_or_insert_with(|| {
+                    io::Error::other(format!(
+                        "ownership commit {} stays undecided: {error}",
+                        id.0
+                    ))
+                });
+            }
+        }
+        self.drain();
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     /// Close: every open publication is driven to a decision; the commits that could not be are returned.

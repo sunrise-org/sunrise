@@ -1063,6 +1063,8 @@ impl crate::game::ServerGame<'_> {
         let folder = world_dir.to_string_lossy().into_owned();
         // The mods' common and server configs, read before the server starts.
         self.with_turn(|g, lp| g.native_configs_server_start(lp, &world_dir, true));
+        // Before the world opens: `make_streaming` reads this into each level's save folder.
+        self.server.settings.sync_chunk_writes = props.sync_chunk_writes;
         if safe_mode {
             log(
                 "WARN",

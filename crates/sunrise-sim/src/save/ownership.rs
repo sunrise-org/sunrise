@@ -202,6 +202,12 @@ pub enum WriteOutcome {
         file: SaveFile,
         r#gen: RecordGen,
     },
+    /// The header is installed, but the commit stays undecided and unretired until a later region force settles it.
+    Deferred {
+        file: SaveFile,
+        r#gen: RecordGen,
+        commit: CommitId,
+    },
     RolledBack {
         file: SaveFile,
         kept: RecordGen,
@@ -434,6 +440,11 @@ impl OwnershipState {
             },
         );
         Ok(())
+    }
+
+    /// A sync-off region commit whose decision waits for a later region force: the file stays fenced until a durable `Decided`.
+    pub fn defer_decision(&mut self, id: CommitId) -> bool {
+        self.mark_uncertain(id)
     }
 
     /// Any failure at or after the intent append: the file stays fenced until a durable `Decided`.
@@ -858,6 +869,10 @@ impl OwnershipAuthority {
 
     pub fn mark_uncertain(&mut self, id: CommitId) -> bool {
         self.publications.mark_uncertain(id)
+    }
+
+    pub fn defer_decision(&mut self, id: CommitId) -> bool {
+        self.publications.defer_decision(id)
     }
 
     /// Step one of a decision: nothing changes until `apply_forced_decision` receives the forced entry.

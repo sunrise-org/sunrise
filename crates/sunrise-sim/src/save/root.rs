@@ -264,10 +264,9 @@ fn decided(rel: &RelPath, outcome: WriteOutcome) -> Result<(), RootWriteError> {
     match outcome {
         WriteOutcome::Durable { .. } => Ok(()),
         WriteOutcome::RolledBack { error, .. } => Err(io_error(rel, std::io::Error::from(error))),
-        WriteOutcome::Uncertain { commit, .. } => Err(io_error(
-            rel,
-            format!("publication {} is undecided", commit.0),
-        )),
+        WriteOutcome::Uncertain { commit, .. } | WriteOutcome::Deferred { commit, .. } => Err(
+            io_error(rel, format!("publication {} is undecided", commit.0)),
+        ),
     }
 }
 

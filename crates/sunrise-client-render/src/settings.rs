@@ -974,6 +974,7 @@ impl Settings {
             mods: self.mods.clone(),
             no_ai: self.extras.no_ai,
             agent_control: self.extras.agent_control,
+            sync_chunk_writes: true,
         }
     }
 

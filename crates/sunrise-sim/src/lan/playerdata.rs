@@ -1317,10 +1317,12 @@ fn write_snapshot(snapshot: Snapshot) -> PlayerWrite {
         WriteOutcome::RolledBack { error, .. } => {
             Err(failure(format!("rolled back: {error}"), Some(outcome)))
         }
-        WriteOutcome::Uncertain { commit, .. } => Err(failure(
-            format!("publication {} is undecided", commit.0),
-            Some(outcome),
-        )),
+        WriteOutcome::Uncertain { commit, .. } | WriteOutcome::Deferred { commit, .. } => {
+            Err(failure(
+                format!("publication {} is undecided", commit.0),
+                Some(outcome),
+            ))
+        }
     }
 }
 
