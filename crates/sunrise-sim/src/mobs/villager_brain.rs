@@ -310,6 +310,7 @@ use sunrise_world::poi::{PoiIdentity as Poi, PoiType};
 mod profession_jobs;
 
 pub use profession_jobs::poi_at;
+pub(super) use profession_jobs::receive_job_site;
 use profession_jobs::*;
 
 /// Tickets taken on a POI: by this villager's memories and by others'
@@ -1770,18 +1771,22 @@ pub(super) fn woken(m: &mut Mob, now: i64) {
     if m.species() != Species::Villager {
         return;
     }
+    edit_memories(m, |mm| mm.last_woken.set(now));
+}
+
+/// Writes a memory even if the villager has yet to initialize its sensors.
+fn edit_memories(m: &mut Mob, edit: impl FnOnce(&mut Memories)) {
     let extra = super::villager::ext_mut(m);
     if let Some(brain) = extra.brain.as_deref_mut() {
-        brain.mem.last_woken.set(now);
+        edit(&mut brain.mem);
     } else {
-        // A villager can sleep and wake before it has ever ticked. Seed the same
-        // memories initialization would have used, without initializing its sensors.
         let saved = extra.saved_memories.take();
         let mut memories = saved.unwrap_or_else(|| Box::new(initial_memories(m)));
-        memories.last_woken.set(now);
+        edit(&mut memories);
         super::villager::ext_mut(m).saved_memories = Some(memories);
     }
 }
+
 /// `BellBlockEntity.updateEntities`: a bell rung within 32 blocks sets
 /// `HEARD_BELL_TIME` to the game time.
 pub fn heard_bell(m: &mut Mob, now: i64) {
@@ -1797,9 +1802,15 @@ pub fn take_item_scan(m: &mut Mob) -> bool {
 pub fn set_wanted_item(m: &mut Mob, at: Option<[f64; 3]>) {
     mem(m).nearest_wanted_item.set_opt(at);
 }
-/// What other villagers see of this one's brain.
+/// Memories retained before the villager has initialized its brain and sensors.
+fn stored_memories(m: &Mob) -> Option<&Memories> {
+    mem_ref(m).or_else(|| super::villager::ext(m)?.saved_memories.as_deref())
+}
+
+/// What other villagers see of this one's potential job site, including a
+/// reservation handed to a villager that has not initialized its brain yet.
 pub fn potential_job_site(m: &Mob) -> Option<[i32; 3]> {
-    mem_ref(m).and_then(|mm| mm.potential_job_site.value())
+    stored_memories(m).and_then(|mm| mm.potential_job_site.value())
 }
 /// The memories other villagers read: the interaction target, the path's
 /// nodes (while it is not done), whether a golem was seen lately and the
@@ -1832,6 +1843,10 @@ pub fn seen_memories(
         mm.last_slept.value(),
     )
 }
+
+#[cfg(test)]
+#[path = "villager_brain/job_site_tests.rs"]
+mod job_site_tests;
 
 #[cfg(test)]
 mod poi_classification_tests {
