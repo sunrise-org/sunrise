@@ -441,6 +441,7 @@ fn work(inner: &Inner, worker: usize) {
     // workers would otherwise never free anything.
     let mut idle_since = Instant::now();
     loop {
+        crate::tick_core::avoid_tick_core();
         let epoch = inner.epoch.load(Ordering::SeqCst);
         if let Some((entry, far)) = choose(inner) {
             if released {

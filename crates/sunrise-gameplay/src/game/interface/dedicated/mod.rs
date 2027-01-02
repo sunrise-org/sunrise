@@ -1432,6 +1432,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 next = Instant::now();
             }
+            sunrise_threads::mark_tick_core();
             // `BlockableEventLoop.relayDelayCrash`: a worker's panic is reported on this thread.
             sunrise_level::crash::relay_worker_panic();
             self.server.server_tick_deadline = Some(next + self.common.clock.tick_duration());
