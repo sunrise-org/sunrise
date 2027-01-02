@@ -71,6 +71,10 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A block or item display's frame.
+    Display(Box<DisplayRenderState>),
+    /// A text display's frame.
+    TextDisplay(Box<TextDisplayRenderState>),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +129,23 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A block or item display's frame ([`DisplayRenderState`]); none for any other entity.
+    pub fn display(&self) -> Option<&DisplayRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Display(state) => Some(state),
+            EntityRenderPayload::TextDisplay(state) => Some(&state.display),
+            _ => None,
+        }
+    }
+
+    /// A text display's own frame ([`TextDisplayRenderState`]); none for any other entity.
+    pub fn text_display(&self) -> Option<&TextDisplayRenderState> {
+        match &self.payload {
+            EntityRenderPayload::TextDisplay(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +390,71 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a block or item display's frame adds to [`EntityRenderState`], and the common part a
+/// text display shares: the evaluated transformation, billboard constraint and brightness,
+/// live culling size and glow override, and the shown block or item. `width` and `height` are
+/// the live culling dimensions; the base state keeps the real entity size and eye height.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct DisplayRenderState {
+    /// The evaluated `Display` transformation, interpolated to the partial tick.
+    pub transformation: crate::Transformation,
+    /// `Display.DATA_BILLBOARD_RENDER_CONSTRAINTS_ID`.
+    pub billboard: crate::Billboard,
+    /// The brightness override as `[block, sky]` light levels 0 to 15; none for world light.
+    pub brightness: Option<[u8; 2]>,
+    /// `Display.DATA_VIEW_RANGE_ID`: the view range multiplier vanilla culls by.
+    pub view_range: f32,
+    /// The evaluated shadow radius in blocks; 0 casts no blob shadow.
+    pub shadow_radius: f32,
+    /// The evaluated shadow strength.
+    pub shadow_strength: f32,
+    /// `Display.DATA_WIDTH_ID`: the live culling width in blocks.
+    pub width: f32,
+    /// `Display.DATA_HEIGHT_ID`: the live culling height in blocks.
+    pub height: f32,
+    /// The live glow colour override as RGB; none for no override.
+    pub glow_color: Option<i32>,
+    /// The shown block for a block display; none for an item or text display.
+    pub block: Option<crate::BlockState>,
+    /// The shown stack for an item display; none for a block or text display.
+    pub item: Option<crate::ItemStack>,
+    /// The item display context for an item display; none for a block or text display.
+    pub item_display: Option<crate::ItemDisplayContext>,
+}
+
+/// What a text display's frame adds to [`EntityRenderState`]: the shared display part and the
+/// evaluated text payload, as `DisplayRenderer.TextDisplayRenderer` extracts them for the
+/// frame. Replacement only: a renderer redraws under its own pose, applying `transformation`
+/// and the `billboard` constraint itself if it wants vanilla's placement; the base `yaw` and
+/// `pitch` are the entity rotation vanilla starts from.
+// no wire: lives in the native entity render state; the text is a native component tree.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextDisplayRenderState {
+    /// The shared display culling, transformation, brightness and glow part; block, item and
+    /// item_display are none for a text display.
+    pub display: DisplayRenderState,
+    /// The text component tree the display shows (`TextDisplay.DATA_TEXT_ID`), unresolved:
+    /// translation keys stay keys.
+    pub text: crate::Text,
+    /// `TextDisplay.DATA_LINE_WIDTH_ID`: the wrap width in pixels.
+    pub line_width: i32,
+    /// The evaluated background colour as ARGB.
+    pub background: i32,
+    /// The evaluated text opacity as a signed byte; -1 is fully opaque.
+    pub opacity: i8,
+    /// The text shadow flag.
+    pub text_shadow: bool,
+    /// The see-through flag: vanilla draws the text through blocks.
+    pub see_through: bool,
+    /// The default-background flag.
+    pub default_background: bool,
+    /// The text alignment.
+    pub alignment: crate::TextAlignment,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the

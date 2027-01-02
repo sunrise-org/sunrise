@@ -8,8 +8,9 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
-//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), text displays
+//! (`minecraft:text_display`), and item frames (`minecraft:item_frame`,
+//! `minecraft:glow_item_frame`), and a mod's general entity types (by
 //! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
 //! of its own; until then a registration for one of its types is kept and the type keeps its
 //! drawing.
@@ -82,6 +83,9 @@ static ANY_EXPERIENCE_ORB: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for a painting: a frame checks only this when none
 /// was registered, so the vanilla painting route stays off the table lock.
 static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for a text display: a frame checks only this when none
+/// was registered, so the vanilla text route stays off the table lock.
+static ANY_TEXT_DISPLAY: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an item frame or a glow item frame: a frame
 /// checks only this when none was registered, so the vanilla frame route stays off the table lock.
 static ANY_ITEM_FRAME: AtomicBool = AtomicBool::new(false);
@@ -99,6 +103,8 @@ const TNT: &str = "minecraft:tnt";
 const EXPERIENCE_ORB: &str = "minecraft:experience_orb";
 /// A painting's entity type.
 const PAINTING: &str = "minecraft:painting";
+/// A text display's entity type.
+const TEXT_DISPLAY: &str = "minecraft:text_display";
 /// An item frame's entity type.
 const ITEM_FRAME: &str = "minecraft:item_frame";
 
@@ -133,6 +139,8 @@ pub struct EntityRendererTable {
     experience_orb: Option<RegisteredEntityRenderer>,
     /// A painting (`minecraft:painting`).
     painting: Option<RegisteredEntityRenderer>,
+    /// A text display (`minecraft:text_display`).
+    text_display: Option<RegisteredEntityRenderer>,
     /// An item frame (`minecraft:item_frame`).
     item_frame: Option<RegisteredEntityRenderer>,
     /// A glow item frame (`minecraft:glow_item_frame`).
@@ -160,6 +168,7 @@ impl EntityRendererTable {
             tnt: None,
             experience_orb: None,
             painting: None,
+            text_display: None,
             item_frame: None,
             glow_item_frame: None,
             general: vec![None; general.len()],
@@ -179,6 +188,8 @@ impl EntityRendererTable {
                 table.experience_orb = Some(renderer.clone());
             } else if id == PAINTING {
                 table.painting = Some(renderer.clone());
+            } else if id == TEXT_DISPLAY {
+                table.text_display = Some(renderer.clone());
             } else if id == ITEM_FRAME {
                 table.item_frame = Some(renderer.clone());
             } else if id == GLOW_ITEM_FRAME {
@@ -215,6 +226,11 @@ impl EntityRendererTable {
     /// The renderer of a painting, when a mod registered one for `minecraft:painting`.
     pub(in crate::game) fn painting(&self) -> Option<&RegisteredEntityRenderer> {
         self.painting.as_ref()
+    }
+
+    /// The renderer of a text display, when a mod registered one for `minecraft:text_display`.
+    pub(in crate::game) fn text_display(&self) -> Option<&RegisteredEntityRenderer> {
+        self.text_display.as_ref()
     }
 
     /// The renderer of the general type in catalog slot `slot`, when a mod registered one.
@@ -302,6 +318,20 @@ pub(in crate::game) fn painting_renderer() -> Option<RegisteredEntityRenderer> {
         .cloned()
 }
 
+/// The renderer the last resource load resolved for a text display, when a mod registered one:
+/// with none registered, one flag check, with no lock.
+pub(in crate::game) fn text_display_renderer() -> Option<RegisteredEntityRenderer> {
+    if !ANY_TEXT_DISPLAY.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table
+        .as_ref()?
+        .text_display()
+        .filter(|r| r.is_enabled())
+        .cloned()
+}
+
 /// The renderer the last resource load resolved for an item frame or glow item frame, when a mod
 /// registered one for that type: with none registered for either, one flag check, with no lock.
 pub(in crate::game) fn item_frame_renderer(glow: bool) -> Option<RegisteredEntityRenderer> {
@@ -354,6 +384,7 @@ impl crate::game::ClientGame<'_> {
         let any_tnt = table.tnt.is_some();
         let any_experience_orb = table.experience_orb.is_some();
         let any_painting = table.painting.is_some();
+        let any_text_display = table.text_display.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
         let any_general = table.general.iter().any(Option::is_some);
         *TABLE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(table));
@@ -361,6 +392,7 @@ impl crate::game::ClientGame<'_> {
         ANY_TNT.store(any_tnt, Ordering::Relaxed);
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
+        ANY_TEXT_DISPLAY.store(any_text_display, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);
         self.resolve_entity_layers(lp, &rows, registered);
@@ -474,6 +506,44 @@ impl crate::game::ClientGame<'_> {
         )
     }
 
+    /// [`Self::mod_entity_renderer_geometry_prepared`] for a see-through text display replacement:
+    /// the fixed see-through pass binds only the shared atlas, so a submit that emits a dynamic
+    /// texture, terrain, fluid or glint material is rolled back and the stock draw takes its place.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::game) fn mod_entity_renderer_geometry_prepared_see_through(
+        &self,
+        lp: &crate::game::ClientTurn,
+        resolved: &RegisteredEntityRenderer,
+        entity: &EntityRenderState,
+        entity_type: &str,
+        at: DVec3,
+        world_origin: Option<DVec3>,
+        camera: DVec3,
+        explicit_view: Option<&mod_api::WorldRenderView<'_>>,
+        block: [i32; 3],
+        light: u32,
+        out: &mut Vec<Vertex>,
+    ) -> bool {
+        let pose = Mat4::from_translation(at.as_vec3());
+        self.guarded_entity_draw_materials(
+            lp,
+            resolved.owner.as_ref(),
+            "entity renderer",
+            "EntityRenderer::submit",
+            entity.partial,
+            entity_type,
+            block,
+            pose,
+            light,
+            world_origin,
+            camera,
+            explicit_view,
+            out,
+            true,
+            |draw| resolved.renderer.submit(entity, draw),
+        )
+    }
+
     /// Runs one mod renderer's or layer's `submit` on a draw posed at `pose` (`block` the block the
     /// entity stands in, lit by `light`). `world_origin` enables level light for a translation-only
     /// starting pose. Adds to `out` and returns true when it drew. An `Err` rolls back this draw's
@@ -497,6 +567,44 @@ impl crate::game::ClientGame<'_> {
         camera: DVec3,
         explicit_view: Option<&mod_api::WorldRenderView<'_>>,
         out: &mut Vec<Vertex>,
+        submit: impl FnOnce(&mut dyn BlockEntityDrawContext) -> Result<(), String>,
+    ) -> bool {
+        self.guarded_entity_draw_materials(
+            lp,
+            owner,
+            kind,
+            operation,
+            partial,
+            entity_type,
+            block,
+            pose,
+            light,
+            world_origin,
+            camera,
+            explicit_view,
+            out,
+            false,
+            submit,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn guarded_entity_draw_materials(
+        &self,
+        lp: &crate::game::ClientTurn,
+        owner: Option<&CallbackOwner>,
+        kind: &'static str,
+        operation: &'static str,
+        partial: f32,
+        entity_type: &str,
+        block: [i32; 3],
+        pose: Mat4,
+        light: u32,
+        world_origin: Option<DVec3>,
+        camera: DVec3,
+        explicit_view: Option<&mod_api::WorldRenderView<'_>>,
+        out: &mut Vec<Vertex>,
+        see_through_materials: bool,
         submit: impl FnOnce(&mut dyn BlockEntityDrawContext) -> Result<(), String>,
     ) -> bool {
         if owner.is_some_and(|owner| !owner.is_enabled()) {
@@ -534,6 +642,21 @@ impl crate::game::ClientGame<'_> {
                         light_at: &light_at,
                     });
                     *out = surface.into_vertices_with_light(level.as_ref());
+                    if see_through_materials
+                        && out[start..]
+                            .iter()
+                            .any(|v| !matches!(v.layer, 0 | 2) || v.glint_uv != [0.0, 0.0])
+                    {
+                        super::native_block_entity_draw::release_additive(
+                            super::native_block_entity_draw::count_tagged_quads(&out[start..]),
+                        );
+                        out.truncate(start);
+                        super::native_block_entity_draw::forget_nested_draws_from(start);
+                        log::warn!(
+                            "Sunrise: {kind} for {entity_type} drew a material the see-through text pass cannot bind; skipping this draw"
+                        );
+                        return false;
+                    }
                     true
                 }
                 Ok(Err(error)) => {

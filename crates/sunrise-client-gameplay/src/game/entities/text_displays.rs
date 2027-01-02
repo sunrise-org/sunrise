@@ -1572,6 +1572,128 @@ impl ClientGame<'_> {
             let position = display.render_position(entity_partial);
             let rotation = display.rotation_at(partial_f32);
             let on_fire = display.is_on_fire();
+            let resolved = super::native_entity_renderers::text_display_renderer();
+            if resolved.is_some()
+                || super::native_render_state_modifiers::has_render_state_modifiers(
+                    "minecraft:text_display",
+                )
+            {
+                let id = display.wire as u32;
+                let slots = display.body.display();
+                let width = slots.data_width_id;
+                let height = slots.data_height_id;
+                let view_range = slots.data_view_range_id;
+                let glow_color = slots.data_glow_color_override_id;
+                let mut entity = mod_api::EntityRenderStateBuilder::new(
+                    id,
+                    partial_f32,
+                    position.to_array(),
+                    camera.to_array(),
+                )
+                .age(display.pose.tick_count as f32 + partial_f32)
+                .rotation(rotation[0], rotation[1])
+                .size([0.0, 0.0], 0.0)
+                .payload(mod_api::EntityRenderPayload::TextDisplay(Box::new(
+                    mod_api::__private::built::TextDisplayRenderState {
+                        display: mod_api::__private::built::DisplayRenderState {
+                            transformation: mod_api::Transformation {
+                                translation: d.translation,
+                                left_rotation: d.left_rotation,
+                                scale: d.scale,
+                                right_rotation: d.right_rotation,
+                            },
+                            billboard: mod_api::Billboard::ALL
+                                .get(usize::from(d.billboard))
+                                .copied()
+                                .unwrap_or(mod_api::Billboard::Fixed),
+                            brightness: (d.brightness != -1).then_some([
+                                ((d.brightness >> 4) & 15) as u8,
+                                ((d.brightness >> 20) & 15) as u8,
+                            ]),
+                            view_range,
+                            shadow_radius: d.shadow_radius,
+                            shadow_strength: d.shadow_strength,
+                            width,
+                            height,
+                            glow_color: (glow_color != -1).then_some(glow_color),
+                            block: None,
+                            item: None,
+                            item_display: None,
+                        },
+                        text: sunrise_sim::api_text::to_api_inprocess(&d.text),
+                        line_width: d.line_width,
+                        background: d.background,
+                        opacity: d.opacity,
+                        text_shadow: d.flags & 1 != 0,
+                        see_through: d.flags & 2 != 0,
+                        default_background: d.flags & 4 != 0,
+                        alignment: if d.flags & 8 != 0 {
+                            mod_api::TextAlignment::Left
+                        } else if d.flags & 16 != 0 {
+                            mod_api::TextAlignment::Right
+                        } else {
+                            mod_api::TextAlignment::Center
+                        },
+                    }
+                    .into(),
+                )))
+                .build();
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:text_display",
+                    None,
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                if let Some(resolved) = resolved {
+                    let light = Self::display_light(&lp.common.lv.world, &d, position, on_fire);
+                    let block = [
+                        position.x.floor() as i32,
+                        position.y.floor() as i32,
+                        position.z.floor() as i32,
+                    ];
+                    let mut drew = false;
+                    if d.flags & 2 != 0 {
+                        let st_start = see_through.start();
+                        let posed =
+                            d.pose((position - camera).as_vec3().to_array(), rotation, angles);
+                        if self.mod_entity_renderer_geometry_prepared_see_through(
+                            lp,
+                            &resolved,
+                            &entity,
+                            "minecraft:text_display",
+                            position - camera,
+                            Some(position),
+                            camera,
+                            None,
+                            block,
+                            light,
+                            see_through.buffer_mut(),
+                        ) {
+                            let dist_sq = submit_distance_sq(posed.m[12], posed.m[13], posed.m[14]);
+                            see_through.finish(st_start, dist_sq);
+                            drew = true;
+                        }
+                    } else if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        &resolved,
+                        &entity,
+                        "minecraft:text_display",
+                        position - camera,
+                        Some(position),
+                        camera,
+                        None,
+                        block,
+                        light,
+                        normal,
+                    ) {
+                        drew = true;
+                    }
+                    if drew {
+                        continue;
+                    }
+                }
+            }
             let lines = self
                 .client
                 .display_render

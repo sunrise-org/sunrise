@@ -1,8 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
-your own renderer. This is the counterpart of
+mod's), primed TNT, experience orbs, paintings, item frames, text displays and your own general
+entity types with your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
 view to it, once a frame.
@@ -50,6 +50,8 @@ impl EntityRenderer for Bolt {
 | `orb_value()` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting()` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame()` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `display()` | A block, item or text display's common frame (`DisplayRenderState`, below); none for any other entity. |
+| `text_display()` | A text display's own frame (`TextDisplayRenderState`, below); none for any other entity. |
 | `attachments()` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -170,6 +172,37 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A display's frame
+
+A block, item or text display's payload holds a `DisplayRenderState` inside the payload; a block or
+item display is read with `display()`, and a text display with `display()` (the common part) and
+`text_display()` (the text part). The renderer is asked after vanilla visibility and culling, only
+when the text is non-empty; it replaces the glyph and background draw, while the blob shadow and
+name tag stay with their own routes. The pose stack starts at the display's interpolated position,
+not turned, and the base `size` and `eye_height` are the entity type's default dimensions, not the
+culling size: apply `transformation` and the `billboard` constraint in your own pose for vanilla's
+placement. On failure vanilla draws unchanged. A see-through display's replacement is submitted to
+the fixed see-through text pass and sorted by the posed origin; that pass binds only the shared
+atlas, so a submit using a dynamic texture, terrain, fluid or glint material is refused and the
+stock draw takes its place for that frame.
+
+| `DisplayRenderState` | Meaning |
+| --- | --- |
+| `transformation` | The evaluated display transformation, interpolated to the partial tick. |
+| `billboard` | The billboard constraint (`fixed`, `vertical`, `horizontal`, `center`). |
+| `brightness` | The brightness override as `[block, sky]`; none when lit from the world. |
+| `view_range`, `width`, `height` | The live view range multiplier and culling size vanilla culled by. |
+| `shadow_radius`, `shadow_strength` | The evaluated blob shadow values. |
+| `glow_color` | The live glow colour override as RGB; none for no override. |
+| `block`, `item`, `item_display` | The shown block state or item stack and context; none for a text display. |
+
+| `TextDisplayRenderState` | Meaning |
+| --- | --- |
+| `display` | The shared `DisplayRenderState` above (`block`, `item` and `item_display` are none). |
+| `text` | The component tree the display shows, unresolved (translation keys stay keys). |
+| `line_width`, `background`, `opacity` | Wrap width, evaluated ARGB background, evaluated opacity byte. |
+| `text_shadow`, `see_through`, `default_background`, `alignment` | The text style flags and alignment. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -245,10 +278,15 @@ Registered renderers draw these routes:
   `item_frame()`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- text displays (`minecraft:text_display`): the renderer draws instead of the glyphs and
+  background, and reads `display()` and `text_display()`. Empty text skips the view, pose and
+  renderer. A see-through replacement sorts with the see-through submits from its posed origin;
+  materials the fixed see-through pass cannot bind are refused and fall back to the stock draw.
+  Without a renderer, that geometry is unchanged.
 
-Registrations for other known entity families, including boats, displays, vanilla projectiles, the
-player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
-routes of their own), are retained without changing their drawing.
+Registrations for other known entity families, including boats, block and item displays, vanilla
+projectiles, the player (whose model goes by its skin), the armour stand and the ender dragon
+(which draw through routes of their own), are retained without changing their drawing.
 
 To draw over a living renderer instead of replacing it, add a layer
 ([entity layers](entity-layers.md)).
