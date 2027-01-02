@@ -237,7 +237,7 @@ impl StateTransforms {
     pub fn full_block(&self, state: BlockStateId) -> bool {
         self.full.get(state.0 as usize).copied().unwrap_or(false)
     }
-    pub fn loot_container(&self, state: BlockStateId) -> bool {
+    fn loot_container(&self, state: BlockStateId) -> bool {
         self.loot.contains(&state)
     }
 }
@@ -419,6 +419,16 @@ impl StructureResources {
                 .map(|(k, v)| (k.clone(), v.iter().cloned().collect()))
                 .collect(),
         }
+    }
+    /// Whether the block entity of `state` is a `RandomizableContainer`: a vanilla one, or a
+    /// mod's (`BlockRegistry::mod_loot_containers`).
+    pub fn loot_container(&self, state: BlockStateId) -> bool {
+        self.transforms.loot_container(state)
+            || self
+                .registry
+                .mod_loot_containers
+                .get()
+                .is_some_and(|states| states.contains(&state))
     }
     pub fn with_templates(
         mut self,

@@ -145,8 +145,9 @@ pub trait BlockEntitiesBackendMut {
     /// fills only the empty ones, as vanilla's does. Two worlds rolling the same table and
     /// seed into the same contents fill the same slots. A saved container with a table loads
     /// the table, not its `Items` (`tryLoadLootTable`). Ok(false) for a block entity with no
-    /// declared slots, a table that is not an identifier, or the table and seed it already
-    /// waits with (`chests/x` is `minecraft:chests/x`); Stale for an invalidated or
+    /// declared slots or declared `handler_only` or `no_loot_table`, a table that is not an
+    /// identifier, or the table and seed it already waits with (`chests/x` is
+    /// `minecraft:chests/x`); Stale for an invalidated or
     /// unwritable handle. Inside a transaction an abort puts the previous table back.
     fn block_entity_set_loot_table(
         &mut self,

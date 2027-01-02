@@ -16,7 +16,7 @@ use std::{
         atomic::{AtomicUsize, Ordering},
     },
 };
-use sunrise_core::fast_hash::FxHashMap;
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use {
     crate::{DATA_VERSION, chunk::BlockState, compression::invalid},
     sunrise_core::nbt::Tag,
@@ -36,6 +36,9 @@ pub struct BlockRegistry {
             dyn crate::worldgen::structure::block_entity_transform::BlockEntityTransform,
         >,
     >,
+    /// The states of mod blocks whose block entity is a `RandomizableContainer`, frozen before
+    /// placement workers start.
+    pub mod_loot_containers: std::sync::OnceLock<FxHashSet<BlockStateId>>, // LOOKUP
     data: std::sync::Arc<data::Data>,
     /// Worker resources already built for this payload, by the owner's key; one pool per
     /// interned payload, so installations whose resources are equal build them once.
@@ -223,6 +226,7 @@ impl BlockRegistry {
             shared_workers: Default::default(),
             mod_worker_resource: std::sync::OnceLock::new(),
             structure_block_entity_transform: std::sync::OnceLock::new(),
+            mod_loot_containers: std::sync::OnceLock::new(),
             saved_states: RwLock::new(FxHashMap::default()),
             integer_properties: std::sync::OnceLock::new(),
         })

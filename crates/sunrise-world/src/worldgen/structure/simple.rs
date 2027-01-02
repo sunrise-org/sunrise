@@ -402,7 +402,7 @@ impl LegacyPiece for TemplatePiece {
                         };
                         let below = offset(pos, Direction::Down, 1);
                         let state = c.world.block(below)?;
-                        if c.resources.transforms.loot_container(state) {
+                        if c.resources.loot_container(state) {
                             let kind = c.name(state).to_owned();
                             c.loot_table(below, &kind, table)?;
                         }

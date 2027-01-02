@@ -1366,8 +1366,9 @@ impl GameLevel<'_> {
         let container = self.world.block_entities.mod_container(old.0).cloned();
         // Slots that are only an item handler are no `Container`: they have no loot table to roll.
         let handler_only = container.as_ref().is_some_and(|c| c.handler_only);
+        let no_loot_table = handler_only || container.as_ref().is_some_and(|c| c.no_loot_table);
         match &mut from {
-            _ if handler_only => {}
+            _ if no_loot_table => {}
             RemovalRow::Placed => {
                 self.unpack_loot(super::container_loot_level::LootTarget::Block(key), None);
             }

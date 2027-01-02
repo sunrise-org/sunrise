@@ -236,6 +236,13 @@ pub struct ModContainer {
     /// Hoppers, droppers and crafters still reach the slots through the block's item handler.
     /// `false` makes it a `Container`.
     pub handler_only: bool,
+    /// Whether the block entity is a `Container` but no `RandomizableContainer`, as
+    /// `AbstractFurnaceBlockEntity` and `BrewingStandBlockEntity` are and `ChestBlockEntity` is
+    /// not. A structure that places it draws no `LootTableSeed` from its random, so the containers
+    /// after it keep the seeds Java gives them, and no loot table ever waits on it or rolls into its
+    /// slots: a `LootTable` or `LootTableSeed` field in its data is the mod's own.
+    /// `false` makes it a `RandomizableContainer`, unless it is [`handler_only`](Self::handler_only).
+    pub no_loot_table: bool,
 }
 impl ModContainer {
     /// Sets [`silent_set_item`](Self::silent_set_item).
@@ -248,6 +255,12 @@ impl ModContainer {
     #[must_use]
     pub fn with_handler_only(mut self, handler_only: bool) -> Self {
         self.handler_only = handler_only;
+        self
+    }
+    /// Sets [`no_loot_table`](Self::no_loot_table).
+    #[must_use]
+    pub fn with_no_loot_table(mut self, no_loot_table: bool) -> Self {
+        self.no_loot_table = no_loot_table;
         self
     }
 }

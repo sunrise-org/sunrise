@@ -1733,8 +1733,8 @@ Empty keeps the top-level `Items`. The nested compounds keep their other fields.
 is written as `Items: []` at the path, unless loot is pending or a non-compound field blocks the path.
 Ctrl + Pick Block leaves the empty list out of the item's data.
 
-Two flags, both `false` by default, say how the block entity differs from a Java
-`BaseContainerBlockEntity`:
+Three flags, all `false` by default, say how the block entity differs from a Java
+`RandomizableContainerBlockEntity`:
 
 - `silent_set_item`: its `setItem` leaves out `setChanged()`, as a hopper's does. `/item` and
   `/loot replace` then write a slot without updating comparators or marking the chunk unsaved. An
@@ -1743,6 +1743,9 @@ Two flags, both `false` by default, say how the block entity differs from a Java
   `/item`, `/loot` and `execute if items` answer that the block is not a container, and breaking the
   block drops nothing: drop the contents from `pre_remove_side_effects`. It has no loot table: a
   `LootTable` field in its data is the mod's own.
+- `no_loot_table`: it is a `Container` but no `RandomizableContainer`, as a furnace or a brewing
+  stand is. A structure draws no loot seed for it, so the containers placed after it keep the seeds
+  they have in Java, and a `LootTable` field in its data is the mod's own and never rolls.
 
 ```rust,ignore
 ModContainer { slots: 5, ..Default::default() }.with_handler_only(true)

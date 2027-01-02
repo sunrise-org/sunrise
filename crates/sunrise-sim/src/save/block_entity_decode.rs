@@ -378,11 +378,12 @@ pub fn block_mod_item_slots(block: &str) -> usize {
         .map_or(0, |container| container.slots)
 }
 
-/// Whether a mod block's block entity is a `RandomizableContainer`: it declares slots, not for its handler only.
+/// Whether a mod block's block entity is a `RandomizableContainer`: it declares slots, not for its
+/// handler only and not without a loot table.
 fn mod_randomizable(block: &str) -> bool {
     block_mod_item_slots(block) > 0
         && !mod_api::__private::parts_installation::block_container(block)
-            .is_some_and(|container| container.handler_only)
+            .is_some_and(|container| container.handler_only || container.no_loot_table)
 }
 
 /// The container's size is its declaration's (`NonNullList.withSize`), not the last
@@ -395,8 +396,8 @@ pub(super) fn pad_declared_slots(items: &mut Vec<Option<crate::items::ItemStack>
 }
 
 /// A `RandomizableContainer`: a chest, barrel, shulker box, dispenser or hopper, or a mod
-/// block entity whose block declares container slots that are not for its item handler only.
-/// Its `LootTable` and `LootTableSeed` wait beside it until its first access rolls them.
+/// block entity whose block declares container slots that are not for its item handler only and
+/// not without a loot table. Its `LootTable` and `LootTableSeed` wait beside it until its first access rolls them.
 pub fn randomizable_container(e: &crate::containers::BlockEntity, block: &str) -> bool {
     match e {
         // EnderChestBlockEntity is no container, and reads no table.
@@ -406,18 +407,39 @@ pub fn randomizable_container(e: &crate::containers::BlockEntity, block: &str) -
     }
 }
 
+/// Whether the block entity a mod block makes is a `RandomizableContainer`: its declared type's
+/// (see [`randomizable_container`]), else the one of its vanilla template, where a crafter and a
+/// decorated pot count too although no table waits beside theirs here.
+pub fn mod_block_randomizable(block: &str) -> bool {
+    use crate::containers::{BlockEntity, stock_factory};
+    if crate::block_entity_types::type_for(block).is_some() {
+        return mod_randomizable(block);
+    }
+    match BlockEntity::for_block(block) {
+        Some(BlockEntity::Crafter(_)) => true,
+        Some(entity) => randomizable_container(&entity, block),
+        None => stock_factory(block) == Some("minecraft:decorated_pot"),
+    }
+}
+
 /// `RandomizableContainerBlockEntity.loadAdditional` for a container with a valid
 /// `LootTable` (`tryLoadLootTable`): the inventory starts empty and `Items` is not read. The
-/// table and seed leave the payload too, to wait beside the block entity. None without a
-/// valid table.
+/// table and seed leave the payload too, to wait beside the block entity. Without a valid table
+/// `Items` is read, and `trySaveLootTable` writes neither field again. None with neither.
 fn without_container_loot(tag: &Tag, items_path: &[String]) -> Option<Tag> {
-    PendingContainerLoot::from_tag(tag)?;
     let Tag::Compound(map) = tag else {
         return None;
     };
+    let loot = ["LootTable", "LootTableSeed"];
+    if loot.iter().all(|key| tag.get(key).is_none()) {
+        return None;
+    }
     let mut map = map.clone();
-    crate::block_entity_nbt::lift_items(&mut map, items_path);
-    for key in ["Items", "LootTable", "LootTableSeed"] {
+    if PendingContainerLoot::from_tag(tag).is_some() {
+        crate::block_entity_nbt::lift_items(&mut map, items_path);
+        map.remove(&"Items".into());
+    }
+    for key in loot {
         map.remove(&key.into());
     }
     Some(Tag::Compound(map))

@@ -9,12 +9,12 @@ use crate::game::server_side::commands_server::clone_writes_tests::run;
 use crate::game::server_side::native_menus::tests::watched_guest;
 use crate::game::server_side::players::ServerPlayers;
 use mod_api::{
-    AnalogOutputEvent, Block, BlockEntityPart, BlockPart, BlocksEvent, ContentsChangedEvent,
-    HasAnalogOutputEvent, Hooks, ITEMS, LevelHost, LevelRandomHost, MenuPart, MenuSlotChangedEvent,
-    ModContainer, ModEntry, Mods, PreRemoveSideEffectsEvent, Registrar, RegistrationContext,
-    STORAGE, ServerHost,
+    AnalogOutputEvent, Block, BlockEntityPart, BlockEntityTypeAddBlocksEvent, BlockEntityTypeKey,
+    BlockKey, BlockPart, BlocksEvent, ContentsChangedEvent, HasAnalogOutputEvent, Hooks, ITEMS,
+    LevelHost, LevelRandomHost, MenuPart, MenuSlotChangedEvent, ModContainer, ModEntry, Mods,
+    PreRemoveSideEffectsEvent, Registrar, RegistrationContext, STORAGE, ServerHost,
 };
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use sunrise_core::nbt::Tag;
 use sunrise_core::position::{BlockPos, ChunkPos};
 use sunrise_core::ticks::{TickArea, TickTypeId};
@@ -34,6 +34,11 @@ type Game<'a> = crate::game::ServerGame<'a>;
 const PLAIN: &str = "containerflags:plain";
 const SILENT: &str = "containerflags:silent";
 const HANDLER: &str = "containerflags:handler";
+/// A container with no loot table, as a furnace is.
+const FURNACE: &str = "containerflags:furnace";
+/// A block on the vanilla crafter's template, with the crafter's own block entity.
+const CRAFTER: &str = "containerflags:crafter";
+static CRAFTER_KEYS: OnceLock<(BlockEntityTypeKey, BlockKey)> = OnceLock::new();
 const MENU: &str = "containerflags:menu";
 const TABLE: &str = "minecraft:chests/simple_dungeon";
 const COBBLESTONE: &str =
@@ -67,7 +72,7 @@ impl Hooks for Machines {
     fn register(&self, r: &mut dyn Registrar, _: &RegistrationContext) {
         let kind = r
             .block_entity_type("machine")
-            .blocks(&[PLAIN, SILENT, HANDLER])
+            .blocks(&[PLAIN, SILENT, HANDLER, FURNACE])
             .build();
         r.block_entity_part(&kind, self.clone()).unwrap();
         r.menu_part(MENU, self.clone());
@@ -82,18 +87,35 @@ impl Hooks for Machines {
         for (block, container) in [
             (PLAIN, slots.clone()),
             (SILENT, slots.clone().with_silent_set_item(true)),
-            (HANDLER, slots.with_handler_only(true)),
+            (HANDLER, slots.clone().with_handler_only(true)),
+            (FURNACE, slots.with_no_loot_table(true)),
         ] {
             let block = r.block_key(block);
             r.block_container(&block, container);
         }
+        let keys = (
+            r.block_entity_type_key("minecraft:crafter"),
+            r.block_key(CRAFTER),
+        );
+        assert_eq!(*CRAFTER_KEYS.get_or_init(|| keys), keys);
     }
     fn blocks(&self, _: &RegistrationContext, event: &mut BlocksEvent<'_>) {
-        for block in [PLAIN, SILENT, HANDLER] {
+        for block in [PLAIN, SILENT, HANDLER, FURNACE] {
             event
                 .register(Block::new(block, "minecraft:stone").with_item(false))
                 .unwrap();
         }
+        event
+            .register(Block::new(CRAFTER, "minecraft:crafter").with_item(false))
+            .unwrap();
+    }
+    fn block_entity_type_add_blocks(
+        &self,
+        _: &RegistrationContext,
+        event: &mut BlockEntityTypeAddBlocksEvent<'_>,
+    ) {
+        let &(kind, block) = CRAFTER_KEYS.get().unwrap();
+        event.modify(kind, &[block]);
     }
 }
 #[mod_api::sunrise_part]
@@ -562,18 +584,19 @@ fn a_silent_set_item_rolls_its_loot_without_an_unsaved_chunk() {
     );
 }
 
-/// Only a `RandomizableContainer` has a loot table: slots that are only an item handler never roll one.
+/// Only a `RandomizableContainer` has a loot table: slots that are only an item handler, or a
+/// container declared without one, never roll it.
 #[test]
 #[ignore = "daily"]
-fn handler_only_slots_never_roll_loot() {
-    with_machines("handler_only_slots_never_roll_loot", |game, lp| {
+fn slots_without_a_loot_table_never_roll_loot() {
+    with_machines("slots_without_a_loot_table_never_roll_loot", |game, lp| {
         let air = game
             .pack
             .assets
             .registry
             .default_state("minecraft:air")
             .unwrap();
-        for (x, block, container) in [(2, PLAIN, true), (4, HANDLER, false)] {
+        for (x, block, container) in [(2, PLAIN, true), (4, HANDLER, false), (6, FURNACE, false)] {
             let key = (x, 64, 4);
             let place =
                 format!("setblock {x} 64 4 {block}{{LootTable:\"{TABLE}\",LootTableSeed:42L}}");
@@ -602,6 +625,159 @@ fn handler_only_slots_never_roll_loot() {
             assert!(!game.block_loot_pending(lp, key), "{block}: the table goes");
         }
     });
+}
+
+/// `StructureTemplate.placeInWorld` puts the placement random's next long into the data of every
+/// `RandomizableContainer` it places, in template order: a mod's container and a vanilla one take
+/// the draws after each other, with a table or without, and any other block entity takes none.
+#[test]
+#[ignore = "daily"]
+fn a_placed_template_draws_a_loot_seed_per_container() {
+    with_machines(
+        "a_placed_template_draws_a_loot_seed_per_container",
+        |game, lp| {
+            game.install_live_features();
+            // `RandomSource.create(7L)`'s first two `nextLong()`s in Java 26.3.
+            const DRAWS: [i64; 2] = [-4967725919621401576, -4627004027837150407];
+            let table = Tag::String(TABLE.into());
+            let saved = format!("{{LootTable:\"{TABLE}\",LootTableSeed:42L}}");
+            let waits = |draw: usize| table_waits(&table, Some(&Tag::Long(DRAWS[draw])));
+            for (z, (name, row)) in (1..).step_by(4).zip([
+                (
+                    "containerflags:tables",
+                    [
+                        (HANDLER, saved.as_str(), None),
+                        (PLAIN, saved.as_str(), Some(waits(0))),
+                        ("minecraft:chest", saved.as_str(), Some(waits(1))),
+                    ],
+                ),
+                (
+                    "containerflags:furnace_first",
+                    [
+                        (FURNACE, saved.as_str(), None),
+                        ("minecraft:chest", saved.as_str(), Some(waits(0))),
+                        (PLAIN, saved.as_str(), Some(waits(1))),
+                    ],
+                ),
+                (
+                    "containerflags:no_table",
+                    [
+                        ("minecraft:furnace", "", None),
+                        (SILENT, "", Some(String::new())),
+                        ("minecraft:chest", saved.as_str(), Some(waits(1))),
+                    ],
+                ),
+                (
+                    "containerflags:mod_crafter",
+                    [
+                        (HANDLER, "", None),
+                        (CRAFTER, "", Some(String::new())),
+                        ("minecraft:chest", saved.as_str(), Some(waits(1))),
+                    ],
+                ),
+                (
+                    "containerflags:vanilla",
+                    [
+                        ("minecraft:furnace", "", None),
+                        ("minecraft:crafter", "", Some(String::new())),
+                        ("minecraft:chest", saved.as_str(), Some(waits(1))),
+                    ],
+                ),
+            ]) {
+                let placed = z + 2;
+                for (x, (block, data, _)) in (2..).zip(&row) {
+                    ok(game, lp, &format!("setblock {x} 64 {z} {block}{data}"));
+                }
+                assert!(game.save_structure_area(
+                    lp,
+                    name,
+                    [2, 64, z],
+                    [3, 1, 1],
+                    true,
+                    "",
+                    false,
+                    false
+                ));
+                ok(
+                    game,
+                    lp,
+                    &format!("place template {name} 2 64 {placed} none none 1.0 7"),
+                );
+                for (x, (block, _, expected)) in (2..).zip(&row) {
+                    match expected {
+                        Some(expected) => {
+                            assert_eq!(&held(lp, (x, 64, placed)), expected, "{name}: {block}");
+                        }
+                        None => {
+                            let read = format!("data get block {x} 64 {placed}");
+                            let (_, said) = run(game, lp, &read);
+                            for draw in DRAWS {
+                                assert!(
+                                    !said.as_ref().unwrap().contains(&draw.to_string()),
+                                    "{name}: {block}: {said:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    );
+}
+
+/// `RandomizableContainer.trySaveLootTable` writes nothing for a container with no table, so the
+/// seed a structure drew for one is not in its data, live or saved. The chest's data is a Java
+/// 26.3 server's, and a mod's container shows the same fields.
+#[test]
+#[ignore = "daily"]
+fn a_placed_container_with_no_table_keeps_no_seed() {
+    with_machines(
+        "a_placed_container_with_no_table_keeps_no_seed",
+        |game, lp| {
+            game.install_live_features();
+            let blocks = ["minecraft:chest", PLAIN, SILENT, FURNACE];
+            for (x, block) in (2..).zip(blocks) {
+                ok(game, lp, &format!("setblock {x} 64 2 {block}"));
+            }
+            let name = "containerflags:no_seed";
+            let (at, size) = ([2, 64, 2], [4, 1, 1]);
+            assert!(game.save_structure_area(lp, name, at, size, true, "", false, false));
+            ok(
+                game,
+                lp,
+                &format!("place template {name} 2 64 4 none none 1.0 7"),
+            );
+            for when in ["live", "loaded"] {
+                for (x, block) in (2..).zip(blocks) {
+                    let id = match block {
+                        "minecraft:chest" => block,
+                        _ => "containerflags:machine",
+                    };
+                    let data = Tag::compound([
+                        ("components", Tag::Compound(Default::default())),
+                        ("x", Tag::Int(x)),
+                        ("y", Tag::Int(64)),
+                        ("z", Tag::Int(4)),
+                        ("id", Tag::String(id.into())),
+                        ("Items", Tag::List(Vec::new())),
+                    ]);
+                    let shown = game.block_entity_nbt(lp, [x, 64, 4]);
+                    assert_eq!(shown, Some(data), "{block}, {when}");
+                }
+                save_and_reload(game, lp);
+                let chunk = lp.lv.save.0.raw_chunk(0, 0).unwrap();
+                let Some(Tag::List(saved)) = chunk.tag.get("block_entities") else {
+                    panic!("no saved block entities");
+                };
+                assert_eq!(saved.len(), 2 * blocks.len());
+                for row in saved {
+                    for key in ["LootTable", "LootTableSeed"] {
+                        assert_eq!(row.get(key), None, "saved, {when}: {row:?}");
+                    }
+                }
+            }
+        },
+    );
 }
 
 /// Saves the level, drops the chunk and loads it back from its region file.

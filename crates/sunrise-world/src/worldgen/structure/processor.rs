@@ -1043,7 +1043,7 @@ pub fn place_in_world<W: FeatureWorld + PlacementContext>(
         }
         placed.push(info.pos);
         if let Some(mut nbt) = info.nbt {
-            if resources.transforms.loot_container(state) {
+            if resources.loot_container(state) {
                 let seed = match loot_random.as_deref_mut() {
                     Some(random) => random.long(),
                     None => settings.random.as_deref_mut().map_or(0, |r| r.long()),

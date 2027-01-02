@@ -2,8 +2,12 @@
 use super::api_values::block_state::{self, Index};
 use mod_api::{BlockKey, BlockMetadata, BlockState};
 use std::sync::Arc;
+use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_mod_runtime::block_definitions::Blocks;
-use sunrise_world::{registry::BlockRegistry, worldgen::placement::PlacementQueryError};
+use sunrise_world::{
+    registry::{BlockRegistry, BlockStateId},
+    worldgen::placement::PlacementQueryError,
+};
 
 /// No thread-local game, Host, registry rebuild or name resolution is needed by workers.
 pub(in crate::game) struct WorkerResources {
@@ -103,7 +107,27 @@ fn retain_or_prepare(
         return Err("worker block registry belongs to a different metadata snapshot".to_owned());
     }
     super::native_block_entity_transform::prepare(registry);
+    registry
+        .mod_loot_containers
+        .get_or_init(|| mod_loot_containers(registry));
     Ok(resource.index.clone())
+}
+
+/// The states whose mod block entity is a `RandomizableContainer`, asking once per block.
+fn mod_loot_containers(registry: &BlockRegistry) -> FxHashSet<BlockStateId> {
+    let mut answers = FxHashMap::<&str, bool>::default(); // LOOKUP
+    (0..registry.len() as u32)
+        .map(BlockStateId)
+        .filter(|&id| {
+            let name = registry
+                .state(id)
+                .map_or("minecraft:air", |state| state.name.as_str());
+            !name.starts_with("minecraft:")
+                && *answers
+                    .entry(name)
+                    .or_insert_with(|| sunrise_sim::save::mod_block_randomizable(name))
+        })
+        .collect()
 }
 
 #[cfg(test)]

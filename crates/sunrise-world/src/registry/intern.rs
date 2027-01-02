@@ -93,6 +93,7 @@ impl BlockRegistry {
         Box::leak(Box::new(Self {
             mod_worker_resource: std::sync::OnceLock::new(),
             structure_block_entity_transform: std::sync::OnceLock::new(),
+            mod_loot_containers: std::sync::OnceLock::new(),
             data: self.data.clone(),
             shared_workers: self.shared_workers.clone(),
             saved_states: std::sync::RwLock::new(sunrise_core::fast_hash::FxHashMap::default()),

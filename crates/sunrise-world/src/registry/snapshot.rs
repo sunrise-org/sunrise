@@ -200,6 +200,7 @@ pub(crate) fn restore(snapshot: Snapshot) -> io::Result<(BlockRegistry, Vec<(boo
         BlockRegistry {
             mod_worker_resource: std::sync::OnceLock::new(),
             structure_block_entity_transform: std::sync::OnceLock::new(),
+            mod_loot_containers: std::sync::OnceLock::new(),
             data: std::sync::Arc::new(super::data::Data {
                 states,
                 ids: id_map,
