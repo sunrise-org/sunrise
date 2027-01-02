@@ -50,10 +50,18 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<EntityRef> {
         self.native_level_world(lp, level)?;
         let dimension = level.dimension();
-        let store = &self.handle_parts(lp, level).ok()?.common.store;
+        let parts = self.handle_parts(lp, level).ok()?;
+        let store = &parts.common.store;
         let entity = match store.by_uuid(uuid.0)? {
             ServerOccupant::Entity(key) => {
-                let id = store.base(key).filter(|base| !base.is_removed())?.id;
+                let base = store.base(key).filter(|base| !base.is_removed())?;
+                if !sunrise_sim::lan::entity::entity_section_accessible(
+                    |key| parts.server.has_chunk(&parts.common.world, key),
+                    base.position().components(),
+                ) {
+                    return None;
+                }
+                let id = base.id;
                 EntityRef::new(level.epoch(), id, Incarnation::ENTITY)
             }
             ServerOccupant::Player(body) => {
@@ -62,7 +70,6 @@ impl crate::game::ServerGame<'_> {
                 EntityRef::new(level.epoch(), id, inc)
             }
         };
-        // The level in place requires an accessible section, as `entity` does; a parked level's sections are not read.
         let (target, _) = self.resolve_server_entity_in(lp, entity, dimension).ok()?;
         (self.resident_source_target_visible(lp, dimension, target)
             && (dimension != lp.common.lv.dim().key() || self.entity_target_accessible(lp, target)))

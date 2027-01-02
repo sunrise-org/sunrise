@@ -226,7 +226,7 @@ impl crate::game::ServerGame<'_> {
         };
         for cz in (lo[2] >> 4)..=(hi[2] >> 4) {
             for cx in (lo[0] >> 4)..=(hi[0] >> 4) {
-                if !lp.common.lv.world.chunks.contains_key(&(cx, cz)) {
+                if !lp.lv.has_chunk(&lp.common.lv.world, (cx, cz)) {
                     return Err(err("argument.pos.unloaded", &[]));
                 }
             }

@@ -2307,6 +2307,15 @@ impl ChunkState {
     pub fn has_unknown_tickets(&self) -> bool {
         !self.unknown.is_empty()
     }
+    /// Whether a forced chunk's or an `UNKNOWN` ticket holds `chunk` at `FULL`. Vanilla's
+    /// `getChunk` counts a ticket it has just placed (`runDistanceManagerUpdates`); the level's
+    /// ticket levels count it from the next tick.
+    pub fn full_ticket_held(&self, chunk: (i32, i32)) -> bool {
+        self.unknown.iter().any(|&(held, _)| held == chunk)
+            || self
+                .ranges()
+                .forced_within(chunk.0, chunk.1, FORCED_FULL_RING)
+    }
     /// Keep `chunk` loading/generating to `FULL` (level 33) at priority strictly below player
     /// views, forced chunks, and pregeneration bands until removed.
     pub fn add_async_request(&mut self, chunk: (i32, i32)) {

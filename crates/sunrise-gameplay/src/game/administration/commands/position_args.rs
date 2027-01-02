@@ -22,7 +22,7 @@ impl crate::game::ServerGame<'_> {
                     && a[1] < max_y
                     && (a[0] >> 4..=b[0] >> 4).all(|x| {
                         (a[2] >> 4..=b[2] >> 4)
-                            .all(|z| lp.common.lv.world.chunks.contains_key(&(x, z)))
+                            .all(|z| lp.lv.has_chunk(&lp.common.lv.world, (x, z)))
                     }))
                 {
                     return Err(err("argument.pos.unloaded", &[]));

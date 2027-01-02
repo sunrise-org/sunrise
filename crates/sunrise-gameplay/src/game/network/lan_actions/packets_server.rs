@@ -142,15 +142,26 @@ impl crate::game::ServerGame<'_> {
         dim: Dim,
         uuid: u128,
     ) -> Option<crate::game::commands::Target> {
-        let store = if lp.common.lv.dim() == dim {
-            &lp.common.lv.store
+        let (common, server) = if lp.common.lv.dim() == dim {
+            (&*lp.common.lv, &*lp.lv)
         } else {
-            &self.server.levels.0.home(dim)?.common.store
+            let home = self.server.levels.0.home(dim)?;
+            (&*home.common, &*home.server)
         };
+        let store = &common.store;
         let players = &self.server.players;
         match store.by_uuid(uuid) {
             Some(sunrise_sim::store::occupant::ServerOccupant::Entity(key)) => {
-                let id = store.base(key).filter(|base| !base.is_removed())?.id.get();
+                let base = store.base(key).filter(|base| !base.is_removed())?;
+                if server.chunk_ticking.tickets.ticketed()
+                    && !sunrise_sim::lan::entity::entity_section_accessible(
+                        |column| server.has_chunk(&common.world, column),
+                        base.position().components(),
+                    )
+                {
+                    return None;
+                }
+                let id = base.id.get();
                 self.side_server_resident_entity(lp, id)
                     .filter(|resident| resident.dim == dim)
                     .map(|resident| resident.target)

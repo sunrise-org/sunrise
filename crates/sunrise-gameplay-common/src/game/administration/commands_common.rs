@@ -1050,6 +1050,22 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         }
         let words = [96, 64, 32, 0].map(|shift| (uuid >> shift) as u32 as i32);
         self.target_with_uuid(lp, words)
+            .filter(|&t| self.target_visible(lp, t))
+    }
+
+    /// Whether `Level.getEntities` holds the target: `PersistentEntitySectionManager` takes an
+    /// entity out of it while its section's chunk is below `FULL`.
+    fn target_visible(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> bool {
+        !self.side_ticketed(lp)
+            || t.non_player_entity_id()
+                .and_then(|id| self.side_entity_key_of_wire(lp, id as u32))
+                .and_then(|key| self.side_entity_base(lp, key))
+                .is_none_or(|base| {
+                    sunrise_sim::lan::entity::entity_section_accessible(
+                        |key| self.side_has_chunk(lp, key),
+                        base.position().components(),
+                    )
+                })
     }
 
     fn target_type(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> String {

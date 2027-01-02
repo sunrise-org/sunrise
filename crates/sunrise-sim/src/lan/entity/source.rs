@@ -24,14 +24,14 @@ impl TrackPhase {
     }
 }
 
-/// `PersistentEntitySectionManager`'s accessibility of the section at `position` (owner: `native_entity_refs_common.rs`): its column is loaded in `chunks`.
+/// `PersistentEntitySectionManager`'s accessibility of the section at `position` (owner: `native_entity_refs_common.rs`): `Visibility.fromFullChunkStatus` hides it below `FULL`, so its column is one `is_full` answers for.
 pub fn entity_section_accessible(
-    chunks: &sunrise_level::chunk_map::ChunkMap,
+    is_full: impl FnOnce((i32, i32)) -> bool,
     [x, _, z]: [f64; 3],
 ) -> bool {
     x.is_finite()
         && z.is_finite()
-        && chunks.contains_key(&(
+        && is_full((
             sunrise_core::mth::floor(x) >> 4,
             sunrise_core::mth::floor(z) >> 4,
         ))

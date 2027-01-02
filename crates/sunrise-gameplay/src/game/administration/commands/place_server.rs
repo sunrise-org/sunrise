@@ -19,7 +19,7 @@ impl crate::game::ServerGame<'_> {
         for cx in min[0]..=max[0] {
             for cz in min[1]..=max[1] {
                 if dimension != lp.common.lv.dim()
-                    || !lp.common.lv.world.chunks.contains_key(&(cx, cz))
+                    || !lp.lv.has_chunk(&lp.common.lv.world, (cx, cz))
                 {
                     return Err(err("argument.pos.unloaded", &[]));
                 }

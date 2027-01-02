@@ -60,6 +60,14 @@ impl GameLevel<'_> {
             sunrise_core::geometry::Vec3::new(min[0], min[1], min[2]),
             sunrise_core::geometry::Vec3::new(max[0], max[1], max[2]),
         );
+        let columns = sunrise_sim::ticket_levels::FullColumns {
+            chunks: &self.world.chunks,
+            levels: Some(&self.tickets),
+            streaming: self
+                .chunk_loader
+                .as_ref()
+                .map(|loader| &*loader.streaming as &sunrise_level::chunk_streamer::ChunkState),
+        };
         Ok(
             crate::game::native_entity_refs_common::visit_server_store_in(
                 store,
@@ -67,7 +75,7 @@ impl GameLevel<'_> {
                 &mut |id, key| {
                     let accessible = self.store.base(key).is_some_and(|base| {
                         sunrise_sim::lan::entity::entity_section_accessible(
-                            &self.world.chunks,
+                            |key| columns.contains(key),
                             base.position().components(),
                         )
                     });

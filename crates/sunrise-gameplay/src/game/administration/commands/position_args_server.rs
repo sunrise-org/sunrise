@@ -19,12 +19,7 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .map_or(lp.common.lv.dim(), |s| s.dim());
         if dimension != lp.common.lv.dim()
-            || !lp
-                .common
-                .lv
-                .world
-                .chunks
-                .contains_key(&(p[0] >> 4, p[2] >> 4))
+            || !lp.lv.has_chunk(&lp.common.lv.world, (p[0] >> 4, p[2] >> 4))
         {
             return Err(err("argument.pos.unloaded", &[]));
         }

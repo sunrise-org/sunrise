@@ -2382,6 +2382,8 @@ fn a_general_rider_fills_a_chest_boat_and_keeps_it_from_being_pushed() {
                 "minecraft:pig",
                 at.add_vector(Vec3::new(8.0, 0.0, 0.0)),
             );
+            // The tick left a level with no player and so no chunk ticket: back to a headless one.
+            lp.lv.chunk_ticking.tickets.update(None);
             let pig = game.entity(lp, pig).unwrap();
             assert_eq!(
                 game.entity_start_riding(lp, pig, boat, false),

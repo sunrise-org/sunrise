@@ -15,6 +15,9 @@ pub(crate) mod enchant_tests;
 pub(crate) mod clone_writes_tests;
 
 #[cfg(test)]
+pub(crate) mod chunk_edge_tests;
+
+#[cfg(test)]
 pub(crate) mod air_filter_tests;
 #[cfg(test)]
 pub(crate) mod teleport_pitch_tests;

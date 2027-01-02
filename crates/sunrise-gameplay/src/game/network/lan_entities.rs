@@ -394,7 +394,10 @@ fn arrival(lp: &crate::game::server_side::ServerTurn, key: EntityKey, id: u32) -
     if !tracks_family(&lv.bodies, track_family(&lv.bodies, key, base), key) {
         return Arrival::Drop;
     }
-    if entity_section_accessible(&lv.world.chunks, base.position().components()) {
+    if entity_section_accessible(
+        |key| lp.lv.has_chunk(&lv.world, key),
+        base.position().components(),
+    ) {
         Arrival::Admit(TrackKey::Entity(TrackTag { id }))
     } else {
         Arrival::Park

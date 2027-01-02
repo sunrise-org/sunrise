@@ -1304,7 +1304,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         pos: [f64; 3],
     ) -> bool {
-        sunrise_sim::lan::entity::entity_section_accessible(&lp.common.lv.world.chunks, pos)
+        sunrise_sim::lan::entity::entity_section_accessible(|key| self.side_has_chunk(lp, key), pos)
     }
 
     /// Whether `target` is discoverable through `LevelEntityGetter`.

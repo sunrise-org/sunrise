@@ -312,6 +312,16 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_crafting_remainder_hook(lp, self, stack, remainder)
     }
 
+    /// `ChunkSource.hasChunk` in the level in place.
+    fn side_has_chunk(&self, lp: &crate::game::Turn<Self::TurnSide>, key: (i32, i32)) -> bool {
+        <Self::State as SideOps>::side_has_chunk(lp, key)
+    }
+
+    /// Whether chunk tickets decide what the level in place holds.
+    fn side_ticketed(&self, lp: &crate::game::Turn<Self::TurnSide>) -> bool {
+        <Self::State as SideOps>::side_ticketed(lp)
+    }
+
     fn side_server_target_position(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
@@ -937,6 +947,8 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         stack: &ItemStack,
         remainder: &mut Option<ItemStack>,
     );
+    fn side_has_chunk(lp: &crate::game::Turn<Self::TurnSide>, key: (i32, i32)) -> bool;
+    fn side_ticketed(lp: &crate::game::Turn<Self::TurnSide>) -> bool;
     fn side_server_target_position(
         lp: &crate::game::Turn<Self::TurnSide>,
         game: &Self::Game<'_>,

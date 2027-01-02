@@ -1625,13 +1625,7 @@ impl crate::game::ServerGame<'_> {
             None => return Err(err("argument.pos.unloaded", &[])),
         };
         self.in_clone_level(lp, dim, |_, lp| {
-            if !lp
-                .common
-                .lv
-                .world
-                .chunks
-                .contains_key(&(p[0] >> 4, p[2] >> 4))
-            {
+            if !lp.lv.has_chunk(&lp.common.lv.world, (p[0] >> 4, p[2] >> 4)) {
                 return Err(err("argument.pos.unloaded", &[]));
             }
             if p[1] < lp.common.lv.world.shape.min_y || p[1] >= lp.common.lv.world.shape.max_y() {

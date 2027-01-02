@@ -1,0 +1,4 @@
+# Commands and entity lookups stop where a chunk's ticket level passes FULL, on a booted game.
+# PACKAGE TEST TARGET daily REASON; exact logical libtest identities, sorted.
+sunrise-client cut_layout::game::server_side::commands::chunk_edge_tests::commands_reach_two_chunks_from_a_force_loaded_one lib daily resources
+sunrise-client cut_layout::game::server_side::commands::chunk_edge_tests::entities_past_the_full_ring_are_hidden_from_commands lib daily resources

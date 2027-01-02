@@ -2207,7 +2207,7 @@ impl Entities {
         }
     }
 
-    /// One K9 pass over every live row of `order` in fastutil order; only [`TrackPhase::Scheduled`] runs `sendChanges`, and with `chunks` it retires an entity row whose section changed into an inaccessible one.
+    /// One K9 pass over every live row of `order` in fastutil order; with `columns` it retires entity rows in inaccessible sections.
     #[allow(clippy::too_many_arguments)]
     pub(in crate::lan) fn run_k9_pass<S: TrackSource>(
         &mut self,
@@ -2216,7 +2216,7 @@ impl Entities {
         rest: &LevelAtRest,
         source: &mut S,
         phase: TrackPhase,
-        chunks: Option<&sunrise_level::chunk_map::ChunkMap>,
+        columns: Option<crate::ticket_levels::FullColumns<'_>>,
         codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
         viewer_meta: &[(ConnIncarnation, ViewerCaps)],
@@ -2291,10 +2291,10 @@ impl Entities {
             };
             let section_key = section_pack(f.entity_position);
             let section_changed = sends && row.last_section != section_key;
-            // `PersistentEntitySectionManager.Callback.onMove`: leaving for an inaccessible section ends tracking.
-            if section_changed
-                && matches!(row.key, track::TrackKey::Entity(_))
-                && chunks.is_some_and(|c| !entity_section_accessible(c, f.entity_position))
+            if matches!(row.key, track::TrackKey::Entity(_))
+                && columns.is_some_and(|c| {
+                    !entity_section_accessible(|key| c.contains(key), f.entity_position)
+                })
             {
                 self.gone.push(id);
                 if let Some(key) = row.aux.admitted_key {
@@ -3802,7 +3802,7 @@ mod tests {
         order: &mut TrackOrder<PlayerBody>,
         fx: &mut TrackFixture,
         phase: TrackPhase,
-        loaded: Option<&sunrise_level::chunk_map::ChunkMap>,
+        loaded: Option<crate::ticket_levels::FullColumns<'_>>,
         tracker: &mut Tracker,
         out: &mut Vec<super::super::Body>,
     ) -> Vec<play::Clientbound> {
@@ -3905,13 +3905,18 @@ mod tests {
         let mut fx = one(zombie(0.5).admitted(admitted));
         let mut loaded = sunrise_level::chunk_map::ChunkMap::default();
         loaded.insert((0, 0), Arc::new(crate::chunk::Chunk::empty(0, 0)));
+        let full = crate::ticket_levels::FullColumns {
+            chunks: &loaded,
+            levels: None,
+            streaming: None,
+        };
         admit_one(&mut level, &mut order, &mut fx);
         pass_in(
             &mut level,
             &mut order,
             &mut fx,
             TrackPhase::Scheduled,
-            Some(&loaded),
+            Some(full),
             &mut tracker,
             &mut out,
         );
@@ -3923,7 +3928,7 @@ mod tests {
             &mut order,
             &mut fx,
             TrackPhase::Scheduled,
-            Some(&loaded),
+            Some(full),
             &mut tracker,
             &mut out,
         );

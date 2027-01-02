@@ -281,6 +281,12 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_crafting_remainder_hook(lp, stack, remainder);
         }
     }
+    fn side_has_chunk(lp: &crate::game::server_side::ServerTurn, key: (i32, i32)) -> bool {
+        lp.lv.has_chunk(&lp.common.lv.world, key)
+    }
+    fn side_ticketed(lp: &crate::game::server_side::ServerTurn) -> bool {
+        lp.lv.chunk_ticking.tickets.ticketed()
+    }
     fn side_server_target_position(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,

@@ -2048,7 +2048,7 @@ impl crate::game::ServerGame<'_> {
         );
         candidates.extend(self.natural_knot_ids(lp).into_iter().map(Target::Knot));
         // `isRemoved` from a mod's call on, though the sweep has not taken it out.
-        candidates.retain(|t| !self.target_removed(lp, t));
+        candidates.retain(|t| !self.target_removed(lp, t) && self.target_visible(lp, *t));
         candidates
     }
     /// `ServerLevel::getEntity`: whether the level in place still holds the

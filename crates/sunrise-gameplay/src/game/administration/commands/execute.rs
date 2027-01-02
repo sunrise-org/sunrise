@@ -337,7 +337,7 @@ impl crate::game::ServerGame<'_> {
                     return Ok(vec![s]);
                 };
                 let (x, z) = (s.pos[0].floor() as i32, s.pos[2].floor() as i32);
-                if !lp.common.lv.world.chunks.contains_key(&(x >> 4, z >> 4)) {
+                if !lp.lv.has_chunk(&lp.common.lv.world, (x >> 4, z >> 4)) {
                     return Err(err("argument.pos.unloaded", &[]));
                 }
                 let y = self.heightmap_at(lp, kind, x, z);

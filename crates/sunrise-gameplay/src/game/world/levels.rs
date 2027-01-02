@@ -170,6 +170,16 @@ pub struct LanEventLevelState {
     pub(in crate::game) blocks_sent: Option<usize>,
 }
 
+impl ServerLevel {
+    /// `ServerChunkCache.hasChunk` for this level's `world`: a resident column whose ticket level
+    /// is `FULL` (33) or better.
+    pub fn has_chunk(&self, world: &World, key: (i32, i32)) -> bool {
+        world.chunks.contains_key(&key)
+            && (self.chunk_ticking.tickets.loaded_full(key.0, key.1)
+                || self.streaming.full_ticket_held(key))
+    }
+}
+
 /// The server's half of a level: what `ServerState` holds per level.
 pub struct ServerLevel {
     pub streaming: ChunkStreamer,
