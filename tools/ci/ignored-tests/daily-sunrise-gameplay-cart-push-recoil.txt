@@ -1,1 +1,3 @@
+sunrise-gameplay game::server_side::minecarts_server::cart_push_recoil_tests::a_seated_guest_and_a_climbing_guest_push_boats lib daily child-process
+sunrise-gameplay game::server_side::minecarts_server::cart_push_recoil_tests::guest_boat_push_runs_after_boat_tick_from_post_travel_pose lib daily child-process
 sunrise-gameplay game::server_side::minecarts_server::cart_push_recoil_tests::guest_cart_push_runs_after_cart_tick_and_recoils_server_touch_check lib daily child-process

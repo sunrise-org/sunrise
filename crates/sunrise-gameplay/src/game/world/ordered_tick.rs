@@ -5,7 +5,7 @@ use super::actors::{ActorRef, Actors as _, Located};
 use super::natural_spawning::NearestPlayers;
 use mod_api::EntityTypeKey;
 use sunrise_core::geometry::Vec3;
-use sunrise_gameplay_common::game::commands_common::target_id;
+use sunrise_gameplay_common::game::commands_common::{Target, target_id};
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::native_ticks::TickRound as HookRound;
 use sunrise_sim::{
@@ -428,6 +428,9 @@ impl crate::game::ServerGame<'_> {
         {
             self.ride_tick_leave(lp, vehicle, at);
         }
+        if frame.parent.is_some() && !occupant_removed(lp, at) {
+            self.ride_tick_reset_living_fall(lp, at);
+        }
         result
     }
 
@@ -452,6 +455,19 @@ impl crate::game::ServerGame<'_> {
             mob = none,
             e => e.reset_ride_fall()
         );
+    }
+
+    /// `LivingEntity.rideTick` resets the fall after the tick; `Entity.rideTick` does not.
+    fn ride_tick_reset_living_fall(&mut self, lp: Lp<'_>, at: ServerOccupant) {
+        let ServerOccupant::Entity(key) = at else {
+            return;
+        };
+        let living = lp.common.lv.store.base(key).is_some_and(|base| {
+            Target::from_family(family_of(base.kind), base.id.get()).is_living()
+        });
+        if living && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            actor.set_fall_distance(0.0);
+        }
     }
 
     /// `rideTick`'s end: the vehicle positions the passenger it just ticked.

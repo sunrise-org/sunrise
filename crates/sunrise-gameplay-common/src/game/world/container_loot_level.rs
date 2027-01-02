@@ -108,6 +108,7 @@ pub fn mixed_state_dropped(entity: &BlockEntity) -> bool {
 pub struct OwnedNbt {
     compound: Compound,
     shared: SharedComponents,
+    collected_components: Option<Compound>,
 }
 
 impl From<Compound> for OwnedNbt {
@@ -115,6 +116,7 @@ impl From<Compound> for OwnedNbt {
         Self {
             compound,
             shared: SharedComponents::new(),
+            collected_components: None,
         }
     }
 }
@@ -125,16 +127,10 @@ impl OwnedNbt {
         let Tag::Compound(compound) = &source.nbt else {
             return None;
         };
-        let mut compound = compound.clone();
-        if !source.components.is_empty() {
-            compound.insert(
-                "components".into(),
-                Tag::Compound(source.components.clone()),
-            );
-        }
         Some(Self {
-            compound,
+            compound: compound.clone(),
             shared: source.shared.clone(),
+            collected_components: Some(source.components.clone()),
         })
     }
 }
@@ -142,6 +138,14 @@ impl OwnedNbt {
 impl LootNbtRead for OwnedNbt {
     fn compound(&self) -> &Compound {
         &self.compound
+    }
+    fn components(&self) -> Option<&Compound> {
+        self.collected_components
+            .as_ref()
+            .or_else(|| match self.compound.get_str("components") {
+                Some(Tag::Compound(map)) => Some(map),
+                _ => None,
+            })
     }
     fn shared_components(&self) -> Option<&SharedComponents> {
         Some(&self.shared)
@@ -1292,5 +1296,27 @@ impl super::GameLevel<'_> {
             _ => &cart.items,
         };
         super::minecarts::Minecart::container_signal(slots, self.items)
+    }
+}
+
+#[cfg(test)]
+mod owned_nbt_tests {
+    use super::*;
+
+    #[test]
+    fn collected_components_stay_out_of_the_saved_compound_copy_custom_data_reads() {
+        let saved = Compound::from_iter([("CustomName".into(), Tag::String("Box".into()))]);
+        let collected =
+            Compound::from_iter([("minecraft:custom_name".into(), Tag::String("Box".into()))]);
+        for components in [collected, Compound::new()] {
+            let nbt = OwnedNbt::of_block(&BlockSource {
+                nbt: Tag::Compound(saved.clone()),
+                components: components.clone(),
+                shared: SharedComponents::new(),
+            })
+            .unwrap();
+            assert_eq!(nbt.compound(), &saved);
+            assert_eq!(nbt.components(), Some(&components));
+        }
     }
 }

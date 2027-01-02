@@ -241,7 +241,7 @@ impl ServerGame<'_> {
         self.place_riders(lp, &placements);
     }
 
-    /// Writes each seated entity's position and clears its motion through one store edit.
+    /// Writes each seated entity's position through one store edit.
     pub(in crate::game) fn place_riders(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -261,13 +261,6 @@ impl ServerGame<'_> {
             .edit_server_direct(self.server.levels.0.directory_mut(), pin);
         for &(rider, at) in placements {
             let _ = edit.set_position(rider, at);
-            if let ServerOccupant::Entity(key) = rider
-                && let Some((mut actor, _)) = edit.turn_view(key)
-            {
-                actor.set_velocity(Vec3::ZERO);
-                actor.set_fall_distance(0.0);
-                actor.set_on_ground(false);
-            }
         }
         drop(edit);
         for &(rider, at) in placements {
