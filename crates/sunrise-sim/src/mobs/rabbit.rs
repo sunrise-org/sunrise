@@ -401,14 +401,25 @@ fn prepare_move(m: &mut Mob, base: &EntityBase) {
         };
     }
     if base.flags.contains(BaseFlags::ON_GROUND) && !m.ai.jumping && !m.ai.jump {
-        m.ai.mov.speed_modifier = 0.0;
-        m.set_speed(0.0);
+        set_speed_modifier(m, base, 0.0);
     } else if m.ai.mov.has_wanted() || m.ai.mov.operation == Operation::Jumping {
-        m.ai.mov.speed_modifier = if base.flags.contains(BaseFlags::IN_WATER) {
-            1.5
-        } else {
-            m.extra.vector[0]
-        };
+        let speed = m.extra.vector[0];
+        set_speed_modifier(m, base, speed);
+    }
+}
+/// The path and the move control take the speed, and the move to the last wanted point starts
+/// again: a rabbit waiting on the ground keeps turning to it.
+fn set_speed_modifier(m: &mut Mob, base: &EntityBase, speed: f64) {
+    m.ai.nav.speed_modifier = speed;
+    let speed = if base.flags.contains(BaseFlags::IN_WATER) {
+        1.5
+    } else {
+        speed
+    };
+    let [x, y, z] = m.ai.mov.wanted;
+    m.ai.mov.set_wanted(x, y, z, speed);
+    if speed > 0.0 {
+        m.extra.vector[0] = speed;
     }
 }
 
@@ -733,6 +744,31 @@ mod tests {
         server_ai_step(&mut m.mob, &mut m.base, &mut m.synced, None);
         assert_eq!(m.ai.mov.speed_modifier, 1.5);
         assert_eq!(m.extra.ints[MOVE_DELAY], 10);
+    }
+
+    /// With no path left, a rabbit on the ground keeps its last wanted point as its move's target.
+    #[test]
+    fn a_waiting_rabbit_starts_its_last_move_again_without_speed() {
+        let mut m = rabbit();
+        m.ai.mov.set_wanted(3.0, 0.0, 5.0, 0.6);
+        prepare_move(&mut m.mob, &m.base);
+        m.ai.mov.operation = Operation::Wait;
+        prepare_move(&mut m.mob, &m.base);
+        assert_eq!(m.ai.mov.operation, Operation::Wait, "in the air it waits");
+        m.base.flags.insert(BaseFlags::ON_GROUND);
+        prepare_move(&mut m.mob, &m.base);
+        assert!(m.ai.mov.has_wanted());
+        assert_eq!(m.ai.mov.wanted, [3.0, 0.0, 5.0]);
+        assert_eq!(
+            (m.ai.mov.speed_modifier, m.ai.nav.speed_modifier),
+            (0.0, 0.0)
+        );
+        m.ai.jumping = true;
+        prepare_move(&mut m.mob, &m.base);
+        assert_eq!(
+            (m.ai.mov.speed_modifier, m.ai.nav.speed_modifier),
+            (0.6, 0.6)
+        );
     }
 
     #[test]
