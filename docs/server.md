@@ -114,6 +114,16 @@ With it on, the engine refuses to start. The proxy must be the only way in: a pl
 directly would find there the older copy of itself that a hand-over left behind, and items would double. Velocity
 forwarding made sure of that, and Sunrise no longer has it.
 
+**A proxy in front of the server** is configured under `[proxy]` in `server.toml`, with every feature off by
+default: `proxy_protocol` (`off`, `v1`, `v2` or `v1_v2`), `trusted_proxies` (the CIDRs the proxy connects from),
+`allow_unrestricted_trusted_proxies`, `velocity_forwarding` and `forwarding_secret_file`. Enabling PROXY protocol
+or Velocity forwarding requires at least one trusted CIDR; covering every address needs the explicit dangerous
+override. PROXY v1/v2 reads the client address from trusted peers only, and Velocity modern forwarding accepts a
+login only after its HMAC-signed `velocity:player_info` answer verifies (versions 1-4, with the signed address
+matching any PROXY header). The secret file must be a regular non-link file of at most 4096 bytes with mode `0600`
+on Unix, and a leftover `forwarding.secret` with forwarding off stops the start. Setup, the `[proxy]` examples,
+secret rotation and clean-room provenance are in [velocity-forwarding.md](velocity-forwarding.md).
+
 **Who can ask.** The requests do not widen who can reach the engine: they use the control endpoint, a Unix socket
 or TCP on 127.0.0.1 only (sunrise-server starts it on TCP with a token). A proxy on another machine needs
 something local to each engine to relay for it. The token is all or nothing: whoever can move players can also
@@ -569,7 +579,9 @@ keep = 1                     # other releases kept by updates, besides the one i
 ```
 
 This is the file `init` writes today, and it also writes `[panel]` (`bind = "127.0.0.1:8130"` and
-`allow_public = false`, section 6), `[api]`, `[transfer]` (off; a proxy's hand-overs, section 2) and `[discord]`. The defaults are vanilla 26.3's (a test checks
+`allow_public = false`, section 6), `[api]`, `[proxy]` (off; PROXY protocol and Velocity forwarding,
+[velocity-forwarding.md](velocity-forwarding.md)), `[transfer]` (off; a proxy's hand-overs, section 2) and
+`[discord]`. The defaults are vanilla 26.3's (a test checks
 each one). Unknown keys are errors, as are a typed key set again under `[properties]` and values vanilla would
 refuse. There is no `backups.before_update` setting: an update always backs up the world first (section 7).
 

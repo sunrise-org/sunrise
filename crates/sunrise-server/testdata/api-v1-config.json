@@ -23,6 +23,13 @@
         },
         "panel": {"allow_public": false, "bind": "127.0.0.1:8130"},
         "properties": {},
+        "proxy": {
+          "allow_unrestricted_trusted_proxies": false,
+          "forwarding_secret_file": "forwarding.secret",
+          "proxy_protocol": "off",
+          "trusted_proxies": [],
+          "velocity_forwarding": false
+        },
         "server": {
           "admin_feedback_to_ops": true,
           "bind": "",

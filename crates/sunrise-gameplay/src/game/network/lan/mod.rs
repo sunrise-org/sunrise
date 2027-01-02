@@ -2064,9 +2064,9 @@ impl crate::game::ServerGame<'_> {
                     else {
                         continue;
                     };
-                    if let Some(reason) = host.hub.lan.shared.configuration_refusal(
+                    if let Some(reason) = host.hub.lan.shared.configuration_refusal_peer(
                         conn,
-                        guest.address(),
+                        guest.peer(),
                         guest.uuid,
                         &guest.name,
                     ) {
@@ -2169,7 +2169,7 @@ impl crate::game::ServerGame<'_> {
                             "join",
                             &g.name,
                             g.uuid,
-                            serde_json::json!({ "address": g.ip_address() }),
+                            super::dedicated::events::ip_fields(g),
                         );
                         let [x, y, z] =
                             ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
@@ -2622,7 +2622,9 @@ impl crate::game::ServerGame<'_> {
         handoffs: Vec<lan::Handoff>,
     ) {
         for mut handoff in handoffs {
-            let peer_ip = handoff.peer_ip.map(|ip| ip.to_string());
+            let peer_ip = handoff
+                .peer
+                .map(|peer| sunrise_core::net::unmap_ip(peer.client.ip()).to_string());
             let mut cancel = false;
             let mut reason = None;
             self.native_player_handshake(
@@ -5236,7 +5238,7 @@ pub(in crate::game) mod tests {
                 brand: String::new(),
                 sender: PlayerSender::new(tx, Arc::default()),
                 latency: Arc::new(AtomicI32::new(0)),
-                address: "127.0.0.1:1".parse().unwrap(),
+                peer: sunrise_sim::lan::EffectivePeer::direct("127.0.0.1:1".parse().unwrap()),
                 expected: false,
             },
             1,
@@ -5972,7 +5974,9 @@ pub(in crate::game) mod tests {
                                 brand: String::new(),
                                 sender: PlayerSender::new(tx, Arc::default()),
                                 latency: Arc::new(AtomicI32::new(0)),
-                                address: "127.0.0.1:1".parse().unwrap(),
+                                peer: sunrise_sim::lan::EffectivePeer::direct(
+                                    "127.0.0.1:1".parse().unwrap(),
+                                ),
                                 expected: false,
                             },
                             conn as i32,
@@ -6664,7 +6668,7 @@ pub mod world_spawn_sync_tests {
                 brand: String::new(),
                 sender: PlayerSender::new(tx, Arc::default()),
                 latency: Arc::new(AtomicI32::new(0)),
-                address: "127.0.0.1:1".parse().unwrap(),
+                peer: sunrise_sim::lan::EffectivePeer::direct("127.0.0.1:1".parse().unwrap()),
                 expected: false,
             },
             1,
@@ -6877,7 +6881,7 @@ pub(in crate::game) mod merchant_packet_tests {
                         brand: String::new(),
                         sender: PlayerSender::new(tx, Arc::default()),
                         latency: Arc::new(AtomicI32::new(0)),
-                        address: "127.0.0.1:1".parse().unwrap(),
+                        peer: sunrise_sim::lan::EffectivePeer::direct("127.0.0.1:1".parse().unwrap()),
                         expected: false,
                     },
                     1,

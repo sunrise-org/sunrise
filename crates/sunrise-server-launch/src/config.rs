@@ -9,6 +9,7 @@ use std::{
     collections::{BTreeMap, HashSet},
     path::Path,
 };
+use sunrise_core::net::{IpNet, ProxyProtocol, ProxySettings, read_forwarding_secret};
 use sunrise_platform::java_properties::{Properties, date_string, now_millis};
 #[cfg(test)]
 use sunrise_platform::server_files::biome_regions::MissingRegions;
@@ -75,6 +76,14 @@ allow_public = false         # true lets bind be any address; never put the pane
 bind = ""                    # the control API: "" a free port on 127.0.0.1; or a fixed one, like 127.0.0.1:8131 or a tailnet address
 token = ""                   # its token (16 characters or more); "" a new random one at every start
 allow_public = false         # true lets bind be any address; the token is then all that guards the server
+
+# A proxy in front of this server: PROXY protocol and Velocity forwarding (docs/velocity-forwarding.md).
+[proxy]
+proxy_protocol = "off"       # off, v1, v2 or v1_v2: read the proxy's PROXY protocol line
+trusted_proxies = []         # CIDRs the proxy connects from; required when proxy_protocol or velocity_forwarding is on
+allow_unrestricted_trusted_proxies = false # true allows 0.0.0.0/0 or ::/0 in trusted_proxies (dangerous)
+velocity_forwarding = false  # true: take player addresses from Velocity (needs online_mode = false)
+forwarding_secret_file = "forwarding.secret" # Velocity forwarding secret: a 0600 regular file, at most 4096 bytes
 
 # A proxy handing players over between servers (docs/server.md). Not vanilla's accepts-transfers (the transfer packet).
 [transfer]
@@ -161,6 +170,9 @@ pub struct Config {
     pub panel: Panel,
     #[serde(default)]
     pub api: Api,
+    /// A proxy in front of the server: PROXY protocol and Velocity forwarding.
+    #[serde(default)]
+    pub proxy: Proxy,
     /// A proxy's hand-overs (docs/server.md), passed to the game as `--transfers`.
     #[serde(default)]
     pub transfer: Transfer,
@@ -368,6 +380,105 @@ pub fn private(ip: std::net::IpAddr) -> bool {
         std::net::IpAddr::V6(v6) => {
             v6.is_loopback() || v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0]
         }
+    }
+}
+
+/// `[proxy]`: a proxy in front of this server speaking PROXY protocol or Velocity forwarding.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Proxy {
+    pub proxy_protocol: ProxyProtocol,
+    pub trusted_proxies: Vec<String>,
+    pub allow_unrestricted_trusted_proxies: bool,
+    pub velocity_forwarding: bool,
+    pub forwarding_secret_file: String,
+}
+
+impl Default for Proxy {
+    fn default() -> Self {
+        Self {
+            proxy_protocol: ProxyProtocol::Off,
+            trusted_proxies: Vec::new(),
+            allow_unrestricted_trusted_proxies: false,
+            velocity_forwarding: false,
+            forwarding_secret_file: "forwarding.secret".into(),
+        }
+    }
+}
+
+impl Proxy {
+    fn parsed_trusted(&self) -> Result<Vec<IpNet>, String> {
+        self.trusted_proxies
+            .iter()
+            .map(|entry| {
+                if entry.trim().is_empty() {
+                    return Err("proxy.trusted_proxies has an empty CIDR entry".to_string());
+                }
+                IpNet::parse(entry).map_err(|e| format!("proxy.trusted_proxies: {e}"))
+            })
+            .collect()
+    }
+
+    fn enabled(&self) -> bool {
+        self.proxy_protocol.is_enabled() || self.velocity_forwarding
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let nets = self.parsed_trusted()?;
+        if self.enabled() && nets.is_empty() {
+            return Err(
+                "proxy.trusted_proxies must list at least one CIDR when proxy_protocol or \
+                 velocity_forwarding is enabled"
+                    .into(),
+            );
+        }
+        if !self.allow_unrestricted_trusted_proxies
+            && let Some(net) = nets.iter().find(|net| net.is_unrestricted())
+        {
+            return Err(format!(
+                "proxy.trusted_proxies includes {net} (every address): set \
+                 proxy.allow_unrestricted_trusted_proxies = true to accept it anyway, or list \
+                 the proxy's specific CIDRs"
+            ));
+        }
+        if self.velocity_forwarding && self.forwarding_secret_file.trim().is_empty() {
+            return Err("proxy.forwarding_secret_file must not be empty".into());
+        }
+        Ok(())
+    }
+
+    fn settings(&self) -> Result<ProxySettings, String> {
+        Ok(ProxySettings {
+            proxy_protocol: self.proxy_protocol,
+            trusted_proxies: self.parsed_trusted()?,
+            velocity_forwarding: self.velocity_forwarding,
+            forwarding_secret_file: self.forwarding_secret_file.trim().into(),
+        })
+    }
+
+    /// The game's `--proxy` value, when the section turns a proxy feature on.
+    pub fn engine_arg(&self) -> Option<String> {
+        if !self.enabled() {
+            return None;
+        }
+        self.settings().ok().map(|settings| settings.encode_arg())
+    }
+
+    /// Warnings for accepted settings that weaken the proxy trust boundary.
+    pub fn warnings(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if self.allow_unrestricted_trusted_proxies
+            && self
+                .parsed_trusted()
+                .is_ok_and(|nets| nets.iter().any(IpNet::is_unrestricted))
+        {
+            warnings.push(
+                "proxy.allow_unrestricted_trusted_proxies is true: any address can claim to be \
+                 the proxy"
+                    .into(),
+            );
+        }
+        warnings
     }
 }
 
@@ -623,7 +734,7 @@ const OLDER_CLIENTS_REMOVED: &str = "accept_older_clients was removed from Sunri
 const ENTITIES_REMOVED: &str = "the mob settings dab, villager_lobotomize and max_collisions were removed from Sunrise; delete the [entities] section from server.toml";
 
 impl Config {
-    pub fn parse(text: &str) -> Result<Self, String> {
+    fn from_toml(text: &str) -> Result<Self, String> {
         let stripped = without_retired(text);
         let text = stripped.as_deref().unwrap_or(text);
         let config: Self = toml::from_str(text).map_err(|e| {
@@ -648,6 +759,12 @@ impl Config {
                     |(section, feature)| removed(section, feature),
                 )
         })?;
+        config.check_structure()?;
+        Ok(config)
+    }
+
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let config = Self::from_toml(text)?;
         config.check()?;
         Ok(config)
     }
@@ -656,10 +773,39 @@ impl Config {
         let path = dir.join(FILE);
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("{}: {e} (run `sunrise-server init` first)", path.display()))?;
-        Self::parse(&text).map_err(|e| format!("{}: {e}", path.display()))
+        let config = Self::from_toml(&text)
+            .and_then(|config| {
+                config.check_with_dir(dir)?;
+                Ok(config)
+            })
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(config)
+    }
+
+    pub fn warnings(&self) -> Vec<String> {
+        self.proxy.warnings()
     }
 
     pub(crate) fn check(&self) -> Result<(), String> {
+        self.check_with_dir(Path::new("."))
+    }
+
+    fn check_with_dir(&self, dir: &Path) -> Result<(), String> {
+        self.check_structure()?;
+        if self.proxy.velocity_forwarding {
+            let configured = Path::new(self.proxy.forwarding_secret_file.trim());
+            let path = if configured.is_absolute() {
+                configured.to_path_buf()
+            } else {
+                dir.join(configured)
+            };
+            read_forwarding_secret(&path)
+                .map_err(|e| format!("proxy.forwarding_secret_file: {e}"))?;
+        }
+        Ok(())
+    }
+
+    fn check_structure(&self) -> Result<(), String> {
         let w = &self.world;
         if !GAME_MODES.contains(&w.game_mode.as_str()) {
             return Err(format!(
@@ -699,6 +845,14 @@ impl Config {
         }
         self.panel.address()?;
         self.api.check()?;
+        self.proxy.check()?;
+        if self.proxy.velocity_forwarding && self.server.online_mode {
+            return Err(
+                "proxy.velocity_forwarding requires server.online_mode = false: Velocity \
+                 authenticates players, so the backend must not check them again"
+                    .into(),
+            );
+        }
         self.transfer.check()?;
         self.discord.check()?;
         self.prune_chunks.check()?;
@@ -836,7 +990,7 @@ impl Config {
         }
         table.insert("properties".into(), toml::Value::Table(extra));
         let config: Self = table.try_into().map_err(|e| e.to_string())?;
-        config.check()?;
+        config.check_structure()?;
         Ok(config)
     }
 }
@@ -873,6 +1027,11 @@ pub fn render(config: &Config) -> String {
         ("api", "bind"),
         ("api", "token"),
         ("api", "allow_public"),
+        ("proxy", "proxy_protocol"),
+        ("proxy", "trusted_proxies"),
+        ("proxy", "allow_unrestricted_trusted_proxies"),
+        ("proxy", "velocity_forwarding"),
+        ("proxy", "forwarding_secret_file"),
         ("transfer", "enabled"),
         ("transfer", "expect_seconds"),
         ("transfer", "max_expect_seconds"),
@@ -947,7 +1106,8 @@ pub fn sync_back(dir: &Path, written: &WrittenProperties) -> Result<Vec<String>,
         }
     }
     let updated = doc.to_string();
-    Config::parse(&updated)?;
+    let config = Config::from_toml(&updated)?;
+    config.check_with_dir(dir)?;
     replace(&path, &updated).map_err(|e| e.to_string())?;
     Ok(changed.iter().map(|(k, _)| (*k).to_owned()).collect())
 }
@@ -1002,7 +1162,8 @@ pub fn update_all(dir: &Path, changes: &[(String, String, toml::Value)]) -> Resu
         set(&mut doc, section, field, value);
     }
     let updated = doc.to_string();
-    Config::parse(&updated)?;
+    let config = Config::from_toml(&updated)?;
+    config.check_with_dir(dir)?;
     replace(&path, &updated).map_err(|e| e.to_string())
 }
 
@@ -1020,13 +1181,7 @@ fn set(doc: &mut toml_edit::DocumentMut, section: &str, key: &str, value: &toml:
     else {
         return;
     };
-    let mut new = match value {
-        toml::Value::String(s) => toml_edit::value(s.as_str()),
-        toml::Value::Integer(n) => toml_edit::value(*n),
-        toml::Value::Float(f) => toml_edit::value(*f),
-        toml::Value::Boolean(b) => toml_edit::value(*b),
-        other => toml_edit::value(other.to_string()),
-    };
+    let mut new = toml_edit::Item::Value(edit_value(value));
     if let (Some(old), Some(v)) = (
         table.get(key).and_then(|i| i.as_value()),
         new.as_value_mut(),
@@ -1034,6 +1189,30 @@ fn set(doc: &mut toml_edit::DocumentMut, section: &str, key: &str, value: &toml:
         *v.decor_mut() = old.decor().clone();
     }
     table.insert(key, new);
+}
+
+fn edit_value(value: &toml::Value) -> toml_edit::Value {
+    match value {
+        toml::Value::String(s) => toml_edit::Value::from(s.as_str()),
+        toml::Value::Integer(n) => toml_edit::Value::from(*n),
+        toml::Value::Float(f) => toml_edit::Value::from(*f),
+        toml::Value::Boolean(b) => toml_edit::Value::from(*b),
+        toml::Value::Datetime(d) => toml_edit::Value::from(d.to_string()),
+        toml::Value::Array(items) => {
+            let mut array = toml_edit::Array::new();
+            for item in items {
+                array.push(edit_value(item));
+            }
+            toml_edit::Value::Array(array)
+        }
+        toml::Value::Table(map) => {
+            let mut table = toml_edit::InlineTable::new();
+            for (key, value) in map {
+                table.insert(key, edit_value(value));
+            }
+            toml_edit::Value::InlineTable(table)
+        }
+    }
 }
 
 /// How a TOML value reads in server.properties.
@@ -1214,6 +1393,136 @@ mod tests {
             assert_ne!(bad, on, "{from} is in the template");
             assert!(Config::parse(&bad).is_err(), "{to} was taken");
         }
+    }
+
+    #[test]
+    fn proxy_config_is_off_by_default_and_checked() {
+        assert_eq!(Config::default().proxy.engine_arg(), None);
+        let on = TEMPLATE.replace(
+            "proxy_protocol = \"off\"       # off",
+            "proxy_protocol = \"v1_v2\"     # off",
+        );
+        let missing_trusted = Config::parse(&on).unwrap_err();
+        assert!(
+            missing_trusted.contains("trusted_proxies"),
+            "{missing_trusted}"
+        );
+        let list = on.replace(
+            "trusted_proxies = [] ",
+            "trusted_proxies = [\"10.0.0.0/8\", \"fd00::/8\"] ",
+        );
+        let config = Config::parse(&list).unwrap();
+        let arg = config.proxy.engine_arg().unwrap();
+        let parsed = ProxySettings::parse_arg(&arg).unwrap();
+        assert_eq!(parsed.proxy_protocol, ProxyProtocol::V1V2);
+        assert_eq!(parsed.trusted_proxies.len(), 2);
+        assert_eq!(Config::parse(&render(&config)).unwrap(), config);
+        for bad in ["not-a-cidr", "10.0.0.0/33", "::/129", "fe80::1%eth0/64"] {
+            let bad_config = list.replace("\"10.0.0.0/8\"", &format!("\"{bad}\""));
+            assert!(Config::parse(&bad_config).is_err(), "{bad}");
+        }
+        let trusted = "trusted_proxies = [\"10.0.0.0/8\", \"fd00::/8\"] ";
+        for all in ["0.0.0.0/0", "::/0", "::ffff:0.0.0.0/96"] {
+            let unrestricted = list.replace(trusted, &format!("trusted_proxies = [\"{all}\"] "));
+            assert_ne!(unrestricted, list);
+            assert!(
+                Config::parse(&unrestricted)
+                    .unwrap_err()
+                    .contains("every address"),
+                "{all}"
+            );
+        }
+        let allowed = list
+            .replace(trusted, "trusted_proxies = [\"::/0\"] ")
+            .replace(
+                "allow_unrestricted_trusted_proxies = false",
+                "allow_unrestricted_trusted_proxies = true ",
+            );
+        assert_ne!(allowed, list);
+        let config = Config::parse(&allowed).unwrap();
+        assert!(!config.warnings().is_empty());
+    }
+
+    #[cfg(unix)]
+    fn chmod(path: &Path, mode: u32) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn velocity_forwarding_requires_offline_mode_and_a_clean_secret_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "sunrise-proxy-secret-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let secret = dir.join("forwarding.secret");
+        let mut config = Config::default();
+        config.proxy.velocity_forwarding = true;
+        config.proxy.trusted_proxies = vec!["10.0.0.0/8".into()];
+        config.server.online_mode = false;
+        // Missing file and online_mode=true both fail closed.
+        assert!(config.check_with_dir(&dir).is_err());
+        config.server.online_mode = true;
+        std::fs::write(&secret, b"secret-value\n").unwrap();
+        #[cfg(unix)]
+        chmod(&secret, 0o600);
+        assert!(
+            config
+                .check_with_dir(&dir)
+                .unwrap_err()
+                .contains("online_mode")
+        );
+        config.server.online_mode = false;
+        assert_eq!(config.check_with_dir(&dir), Ok(()));
+
+        // Empty after trailing newline trim.
+        std::fs::write(&secret, b"\r\n\n").unwrap();
+        #[cfg(unix)]
+        chmod(&secret, 0o600);
+        assert!(config.check_with_dir(&dir).is_err());
+
+        // Too large.
+        std::fs::write(&secret, vec![b'a'; 4097]).unwrap();
+        #[cfg(unix)]
+        chmod(&secret, 0o600);
+        assert!(config.check_with_dir(&dir).is_err());
+
+        // Permissions and hard links are refused on Unix.
+        std::fs::write(&secret, b"secret-value\n").unwrap();
+        #[cfg(unix)]
+        {
+            chmod(&secret, 0o644);
+            assert!(config.check_with_dir(&dir).is_err());
+            chmod(&secret, 0o600);
+            let hard = dir.join("hardlink.secret");
+            std::fs::hard_link(&secret, &hard).unwrap();
+            assert!(config.check_with_dir(&dir).is_err());
+            std::fs::remove_file(&hard).unwrap();
+
+            let link = dir.join("link.secret");
+            std::os::unix::fs::symlink(&secret, &link).unwrap();
+            config.proxy.forwarding_secret_file = "link.secret".into();
+            assert!(config.check_with_dir(&dir).is_err());
+            config.proxy.forwarding_secret_file = "forwarding.secret".into();
+        }
+        assert_eq!(config.check_with_dir(&dir), Ok(()));
+        assert!(!format!("{:?}", config).contains("secret-value"));
+
+        // Config::load resolves the secret path against the server folder.
+        std::fs::write(
+            dir.join(FILE),
+            "[server]\nonline_mode = false\n[proxy]\nvelocity_forwarding = true\n\
+             trusted_proxies = [\"10.0.0.0/8\"]\n",
+        )
+        .unwrap();
+        let loaded = Config::load(&dir).unwrap();
+        assert!(loaded.proxy.engine_arg().is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
