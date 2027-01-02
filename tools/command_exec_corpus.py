@@ -1696,6 +1696,44 @@ def cart_fire_block():
                        f'/forceload remove {x0} {z0}')
 
 
+def orb_fire_block():
+    """Entity.applyEffectsFromBlocks for experience orbs in fire: fireIgnite counts a negative Fire up before it lights.
+
+    Four orbs on a stone floor, too far apart to merge and out of any player's reach: a plain one in a fire block,
+    one saved with a fire cooldown (Fire:-5s) in a fire block, the same with Health:100s, which outlives the
+    cooldown, and one with Fire:-5s in no fire, whose first pass puts it at 0 (-getFireImmuneTicks()). Read after
+    summoning and after each of seven ticks: whether each is still there, its Fire and its Health.
+    """
+    x0, y0, z0 = 4480, 300, 4224
+    chunk = [[x0 >> 4, z0 >> 4]]
+    orbs = [('fire', ''), ('fire', ',Fire:-5s'), ('fire', ',Fire:-5s,Health:100s'), ('air', ',Fire:-5s')]
+    ops = [cmd(f'/forceload add {x0} {z0}', False), {'op': 'wait_chunks', 'chunks': chunk},
+           {'op': 'settle', 'required_chunks': chunk},
+           cmd(f'/fill {x0} {y0 - 1} {z0} {x0 + 15} {y0 - 1} {z0 + 15} stone', expect_result=256)]
+    for n, (block, extra) in enumerate(orbs, 1):
+        x, z = x0 + 3 * n, z0 + 4
+        if block != 'air':
+            ops.append(cmd(f'/setblock {x} {y0} {z} minecraft:{block}', expect_result=1))
+        ops.append(cmd(f'/summon experience_orb {x}.5 {y0}.0 {z}.5 {{UUID:[I;12530,0,{n},1],Value:1s{extra}}}',
+                       expect_result=1))
+
+    def reads():
+        for n in range(1, len(orbs) + 1):
+            entity = f'000030f2-0000-0000-0000-{n:04x}00000001'
+            ops.append(cmd(f'/execute if entity {entity}'))
+            ops.append(cmd(f'/execute as {entity} run data get entity @s Fire'))
+            ops.append(cmd(f'/execute as {entity} run data get entity @s Health'))
+
+    reads()
+    for _ in range(7):
+        ops.append({'op': 'tick', 'n': 1})
+        reads()
+    return ops + setup(f'/kill @e[type=!player,x={x0},y={y0 - 8},z={z0},dx=16,dy=24,dz=16]',
+                       f'/fill {x0} {y0} {z0} {x0 + 15} {y0} {z0 + 15} air',
+                       f'/fill {x0} {y0 - 1} {z0} {x0 + 15} {y0 - 1} {z0 + 15} air',
+                       f'/forceload remove {x0} {z0}')
+
+
 def tnt_cart_lava_fuse():
     """MinecartTNT.tick counts the fuse down after super.tick(), whose block passes primed it (#7643).
 
@@ -10070,6 +10108,7 @@ def groups():
         ('cauldron extinguish entity contacts', cauldron_extinguish_entity_contacts()),
         ('vehicle rain', vehicle_rain()),
         ('cart fire block', cart_fire_block()),
+        ('orb fire block', orb_fire_block()),
         ('tnt cart lava fuse', tnt_cart_lava_fuse()),
         ('cart tripwire lava', cart_tripwire_lava()),
         ('ravager saved movement speed', ravager_saved_movement_speed()),

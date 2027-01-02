@@ -1401,6 +1401,10 @@ impl ExperienceOrb {
         let tick = self.move_before_fall(
             motion, &mut base, player, server, false, next_float, border, fluids, entities,
         );
+        if server {
+            // `applyEffectsFromBlocks` puts an orb that is not on fire at `-getFireImmuneTicks()`, 0; the server's level does it in its own walk, where fire may count it up first.
+            *base.fire_ticks = (*base.fire_ticks).max(0);
+        }
         *base.vel = self
             .move_restitution(motion, base.id, *base.vel, *base.fall_distance, tick)
             .velocity;
@@ -1467,17 +1471,11 @@ impl ExperienceOrb {
         let mut burnt_out = false;
         if !server {
             *base.fire_ticks = (*base.fire_ticks).min(0);
-        } else {
-            if *base.fire_ticks > 0 {
-                if *base.fire_ticks % 20 == 0 && !(in_lava && *base.tick_count > 1) && !refuses_burn
-                {
-                    burnt_out = self.hurt(1.0);
-                }
-                *base.fire_ticks -= 1;
+        } else if *base.fire_ticks > 0 {
+            if *base.fire_ticks % 20 == 0 && !(in_lava && *base.tick_count > 1) && !refuses_burn {
+                burnt_out = self.hurt(1.0);
             }
-            // `Entity.move` ends in `applyEffectsFromBlocks`, which puts an
-            // orb that is not on fire at `-getFireImmuneTicks()`, 0.
-            *base.fire_ticks = (*base.fire_ticks).max(0);
+            *base.fire_ticks -= 1;
         }
         let block = world.block(
             base.pos.x.floor() as i32,

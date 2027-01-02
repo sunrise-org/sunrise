@@ -1065,6 +1065,7 @@ fn a_lava_cauldron_burns_orbs_falling_blocks_boats_and_minecarts() {
             "minecart_relit_by_its_own_lava_check",
             "burning_boats_and_minecarts_in_rain",
             "minecarts_lit_and_hurt_by_fire_blocks",
+            "orbs_lit_and_hurt_by_fire_blocks",
             "minecart_broken_in_lava_still_burns",
             "tnt_minecart_draws_from_its_own_random",
             "walk_steps_across_axes",
@@ -1389,6 +1390,56 @@ fn a_lava_cauldron_burns_orbs_falling_blocks_boats_and_minecarts() {
                         [(160, 0)],
                         "the fire hurts broke the vulnerable carts"
                     );
+                }
+                // `orb fire block`: a fire block counts a negative `Fire` up before it lights the orb, and hurts it each tick; out of the fire, the first pass puts it at 0.
+                "orbs_lit_and_hurt_by_fire_blocks" => {
+                    let orbs_in = [
+                        ("fire", "{Value:1s}"),
+                        ("fire", "{Value:1s,Fire:-5s}"),
+                        ("fire", "{Value:1s,Fire:-5s,Health:100s}"),
+                        ("air", "{Value:1s,Fire:-5s}"),
+                    ];
+                    for (n, (block, nbt)) in orbs_in.into_iter().enumerate() {
+                        let x = 2 + 3 * n as i32;
+                        set_block(game, lp, [x, 199, 2], "minecraft:stone");
+                        if block == "fire" {
+                            set_block(game, lp, [x, 200, 2], "minecraft:fire");
+                        }
+                        let at = [f64::from(x) + 0.5, 200.0, 2.5];
+                        game.summon_with_nbt(lp, "minecraft:experience_orb", at, nbt)
+                            .unwrap()
+                            .expect("summon the orb");
+                    }
+                    // Each orb's fire and health, by its place in `orbs_in`.
+                    let state = |lp: &ServerTurn| {
+                        let mut rows = [None; 4];
+                        for key in orbs(lp) {
+                            let base = base_of(lp, key);
+                            let orb = lp.common.lv.bodies.orbs.get(key).unwrap();
+                            let n = (base.position().x - 2.0) / 3.0;
+                            rows[n as usize] = Some((base.fire_ticks, orb.health));
+                        }
+                        rows
+                    };
+                    let unlit = Some((0, 5));
+                    for (tick, expected) in [
+                        [Some((0, 5)), Some((-5, 5)), Some((-5, 100)), Some((-5, 5))],
+                        [Some((160, 4)), Some((-4, 4)), Some((-4, 99)), unlit],
+                        [Some((160, 2)), Some((-3, 3)), Some((-3, 98)), unlit],
+                        [None, Some((-2, 2)), Some((-2, 97)), unlit],
+                        [None, Some((-1, 1)), Some((-1, 96)), unlit],
+                        [None, None, Some((160, 95)), unlit],
+                        [None, None, Some((160, 93)), unlit],
+                        [None, None, Some((160, 91)), unlit],
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        if tick > 0 {
+                            entity_walk(game, lp);
+                        }
+                        assert_eq!(state(lp), expected, "tick {tick}");
+                    }
                 }
                 // The burning boat melts powder snow; a hook kills the earlier boat; the snow still puts it out.
                 "burning_boat_put_out_after_a_melt_hook_removes_an_earlier_one" => {
