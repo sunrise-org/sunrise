@@ -1248,7 +1248,8 @@ def main():
         'date': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'machine': {'system': platform.system(), 'machine': platform.machine(), 'cpus': os.cpu_count()},
         'commit': subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip(),
-        'java': subprocess.run(['java', '--version'], capture_output=True, text=True).stdout.splitlines()[:1],
+        'java': subprocess.run(['java', '--version'], capture_output=True, text=True).stdout.splitlines()[:1]
+                if shutil.which('java') else [],
         'versions': versions(args.servers.split(',')),
         'settings': {**{k: v for k, v in vars(args).items() if k != 'pumpkin_files'}, 'out': str(args.out),
                      'pumpkin': str(args.pumpkin) if args.pumpkin else None,

@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # The C compiler of build scripts for x86_64-unknown-linux-gnu with glibc 2.35 as its ceiling, whatever the runner's
 # glibc. The image's libudev and ALSA headers come after zig's own glibc headers, never before them.
+# cc passes rustc's -Cprofile-generate and -Cprofile-use on to clang, and zig's LLVM is not rustc's: its counters crash
+# rustc's profiling runtime, so C code is never profiled (as with a hosted runner's gcc).
 args=()
 for arg in "$@"; do
   [[ "$arg" == --target=* ]] || args+=("$arg")
 done
-exec zig cc -target x86_64-linux-gnu.2.35 -idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu "${args[@]}"
+exec zig cc -target x86_64-linux-gnu.2.35 -idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu "${args[@]}" \
+  -fno-profile-generate -fno-profile-use

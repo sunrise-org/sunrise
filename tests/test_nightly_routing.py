@@ -87,7 +87,9 @@ console.log(JSON.stringify(eval(expression)));
         self.assertFalse(evaluate(smoke_if, {}, False))
         for repository, trusted, row in itertools.product(["sunrise-org/sunrise", "horizon-rust/horizon"], [False, True], rows):
             with self.subTest(repository=repository, trusted=trusted, entry=row["name"]):
-                if repository == "sunrise-org/sunrise":
+                if row["name"] == "linux":
+                    expected = 100
+                elif repository == "sunrise-org/sunrise":
                     expected = 100 if row.get("mac") else 60
                 else:
                     expected = 60 if row.get("mac") else 40

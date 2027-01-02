@@ -367,7 +367,9 @@ Intel macOS and Windows ARM64 are not built, released or offered for download; e
 Each builds `sunrise-client`, `sunrise-ctl`, `sunrise-prepare`, `sunrise-server` and `sunrise-port-pack` in release mode, checks they
 exist, verifies Windows PE architectures, checks the `--help` and `--version` entry points, packages the folder with
 `cargo run -p xtask -- package` and archives it. The
-legs are fresh machines. The game's run of a new world (1500 offscreen frames, `smoke-test.json`, which the Nightly
+legs are fresh machines. The Linux server's `sunrise-engine` is built twice by
+`tools/ci/pgo_server.sh`: an instrumented engine first plays `tools/server_bench.py` with bots, and the shipped one is
+optimised with that profile; a failed training pass fails the leg. The game's run of a new world (1500 offscreen frames, `smoke-test.json`, which the Nightly
 publishes) is `linux-smoke`'s, on Dyna's runner with the prepared files, from the hosted Linux archive.
 
 On Windows, the binaries built by `sunrise-game` and `sunrise-official`, and the SDK's `sunrise_native_game`,

@@ -6,11 +6,14 @@
 # zig also reads the --strip-debug of the release profile's strip = "debuginfo" as stripping everything, symbol table
 # included, which leaves panic backtraces and crash reports without function names: the debug info is stripped after
 # the link instead, by the rust-objcopy every Rust toolchain ships, as a native link does.
+# zig takes "-u SYMBOL", which a -Cprofile-generate link has, for a file name: it reads only the joined form.
 args=() strip_debug="" output=""
 previous=""
 for arg in "$@"; do
   if [[ "$arg" == -lgcc_s ]]; then args+=(/usr/lib/x86_64-linux-gnu/libgcc_s.so.1)
   elif [[ "$arg" == -Wl,--strip-debug ]]; then strip_debug=1
+  elif [[ "$previous" == -u ]]; then args+=("-u$arg")
+  elif [[ "$arg" == -u ]]; then :
   else args+=("$arg")
   fi
   [[ "$previous" == -o ]] && output="$arg"

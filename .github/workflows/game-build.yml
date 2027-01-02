@@ -90,7 +90,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     # Route to sunrise-large when CUSTOM_RUNNER_* is 'on', otherwise GitHub-hosted runners.
     runs-on: ${{ vars[matrix.dyna] == 'on' && 'sunrise-large' || matrix.os }}
-    timeout-minutes: ${{ github.repository == 'sunrise-org/sunrise' && (matrix.mac && 100 || 60) || (matrix.mac && 60 || 40) }}
+    timeout-minutes: ${{ matrix.name == 'linux' && 100 || github.repository == 'sunrise-org/sunrise' && (matrix.mac && 100 || 60) || (matrix.mac && 60 || 40) }}
     env:
       CROSS: ${{ vars[matrix.dyna] == 'on' && 'on' || '' }}
       TARGET: ${{ vars[matrix.dyna] == 'on' && matrix.cross_target || matrix.target }}
@@ -123,6 +123,7 @@ jobs:
             tools/check_pe_arch.py
             tools/ci/cross/
             tools/ci/game_smoke.sh
+            tools/ci/pgo_server.sh
             tools/ci/rust-version
             tools/ci/with_xvfb.py
       - name: Build in the runner's persistent target
@@ -368,9 +369,9 @@ jobs:
         if: matrix.server_asset
         run: |
           set -euo pipefail
-          # After the client is packaged: target/release/sunrise-client is rebuilt without the audio and
-          # controllers features, so it needs neither libasound nor libudev (minimal server images lack them).
-          cargo build --release --locked --timings ${TARGET:+--target "$TARGET"} -p sunrise-game --no-default-features --features sunrise-extras --bin sunrise-client
+          # After the client is packaged: $BIN/sunrise-client is replaced by one without the audio and controllers
+          # features, so it needs neither libasound nor libudev (minimal server images lack them).
+          bash .workflow-tools/tools/ci/pgo_server.sh "$BIN"
           cargo run --locked -p xtask -- package-server "$BIN/sunrise-client" "dist/${{ matrix.server_dir }}"
           folder="dist/${{ matrix.server_dir }}"
           python3 tools/check_imports.py --server "$folder/sunrise-engine" "$folder/sunrise-server" "$folder/sunrise-prepare"
