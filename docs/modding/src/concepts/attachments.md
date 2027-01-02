@@ -92,7 +92,8 @@ the first typed read. `CodecContext` provides read-only registry lookups (`Block
 canonical identifiers in `T` rather than caching name-to-index tables across restarts. Without a
 codec the value is lost on unload or restart. Unknown mods' encoded entries survive load and save
 without being decoded. Holder data is stored under `sunrise:attachments`, by namespace and name;
-each level uses the dimension's `data/sunrise/attachments.dat` file rather than `level.dat`. See
+each level uses the dimension's `data/sunrise/attachments.dat` file rather than `level.dat`.
+`Holder::Level` is one map per dimension; for state the whole world shares, use `Holder::Server`. See
 `Holder::Entity` in the [generated API reference](../reference/api.md) for entity persistence
 details.
 

@@ -653,6 +653,9 @@ impl crate::game::ServerGame<'_> {
         for (body, kept) in child.player_attachments {
             outer.player_attachments.entry(body).or_insert(kept);
         }
+        if outer.server_attachments.is_none() {
+            outer.server_attachments = child.server_attachments;
+        }
         if outer.board.is_none() {
             outer.board = child.board;
         }
@@ -778,6 +781,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         holder: Holder,
     ) {
+        if holder == Holder::Server {
+            let store = &self.server.attachments.0;
+            return self.common.transactions.journal_server_attachments(store);
+        }
         let level = LevelKey::of(&lp.common.lv);
         if let Some(frame) = self.common.transactions.last_mut() {
             frame.save_gate.get_or_insert_with(
@@ -3182,6 +3189,11 @@ impl crate::game::ServerGame<'_> {
         }
         for (body, kept) in std::mem::take(&mut frame.player_attachments) {
             self.restore_player_attachments(body, kept);
+        }
+        if let Some(kept) = frame.server_attachments.take()
+            && let Ok(map) = self.server.attachments.0.get_mut()
+        {
+            map.replace_contents(kept);
         }
         for ((key, guard), kept) in std::mem::take(&mut frame.player_health) {
             if self.record_body(key) != Some(guard) {

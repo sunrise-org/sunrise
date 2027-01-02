@@ -19,6 +19,10 @@ impl ClientGame<'_> {
                 .attachments(window, opening)
                 .ok_or(mod_api::AttachmentError::MissingHolder);
         }
+        // The server's own map has no replica: it is never synced.
+        if holder == mod_api::Holder::Server {
+            return Err(mod_api::AttachmentError::MissingHolder);
+        }
         let Some(remote) = self.client.remote.as_mut() else {
             return Err(mod_api::AttachmentError::MissingHolder);
         };

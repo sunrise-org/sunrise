@@ -428,6 +428,19 @@ impl RootHandle {
         self.write(|w| w.remove(rel))
     }
 
+    /// Keeps the file at `rel` as `aside` and takes it out of the world's records.
+    pub fn set_aside(&self, rel: &RelPath, aside: &RelPath) -> Result<(), RootWriteError> {
+        self.write(|w| {
+            fs::copy(self.0.at(rel), self.0.at(aside)).map_err(|error| io_error(rel, error))?;
+            w.remove(rel)
+        })
+    }
+
+    /// Whether both handles are on one opening of one world.
+    pub fn same_world(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// The gzip or plain NBT file at `rel`; `None` when it does not exist.
     pub fn read_dat(&self, rel: &RelPath) -> Result<Option<Tag>, RootReadError> {
         let _ticket = self.0.admit().map_err(RootReadError::Closed)?;

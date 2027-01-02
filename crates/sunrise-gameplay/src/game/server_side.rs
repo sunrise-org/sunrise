@@ -595,6 +595,9 @@ pub(in crate::game) mod part_shearing;
 pub mod passengers;
 #[path = "mobs/pending_births.rs"]
 pub(in crate::game) mod pending_births;
+#[cfg(test)]
+#[path = "modding/server_attachments_tests.rs"]
+mod server_attachments_tests;
 #[cfg(feature = "test-support")]
 pub use self::pending_births::escaping_fault as pending_birth_fault;
 #[cfg(any(test, feature = "test-support"))]
@@ -1444,6 +1447,9 @@ pub struct ServerState {
     >,
     /// After levels: it retires every save directory of the world and the player autosaves before the lock is let go.
     pub session: ServerShared<world_session::WorldSession>,
+    /// The world's `Holder::Server` map, bound from before the first server hook until it closes.
+    pub(in crate::game) attachments:
+        ServerOnly<sunrise_sim::save::server_attachments::ServerAttachments>,
     /// Item entities spawned and block entities removed while the block
     /// behaviour ran (spilled contents, popped resources).
     pub spill: ServerOnly<spill_common::Spill>,
@@ -1946,6 +1952,7 @@ impl ServerState {
             effect_rng,
             sculk,
             session,
+            attachments: Default::default(),
             paused_mob_hurt,
             raiding,
             world_tables,

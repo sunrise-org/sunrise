@@ -1,0 +1,3 @@
+ids = ["type:Holder.Server"]
+why = "Holder::Server is one attachment map for the whole world (#4793), where Holder::Level is one per dimension: every server hook and block callback reaches the same map, an aborted transaction puts it back, and it saves with the world. A client and the host lent for a hit refuse it with MissingHolder, and it is never synced."
+migrate = "Nothing to change: Holder is non_exhaustive, so a match already has a wildcard arm. Match Holder::Server where a mod tells holders apart."

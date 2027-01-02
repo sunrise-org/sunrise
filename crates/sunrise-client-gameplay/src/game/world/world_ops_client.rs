@@ -257,6 +257,7 @@ impl crate::game::ClientGame<'_> {
             level_key: sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
             part_state_index: self.common.attachment_indexes.get(&dim),
             transactions: &mut self.common.transactions,
+            server_attachments: None,
             attachment_decode_context,
             command_block_transition: None,
             positions: sunrise_gameplay_common::game::piston_carry_common::PositionState {

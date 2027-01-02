@@ -575,10 +575,23 @@ impl crate::game::ServerGame<'_> {
         self.common.server_items = None;
         self.server.world_tables.0 = None;
         sunrise_sim::data_map_net::serve(None);
+        self.server.attachments.0.close();
         let released = self.server.session.0.release();
         self.server.world_adopted = false;
         self.server.startup_ticket_restore_pending = false;
         released.map_err(Into::into)
+    }
+    /// The first server hooks of an opening world. Its `Holder::Server` map is bound before them, as
+    /// `MinecraftServer`'s constructor makes its `SavedDataStorage` before `initServer` runs.
+    pub(in crate::game) fn begin_world_open(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        prepared: &world_loading::PreparedWorld,
+        dedicated: bool,
+    ) {
+        self.server.attachments.0.open(prepared.session.root());
+        self.native_server_about_to_start(lp, dedicated);
+        self.native_lifecycle_open_started(lp);
     }
     /// The session adopts the opening world first; only then does it become the server's: its owner and a start without progress.
     pub(in crate::game) fn commit_world_open(
@@ -592,6 +605,9 @@ impl crate::game::ServerGame<'_> {
             self.retire_worldgen_parts_if_closed();
             opening.refused = Some(error);
             return;
+        }
+        if let Ok(root) = self.server.session.0.root() {
+            self.server.attachments.0.open(root);
         }
         self.server.worldgen_publisher = Default::default();
         self.server.cmds.0.vanilla_disabled = vanilla_disabled;
@@ -615,11 +631,13 @@ impl crate::game::ServerGame<'_> {
         let features = prepared.level.enabled_features.clone();
         let opened = self.open_world_datapacks(lp, &features, Some(&mut prepared));
         if let Some(refused) = prepared.refused.take() {
+            self.server.attachments.0.close();
             return Err(refused.into());
         }
         let (stack, terrain) = match opened {
             Ok(opened) => opened,
             Err(error) => {
+                self.server.attachments.0.close();
                 if prepared.session.is_taken() {
                     if let Err(released) = self.server.session.0.release() {
                         log::error!("Sunrise: {released}");
@@ -3466,6 +3484,7 @@ impl crate::game::ServerGame<'_> {
                 level_key: sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv),
                 part_state_index: self.common.attachment_indexes.get(&lp.common.lv.dim()),
                 transactions: &mut self.common.transactions,
+                server_attachments: Some(&mut self.server.attachments.0),
                 attachment_decode_context,
                 command_block_transition: None,
                 positions: piston_carry_common::PositionState {
@@ -4622,3 +4641,5 @@ mod player_fire_tests {
         });
     }
 }
+
+use sunrise_gameplay_common::game::native_lifecycle_common::NativeLifecycleCommonGameExt1 as _;

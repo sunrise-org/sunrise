@@ -307,6 +307,8 @@ impl crate::game::ServerGame<'_> {
         self.save_fight(lp);
         self.save_wandering_trader();
         self.save_scoreboard();
+        let codec = self.server_attachment_codec_context(lp);
+        self.server.attachments.0.save(&codec);
         self.save_bossbars();
         self.save_schedule();
         self.save_warden_tracker();

@@ -1,0 +1,3 @@
+# PACKAGE TEST TARGET daily REASON; Holder::Server over a booted server's world, with prepared resources.
+sunrise-gameplay game::server_side::server_attachments_tests::a_write_in_the_first_hook_is_saved_and_read_by_the_next_open lib daily resources
+sunrise-gameplay game::server_side::server_attachments_tests::an_abort_restores_the_one_map_whichever_host_wrote_it_first lib daily resources

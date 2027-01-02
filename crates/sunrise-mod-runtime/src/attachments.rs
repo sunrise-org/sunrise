@@ -200,6 +200,14 @@ pub enum Holder {
         /// The opening's non-reusable counter, unique across openings and connections.
         opening: u64,
     },
+    /// The server's own map: one for the whole world, the same from every dimension's hooks
+    /// (`SavedData` in `MinecraftServer.getDataStorage`), where `Level` is one per dimension.
+    ///
+    /// Reached through a server host, block callbacks' level hosts included, from
+    /// `server_about_to_start` until the world closes; `MissingHolder` outside that, on a client,
+    /// and from a host lent for a hit, which reaches only `Level`. Never synced, even for a synced
+    /// type, and not a row of holder queries. Saved as `data/sunrise/server_attachments.dat`.
+    Server,
 }
 
 /// Whether borrowing a map may create publication authority for a new value.

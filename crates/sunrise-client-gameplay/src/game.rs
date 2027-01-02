@@ -1693,6 +1693,9 @@ impl ClientGame<'_> {
         &self,
         holder: mod_api::Holder,
     ) -> std::result::Result<Option<&mod_api::Attachments>, mod_api::AttachmentError> {
+        if holder == mod_api::Holder::Server {
+            return Err(mod_api::AttachmentError::MissingHolder);
+        }
         let Some(remote) = self.client.remote.as_ref() else {
             return Err(mod_api::AttachmentError::MissingHolder);
         };

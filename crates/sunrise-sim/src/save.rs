@@ -33,6 +33,7 @@ pub mod ownership;
 pub mod ownership_log;
 mod respawn;
 pub mod root;
+pub mod server_attachments;
 use lifecycle::{Lifecycle, WriteTicket};
 pub use lifecycle::{RetireFailed, SaveClosed};
 use sunrise_world::datafix::aliases::rename as rename_aliases;

@@ -1015,6 +1015,9 @@ pub struct GameLevel<'w> {
         >,
     >,
     pub transactions: &'w mut transactions::OpenTransactions,
+    /// The server's own attachment map (`Holder::Server`); none on a client.
+    pub server_attachments:
+        Option<&'w mut sunrise_sim::save::server_attachments::ServerAttachments>,
     pub attachment_decode_context: sunrise_mod_runtime::attachments::SharedCodecContext,
     pub positions: piston_carry_common::PositionState<'w>,
     pub border: &'w sunrise_core::geometry::border::BorderGeometry,

@@ -157,6 +157,7 @@ impl ServerGame<'_> {
                     .map(|header| Some(&*header.attachments))
                     .ok_or(mod_api::AttachmentError::MissingHolder)
             }
+            LocalAttachmentSlot::Server => self.server.attachments.0.get().map(Some),
             LocalAttachmentSlot::World => {
                 super::mod_api_host::world_attachment_ref(&lp.common.lv.world, holder)
             }
@@ -280,6 +281,7 @@ enum LocalAttachmentSlot {
     Menu(i32, u64),
     ActingPlayer,
     Guest(u32),
+    Server,
     World,
 }
 
@@ -344,6 +346,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|header| &mut *header.attachments)
                     .ok_or(AttachmentError::MissingHolder)
             }
+            LocalAttachmentSlot::Server => self.server.attachments.0.get_mut(),
             LocalAttachmentSlot::World => world_attachments(&mut lp.common.lv.world, holder),
         }
     }
@@ -421,6 +424,9 @@ impl crate::game::ServerGame<'_> {
         }
         if let mod_api::Holder::Menu { window, opening } = holder {
             return Ok(LocalAttachmentSlot::Menu(window, opening));
+        }
+        if holder == mod_api::Holder::Server {
+            return Ok(LocalAttachmentSlot::Server);
         }
         Ok(LocalAttachmentSlot::World)
     }

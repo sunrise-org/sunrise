@@ -314,6 +314,15 @@ mod tests {
                     );
                     assert!(lp.common.lv.world.attachments.is_empty());
 
+                    // The server's own map is never synced: a joined client is refused, and no
+                    // replica is made for it.
+                    let host = &mut crate::game::client_side::ClientAt { g: game, lp };
+                    let missing = Err(AttachmentError::MissingHolder);
+                    assert_eq!(key.has(host, Holder::Server), missing);
+                    assert_eq!(key.set(host, Holder::Server, 3).err(), missing.err());
+                    let remote = game.client.remote.as_ref().unwrap();
+                    assert!(!remote.attachments.contains_key(&Holder::Server));
+
                     // Writes through `LevelRef` update the same `remote.attachments` replica `Holder::Level` reads.
                     let client_host: &mut dyn ClientHost =
                         &mut crate::game::client_side::ClientAt { g: game, lp };

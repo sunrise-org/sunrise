@@ -449,8 +449,7 @@ impl crate::game::ServerGame<'_> {
             self.native_configs_server_start(lp, &dir.join("saves").join(&launch.folder), false);
         }
         let prepared = self.prepare_early_game_rules(opening.world?)?;
-        self.native_server_about_to_start(lp, false);
-        self.native_lifecycle_open_started(lp);
+        self.begin_world_open(lp, &prepared, false);
         // `load_world`, with the world `serve` started preparing.
         startup::time("server.wait_rest", || self.common.join_world_rest())?;
         sunrise_level::spans::startup::arm("world.opening");

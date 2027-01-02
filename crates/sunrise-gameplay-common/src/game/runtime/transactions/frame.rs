@@ -529,6 +529,8 @@ pub struct Frame {
     pub player_health: HashMap<(PlayerKey, BodyGuard), KeptPlayerHealth>,
     /// Each player body's attachment map before this frame first reached it.
     pub player_attachments: HashMap<(PlayerKey, BodyGuard), KeptAttachments>,
+    /// The server's own attachment map before this frame first reached it: one key for every level.
+    pub server_attachments: Option<Attachments>,
     /// Each detached station before the first click wrote it, by connection and owner.
     pub stations: HashMap<(u32, decision::MenuId), super::super::lan_menu_data::GuestStation>,
     /// Each guest's inventory crafting grid before the first write, with the window it was taken from.
@@ -626,6 +628,7 @@ impl Frame {
             && self.player_books.is_empty()
             && self.player_health.is_empty()
             && self.player_attachments.is_empty()
+            && self.server_attachments.is_none()
             && self.stations.is_empty()
             && self.menus.is_empty()
             && self.menu_clicks.is_empty()

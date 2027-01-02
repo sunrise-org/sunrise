@@ -1079,10 +1079,7 @@ impl crate::game::ServerGame<'_> {
         )?;
         request.safe_mode = safe_mode;
         let prepared = self.prepare_world_and_rules(request)?;
-        self.with_turn(|g, lp| {
-            g.native_server_about_to_start(lp, true);
-            g.native_lifecycle_open_started(lp);
-        });
+        self.with_turn(|g, lp| g.begin_world_open(lp, &prepared, true));
         // The registries the server sends are read while the world prepares.
         let items = self.common.res.shared_items();
         let tags = crate::game::server_side::world_entry_server::bind_tag_generation(

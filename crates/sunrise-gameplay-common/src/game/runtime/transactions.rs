@@ -625,6 +625,22 @@ impl OpenTransactions {
         journal.attachments.insert(holder, kept);
     }
 
+    /// Keeps the server's own attachment map in the open transaction, whichever host reaches it.
+    pub fn journal_server_attachments(
+        &mut self,
+        store: &sunrise_sim::save::server_attachments::ServerAttachments,
+    ) {
+        let Some(frame) = self.frames.last_mut() else {
+            return;
+        };
+        if frame.server_attachments.is_none()
+            && let Ok(map) = store.get()
+        {
+            frame.save_gate.get_or_insert_with(SaveGateLease::enter);
+            frame.server_attachments = Some(map.clone());
+        }
+    }
+
     pub fn mark_scoped_menu_write(
         &mut self,
         key: LevelKey,

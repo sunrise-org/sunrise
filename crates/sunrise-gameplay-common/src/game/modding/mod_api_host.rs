@@ -76,7 +76,7 @@ pub fn world_attachment_changed(
     persist: bool,
     sync: bool,
 ) {
-    if sync {
+    if sync && holder != Holder::Server {
         world.attachment_syncs.insert(holder);
     }
     if persist {
@@ -792,12 +792,20 @@ impl mod_api::AttachmentHost for super::GameLevel<'_> {
         if !self.native_authoritative {
             return Err(AttachmentError::MissingHolder);
         }
+        if holder == Holder::Server {
+            let store = self.server_attachments.as_deref();
+            return store.ok_or(AttachmentError::MissingHolder)?.get().map(Some);
+        }
         world_attachment_ref(self.world, holder)
     }
     #[inline]
     fn lent_attachments(&self, holder: Holder) -> Result<Option<&Attachments>, AttachmentError> {
         if !self.native_authoritative {
             return Err(AttachmentError::MissingHolder);
+        }
+        if holder == Holder::Server {
+            let store = self.server_attachments.as_deref();
+            return store.ok_or(AttachmentError::MissingHolder)?.get().map(Some);
         }
         world_attachment_ref(self.world, holder)
     }
@@ -817,6 +825,12 @@ impl mod_api::AttachmentHost for super::GameLevel<'_> {
     ) -> Result<&mut mod_api::Attachments, mod_api::AttachmentError> {
         if !self.native_authoritative {
             return Err(mod_api::AttachmentError::MissingHolder);
+        }
+        if holder == Holder::Server {
+            let store = self.server_attachments.as_deref_mut();
+            let store = store.ok_or(AttachmentError::MissingHolder)?;
+            self.transactions.journal_server_attachments(store);
+            return store.get_mut();
         }
         self.transactions.journal_world_attachments(
             self.level_key,
