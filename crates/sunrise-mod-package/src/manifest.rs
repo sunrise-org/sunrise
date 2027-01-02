@@ -139,10 +139,10 @@ pub struct Manifest {
     /// The content API line; the tool writes it into the packed package. Absent, it is [`API`].
     #[serde(default = "api")]
     pub api: String,
-    /// The game line the package was built for (`"26.3"`), the SDK's `build.game`: `cargo
-    /// sunrise-mod build` writes it into every package. The game refuses a package of another
-    /// line before reading its content ([`check_game_line`]); absent, it is a legacy untagged
-    /// package. A `[native]` mod's own `game` must agree with it when both are given.
+    /// The game line the package was built for (`"26.3"`): `cargo sunrise-mod build` writes it
+    /// into every content-only package. The game refuses a package of another line before reading
+    /// its content ([`check_game_line`]); absent, it is a legacy untagged package. A `[native]`
+    /// mod names its line in its own `game`, which must agree with this one when both are given.
     #[serde(default)]
     pub game: Option<String>,
     #[serde(default)]

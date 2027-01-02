@@ -61,11 +61,11 @@ fn a_mod_built_for_the_running_line_runs_and_its_package_for_another_line_is_ref
     let project = root.join("cross_line_proof");
     made_for(&pinned.game, &pinned.sunrise, &project);
 
-    // The package the tool writes declares the line it was built for and carries the content.
+    // The package the tool writes names its line in `[native] game` and carries the content.
     scratch.tool(&project, &["build"]);
     let package = project.join("target/sunrise-mod/cross_line_proof.smod");
     let built = Package::read_for_line(&package, &pinned.game).unwrap();
-    assert_eq!(built.manifest.game.as_deref(), Some(pinned.game.as_str()));
+    assert_eq!(built.manifest.game, None);
     assert_eq!(built.manifest.native.as_ref().unwrap().game, pinned.game);
     for file in [
         "data/cross_line_proof/sunrise/block/ticker.json",
@@ -83,7 +83,7 @@ fn a_mod_built_for_the_running_line_runs_and_its_package_for_another_line_is_ref
         "the package carries the mod's source"
     );
 
-    // The same mod made for another line: both `game` fields name it, as that line's build writes them.
+    // The same mod made for another line, which its author wrote in both `game` fields.
     let other = other_line(&pinned.game);
     let other_project = root.join("other_line");
     made_for(&other, &pinned.sunrise, &other_project);

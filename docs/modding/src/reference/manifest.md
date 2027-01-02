@@ -60,9 +60,9 @@ The shared [manifest fields](../how-to/content-mods.md#the-manifest) include `id
 `3.6.30+refabricated`); an omitted minor or patch is padded (`1` is `1.0.0`, `1.2` is `1.2.0`).
 A non-semver version is refused when the manifest is read, naming the value.
 
-`cargo sunrise-mod build` also writes the top-level `game = "26.3"` (the game line the package was built for: a native mod's
-`[native] game`, a content mod's the line of the tool that builds it) into every package, and the game checks it before it
-reads any content. Lines compare as exact `VERSION_ID` strings (2- or 3-part decimal such as `"26.3"`, `"26.4"`, or
+`cargo sunrise-mod build` also writes the top-level `game = "26.3"` (the game line the package was built for, the line of
+the tool that builds it) into every content-only package, and the game checks it before it reads any content. A native
+package names its line in `[native] game` only. Lines compare as exact `VERSION_ID` strings (2- or 3-part decimal such as `"26.3"`, `"26.4"`, or
 `"26.4.1"`): `dev/26.3` keeps `VERSION_ID = "26.3"`, and a Mojang hotfix such as `26.3.1` or `26.4.1` is a separate line
 whose mods must be built for that exact `VERSION_ID`. A package for another line is refused, naming both lines. A content-only
 package with no `game` is a legacy one: on game 26.3 it loads with a warning in the log, on any other line it is refused.

@@ -775,12 +775,13 @@ impl PackageOutput {
 }
 
 /// The manifest text a package carries: the project's with derived `api` and `capabilities`
-/// defaults, the top-level `game` line the game checks before it reads the package, and, for a
-/// native build, the mixins revision selected by that build.
+/// defaults, for a content mod the top-level `game` line the game checks before it reads the
+/// package, and, for a native build, the mixins revision selected by that build.
 fn completed_manifest(text: &str, mixins: Option<&str>) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("{MANIFEST}: {e}"))?;
     // A native mod is built for the game of its pinned SDK (`[native] game`, validated to agree
     // with a written `game`); a content mod, for the game this tool is built from.
+    let native = doc.contains_key("native");
     let line = doc
         .get("native")
         .and_then(|native| native.get("game"))
@@ -795,7 +796,9 @@ fn completed_manifest(text: &str, mixins: Option<&str>) -> Result<String, String
         ));
     }
     let root = doc.as_table_mut();
-    if !root.contains_key("game") {
+    // A native package already names its line in `[native] game`, and the build it pins reads the
+    // package: a second copy says nothing new, and a build from before the field refuses it.
+    if !native && !root.contains_key("game") {
         root.insert("game", toml_edit::value(line));
     }
     if !root.contains_key("api") {
@@ -2143,7 +2146,7 @@ served_by = \"horizon_java\"
     }
 
     #[test]
-    fn the_packed_manifest_carries_the_game_line_of_the_build() {
+    fn a_packed_content_manifest_carries_the_game_line_and_a_native_one_only_its_own() {
         let content = "id = 'gems'\nname = 'Gems'\nversion = '1.0.0'\n";
         let packed = completed_manifest(content, None).unwrap();
         let line = sunrise_mod_package::sdk::GAME;
@@ -2151,16 +2154,14 @@ served_by = \"horizon_java\"
             Manifest::parse(&packed).unwrap().game.as_deref(),
             Some(line)
         );
-        // A native mod is built for its pinned game, which the line follows.
+        // A native package names its line once, in `[native] game`.
         let native = format!(
             "{content}[native]\ngame = '26.2'\nsunrise = '{}'\n",
             "a".repeat(40)
         );
-        let packed = completed_manifest(&native, None).unwrap();
-        assert_eq!(
-            Manifest::parse(&packed).unwrap().game.as_deref(),
-            Some("26.2")
-        );
+        let packed = Manifest::parse(&completed_manifest(&native, None).unwrap()).unwrap();
+        assert_eq!(packed.game, None);
+        assert_eq!(packed.native.unwrap().game, "26.2");
         // A line the author wrote is kept when it is the build's, and refused when it is not.
         let written = format!("{content}game = '{line}'\n");
         let packed = completed_manifest(&written, None).unwrap();
