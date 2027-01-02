@@ -411,6 +411,44 @@ impl crate::game::ClientGame<'_> {
         } else {
             self.connection_group_limit(lp)
         };
+        // Model data publishes from the retained records at the same lifecycle boundary as
+        // the player's world; resolve mod types before borrowing the viewed world.
+        let is_mod_kind = |kind: i32| {
+            self.client
+                .remote
+                .as_ref()
+                .and_then(|r| r.builtin.get("minecraft:block_entity_type")?.name(kind))
+                .is_some_and(|name| {
+                    !name.starts_with("minecraft:")
+                        || sunrise_game_data::block_entity_types::current()
+                            .is_some_and(|types| types.declares(name))
+                })
+        };
+        let publish_model_data = sunrise_client_render::mesher::has_section_geometry()
+            || sunrise_client_render::mesher::has_custom_block_tint_sources();
+        let mut model_data: Vec<([i32; 3], sunrise_core::nbt::Tag)> = Vec::new();
+        let mut model_forget: Option<[i32; 3]> = None;
+        match &packet {
+            C::BlockEntityData(p) if is_mod_kind(p.kind) => {
+                if publish_model_data {
+                    model_data.push((p.pos, p.tag.clone()));
+                }
+            }
+            C::BlockEntityData(p) => model_forget = Some(p.pos),
+            C::LevelChunkWithLight(p) => {
+                for info in &p.chunk.block_entities {
+                    if is_mod_kind(info.kind) && publish_model_data {
+                        let pos = [
+                            p.x * 16 + i32::from(info.packed_xz as u8 >> 4),
+                            i32::from(info.y),
+                            p.z * 16 + i32::from(info.packed_xz as u8 & 15),
+                        ];
+                        model_data.push((pos, info.tag.clone()));
+                    }
+                }
+            }
+            _ => {}
+        }
         let Some(r) = self.client.remote.as_mut() else {
             return Ok(());
         };
@@ -436,6 +474,17 @@ impl crate::game::ClientGame<'_> {
             let [x, y, z] = p.pos;
             let entity_block = block_entity_block(facts, world.world.block(x, y, z));
             world.block_entity_data(p, entity_block);
+            if model_data.is_empty() {
+                if let Some(pos) = model_forget {
+                    world
+                        .world
+                        .block_entities
+                        .forget_model_data(&(pos[0], pos[1], pos[2]));
+                }
+            } else {
+                world.publish_model_data_infos(model_data);
+                world.world.mark_model_data_dirty(x, y, z);
+            }
             return Ok(());
         }
         let kind_name = |kind| kinds?.name(kind);
@@ -445,7 +494,11 @@ impl crate::game::ClientGame<'_> {
                 world.placed_block_entity(pos);
             }
         }
-        world.apply(packet, groups, snapshot, group_limit)
+        let applied = world.apply(packet, groups, snapshot, group_limit);
+        if applied.is_ok() && !model_data.is_empty() {
+            world.publish_model_data_infos(model_data);
+        }
+        applied
     }
 
     /// Whether a `run` or `close` of `slot` at `epoch` goes to its world: false for one of a level

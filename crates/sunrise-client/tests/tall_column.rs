@@ -156,6 +156,7 @@ fn a_tall_column_streams_lights_and_meshes_to_its_top() {
             tables: &context.mesh.tables,
             hidden_states: &context.mesh.hidden_states,
             part_tables: &context.mesh.part_tables,
+            model_data: &[],
             biomes: &context.chunk.biomes,
             visibility: context.mesh.tables.visibility.clone(),
         };

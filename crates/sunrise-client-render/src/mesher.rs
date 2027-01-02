@@ -38,7 +38,7 @@ use crate::{
     models::catalog::BakedFace,
 };
 pub use extra_models::AttachedTints;
-pub use mod_geometry::{has_section_geometry, register_section_geometry};
+pub use mod_geometry::{ModelData, has_section_geometry, register_section_geometry};
 use mod_tint::ModLayer;
 pub use mod_tint::{
     ModTintValues, has_custom_block_tint_sources, register_block_tint_sources,
@@ -2001,6 +2001,8 @@ struct Tints<'a> {
     preparing: Option<extra_models::AttachedTints>,
     /// The attachment pass uses white for a missing answer rather than calling a source.
     drawing_extras: bool,
+    /// The job's model data snapshot (`Mesher::model_data`).
+    model_data: &'a [([i32; 3], Arc<mod_api::Compound>)],
     /// The packs' colormaps (`MeshTables::colormaps`), the water's, and their colours so far
     /// by colormap and section-local block.
     colormaps: &'a [Arc<crate::environment::Colormap>],
@@ -2052,6 +2054,7 @@ impl<'a> Tints<'a> {
             attached: None,
             preparing: None,
             drawing_extras: false,
+            model_data: &[],
             colormaps: &[],
             water_colormap: None,
             sampled: scratch.sampled,
@@ -2411,6 +2414,11 @@ pub struct Mesher<'a> {
     /// The answers of the client `BlockPart` methods the fluid mesher reads; empty tables when
     /// no part subscribes.
     pub part_tables: &'a part_tables::PartTables,
+    /// The mod block entity model data snapshotted for this section's job, by world position:
+    /// what `BlockAndTintGetter::model_data` answers on the meshing workers. Empty when no
+    /// section geometry renderer or custom tint source is registered, or the world holds no
+    /// mod block entities in the region.
+    pub model_data: &'a [([i32; 3], Arc<mod_api::Compound>)],
 }
 /// A direct-indexed view using the same padded strides as states. The mask is
 /// independent of the ID, so both zero and every other u64 remain usable. A cell's published
@@ -2576,6 +2584,7 @@ impl Mesher<'_> {
                     self.blend_radius,
                     [center.x, center.z, base_y],
                 );
+                tints.model_data = self.model_data;
                 mod_geometry::add(self, &mut tints, &mut out, visibility_bytes);
                 out.finish_sprite_layers();
             }
@@ -2603,6 +2612,7 @@ impl Mesher<'_> {
         )
         .with_colormaps(self.tables);
         tints.attached = attached;
+        tints.model_data = self.model_data;
         tints.preparing = PREPARE_TINTS.then(extra_models::AttachedTints::default);
         let info = &self.tables.info;
         let catalog = &self.render.model_catalog;

@@ -16,6 +16,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use sunrise_client::streaming::ViewedMeshing;
+use sunrise_core::nbt::Tag;
 use sunrise_level::chunk_streamer::take_resent_column;
 use sunrise_level::{
     chunk::known_block_state,
@@ -71,10 +72,14 @@ impl ViewedWorld {
         level: String,
         format: Arc<ChunkFormat>,
         default_clock: Option<i32>,
-        world: World,
+        mut world: World,
         columns: u32,
     ) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        world.block_entities.set_publish_model_data(
+            sunrise_client_render::mesher::has_section_geometry()
+                || sunrise_client_render::mesher::has_custom_block_tint_sources(),
+        );
         Self {
             columns,
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
@@ -232,6 +237,40 @@ impl ViewedWorld {
             infos.retain(|info| (info.packed_xz, i32::from(info.y)) != (packed_xz, y));
         }
         self.world.block_entities.remove(&(x, y, z));
+        self.world.block_entities.forget_model_data(&(x, y, z));
+    }
+
+    /// Publishes model data at `pos`, merging a partial update tag into what is already
+    /// published there, as the player's level merges it (`merge_update_tag`): fields the
+    /// update does not name keep their published values, and an empty update clears nothing.
+    pub(super) fn publish_model_data(&mut self, pos: [i32; 3], tag: &Tag) {
+        let key = (pos[0], pos[1], pos[2]);
+        if let Tag::Compound(fields) = tag {
+            if fields.is_empty() {
+                return;
+            }
+            let mut merged = self
+                .world
+                .block_entities
+                .model_data_at(&key)
+                .map(|data| (**data).clone())
+                .unwrap_or_default();
+            for (name, value) in fields {
+                merged.insert(name.clone(), value.clone());
+            }
+            self.world
+                .block_entities
+                .publish_model_data_tag(key, &merged);
+        } else {
+            self.world.block_entities.forget_model_data(&key);
+        }
+    }
+
+    /// Publishes model data from chunk infos carried by `LevelChunkWithLight`.
+    pub(super) fn publish_model_data_infos(&mut self, infos: Vec<([i32; 3], Tag)>) {
+        for (pos, tag) in infos {
+            self.publish_model_data(pos, &tag);
+        }
     }
 
     /// The type of the block entity its column lists at `pos` (-1 for one placed since, with no
@@ -248,6 +287,15 @@ impl ViewedWorld {
     /// The column `key` goes, or is sent again: so do its block entities.
     fn unload_block_entities(&mut self, key: (i32, i32)) {
         self.block_entities.remove(&key);
+        let positions: Vec<_> = self
+            .world
+            .block_entities
+            .model_data_in(key)
+            .map(|(pos, _)| *pos)
+            .collect();
+        for pos in positions {
+            self.world.block_entities.forget_model_data(&pos);
+        }
         self.world.block_entities.unload_column(key);
     }
 
@@ -285,6 +333,21 @@ impl ViewedWorld {
             tag: p.tag,
         };
         match infos.iter_mut().find(|i| at(i)) {
+            // A partial update tag merges into the record, as it merges into the player's
+            // level (`merge_update_tag`): fields it does not name are kept.
+            Some(kept)
+                if kept.kind == info.kind
+                    && matches!(kept.tag, Tag::Compound(_))
+                    && matches!(info.tag, Tag::Compound(_)) =>
+            {
+                if let (Tag::Compound(kept_fields), Tag::Compound(new_fields)) =
+                    (&mut kept.tag, &info.tag)
+                {
+                    for (name, value) in new_fields {
+                        kept_fields.insert(name.clone(), value.clone());
+                    }
+                }
+            }
             Some(kept) => *kept = info,
             None if entity_block => infos.push(info),
             None => {}
@@ -500,6 +563,73 @@ mod tests {
                 block: Vec::new(),
             },
         })
+    }
+
+    #[test]
+    fn a_partial_update_tag_merges_into_the_viewed_record_and_published_model_data() {
+        use sunrise_core::nbt::Compound;
+        use sunrise_level::chunk::Chunk;
+
+        let overworld = DimensionType::vanilla("minecraft:overworld");
+        let format = Arc::new(ChunkFormat::new(&overworld, vec![0, 7, 9], 2));
+        let mut viewed = ViewedWorld::new(
+            "minecraft:the_nether".into(),
+            format,
+            None,
+            World::new(BlockStateId(0), 1),
+            64,
+        );
+        viewed
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+        viewed.world.block_entities.set_publish_model_data(true);
+        let full = Tag::Compound(Compound::from([
+            ("arms".into(), Tag::Int(3)),
+            ("pose".into(), Tag::Int(1)),
+        ]));
+        viewed.block_entity_data(
+            play::BlockEntityData {
+                pos: [1, 64, 1],
+                kind: 7,
+                tag: full.clone(),
+            },
+            true,
+        );
+        viewed.publish_model_data([1, 64, 1], &full);
+        let partial = Tag::Compound(Compound::from([("pose".into(), Tag::Int(2))]));
+        viewed.block_entity_data(
+            play::BlockEntityData {
+                pos: [1, 64, 1],
+                kind: 7,
+                tag: partial.clone(),
+            },
+            true,
+        );
+        viewed.publish_model_data([1, 64, 1], &partial);
+        let kept = &viewed.block_entities[&(0, 0)][0];
+        let Tag::Compound(fields) = &kept.tag else {
+            panic!("compound record")
+        };
+        assert_eq!(fields.get_str("arms"), Some(&Tag::Int(3)));
+        assert_eq!(fields.get_str("pose"), Some(&Tag::Int(2)));
+        let published = viewed
+            .world
+            .block_entities
+            .model_data_at(&(1, 64, 1))
+            .expect("published model data");
+        assert_eq!(published.get_str("arms"), Some(&Tag::Int(3)));
+        assert_eq!(published.get_str("pose"), Some(&Tag::Int(2)));
+        // An empty update clears nothing.
+        let empty = Tag::Compound(Compound::default());
+        viewed.publish_model_data([1, 64, 1], &empty);
+        assert!(
+            viewed
+                .world
+                .block_entities
+                .model_data_at(&(1, 64, 1))
+                .is_some()
+        );
     }
 
     #[test]

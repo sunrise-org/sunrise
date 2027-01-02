@@ -6,7 +6,7 @@
 //! its own blocks. A mod's source is its own [`BlockTintSource`], held by the game and asked on the
 //! meshing workers: like a structure type on the worldgen workers, it gets no `Host` and keeps no
 //! mutable state, since two workers can mesh neighbouring sections at once.
-use crate::{BiomeColors, BlockMetadata, BlockState, Direction, FluidState, LightLayer};
+use crate::{BiomeColors, BlockMetadata, BlockState, Compound, Direction, FluidState, LightLayer};
 use std::sync::Arc;
 
 /// The colour calculations the client blends over the biomes around a block (vanilla's
@@ -137,7 +137,8 @@ impl ColorResolverRegistry {
 /// What a tint source reads of the world around the block it colours: vanilla's
 /// `BlockAndTintGetter`, over the region a section is meshed from (`RenderSectionRegion`: the
 /// section's chunk and its eight neighbours). A position outside that region reads as air, no
-/// fluid and the light of an unloaded chunk. Block entities are not part of the region.
+/// fluid and the light of an unloaded chunk. Block entities themselves are not part of the region;
+/// only the model data snapshot [`BlockAndTintGetter::model_data`] answers is.
 pub trait BlockAndTintGetter {
     /// `BlockGetter.getBlockState`: the state at `pos`.
     fn block_state(&self, pos: [i32; 3]) -> BlockState;
@@ -161,6 +162,18 @@ pub trait BlockAndTintGetter {
     fn min_y(&self) -> i32;
     /// `LevelHeightAccessor.getHeight`: the build height.
     fn height(&self) -> i32;
+    /// `IBlockGetterExtension.getModelData(pos)`: the mod block entity data at `pos` as the
+    /// client holds it, snapshotted when the section's mesh job was made, for a section
+    /// geometry renderer or tint source whose shape or colour lives in that data. The saved
+    /// fields without `id`, `x`, `y`, `z` and `Items`. The snapshot covers the meshed section
+    /// expanded by one block; `None` outside that footprint, where no mod block entity data
+    /// was published, and for vanilla block entities, which keep their existing draw paths.
+    /// A change after the job was made is read by the next remesh, and an update tag that
+    /// changes the data marks that footprint for remeshing.
+    fn model_data(&self, pos: [i32; 3]) -> Option<&Compound> {
+        let _ = pos;
+        None
+    }
 }
 
 /// A mod's block tint source: vanilla's `BlockTintSource`. Colours are ARGB, and a face it colours

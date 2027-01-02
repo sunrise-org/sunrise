@@ -81,13 +81,20 @@ impl MeshSource {
             Kind::Custom(_) => self.clone(),
         }
     }
-    fn mesh(&self, local: &mut (Faces, MeshScratch), region: &Region, sy: i32) -> SectionMesh {
+    fn mesh(
+        &self,
+        local: &mut (Faces, MeshScratch),
+        region: &Region,
+        sy: i32,
+        model_data: &crate::mesher::ModelData,
+    ) -> SectionMesh {
         match &self.0 {
             Kind::Mesher(context, settings) => {
                 let (faces, scratch) = local;
                 mesh_section(
                     context,
                     settings,
+                    model_data.as_deref().unwrap_or(&[]),
                     faces,
                     scratch,
                     region,
@@ -124,6 +131,7 @@ struct Job {
     section: Section,
     sequence: u64,
     region: Arc<Region>,
+    model_data: crate::mesher::ModelData,
     source: MeshSource,
 }
 
@@ -171,7 +179,8 @@ impl Source for Jobs {
             return false;
         };
         let mesh = self.locals.with(worker, Default::default, |local| {
-            job.source.mesh(local, &job.region, job.section.1)
+            job.source
+                .mesh(local, &job.region, job.section.1, &job.model_data)
         });
         self.done.lock().unwrap().push_back(Meshed {
             level: job.level,
@@ -368,7 +377,7 @@ impl ViewedMeshing {
         let sections = world.layout().sections();
         let source = source.for_level(level.nether_shading);
         let columns: Vec<_> = world.dirty_sections.columns().map(|(c, _)| c).collect();
-        let mut queue = self.jobs.queue.lock().unwrap();
+        let mut pending = Vec::new();
         for (x, z) in columns {
             if room == 0 {
                 break;
@@ -391,21 +400,26 @@ impl ViewedMeshing {
                     world.dirty_sections.insert(section);
                     continue;
                 }
+                let model_data = MeshStreamer::model_data_snapshot(world, section);
                 self.sequence += 1;
                 set.meshing.insert(section, self.sequence);
                 self.jobs.outstanding.fetch_add(1, Ordering::Relaxed);
-                queue.push_back(Job {
+                pending.push(Job {
                     level: level.id,
                     section,
                     sequence: self.sequence,
                     region: region.clone(),
+                    model_data,
                     source: source.clone(),
                 });
                 room -= 1;
             }
         }
-        let queued = !queue.is_empty();
-        drop(queue);
+        let queued = !pending.is_empty();
+        if queued {
+            let mut queue = self.jobs.queue.lock().unwrap();
+            queue.extend(pending);
+        }
         if queued {
             self.registration.notify();
         }

@@ -260,6 +260,10 @@ pub struct BlockEntities {
     /// The API snapshots a client's mod block entities are ticked with
     /// (`take_client_snapshots`), by position.
     client_snapshots: FxHashMap<Pos, ClientSnapshot>, // LOOKUP
+    /// Model data published immutable at the lifecycle boundary, by column then position.
+    model_data: FxHashMap<(i32, i32), FxHashMap<Pos, Arc<sunrise_core::nbt::Compound>>>, // LOOKUP
+    /// Off by default: only client/viewed worlds with a geometry or tint reader turn this on.
+    publish_model_data: bool,
     /// Push-invalidated capability listeners notified whenever a block entity at `pos` is
     /// inserted (with new identity), removed, replaced, or cleared.
     capability_listeners: sunrise_mod_runtime::capability_generations::CapabilityListeners,
@@ -1014,6 +1018,88 @@ impl BlockEntities {
     pub fn in_chunk(&self, chunk: (i32, i32)) -> impl Iterator<Item = &Pos> {
         self.columns.get(&chunk).into_iter().flatten()
     }
+    fn set_model_data(&mut self, pos: Pos, data: Option<Arc<sunrise_core::nbt::Compound>>) {
+        let chunk = chunk_of(pos);
+        match data {
+            Some(d) => {
+                self.model_data.entry(chunk).or_default().insert(pos, d);
+            }
+            None => {
+                if let Some(col) = self.model_data.get_mut(&chunk) {
+                    col.remove(&pos);
+                    if col.is_empty() {
+                        self.model_data.remove(&chunk);
+                    }
+                }
+            }
+        }
+    }
+    /// Turn model data publishing on or off for this world. Turning it on backfills every mod
+    /// block entity already in the map; turning it off drops all published data.
+    pub fn set_publish_model_data(&mut self, on: bool) {
+        if self.publish_model_data == on {
+            return;
+        }
+        self.publish_model_data = on;
+        if on {
+            let positions: Vec<Pos> = self
+                .map
+                .iter()
+                .filter(|(_, entity)| matches!(entity, BlockEntity::Mod(_)))
+                .map(|(pos, _)| *pos)
+                .collect();
+            for pos in positions {
+                self.refresh_model_data(&pos);
+            }
+        } else {
+            self.model_data.clear();
+        }
+    }
+    pub fn publishes_model_data(&self) -> bool {
+        self.publish_model_data
+    }
+    pub fn refresh_model_data(&mut self, pos: &Pos) {
+        if !self.publish_model_data {
+            return;
+        }
+        let data = match self.map.get(pos) {
+            Some(BlockEntity::Mod(m)) => {
+                let mut c = m.nbt.clone();
+                c.remove_str("Items");
+                Some(Arc::new(c))
+            }
+            _ => None,
+        };
+        self.set_model_data(*pos, data);
+    }
+    pub fn publish_model_data_tag(&mut self, pos: Pos, tag: &sunrise_core::nbt::Compound) {
+        if !self.publish_model_data {
+            return;
+        }
+        let mut c = tag.clone();
+        c.remove_str("Items");
+        c.remove_str("id");
+        c.remove_str("x");
+        c.remove_str("y");
+        c.remove_str("z");
+        let data = Some(Arc::new(c));
+        self.set_model_data(pos, data);
+    }
+    pub fn forget_model_data(&mut self, pos: &Pos) {
+        self.set_model_data(*pos, None);
+    }
+    pub fn has_model_data(&self) -> bool {
+        !self.model_data.is_empty()
+    }
+    pub fn model_data_in(
+        &self,
+        column: (i32, i32),
+    ) -> impl Iterator<Item = (&Pos, &Arc<sunrise_core::nbt::Compound>)> {
+        self.model_data.get(&column).into_iter().flatten()
+    }
+    pub fn model_data_at(&self, pos: &Pos) -> Option<&Arc<sunrise_core::nbt::Compound>> {
+        self.model_data.get(&chunk_of(*pos))?.get(pos)
+    }
     /// `SignBlockEntity.playerWhoMayEdit` of the sign at `pos`.
     pub fn sign_editor(&self, pos: &Pos) -> Option<u128> {
         match self.map.get(pos) {
@@ -1294,6 +1380,7 @@ impl BlockEntities {
         } else {
             unlist(&mut self.mods, pos);
         }
+        self.refresh_model_data(&pos);
         old
     }
     /// The block entity at `pos`, made by `make` when there is none.
@@ -1327,7 +1414,21 @@ impl BlockEntities {
         if matches!(entity, BlockEntity::Sculk(_)) {
             self.active_sculk.insert(pos);
         }
-        entity
+        let data = if absent && self.publish_model_data {
+            if let BlockEntity::Mod(m) = &*entity {
+                let mut c = m.nbt.clone();
+                c.remove_str("Items");
+                Some(Arc::new(c))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if absent {
+            self.set_model_data(pos, data);
+        }
+        self.map.get_mut(&pos).expect("just inserted")
     }
     /// `LevelChunk.removeBlockEntity`: the block entity and its slot.
     pub fn remove(&mut self, pos: &Pos) -> Option<BlockEntity> {
@@ -1357,6 +1458,7 @@ impl BlockEntities {
         self.boxes.remove(pos);
         self.sign_editors.remove(pos);
         self.active_sculk.remove(pos);
+        self.forget_model_data(pos);
         removed
     }
     /// The block entity at `pos`, out of the map for a while: its slot stays
@@ -1467,6 +1569,7 @@ impl BlockEntities {
         if old.is_none() && !self.live.contains_key(&pos) && !self.pending.contains_key(&pos) {
             self.add(pos);
         }
+        self.refresh_model_data(&pos);
         true
     }
     fn retire_taken(&mut self, mut gone: impl FnMut(&Pos) -> bool) {
@@ -1577,6 +1680,7 @@ impl BlockEntities {
     /// Forgets everything kept for `pos`, whose block entity just left the map unloaded: its
     /// attachments retire at once, slots and lists drop it.
     fn unloaded(&mut self, pos: Pos) {
+        self.forget_model_data(&pos);
         self.contents_watches.remove(pos);
         retire_attachments(
             &mut self.attachments,
@@ -1598,6 +1702,7 @@ impl BlockEntities {
         self.active_sculk.remove(&pos);
     }
     pub fn clear(&mut self) {
+        self.model_data.clear();
         self.contents_watches = ContentsWatches::default();
         self.unload_attachments();
         self.generations.clear();
@@ -1690,6 +1795,7 @@ impl BlockEntities {
             } else {
                 unlist(&mut self.mods, p);
             }
+            self.refresh_model_data(&p);
         }
         for p in order {
             if self.on_load_enabled && matches!(self.map.get(&p), Some(BlockEntity::Mod(_))) {
@@ -2192,6 +2298,46 @@ mod tests {
         b.clear();
         assert!(near(&b, 200.0, 0.0, 8.0).is_empty());
     }
+    #[test]
+    fn model_data_publishing_is_gated_and_backfills_existing_mods() {
+        let mut b = level();
+        assert!(!b.publishes_model_data());
+        let p = (1, 64, 1);
+        let q = (2, 64, 1);
+        let modded = || {
+            BlockEntity::Mod(Box::new(crate::chunk::block_entity::ModBlockEntity::new(
+                "test:thing".into(),
+                Default::default(),
+            )))
+        };
+        b.insert(p, modded());
+        b.insert(q, hopper());
+        b.refresh_model_data(&p);
+        let tag =
+            sunrise_core::nbt::Compound::from([("arms".into(), sunrise_core::nbt::Tag::Int(3))]);
+        b.publish_model_data_tag(p, &tag);
+        assert!(b.model_data_at(&p).is_none());
+        assert!(!b.has_model_data());
+
+        b.set_publish_model_data(true);
+        assert!(b.publishes_model_data());
+        assert!(b.model_data_at(&p).is_some());
+        assert!(b.model_data_at(&q).is_none());
+
+        let tagged = (2, 64, 2);
+        b.publish_model_data_tag(tagged, &tag);
+        assert_eq!(
+            b.model_data_at(&tagged).and_then(|c| c.get_str("arms")),
+            Some(&sunrise_core::nbt::Tag::Int(3))
+        );
+
+        b.set_publish_model_data(false);
+        assert!(!b.publishes_model_data());
+        assert!(b.model_data_at(&p).is_none());
+        assert!(b.model_data_at(&tagged).is_none());
+        assert!(!b.has_model_data());
+    }
+
     #[test]
     fn attachments_follow_block_entity_lifetime() {
         use sunrise_mod_runtime::attachments::{AttachmentType, Holder};
