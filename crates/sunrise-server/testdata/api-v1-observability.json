@@ -25,7 +25,10 @@
           "chunks": 321
         }
       },
-      "update": null
+      "update": null,
+      "proxy_protocol": "off",
+      "velocity_forwarding": false,
+      "trusted_proxies_count": 0
     }
   },
   "logs_all": {

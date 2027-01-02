@@ -54,7 +54,7 @@ pub mod report;
 #[cfg(feature = "state-digest")]
 mod scene_ticks;
 mod status;
-mod transfer;
+pub(crate) mod transfer;
 
 pub struct Services {
     pub find_name: fn(&str) -> Option<NameAndId>,
@@ -200,16 +200,37 @@ pub(in crate::game) fn launch_world() -> Option<PathBuf> {
 static SETUP: OnceLock<Mutex<Option<Setup>>> = OnceLock::new();
 
 /// What the start answers when the server folder still has a `forwarding.secret`.
-pub const FORWARDING_REMOVED: &str = "Velocity forwarding was removed from Sunrise; delete forwarding.secret from the \
-     server folder (with online-mode=false, anyone who can reach the port then joins under any name)";
+pub const FORWARDING_REMOVED: &str = "forwarding.secret is present but proxy.velocity_forwarding is off: delete it from the \
+     server folder (with online-mode=false, anyone who can reach the port then joins under any name), or enable \
+     proxy.velocity_forwarding with trusted_proxies and online-mode=false";
 
-/// A `forwarding.secret` in `dir` stops the start: Velocity forwarding is gone, and an owner who relied on it
+/// A `forwarding.secret` in `dir` stops the start while Velocity forwarding is off: an owner who relied on it
 /// to keep an offline server closed must not find it silently open.
 pub fn refuse_forwarding_secret(dir: &std::path::Path) -> std::result::Result<(), String> {
     if dir.join("forwarding.secret").exists() {
         return Err(FORWARDING_REMOVED.to_owned());
     }
     Ok(())
+}
+
+/// Defense in depth for `[transfer]`: it is allowed only behind a fail-closed Velocity proxy path.
+pub(crate) fn check_transfer_gate(
+    enabled: bool,
+    velocity_forwarding: bool,
+    secret_valid: bool,
+    trusted_proxies: usize,
+    online_mode: bool,
+) -> std::result::Result<(), String> {
+    if !enabled {
+        return Ok(());
+    }
+    sunrise_core::net::check_transfer_gate(
+        velocity_forwarding,
+        secret_valid,
+        trusted_proxies,
+        online_mode,
+    )
+    .map_err(|e| format!("server.toml's [transfer] is on, but {e}"))
 }
 
 /// `DedicatedServer.initServer`: elapsed level-load nanoseconds as ROOT `%.3f` seconds.
@@ -480,7 +501,7 @@ impl Lists {
     /// The console's `/ban-ip` (`BanIpCommands.banIp`): whether the address is banned now. One banned
     /// already (`isBanned`) is left as it is.
     fn ban_ip(&mut self, ip: &str, reason: Option<String>) -> bool {
-        let ip = ip.to_owned();
+        let ip = sunrise_core::net::canonical_ip_text(ip);
         !self.ip_bans.contains(&ip)
             && self
                 .ip_bans
@@ -557,7 +578,7 @@ impl Lists {
         if !self.whitelisted(user) {
             return Some(translatable("multiplayer.disconnect.not_whitelisted", &[]));
         }
-        let ip = address.ip().to_string();
+        let ip = sunrise_core::net::unmap_ip(address.ip()).to_string();
         if self.ip_bans.contains(&ip)
             && let Some(ban) = self.ip_bans.get(&ip).cloned()
         {
@@ -1185,22 +1206,48 @@ impl crate::game::ServerGame<'_> {
         let favicon = std::fs::read("server-icon.png")
             .ok()
             .filter(|b| png_size(b) == Some((64, 64)));
-        // Sunrise only: a leftover `forwarding.secret` says that Velocity forwarding is gone.
-        refuse_forwarding_secret(std::path::Path::new("."))?;
+        let proxy = self.common.options.proxy.clone();
+        if (proxy.proxy_protocol.is_enabled() || proxy.velocity_forwarding)
+            && proxy.trusted_proxies.is_empty()
+        {
+            return Err(
+                "proxy.trusted_proxies must list at least one CIDR when proxy_protocol or \
+                 velocity_forwarding is enabled"
+                    .into(),
+            );
+        }
+        if proxy.velocity_forwarding && props.online_mode {
+            return Err(
+                "proxy.velocity_forwarding requires online-mode=false in server.properties".into(),
+            );
+        }
+        // Sunrise only: a leftover `forwarding.secret` says that Velocity forwarding is off.
+        if !proxy.velocity_forwarding {
+            refuse_forwarding_secret(std::path::Path::new("."))?;
+        }
+        let forwarding_secret = if proxy.velocity_forwarding {
+            Some(Arc::new(
+                sunrise_core::net::read_forwarding_secret(&proxy.forwarding_secret_file)
+                    .map_err(|e| format!("proxy.forwarding_secret_file: {e}"))?,
+            ))
+        } else {
+            None
+        };
         // `[transfer]` on: a player's only way in must be the proxy, or one who joins this server
         // directly finds the older copy of itself that a hand-over left here, and items double.
-        // Velocity forwarding made it so; without it nothing does.
         let transfers = self
             .common
             .options
             .transfers
             .clone()
             .map(sunrise_sim::lan::arrivals::Transfers::new);
-        if transfers.is_some() {
-            return Err("server.toml's [transfer] is on, but players can join this server without the proxy \
-                 (Sunrise has no Velocity forwarding any more): turn [transfer] off"
-                .into());
-        }
+        check_transfer_gate(
+            transfers.is_some(),
+            proxy.velocity_forwarding,
+            forwarding_secret.is_some(),
+            proxy.trusted_proxies.len(),
+            props.online_mode,
+        )?;
         let sunrise_clients_only = props
             .raw
             .get(sunrise_sim::lan::SUNRISE_CLIENTS_ONLY)
@@ -1241,6 +1288,10 @@ impl crate::game::ServerGame<'_> {
             gate: Some(gate),
             online,
             arrivals: transfers.as_ref().map(|t| t.expected.clone()),
+            proxy_protocol: proxy.proxy_protocol,
+            trusted_proxies: proxy.trusted_proxies,
+            velocity_forwarding: proxy.velocity_forwarding,
+            forwarding_secret,
             log: Some(NetLog {
                 write: Arc::new(log_from),
                 lang: Arc::new(sunrise_sim::lang_load::load_language(
@@ -1722,7 +1773,7 @@ impl crate::game::ServerGame<'_> {
 
     pub fn ban_ip_target(&self, target: &str) -> Option<String> {
         if target.parse::<std::net::IpAddr>().is_ok() {
-            Some(target.to_owned())
+            Some(sunrise_core::net::canonical_ip_text(target))
         } else {
             self.server
                 .lan
@@ -1737,11 +1788,15 @@ impl crate::game::ServerGame<'_> {
 
     /// Network players `BanIpCommands` and the management service disconnect for an address.
     pub fn ip_ban_players(&self, ip: &str) -> Vec<u128> {
+        let ip = sunrise_core::net::canonical_ip_text(ip);
         self.server.lan.as_ref().map_or_else(Vec::new, |h| {
             h.hub
                 .guests
                 .iter()
-                .filter(|g| g.participates_online() && g.ip_address() == ip)
+                .filter(|g| {
+                    g.participates_online()
+                        && sunrise_core::net::canonical_ip_text(g.ip_address()) == ip
+                })
                 .map(|g| g.uuid)
                 .collect()
         })
@@ -2240,7 +2295,7 @@ impl crate::game::ServerGame<'_> {
                         h.hub
                             .guests
                             .iter()
-                            .filter(|g| g.ip_address() == ip)
+                            .filter(|g| sunrise_core::net::canonical_ip_text(g.ip_address()) == ip)
                             .map(|g| (g.uuid, g.name.clone()))
                             .collect()
                     })
@@ -2726,8 +2781,8 @@ mod tests {
     use sunrise_gameplay_common::game::server_side::dedicated::tests::assert_log_lines;
 
     use super::{
-        FORWARDING_REMOVED, capture_log, log, log_from, overload_warning, panic_message,
-        refuse_forwarding_secret,
+        FORWARDING_REMOVED, capture_log, check_transfer_gate, log, log_from, overload_warning,
+        panic_message, refuse_forwarding_secret,
     };
     use std::{
         fs,
@@ -2792,6 +2847,57 @@ mod tests {
             a[1].contains("Alex") && a[1].contains(", ") && a[1].contains("Steve"),
             "{a:?}"
         );
+    }
+
+    /// `[transfer]` needs every condition of the fail-closed Velocity forwarding path.
+    #[test]
+    fn transfer_gate_rejects_every_missing_condition() {
+        assert_eq!(check_transfer_gate(false, false, false, 0, true), Ok(()));
+        assert_eq!(check_transfer_gate(true, true, true, 1, false), Ok(()));
+        for (enabled, velocity, secret, trusted, online, expected) in [
+            (true, false, true, 1, false, "velocity_forwarding"),
+            (true, true, false, 1, false, "forwarding_secret_file"),
+            (true, true, true, 0, false, "trusted_proxies"),
+            (true, true, true, 1, true, "online_mode"),
+        ] {
+            let error =
+                check_transfer_gate(enabled, velocity, secret, trusted, online).unwrap_err();
+            assert!(error.contains(expected), "missing {expected}: {error}");
+        }
+    }
+
+    /// Transfer destinations keep unambiguous host/port syntax and never carry control characters.
+    #[test]
+    fn transfer_destinations_reject_bad_hosts_ports_and_control_characters() {
+        for host in ["example.net", "localhost", "127.0.0.1", "[::1]"] {
+            assert_eq!(
+                super::transfer::validate_destination(host, 25565),
+                Ok(()),
+                "{host}"
+            );
+        }
+        for (host, port) in [
+            ("", 25565),
+            ("example.net", 0),
+            ("example.net", -1),
+            ("example.net", 65536),
+            ("bad host", 25565),
+            ("example.net\n", 25565),
+            ("example.net\r", 25565),
+            ("example.net\0", 25565),
+            ("example.net\t", 25565),
+            ("example.net:25565", 25565),
+            ("example.net/path", 25565),
+            ("-bad.example", 25565),
+            ("[::1", 25565),
+            ("[not-ipv6]", 25565),
+            ("exa_mple.net", 25565),
+        ] {
+            assert!(
+                super::transfer::validate_destination(host, port).is_err(),
+                "{host:?}:{port}"
+            );
+        }
     }
 
     /// A server folder that still has the forwarding secret is told what to do.
@@ -3026,12 +3132,63 @@ mod tests {
         assert_eq!(reason.as_deref(), Some("cheating"));
         assert!(lists.ban_ip("1.2.3.4", Some("spam".into())));
         assert!(!lists.ban_ip("1.2.3.4", Some("more spam".into())));
+        assert!(!lists.ban_ip("::ffff:1.2.3.4", Some("more spam".into())));
         let reason = lists
             .ip_bans
             .get(&"1.2.3.4".to_owned())
             .and_then(|b| b.reason.clone());
         assert_eq!(reason.as_deref(), Some("spam"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn can_login_matches_canonical_ip_bans_exactly() {
+        use super::{BanList, IpBanList, Lists, NameAndId};
+        let mut lists = Lists {
+            ops: super::OpList::new("/nonexistent/ops.json"),
+            white: super::WhiteList::new("/nonexistent/whitelist.json"),
+            bans: BanList::new("/nonexistent/banned-players.json"),
+            ip_bans: IpBanList::new("/nonexistent/banned-ips.json"),
+            use_whitelist: false,
+            enforce_whitelist: false,
+            op_level: 4,
+            player_idle_timeout: 0,
+            stop: false,
+            autosave: true,
+        };
+        lists
+            .ip_bans
+            .load_str(
+                r#"[
+                    {"ip":"::ffff:203.0.113.7","source":"Server","expires":"forever"},
+                    {"ip":"2001:0DB8:0000:0000:0000:0000:0000:0001","source":"Server","expires":"forever"}
+                ]"#,
+            )
+            .unwrap();
+        let user = NameAndId {
+            id: 1,
+            name: "Steve".into(),
+        };
+        for address in [
+            "203.0.113.7:25565",
+            "[::ffff:203.0.113.7]:25565",
+            "[2001:db8::1]:25565",
+        ] {
+            assert!(
+                lists.can_login(address.parse().unwrap(), &user).is_some(),
+                "{address} should be refused"
+            );
+        }
+        assert!(
+            lists
+                .can_login("203.0.113.8:25565".parse().unwrap(), &user)
+                .is_none()
+        );
+        assert!(
+            lists
+                .can_login("[2001:db8::2]:25565".parse().unwrap(), &user)
+                .is_none()
+        );
     }
 
     /// A temporary ban keeps the player out and says when it ends;
