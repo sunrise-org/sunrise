@@ -1,0 +1,8 @@
+ids = [
+    "type:EntityRenderPayload.LeashKnot",
+    "type:LeashKnotRenderState",
+    "type:LeashKnotRenderState.fence",
+    "handle:EntityRenderState::leash_knot",
+]
+why = "Adds the leash knot entity renderer route: the tagged EntityRenderPayload gains a LeashKnot variant carrying LeashKnotRenderState (the fence block position the knot hangs on), and EntityRenderState::leash_knot reads it. With no renderer or modifier registered the route does one relaxed atomic load and draws its stock knot model unchanged. A registered renderer draws instead of the knot model, after the stock hidden-as-camera check; render-state modifiers run once per knot per frame. A knot drawn only because a rope hangs from its fence, with no knot body present, is asked with id 0 and age the partial tick alone. The ropes stay vanilla. New route, no hook version change."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::leash_knot(), and match EntityRenderPayload::LeashKnot for a leash knot's frame. Existing renderers need no changes."

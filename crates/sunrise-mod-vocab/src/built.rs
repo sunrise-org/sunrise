@@ -519,6 +519,18 @@ impl From<PaintingRenderState> for super::PaintingRenderState {
     }
 }
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+pub struct LeashKnotRenderState {
+    pub fence: [i32; 3],
+}
+impl From<LeashKnotRenderState> for super::LeashKnotRenderState {
+    fn from(v: LeashKnotRenderState) -> Self {
+        let LeashKnotRenderState { fence } = v;
+        Self { fence }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 #[derive(sunrise_mod_api_macros::Wire)]
 pub struct ItemFrameRenderState {
     pub facing: Direction,

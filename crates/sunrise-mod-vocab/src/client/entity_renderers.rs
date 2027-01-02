@@ -69,6 +69,8 @@ pub enum EntityRenderPayload {
     },
     /// A painting's frame.
     Painting(PaintingRenderState),
+    /// A leash knot's frame.
+    LeashKnot(LeashKnotRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
     /// A general entity's immutable synced fields, including changes and removals received
@@ -117,6 +119,14 @@ impl EntityRenderState {
     pub fn painting(&self) -> Option<&PaintingRenderState> {
         match &self.payload {
             EntityRenderPayload::Painting(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A leash knot's own frame ([`LeashKnotRenderState`]); none for any other entity.
+    pub fn leash_knot(&self) -> Option<&LeashKnotRenderState> {
+        match &self.payload {
+            EntityRenderPayload::LeashKnot(state) => Some(state),
             _ => None,
         }
     }
@@ -347,6 +357,20 @@ pub struct PaintingRenderState {
     pub width: i32,
     /// Height in blocks.
     pub height: i32,
+}
+
+/// What a leash knot's frame adds to [`EntityRenderState`]: the fence block it hangs on, which
+/// is the knot's identity since knots are keyed by fence position. The base position is the
+/// fence centre 0.375 blocks up, size 0.375 by 0.5, eye height 0.0625, yaw and pitch 0. A knot
+/// drawn only because a rope hangs from its fence, with no knot body present, is still asked
+/// with base id 0 and age the partial tick alone. The ropes are not part of this draw and stay
+/// vanilla under a replacement knot.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeashKnotRenderState {
+    /// The fence block position the knot sits on.
+    pub fence: [i32; 3],
 }
 
 /// What an item frame's frame adds to [`EntityRenderState`]: the way it faces, whether it is a

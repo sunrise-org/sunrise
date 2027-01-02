@@ -56,7 +56,7 @@ struct Rope {
 
 impl ClientGame<'_> {
     /// `LeashFeatureRenderer` for every lead and `LeashKnotRenderer` for the knots.
-    pub(in crate::game::client_side) fn leash_geometry(
+    pub(in crate::game) fn leash_geometry(
         &self,
         lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
@@ -296,13 +296,16 @@ impl ClientGame<'_> {
                 }
             }
         }
-        // The knots: a 6 by 8 by 6 pixel block on the fence post.
-        let Some(model) = self.client.entity_models.leash_knot.as_ref() else {
-            return;
-        };
-        let Some(r) = atlas.sprites.get("entity/lead_knot/lead_knot").copied() else {
-            return;
-        };
+        // The knots: a 6 by 8 by 6 pixel block on the fence post. A renderer registered for
+        // `minecraft:leash_knot` draws in place of the knot model; the ropes above stay vanilla
+        // either way.
+        let resolved = super::native_entity_renderers::leash_knot_renderer();
+        let hooked = resolved.is_some()
+            || super::native_render_state_modifiers::has_render_state_modifiers(
+                "minecraft:leash_knot",
+            );
+        let model = self.client.entity_models.leash_knot.as_ref();
+        let sprite = atlas.sprites.get("entity/lead_knot/lead_knot").copied();
         for p in knots {
             if lp.common.lv.bodies.knots.iter().any(|(key, k)| {
                 k.fence == p
@@ -313,8 +316,74 @@ impl ClientGame<'_> {
                 continue;
             }
             let state = leash::knot_state(p);
-            let at =
-                glam::DVec3::new(state.position.x, state.position.y, state.position.z) - camera;
+            let pos = glam::DVec3::new(state.position.x, state.position.y, state.position.z);
+            if hooked {
+                // A holder-only knot has no body: id 0, and age is the partial tick alone.
+                let known = lp
+                    .common
+                    .lv
+                    .bodies
+                    .knots
+                    .iter()
+                    .find(|(_, k)| k.fence == p)
+                    .and_then(|(key, _)| {
+                        Some((
+                            replicas.wire_of_key(key)?.get(),
+                            replicas.live_pose(key)?.tick_count,
+                        ))
+                    });
+                let (id, age) = known.map_or((0, alpha as f32), |(id, ticks)| {
+                    (id, ticks as f32 + alpha as f32)
+                });
+                let mut entity = mod_api::EntityRenderStateBuilder::new(
+                    id,
+                    alpha as f32,
+                    pos.to_array(),
+                    camera.to_array(),
+                )
+                .age(age)
+                .rotation(0.0, 0.0)
+                // EntityTypes.LEASH_KNOT: sized(0.375F, 0.5F), declared eyeHeight 0.0625.
+                .size([0.375, 0.5], 0.0625)
+                .payload(mod_api::EntityRenderPayload::LeashKnot(
+                    mod_api::__private::built::LeashKnotRenderState { fence: p }.into(),
+                ))
+                .build();
+                self.apply_render_state_modifiers(
+                    lp,
+                    "minecraft:leash_knot",
+                    None,
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                if let Some(resolved) = &resolved {
+                    let entity_start = out.len();
+                    self.mark_motion(
+                        entity_start,
+                        sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
+                    );
+                    let light = pack_light(lp.common.lv.world.light(p[0], p[1], p[2]));
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        resolved,
+                        &entity,
+                        "minecraft:leash_knot",
+                        pos - camera,
+                        Some(pos),
+                        camera,
+                        None,
+                        p,
+                        light,
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            let (Some(model), Some(r)) = (model, sprite) else {
+                continue;
+            };
+            let at = pos - camera;
             let base = glam::Mat4::from_translation(at.as_vec3())
                 * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
             let poses = sunrise_sim::mobs::anim::Poses::new(model);
