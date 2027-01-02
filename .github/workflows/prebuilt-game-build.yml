@@ -62,12 +62,14 @@ jobs:
               "target": "x86_64-unknown-linux-gnu", "server": true},
             {"name": "windows", "dyna": "CUSTOM_RUNNER_WINDOWS", "os": "windows-latest",
               "target": "x86_64-pc-windows-gnu", "linkage": true},
+            {"name": "windows-server", "dyna": "CUSTOM_RUNNER_WINDOWS", "os": "windows-latest",
+              "target": "x86_64-pc-windows-gnu", "server": true},
             {"name": "macos", "dyna": "CUSTOM_RUNNER_MACOS", "os": "macos-15", "target": "aarch64-apple-darwin"}]
         run: |
           case "$LEGS" in
             all) pick='.' ;;
             linux) pick='map(select(.os == "ubuntu-22.04"))' ;;
-            windows) pick='map(select(.name == "windows"))' ;;
+            windows) pick='map(select(.os == "windows-latest"))' ;;
             macos) pick='map(select(.name == "macos"))' ;;
             no-macos) pick='map(select(.name != "macos"))' ;;
             windows-macos) pick='map(select(.os != "ubuntu-22.04"))' ;;
@@ -358,10 +360,13 @@ jobs:
       # What cross-check runs on the leg's own platform: the build folder and the mod tool, in one tar (an artifact
       # keeps no file modes). The SDK folder holds only what the leg built; nothing of the Apple SDK or Microsoft's.
       - name: The leg's build for its platform's check
-        if: env.CROSS == 'on' && contains(fromJSON('["macos", "windows"]'), matrix.name)
-        run: tar czf "$RUNNER_TEMP/sdk-check.tar.gz" prebuilt target/${{ matrix.target }}/release/cargo-sunrise-mod*
+        if: env.CROSS == 'on' && matrix.os != 'ubuntu-22.04'
+        # A server leg packs no mod tool (`prebuilt_game.py pack`), so it has none to send.
+        run: >-
+          tar czf "$RUNNER_TEMP/sdk-check.tar.gz" prebuilt
+          ${{ matrix.server != true && format('target/{0}/release/cargo-sunrise-mod*', matrix.target) || '' }}
       - uses: actions/upload-artifact@v4
-        if: env.CROSS == 'on' && contains(fromJSON('["macos", "windows"]'), matrix.name)
+        if: env.CROSS == 'on' && matrix.os != 'ubuntu-22.04'
         with:
           name: sdk-check-${{ matrix.name }}
           path: ${{ runner.temp }}/sdk-check.tar.gz

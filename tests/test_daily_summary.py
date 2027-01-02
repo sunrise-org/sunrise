@@ -1099,6 +1099,28 @@ class DailyWorkflowTests(unittest.TestCase):
 
         self.assertEqual(set(nightly.SDK_ASSETS) - set(nightly.SDK_ARCHIVES), {"sdk.json", "SHA256SUMS", "SHA256SUMS.sig"})
 
+    def test_the_windows_legs_are_built_together_and_checked_on_windows(self):
+        from tests.test_ci_concurrency import ROOT, expression_value
+        workflow = yaml.load((ROOT / ".github/workflows/prebuilt-game-build.yml").read_text(), Loader=yaml.BaseLoader)
+        choose = next(step for step in workflow["jobs"]["fresh"]["steps"] if step.get("id") == "legs")
+        self.assertIn("""windows) pick='map(select(.os == "windows-latest"))' ;;""", choose["run"])
+        steps = workflow["jobs"]["build"]["steps"]
+        packed = next(step for step in steps if step.get("name") == "The leg's build for its platform's check")
+        sent = next(step for step in steps if step.get("with", {}).get("name") == "sdk-check-${{ matrix.name }}")
+        cross = "env.CROSS == 'on' && "
+        tool = packed["run"].split("${{", 1)[1].rsplit("}}", 1)[0]
+        legs = json.loads(choose["env"]["ALL"])
+        self.assertEqual([leg["name"] for leg in legs if leg["os"] == "windows-latest"], ["windows", "windows-server"])
+        for leg in legs:
+            with self.subTest(leg=leg["name"]):
+                for step in (packed, sent):
+                    self.assertTrue(step["if"].startswith(cross))
+                    self.assertEqual(expression_value(step["if"].removeprefix(cross), {}, matrix=leg),
+                                     leg["name"] in ("windows", "windows-server", "macos"))
+                # A server leg builds no mod tool.
+                self.assertEqual(expression_value(tool, {}, matrix=leg),
+                                 "" if leg.get("server") else f"target/{leg['target']}/release/cargo-sunrise-mod*")
+
     def test_the_sdk_is_signed_and_published_only_on_main(self):
         from tests.test_ci_concurrency import ROOT
         workflow = yaml.load((ROOT / ".github/workflows/sdk-publish.yml").read_text(), Loader=yaml.BaseLoader)

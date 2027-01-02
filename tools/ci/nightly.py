@@ -304,9 +304,9 @@ def package_format() -> int:
     return int((Path(__file__).resolve().parents[2] / "crates/sunrise-mod-package/src/sdk/package-format").read_text().rstrip())
 
 
-# The SDK's packing legs (prebuilt-game-build.yml's matrix): each target, and the Linux server's side.
+# The SDK's packing legs (prebuilt-game-build.yml's matrix): each target, and the Linux and Windows servers' sides.
 SDK_LEGS = (("x86_64-unknown-linux-gnu", ""), ("x86_64-unknown-linux-gnu", "-server"),
-            ("x86_64-pc-windows-gnu", ""), ("aarch64-apple-darwin", ""))
+            ("x86_64-pc-windows-gnu", ""), ("x86_64-pc-windows-gnu", "-server"), ("aarch64-apple-darwin", ""))
 SDK_CORE_LEGS = tuple(leg for leg in SDK_LEGS if leg[0] != "aarch64-apple-darwin")
 SDK_BUILD_DATA = "build-data.tar.xz"
 SDK_SURFACE = "surface.json"
@@ -324,6 +324,9 @@ SDK_MACOS_ARCHIVES = tuple(name for name in SDK_ARCHIVES if name not in SDK_CORE
 SDK_INDEX = "sdk.json"
 SDK_ASSETS = SDK_ARCHIVES + (SDK_INDEX, "SHA256SUMS", "SHA256SUMS.sig")
 SDK_CORE_ASSETS = SDK_CORE_ARCHIVES + (SDK_INDEX, "SHA256SUMS", "SHA256SUMS.sig")
+# What an earlier SDK needs to be the previous one (`sdk-previous`): its surface and signed sums, which the comparison
+# reads, and its index, which readers of `surface.previous` follow.
+SDK_COMPARED = (SDK_SURFACE, SDK_INDEX, "SHA256SUMS", "SHA256SUMS.sig")
 ATTACH_RECOVERY_ASSET = "sunrise-attach-recovery.json"
 RECOVERY_ASSET = ATTACH_RECOVERY_ASSET
 RECOVERY_META_FILES = frozenset({SDK_INDEX, "SHA256SUMS", "SHA256SUMS.sig", "SHA256SUMS.v2.sig"})
@@ -438,9 +441,11 @@ def published_releases(drafts: bool = False):
     return (release for page in pages for release in page if drafts or not release["draft"])
 
 
-def ready_sdk_shas(drafts: bool = False, allow_without_macos: bool | None = None) -> set[str]:
-    """Snapshot of the complete published `sdk-<sha>` releases (and drafts, with `drafts`); API failures fail closed."""
-    required = set(SDK_CORE_ASSETS if decouple_macos(allow_without_macos) else SDK_ASSETS)
+def ready_sdk_shas(drafts: bool = False, allow_without_macos: bool | None = None,
+                   assets: tuple[str, ...] | None = None) -> set[str]:
+    """Snapshot of the published `sdk-<sha>` releases (and drafts, with `drafts`) that hold `assets`, by default every
+    one a release needs; API failures fail closed."""
+    required = set(assets or (SDK_CORE_ASSETS if decouple_macos(allow_without_macos) else SDK_ASSETS))
     return {release["tag_name"].removeprefix("sdk-")
             for release in published_releases(drafts) if re.fullmatch(r"sdk-[0-9a-f]{40}", release["tag_name"])
             and not has_recovery_asset(release.get("assets", []))
@@ -1292,10 +1297,10 @@ def published_index(sha: str, allow_without_macos: bool | None = None) -> bytes:
 
 
 def previous_sdk(sha: str) -> str:
-    """The build id of the newest complete SDK published before `sha` on its history (the fewest commits behind
-    it), or "" when there is none: what this build's surface is compared with."""
+    """The build id of the newest SDK published before `sha` on its history (the fewest commits behind it), or ""
+    when there is none: what this build's surface is compared with. It may lack the slices of a leg added since."""
     behind = {}
-    for other in ready_sdk_shas() - {sha}:
+    for other in ready_sdk_shas(assets=SDK_COMPARED) - {sha}:
         if is_ancestor(other, sha):
             behind[other] = int(git("rev-list", "--count", f"{other}..{sha}"))
     return min(behind, key=behind.get) if behind else ""

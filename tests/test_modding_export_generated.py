@@ -39,6 +39,7 @@ class ExportGenerated(unittest.TestCase):
             self.assertIn("`SHA256SUMS.sig`", sdk["sdk-assets"])
             self.assertIn("`runtime`, `api`, `engine`", sdk["sdk-routes"])
             self.assertIn("| Linux, x86-64 | `x86_64-unknown-linux-gnu` | yes | yes |", sdk["sdk-hosts"])
+            self.assertIn("| Windows, x86-64 | `x86_64-pc-windows-gnu` | yes | yes |", sdk["sdk-hosts"])
             self.assertIn("| `type:<path>.<field or variant>` | 2 |", sdk["sdk-surface"])
 
 

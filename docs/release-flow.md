@@ -722,9 +722,9 @@ The fork's [Nightly workflow](../.github/workflows/nightly-build.yml) selects a 
 checks `require-sdk` before rotation and again before publication. Without a complete SDK, a real Nightly stops at
 the pick, before it pushes a build branch; a dry run goes on without `sdk.json`. A complete SDK means a published, non-draft `sdk-<40 lowercase hex SHA>` release holding every asset
 `nightly.py sdk-assets` names: `sdk.json`, `SHA256SUMS` signed for `sdk-<sha>` (`SHA256SUMS.sig`), `surface.json`,
-`build-data.tar.xz` and the `runtime`, `api` and `engine` slices of the four packages (Linux client, Linux server,
-Windows GNU and macOS ARM64); its `sdk.json` must match those sums and name that build and this package format. The
-Nightly carries that `sdk.json` in its own signed sums. Every Nightly and Dev build also carries
+`build-data.tar.xz` and the `runtime`, `api` and `engine` slices of the five packages (the Linux and Windows GNU
+clients and servers, and the macOS ARM64 client); its `sdk.json` must match those sums and name that build and this
+package format. The Nightly carries that `sdk.json` in its own signed sums. Every Nightly and Dev build also carries
 `sunrise-release.json` in them, the facts a launcher reads before it runs anything in the build
 ([api/release-file.md](api/release-file.md)). The SDK signature's message names `sdk-<sha>`, so it never
 passes for a game release, nor a game release's for an SDK (`sunrise-release-sign`: `signed_digest`, `sdk_digest`).

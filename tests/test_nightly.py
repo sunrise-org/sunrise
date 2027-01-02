@@ -294,7 +294,7 @@ class SdkPairTests(unittest.TestCase):
             "sdk.json", "SHA256SUMS", "SHA256SUMS.sig", "api-source.tar.xz", "build-data.tar.xz", "surface.json",
             *(f"{kind}-{leg}.tar.xz" for kind in ("runtime", "api", "engine") for leg in (
                 "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu-server", "x86_64-pc-windows-gnu",
-                "aarch64-apple-darwin")),
+                "x86_64-pc-windows-gnu-server", "aarch64-apple-darwin")),
             *(f"tool-{target}.tar.xz" for target in (
                 "x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu", "aarch64-apple-darwin")))]
         release = {"draft": False, "tag_name": "sdk-" + "a" * 40, "assets": assets}
@@ -574,7 +574,7 @@ class DecoupleMacosTests(unittest.TestCase):
                     mock.patch.object(nightly.train, "gh_json", return_value=[[broken]]):
                 self.assertFalse(nightly.sdk_ready("c" * 40))
 
-    def test_require_sdk_and_previous_sdk_respect_decouple_macos(self):
+    def test_require_sdk_respects_decouple_macos(self):
         core_rel = self.sdk_release(sha=self.SHA, assets=nightly.SDK_CORE_ASSETS)
         core_idx = self.sdk_index(archives=nightly.SDK_CORE_ARCHIVES)
         with mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "sunrise-org/sunrise"}), \
@@ -594,16 +594,17 @@ class DecoupleMacosTests(unittest.TestCase):
                 mock.patch.object(nightly, "released", return_value=missing_core_idx):
             with self.assertRaisesRegex(SystemExit, nightly.SDK_CORE_ARCHIVES[-1]):
                 nightly.require_sdk(self.SHA)
-        prev = "b" * 40
-        prev_rel = self.sdk_release(sha=prev, assets=nightly.SDK_CORE_ASSETS)
-        broken_rel = self.sdk_release(sha="c" * 40, assets=nightly.SDK_CORE_ASSETS[:-1])
-        with mock.patch.object(nightly.train, "gh_json", return_value=[[prev_rel, broken_rel]]), \
-                mock.patch.object(nightly, "is_ancestor", return_value=True), \
-                mock.patch.object(nightly, "git", return_value="1"):
-            with unset_env("SUNRISE_DECOUPLE_MACOS"):
-                self.assertEqual(nightly.previous_sdk(self.SHA), "")
-            with mock.patch.dict(os.environ, {"SUNRISE_DECOUPLE_MACOS": "on"}):
-                self.assertEqual(nightly.previous_sdk(self.SHA), prev)
+
+    def test_the_previous_sdk_needs_only_what_a_comparison_reads(self):
+        # An SDK published before a leg existed never gains its slices, and one can lack macOS's.
+        prev, needed = "b" * 40, ("surface.json", "sdk.json", "SHA256SUMS", "SHA256SUMS.sig")
+        with mock.patch.object(nightly, "is_ancestor", return_value=True), \
+                mock.patch.object(nightly, "git", return_value="1"), unset_env("SUNRISE_DECOUPLE_MACOS"):
+            for missing in (None, *needed):
+                release = self.sdk_release(sha=prev, assets=[name for name in needed if name != missing])
+                with self.subTest(missing=missing), \
+                        mock.patch.object(nightly.train, "gh_json", return_value=[[release]]):
+                    self.assertEqual(nightly.previous_sdk(self.SHA), "" if missing else prev)
 
     def test_cli_without_macos_flag_on_require_sdk_and_sdk_index(self):
         with mock.patch.object(nightly, "require_sdk") as req, \

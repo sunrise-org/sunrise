@@ -38,7 +38,7 @@ MACOS = "sunrise-macos-arm64.zip"
 GAME_FILES = (LINUX, "sunrise-windows-x64.zip", "sunrise-windows-arm64.zip", "sunrise-linux-musl-x86_64.tar.gz",
               MACOS, "sunrise-macos-x64.zip", "sunrise-server-linux-x86_64.tar.gz", "sunrise-source.tar.gz")
 SDK_TARGETS = ("x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu-server", "x86_64-pc-windows-gnu",
-               "aarch64-apple-darwin")
+               "x86_64-pc-windows-gnu-server", "aarch64-apple-darwin")
 
 
 def sha(data):

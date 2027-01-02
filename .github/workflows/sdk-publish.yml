@@ -106,7 +106,6 @@ jobs:
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
-          SUNRISE_DECOUPLE_MACOS: ${{ vars.DECOUPLE_MACOS == 'on' && 'on' || 'off' }}
         run: |
           set -euo pipefail
           previous=$(python3 tools/ci/nightly.py sdk-previous "$COMMIT" previous-surface.json)
