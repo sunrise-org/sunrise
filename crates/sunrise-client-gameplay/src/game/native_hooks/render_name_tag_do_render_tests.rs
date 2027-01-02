@@ -157,3 +157,24 @@ fn name_tag_lines_are_asked_in_order_and_draw_as_before_unless_canceled() {
         })
     });
 }
+
+/// `EntityRenderer.extractNameTags` sets the tag's attachment only for a shown name, and
+/// `SubmitNodeCollection.submitNameTag` draws neither line without one: a mannequin's description
+/// is never drawn alone.
+#[test]
+#[ignore = "daily"]
+fn a_mannequins_description_shows_only_under_its_shown_name() {
+    use crate::game::client_side::native_render_pair_tests::{name_entity, spawn_entity};
+    mod_platform::testing::with_mods(Default::default(), || {
+        with_client_game(|game| {
+            game.with_here(|game, lp| {
+                spawn_entity(game, lp, "minecraft:mannequin", 77, [0.5, 64.0, 0.5], 0);
+                let (out, see_through) = tags(game, lp);
+                assert!(out.is_empty() && see_through.is_empty(), "no name");
+                name_entity(game, lp, 77, "Bob");
+                let (out, see_through) = tags(game, lp);
+                assert!(!out.is_empty() && !see_through.is_empty(), "named");
+            })
+        })
+    });
+}

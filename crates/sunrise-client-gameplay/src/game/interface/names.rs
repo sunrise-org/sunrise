@@ -409,8 +409,7 @@ impl crate::game::ClientGame<'_> {
             // MobRenderer.shouldShowName: a visible name, or the mob under the
             // crosshair; players (LivingEntityRenderer) need neither.
             // `ClientMannequin.belowNameDisplay`: the description is `scoreText`, drawn
-            // within the below-name distance (10 by default) whether the name
-            // shows or not.
+            // under a shown name within the below-name distance (10 by default).
             let description = (m.species() == sunrise_sim::mobs::Species::Mannequin
                 && distance_sqr < m.below_name_distance().powi(2))
             .then(|| synced.description().and_then(|d| d.component()))
@@ -438,23 +437,6 @@ impl crate::game::ClientGame<'_> {
                 );
             }
             if !visible {
-                if let Some(text) = description {
-                    let l = lp.common.lv.world.light(
-                        now.x.floor() as i32,
-                        (now.y + f64::from(m.height())).floor() as i32,
-                        now.z.floor() as i32,
-                    );
-                    tags.push(NameTag {
-                        at: p,
-                        lines: smallvec![(text, 0.0)],
-                        light: l,
-                        discrete,
-                        entity_id: wire,
-                        kind,
-                        origin,
-                        score: true,
-                    });
-                }
                 continue;
             }
             // getDisplayName: the name in the team's prefix, suffix and colour.
