@@ -97,7 +97,8 @@ impl VisualState {
     ) -> Self {
         let kind = mob.kind.type_key;
         let scale = mob.model_scale();
-        let crouching = base.synced().pose == EntityPose::Crouching;
+        // A mannequin's drop is in `sample_render_offset`, which its flames add.
+        let crouching = kind != t::MANNEQUIN && base.synced().pose == EntityPose::Crouching;
         Self {
             scale,
             template: species_kind(mob.species()),

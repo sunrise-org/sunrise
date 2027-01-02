@@ -1396,7 +1396,12 @@ pub fn setup(
                 h.fly_speed_scale =
                     (((v.x * v.x + v.y * v.y + v.z * v.z) as f32 / 0.2).powi(3)).max(1.0);
             }
-            h.crouching = synced.crouching();
+            // HumanoidMobRenderer: `Entity.isCrouching`, the pose. A mannequin has no shift key.
+            h.crouching = if m.species() == super::Species::Mannequin {
+                m.extra.avatar_pose == crate::pose::Pose::Crouching
+            } else {
+                synced.crouching()
+            };
             h.passenger = m.extra.passenger;
             h.swim = m.extra.swim.amount(s.partial);
             h.using_item = m.extra.using_item > 0;
@@ -1623,6 +1628,46 @@ mod flight_pose_tests {
             head_yaw: 0.0,
             body_yaw: 0.0,
         }
+    }
+
+    /// `Entity.isCrouching` is the pose: a mannequin in it bends as a player holding the shift key.
+    #[test]
+    fn a_crouching_mannequin_bends_as_a_crouching_player() {
+        use super::super::{Mob, MobSyncedWork, Species};
+        let posed = |species, pose, shift| {
+            let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+            kind.species = species;
+            kind.anim = Anim::Humanoid { zombie_arms: false };
+            let mut m = Mob::new(Arc::new(kind), 0.0);
+            m.extra.avatar_pose = pose;
+            let base = super::super::living::test_base(&m, 1, Vec3::ZERO);
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            synced.set_crouching(shift);
+            let names = [
+                "head",
+                "hat",
+                "body",
+                "right_arm",
+                "left_arm",
+                "right_leg",
+                "left_leg",
+            ];
+            let mut p = Poses {
+                map: names
+                    .map(|n| (key(n), PoseEntry::new([0.0; 9])))
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            };
+            let s = state(&m, &base, synced.read(), None, false, 0.0, at_rest());
+            setup(&m, &base, synced.read(), &s, &mut p, &HashMap::default());
+            names.map(|n| *p.get(n))
+        };
+        use crate::pose::Pose::{Crouching, Standing};
+        // A player's species is a zombie's (`load_player_type`).
+        let mannequin = posed(Species::Mannequin, Crouching, false);
+        assert_eq!(mannequin, posed(Species::Zombie, Crouching, true));
+        assert_ne!(mannequin, posed(Species::Mannequin, Standing, false));
     }
 
     #[test]

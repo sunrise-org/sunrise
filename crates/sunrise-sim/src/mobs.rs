@@ -6137,6 +6137,23 @@ impl Mob {
         });
     }
 
+    /// `LivingEntity.tick`'s glide count and swim amount (`updateSwimAmount`) of a mannequin,
+    /// from its synched pose and flags.
+    pub fn tick_mannequin_pose(&mut self, synced: MobSyncedRef<'_>, in_water: bool) {
+        let pose = self.extra.avatar_pose.id() as u8;
+        self.tick_lying_pose(synced.fall_flying(), pose, in_water);
+    }
+
+    /// The glide count and swim amount of an avatar in the pose of id `pose`.
+    fn tick_lying_pose(&mut self, fall_flying: bool, pose: u8, in_water: bool) {
+        let e = &mut *self.extra;
+        e.fall_fly_ticks = if fall_flying { e.fall_fly_ticks + 1 } else { 0 };
+        // LivingEntity.isVisuallySwimming: the swimming pose, or the gliding
+        // pose after the glide ended.
+        let visually = pose == 3 || (!fall_flying && pose == 1);
+        e.swim.tick(visually, in_water);
+    }
+
     /// The part of `LivingEntity.tick` and `aiStep` that animates another
     /// player from its synched pose and flags: the glide count, the wings
     /// (`elytraAnimationState`) and the swim amount (`updateSwimAmount`).
@@ -6150,13 +6167,9 @@ impl Mob {
         let (p, v) = (old.pos, base.velocity);
         let on_ground_alive = base.flags.contains(BaseFlags::ON_GROUND) && synced.alive();
         let (fall_flying, crouching) = (synced.fall_flying(), synced.crouching());
+        self.tick_lying_pose(fall_flying, self.extra.synced_pose, in_water);
         let e = &mut *self.extra;
-        e.fall_fly_ticks = if fall_flying { e.fall_fly_ticks + 1 } else { 0 };
-        // LivingEntity.isVisuallySwimming: the swimming pose, or the gliding
-        // pose after the glide ended.
-        let visually = e.synced_pose == 3 || (!fall_flying && e.synced_pose == 1);
         e.elytra.tick(fall_flying, crouching, base.velocity);
-        e.swim.tick(visually, in_water);
         // AbstractClientPlayer.tick's ClientAvatarState.tick (from where the
         // player was before this tick's move), RemotePlayer.aiStep's
         // updateBob and rideTick's resetBob.

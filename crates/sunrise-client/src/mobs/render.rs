@@ -1185,9 +1185,18 @@ pub fn origin_transform(
         + offset;
     glam::Mat4::from_translation(p.as_vec3())
 }
-/// `getRenderOffset`'s one sampler (creepy enderman jitter, shulker peek); only a frame's offset owner calls it.
+/// `getRenderOffset`'s one sampler (creepy enderman jitter, shulker peek, a crouching mannequin's drop); only a frame's offset owner calls it.
 pub fn sample_render_offset(m: &Mob, base: &EntityBase, alpha: f32) -> glam::DVec3 {
-    enderman_render_offset(m, base, alpha) + super::shulker::render_offset(m, base, alpha)
+    enderman_render_offset(m, base, alpha)
+        + super::shulker::render_offset(m, base, alpha)
+        + mannequin_render_offset(m)
+}
+/// A crouching mannequin is drawn an eighth of a block lower, by its scale, as a crouching player is.
+fn mannequin_render_offset(m: &Mob) -> glam::DVec3 {
+    if m.species() != Species::Mannequin || m.pose() != mod_api::Pose::Crouching {
+        return glam::DVec3::ZERO;
+    }
+    glam::DVec3::new(0.0, f64::from(m.model_scale() * -2.0 / 16.0), 0.0)
 }
 
 /// Root poses for an invisible illusioner's four mirror images: first rounds the camera-relative

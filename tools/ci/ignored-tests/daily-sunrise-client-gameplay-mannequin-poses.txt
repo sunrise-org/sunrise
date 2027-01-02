@@ -1,0 +1,2 @@
+# #9020: a mannequin's swimming, gliding and crouching poses (prepared client resources).
+sunrise-client-gameplay game::client_side::remote_client::tick::mannequin_pose_tests::a_mannequins_pose_lays_it_down_or_lowers_it lib daily resources

@@ -1557,6 +1557,9 @@ impl crate::game::ClientGame<'_> {
             }
             // Squid.aiStep runs before the body control reads its yaw.
             sunrise_sim::mobs::aquatic::squid_client_step(m, &mut base, synced, &mut mob_fx);
+            if m.species() == sunrise_sim::mobs::Species::Mannequin {
+                m.tick_mannequin_pose(synced, base.flags.contains(BaseFlags::IN_WATER));
+            }
             // LivingEntity.tick's tickHeadTurn: a mob's BodyRotationControl, a player's walk and look.
             if player {
                 remote_player_head_turn(m, &base, old);
@@ -2371,6 +2374,10 @@ mod mob_fluid_flags_tests;
 #[cfg(all(test, feature = "client"))]
 #[path = "mob_block_contact_tests.rs"]
 mod mob_block_contact_tests;
+
+#[cfg(all(test, feature = "client"))]
+#[path = "mannequin_pose_tests.rs"]
+mod mannequin_pose_tests;
 
 #[cfg(all(test, feature = "client"))]
 pub(in crate::game::client_side) mod previous_tests {
