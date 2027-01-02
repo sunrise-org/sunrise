@@ -7,6 +7,7 @@ sunrise-world worldgen::generator::pack_kinds::a_packs_material_rule_names_the_s
 sunrise-world worldgen::generator::pack_kinds::a_packs_noise_changes_the_terrain_that_samples_it lib daily resources
 sunrise-world worldgen::generator::pack_kinds::a_packs_noise_settings_cap_the_terrain_at_their_noise_range lib daily resources
 sunrise-world worldgen::generator::pack_kinds::a_packs_placed_feature_places_its_configured_feature lib daily resources
+sunrise-world worldgen::generator::pack_kinds::a_packs_pool_element_may_hold_its_placed_feature_inline lib daily resources
 sunrise-world worldgen::generator::pack_kinds::a_packs_processor_list_replaces_a_vanilla_one lib daily resources
 sunrise-world worldgen::generator::pack_kinds::a_packs_structure_set_places_its_structure_where_the_structures_biomes_allow lib daily resources
 sunrise-world worldgen::generator::pack_kinds::a_packs_template_pool_and_processor_list_make_the_start_piece lib daily resources

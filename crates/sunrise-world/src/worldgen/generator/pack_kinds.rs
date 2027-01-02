@@ -6,7 +6,7 @@ use super::super::{
     overrides::PackFile,
     structure::{
         jigsaw::{FeatureKey, PoolElement},
-        processor::ProcessorList,
+        processor::{ProcessorList, json_to_nbt},
         start::Piece,
     },
 };
@@ -241,6 +241,49 @@ fn igloo_set_starts(biomes: &str) -> bool {
 fn a_packs_structure_set_places_its_structure_where_the_structures_biomes_allow() {
     assert!(igloo_set_starts("#minecraft:is_overworld"));
     assert!(!igloo_set_starts("minecraft:the_void"));
+}
+
+#[test]
+#[ignore = "daily"]
+fn a_packs_pool_element_may_hold_its_placed_feature_inline() {
+    let mut outpost = entry("structures", "minecraft:pillager_outpost");
+    outpost["biomes"] = "#minecraft:is_overworld".into();
+    let element = json!({
+        "element_type": "minecraft:feature_pool_element",
+        "feature": {"feature": "sunrise:obsidian", "placement": []},
+        "projection": "rigid",
+    });
+    let data = with_pack(&[
+        obsidian_feature(),
+        (
+            "data/sunrise/worldgen/structure/outpost_anywhere.json",
+            outpost.to_string(),
+        ),
+        (
+            "data/minecraft/worldgen/template_pool/pillager_outpost/base_plates.json",
+            json!({
+                "fallback": "minecraft:empty",
+                "elements": [{"weight": 1, "element": element}],
+            })
+            .to_string(),
+        ),
+    ]);
+    let start = OverworldGenerator::new(data.clone(), 1234)
+        .expect("generator")
+        .worker()
+        .structure_start("sunrise:outpost_anywhere", ChunkPos::new(0, 0))
+        .expect("the pack's structure starts");
+    let Piece::Pool(piece) = &start.pieces[0] else {
+        panic!("a jigsaw structure starts with a pool piece");
+    };
+    let PoolElement::Feature { feature, .. } = &*piece.element else {
+        panic!("the pack's pool holds a feature element");
+    };
+    let obsidian = data.registry().default_state("minecraft:obsidian").unwrap();
+    let (done, blocks) = placed(&data, FeatureKey::Placed(feature));
+    assert!(done);
+    assert_eq!(blocks, BTreeMap::from([([3, 70, 4], obsidian)]));
+    assert_eq!(piece.element.save(), json_to_nbt(&element));
 }
 
 #[test]

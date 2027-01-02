@@ -308,6 +308,8 @@ impl Decoration {
             return found.clone();
         }
         let json = match feature {
+            // A pool element's inline feature is its own JSON.
+            FeatureKey::Placed(inline) if inline.starts_with('{') => inline.to_owned(),
             FeatureKey::Placed(id) => Value::from(id).to_string(),
             FeatureKey::Configured(id) => {
                 serde_json::json!({ "feature": id, "placement": [] }).to_string()

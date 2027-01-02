@@ -71,6 +71,7 @@ pub enum PoolElement {
         enhanced_terrain: Option<Arc<super::enhanced_terrain::Adaptation>>,
     },
     Feature {
+        /// The placed feature's id, or its JSON when the element holds it inline.
         feature: String,
         projection: Projection,
     },
@@ -209,10 +210,11 @@ impl PoolElement {
                 }
             }
             "minecraft:feature_pool_element" => Self::Feature {
-                feature: value["feature"]
-                    .as_str()
-                    .ok_or(DecodeError::Field("feature"))?
-                    .to_owned(),
+                feature: match &value["feature"] {
+                    Value::String(id) => id.clone(),
+                    inline @ Value::Object(_) => inline.to_string(),
+                    _ => return Err(DecodeError::Field("feature")),
+                },
                 projection: projection()?,
             },
             "minecraft:list_pool_element" => {
@@ -293,7 +295,13 @@ impl PoolElement {
                 projection,
             } => Tag::compound([
                 ("element_type", text("minecraft:feature_pool_element")),
-                ("feature", text(feature)),
+                (
+                    "feature",
+                    match serde_json::from_str(feature) {
+                        Ok(inline @ Value::Object(_)) => super::processor::json_to_nbt(&inline),
+                        _ => text(feature),
+                    },
+                ),
                 ("projection", text(projection.saved_name())),
             ]),
             Self::List {
