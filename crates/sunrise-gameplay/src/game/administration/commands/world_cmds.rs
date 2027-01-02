@@ -170,11 +170,12 @@ impl crate::game::ServerGame<'_> {
         };
         let from = raw_position.or_else(|| by.and_then(|t| self.target_position(lp, t)));
         // Destruction can remove the target before its success message is built.
-        let discarded_name = matches!(
+        let prior_name = matches!(
             target,
             Target::Item(_)
                 | Target::Boat(_)
                 | Target::Cart(_)
+                | Target::Mob(_)
                 | Target::Frame(_)
                 | Target::Painting(_)
                 | Target::Cushion(_)
@@ -198,7 +199,9 @@ impl crate::game::ServerGame<'_> {
         if !hurt {
             return Err(err("commands.damage.invulnerable", &[]));
         }
-        let name = discarded_name.unwrap_or_else(|| self.target_name(lp, target));
+        let name = prior_name
+            .filter(|_| !matches!(target, Target::Mob(id) if self.mob_key_by_id(lp, id).is_some()))
+            .unwrap_or_else(|| self.target_name(lp, target));
         self.feedback(
             lp,
             Text::translate(

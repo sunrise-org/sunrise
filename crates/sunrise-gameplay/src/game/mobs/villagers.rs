@@ -589,6 +589,45 @@ impl ServerGame<'_> {
             );
         }
     }
+    /// Villager.die logs the damage source's message before the ordinary death path.
+    pub(in crate::game::server_side) fn log_villager_death(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        m: &Mob,
+        base: &EntityBase,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
+        killer: Option<Option<u32>>,
+    ) {
+        let name = m.command_name(synced);
+        let holder = sunrise_sim::save::uuid_text(base.uuid);
+        let team = self.common.score.board.players_team(&holder);
+        let display =
+            sunrise_gameplay_common::game::CommonGame::decorate_entity_display_name_with_uuid(
+                &m.kind.id,
+                Some(base.uuid),
+                team,
+                name.clone(),
+            );
+        let message = self
+            .mob_damage_source_death_message(lp, m, synced, base.tick_count, killer, display)
+            .plain();
+        let name = name.plain();
+        let id = base.id.get();
+        let level = &self.level.name;
+        let [x, y, z] = base
+            .position()
+            .components()
+            .map(sunrise_core::java_number::format_fixed2);
+        let line = format!(
+            "Villager Villager['{name}'/{id}, l='ServerLevel[{level}]', x={x}, y={y}, z={z}] died, message: '{message}'"
+        );
+        if self.common.is_dedicated_server() {
+            super::dedicated::log_outside_rcon_reply(self.server.rcon_source, &line);
+        } else {
+            log::info!("{line}");
+        }
+    }
+
     /// `Villager.tellWitnessesThatIWasMurdered`: the villagers that saw `killer` (None: the host) kill one remember it.
     pub fn villager_murdered(
         &mut self,

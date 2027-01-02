@@ -1,6 +1,7 @@
 //! The player's `CombatTracker`: the damage taken lately, who dealt it and
 //! where the player fell from, turned into the vanilla death message.
 use super::commands_common::Target;
+use sunrise_game_data::scoreboard::localized_damage_death;
 use sunrise_gameplay_common::game::combat_common::{DROWN_EVENT, PlayerCredit};
 use sunrise_gameplay_common::game::creatures::KnownCause;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
@@ -852,38 +853,25 @@ impl crate::game::ServerGame<'_> {
             };
             return Text::translate(&key, &args);
         }
-        let key = format!("death.attack.{}", def.0);
         if def.1 == "intentional_game_design" {
+            let key = format!("death.attack.{}", def.0);
             let link = Text::literal("[")
                 .append(Text::translate(&format!("{key}.link"), &[]))
                 .append(Text::literal("]"));
             return Text::translate(&format!("{key}.message"), &[me, link]);
         }
-        // `getLocalizedDeathMessage`: the causing entity's name, or the
-        // direct entity's when nothing caused the damage.
-        if let Some((_, name)) = killer {
-            // DamageSource.getLocalizedDeathMessage: the cause's item with a
-            // custom name gets the `<id>.item` message.
-            let (key, args) = sunrise_game_data::scoreboard::death_message_args(
-                &key,
-                &me,
-                &name,
-                self.entry_item(lp, killing).as_ref(),
-            );
-            return Text::translate(&key, &args);
-        }
-        if let Some(name) = direct {
-            return Text::translate(&key, &[me, name]);
-        }
-        // getKillCredit: the last mob that hurt the player in the past 100 ticks.
-        if let Some(((_, name), at)) = &lp.pl.combat.0.last_hurt_by
-            && self.level_data.game_time - at <= 100
-        {
-            return Text::translate(&format!("{key}.player"), &[me, name.clone()]);
-        }
-        // No entity at all: the one-argument message, as vanilla sends it (a
-        // template that names a killer then shows as written).
-        Text::translate(&key, &[me])
+        let cause = killer
+            .as_ref()
+            .map(|(_, name)| (name, self.entry_item(lp, killing)));
+        let credit = lp
+            .pl
+            .combat
+            .0
+            .last_hurt_by
+            .as_ref()
+            .filter(|(_, at)| self.level_data.game_time - at <= 100)
+            .map(|((_, name), _)| name);
+        localized_damage_death(&def.0, me, cause, direct.as_ref(), credit)
     }
     /// `TamableAnimal.die`: with `showDeathMessages`, a tame wolf, cat,
     /// parrot or nautilus's owner, when online in any dimension
@@ -991,6 +979,31 @@ impl crate::game::ServerGame<'_> {
         tick_count: u32,
         killer: Option<Option<u32>>,
     ) -> Text {
+        self.format_mob_death_message(lp, m, synced, tick_count, killer, None)
+    }
+
+    /// The source's message for the villager death log.
+    pub(in crate::game::server_side) fn mob_damage_source_death_message(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        m: &Mob,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
+        tick_count: u32,
+        killer: Option<Option<u32>>,
+        display: Text,
+    ) -> Text {
+        self.format_mob_death_message(lp, m, synced, tick_count, killer, Some(display))
+    }
+
+    fn format_mob_death_message(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        m: &Mob,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
+        tick_count: u32,
+        killer: Option<Option<u32>>,
+        source_display: Option<Text>,
+    ) -> Text {
         use sunrise_sim::mobs::Who;
         let me = mob_name(m, synced);
         // The player behind a `Who::Player` hit: the last one to hurt it, or
@@ -1014,7 +1027,7 @@ impl crate::game::ServerGame<'_> {
         };
         // The cause's display name: a mob that is gone (a creeper that blew
         // up) is still named by its blast.
-        let name = |g: &Self, who: Who| {
+        let name = |g: &Self, lp: &crate::game::server_side::ServerTurn, who: Who| {
             match who {
             Who::Player => player.clone(),
             Who::Mob(id) => g
@@ -1050,6 +1063,92 @@ impl crate::game::ServerGame<'_> {
                 .map(|n| (id, n)),
         }
         };
+        // LivingEntity.getKillCredit: the player who hurt it lately, else the
+        // last mob to hurt it within 100 ticks.
+        let credit = if m.ai.last_hurt_by_player > 0 && player.is_some() {
+            player.clone()
+        } else {
+            m.ai.last_hurt_by
+                .filter(|_| tick_count as i32 - m.ai.last_hurt_by_time <= 100)
+                .and_then(|w| name(self, lp, w))
+        };
+        if let Some(display) = source_display {
+            let damage = m.last_damage;
+            let source = damage.and_then(|hit| hit.source);
+            let catalog = &self.common.health_resources.damage;
+            let message_id = damage
+                .and_then(|hit| catalog.id(sunrise_sim::health::source_damage_type(hit.damage)))
+                .and_then(|id| catalog.definition(id))
+                .map_or_else(
+                    || "generic".into(),
+                    |definition| definition.message_id.clone(),
+                );
+            let mut name_by_wire = |wire| {
+                use super::lan_actions_server::CombatPlayer;
+                let id = mod_api::EntityId::from_wire(wire)?.get();
+                Some(match self.combat_player(lp, id) {
+                    Some(CombatPlayer::Actor) => (id, self.target_name(lp, Target::Player)),
+                    Some(CombatPlayer::Home {
+                        row: Some(guest), ..
+                    }) => (id, self.target_name(lp, Target::Guest(guest.conn))),
+                    Some(CombatPlayer::Home { row: None, .. }) => {
+                        (id, self.target_name(lp, Target::Player))
+                    }
+                    None => {
+                        let resident = self.side_server_resident_entity(lp, id);
+                        if let Some(resident) = resident {
+                            (
+                                id,
+                                self.in_open_level(lp, resident.dim, |g, lp| {
+                                    g.target_name(lp, resident.target)
+                                })?,
+                            )
+                        } else {
+                            name(self, lp, Who::Mob(id))?
+                        }
+                    }
+                })
+            };
+            let (cause, direct) = match source {
+                Some(source) => (name_by_wire(source.causing), name_by_wire(source.direct)),
+                None => (
+                    damage.and_then(|hit| name(self, lp, hit.damage.attacker?)),
+                    None,
+                ),
+            };
+            let cause = cause.as_ref().map(|(id, name)| {
+                use super::lan_actions_server::CombatPlayer;
+                let item = match self.combat_player(lp, *id) {
+                    Some(CombatPlayer::Actor) => self.main_hand_custom_name(lp),
+                    Some(CombatPlayer::Home { row, .. }) => {
+                        self.player_main_hand_custom_name(lp, row.map(|guest| guest.conn))
+                    }
+                    None if player
+                        .as_ref()
+                        .is_some_and(|(player_id, _)| player_id == id) =>
+                    {
+                        player_item.clone()
+                    }
+                    None => self
+                        .side_server_resident_entity(lp, *id)
+                        .and_then(|resident| {
+                            self.in_open_level(lp, resident.dim, |g, lp| {
+                                g.mob_main_hand_name(lp, *id)
+                                    .or_else(|| g.stand_main_hand_custom_name(lp, *id))
+                            })
+                        })
+                        .flatten(),
+                };
+                (name, item)
+            });
+            return localized_damage_death(
+                &message_id,
+                display,
+                cause,
+                direct.as_ref().map(|(_, name)| name),
+                credit.as_ref().map(|(_, name)| name),
+            );
+        }
         let entries = m
             .combat
             .entries
@@ -1066,10 +1165,10 @@ impl crate::game::ServerGame<'_> {
                 let attacker = e
                     .source
                     .attacker
-                    .and_then(|who| name(self, who))
+                    .and_then(|who| name(self, lp, who))
                     .or_else(|| {
                         let id = e.causing?;
-                        saved_name(id).or_else(|| name(self, Who::Mob(id.get())))
+                        saved_name(id).or_else(|| name(self, lp, Who::Mob(id.get())))
                     });
                 let item = (e.source.attacker == Some(Who::Player))
                     .then(|| player_item.clone())
@@ -1078,7 +1177,9 @@ impl crate::game::ServerGame<'_> {
                     None
                 } else {
                     e.direct
-                        .and_then(|id| saved_name(id).or_else(|| name(self, Who::Mob(id.get()))))
+                        .and_then(|id| {
+                            saved_name(id).or_else(|| name(self, lp, Who::Mob(id.get())))
+                        })
                         .map(|(_, text)| text)
                 };
                 Entry {
@@ -1092,15 +1193,6 @@ impl crate::game::ServerGame<'_> {
                 }
             })
             .collect();
-        // LivingEntity.getKillCredit: the player who hurt it lately, else the
-        // last mob to hurt it within 100 ticks.
-        let credit = if m.ai.last_hurt_by_player > 0 && player.is_some() {
-            player.clone()
-        } else {
-            m.ai.last_hurt_by
-                .filter(|_| tick_count as i32 - m.ai.last_hurt_by_time <= 100)
-                .and_then(|w| name(self, w))
-        };
         let now = self.level_data.game_time;
         let mut tracker = CombatTracker {
             entries,
