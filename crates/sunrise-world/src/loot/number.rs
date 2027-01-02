@@ -91,12 +91,15 @@ pub fn pow_exact(base: i32, exponent: i32) -> Result<i32, Arithmetic> {
     base.checked_pow(exponent).ok_or_else(overflow)
 }
 
-/// Java `int / int`: zero divides by an exception, `MIN / -1` wraps.
-pub fn div(a: i32, b: i32) -> Result<i32, Arithmetic> {
+/// `Math.divideExact(int, int)`: zero divides by an exception, `MIN / -1` overflows.
+pub fn div_exact(a: i32, b: i32) -> Result<i32, Arithmetic> {
     if b == 0 {
         return Err(by_zero());
     }
-    Ok(a.wrapping_div(b))
+    if a == i32::MIN && b == -1 {
+        return Err(overflow());
+    }
+    Ok(a / b)
 }
 
 /// Java `int % int`: zero divides by an exception, `MIN % -1` is 0.
@@ -128,7 +131,7 @@ pub fn floor_mod(a: i32, b: i32) -> Result<i32, Arithmetic> {
 
 #[cfg(test)]
 mod tests {
-    use super::int_value;
+    use super::{div_exact, int_value};
 
     #[test]
     fn json_int_conversion_pins_controls_and_issue_2105_precision_gaps() {
@@ -154,5 +157,21 @@ mod tests {
             let number: serde_json::Number = serde_json::from_str(token).unwrap();
             assert_eq!(int_value(&number), expected, "{token}; see #2105");
         }
+    }
+
+    #[test]
+    fn div_exact_rejects_overflow_and_zero_divisor() {
+        assert_eq!(
+            div_exact(i32::MIN, -1).unwrap_err().to_string(),
+            "integer overflow"
+        );
+        assert_eq!(div_exact(1, 0).unwrap_err().to_string(), "/ by zero");
+        assert_eq!(div_exact(i32::MIN, 0).unwrap_err().to_string(), "/ by zero");
+        assert_eq!(div_exact(-7, 2), Ok(-3));
+        assert_eq!(div_exact(7, -2), Ok(-3));
+        assert_eq!(div_exact(-7, -2), Ok(3));
+        assert_eq!(div_exact(i32::MIN, 1), Ok(i32::MIN));
+        assert_eq!(div_exact(i32::MIN, -2), Ok(1073741824));
+        assert_eq!(div_exact(i32::MAX, -1), Ok(-i32::MAX));
     }
 }

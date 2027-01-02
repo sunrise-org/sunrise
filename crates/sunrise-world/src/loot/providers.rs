@@ -1110,7 +1110,7 @@ impl<'m, 'i, I: LootItems + 'i, S: LootSession<'i, I>> Machine<'m, S, I> {
             IntBody::FloorMod { .. } => number::floor_mod(ints[0], ints[1])?,
             IntBody::FloorDiv { .. } => number::floor_div_exact(ints[0], ints[1])?,
             IntBody::Mod { .. } => number::rem(ints[0], ints[1])?,
-            IntBody::Div { .. } => number::div(ints[0], ints[1])?,
+            IntBody::Div { .. } => number::div_exact(ints[0], ints[1])?,
             IntBody::Negate { .. } => number::negate_exact(ints[0])?,
             IntBody::Pow { .. } => {
                 let (base, exponent) = (ints[0], ints[1]);
