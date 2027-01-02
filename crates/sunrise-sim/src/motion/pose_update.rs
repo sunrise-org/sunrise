@@ -172,6 +172,7 @@ impl MotionWorld<'_, '_, '_> {
             self.player.flying = true;
         }
         self.rider_travel_tick(direction)?;
+        self.player.speed = self.player.attribute("minecraft:movement_speed")? as f32;
         self.passenger_sits_up()
     }
     /// A passenger's tick before it could move: the fluids in the box its vehicle allows, off the
