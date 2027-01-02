@@ -806,13 +806,9 @@ impl<'r> BlockSurvivalRegistry<'r> {
                 if let Some(sustains) = sustains {
                     return Ok(sustains);
                 }
-                Ok(world
-                    .raw_brightness(position, 0)
-                    .map_err(SurvivalError::World)?
-                    < 13
-                    && self.plant_may_place_on(world, state, below, at, |_| {
-                        Ok(self.solid_render.contains(below))
-                    })?)
+                self.plant_may_place_on(world, state, below, at, |_| {
+                    Ok(self.solid_render.contains(below))
+                })
             }
             Rule::Multiface(faces) => {
                 for direction in Direction::ALL {

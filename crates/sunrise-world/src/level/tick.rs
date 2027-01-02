@@ -1141,12 +1141,12 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         }
         let mut offset = self.mushroom_offset(pos);
         for _ in 0..4 {
-            if self.is_empty_block(offset) && self.can_survive(state, offset) {
+            if self.is_empty_block(offset) && self.mushroom_can_spread_to(state, offset) {
                 pos = offset;
             }
             offset = self.mushroom_offset(pos);
         }
-        if self.is_empty_block(offset) && self.can_survive(state, offset) {
+        if self.is_empty_block(offset) && self.mushroom_can_spread_to(state, offset) {
             self.set_block(offset, state, 2);
         }
     }

@@ -480,6 +480,13 @@ fn mushroom_sea_pickle_and_non_soil_plants() {
     assert!(!w.eval_on("glass", mushroom, Unanswered));
     w.may_place_on = Answer(true);
     assert!(w.eval(mushroom, Unanswered) && w.soil_asked.len() == 1);
+    // 26.4: a mushroom on stone survives at light 13 and 15; glass still refuses.
+    w.may_place_on = Unanswered;
+    w.brightness = 13;
+    assert!(w.eval_on("stone", mushroom, Unanswered));
+    w.brightness = 15;
+    assert!(w.eval_on("stone", mushroom, Unanswered));
+    assert!(!w.eval_on("glass", mushroom, Unanswered));
 
     // SeaPickle asks part_may_place_on only; GrowingPlant (kelp) and Vine never ask soil.
     let pickle = id("sea_pickle");

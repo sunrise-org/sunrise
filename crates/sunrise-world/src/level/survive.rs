@@ -332,21 +332,8 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
                 }
                 any
             }
-            Class::Mushroom => {
-                // `MushroomBlock.canSurvive` asks the soil first, but the light override tag wins.
-                let below_pos = below(pos);
-                let below_state = self.state(below_pos);
-                let sustains =
-                    self.soil_decision(state, pos, below_state, below_pos, Direction::Up);
-                if b.in_set(below_state, &t.overrides_mushroom_light_requirement) {
-                    true
-                } else if let Some(sustains) = sustains {
-                    sustains
-                } else {
-                    self.raw_brightness(pos, 0) < 13
-                        && self.plant_may_place_on(state, below_state, below_pos)
-                }
-            }
+            // 26.4 placement/survival is light-independent; spreading keeps the threshold.
+            Class::Mushroom => self.mushroom_can_stand(state, pos, false),
             Class::Path => {
                 let above = self.above_state(pos);
                 !b.is_solid(above) || b.instance_of(above, Class::FenceGate)
@@ -435,6 +422,30 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
             }
             _ => return None,
         })
+    }
+
+    /// `MushroomBlock.canSurvive`: soil first, then the light-override tag, then the soil's
+    /// answer, else `mayPlaceOn`. 26.4 placement and survival ignore light; `light_gated`
+    /// keeps the spread rule `rawBrightness < 13` unless the substrate bypasses it.
+    fn mushroom_can_stand(&self, state: BlockStateId, pos: BlockPos, light_gated: bool) -> bool {
+        let b = self.b;
+        let t = &b.tags;
+        let below_pos = below(pos);
+        let below_state = self.state(below_pos);
+        let sustains = self.soil_decision(state, pos, below_state, below_pos, Direction::Up);
+        if b.in_set(below_state, &t.overrides_mushroom_light_requirement) {
+            true
+        } else if let Some(sustains) = sustains {
+            sustains
+        } else {
+            (!light_gated || self.raw_brightness(pos, 0) < 13)
+                && self.plant_may_place_on(state, below_state, below_pos)
+        }
+    }
+
+    /// Spread eligibility: the same substrate rules as survival, still light-gated.
+    pub(crate) fn mushroom_can_spread_to(&self, state: BlockStateId, pos: BlockPos) -> bool {
+        self.mushroom_can_stand(state, pos, true)
     }
 
     /// `IBlockExtension.canSustainPlant` in a survival rule: the soil `ground` at

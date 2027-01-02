@@ -799,8 +799,8 @@ fn a_soils_answer_decides_a_mushroom_before_its_light_and_after_its_override_tag
     let ground = BlockPos::new(1, 1, 1);
     let pos = BlockPos::new(1, 2, 1);
     level.set_raw(ground, stone);
-    // Full light: vanilla refuses a mushroom on stone, a soil that says yes keeps it.
-    assert!(!b.can_survive(&mut level, &mut ticks, pos, mushroom));
+    // Full light: 26.4 lets a mushroom stand on stone; a soil that says yes keeps it.
+    assert!(b.can_survive(&mut level, &mut ticks, pos, mushroom));
     level.answers.push((b.block(stone), true));
     assert!(b.can_survive(&mut level, &mut ticks, pos, mushroom));
     // In the dark, the soil is asked once, then the mushroom's own `mayPlaceOn` decides.
@@ -816,6 +816,61 @@ fn a_soils_answer_decides_a_mushroom_before_its_light_and_after_its_override_tag
     level.set_raw(ground, mycelium);
     level.answers = vec![(b.block(mycelium), false)];
     assert!(b.can_survive(&mut level, &mut ticks, pos, mushroom));
+}
+
+#[test]
+#[ignore = "daily"]
+fn mushrooms_stand_at_any_light_and_spread_below_thirteen() {
+    let f = fixture();
+    let b = &f.behaviours;
+    let state = |name: &str| f.registry.default_state(name).unwrap();
+    let (stone, glass, mycelium) = (
+        state("minecraft:stone"),
+        state("minecraft:glass"),
+        state("minecraft:mycelium"),
+    );
+    let (mut level, mut ticks) = soils(f);
+    let ground = BlockPos::new(1, 1, 1);
+    let pos = BlockPos::new(1, 2, 1);
+    for mushroom in [
+        state("minecraft:red_mushroom"),
+        state("minecraft:brown_mushroom"),
+    ] {
+        level.answers.clear();
+        level.set_raw(ground, stone);
+        for light in [12, 13, 15] {
+            level.inner.sky_light = Some(light);
+            assert!(b.can_survive(&mut level, &mut ticks, pos, mushroom));
+            assert_eq!(
+                b.sim(&mut level, &mut ticks)
+                    .mushroom_can_spread_to(mushroom, pos),
+                light < 13
+            );
+        }
+        // Glass is not a solid-render support: daylight placement and spread both refuse.
+        level.answers.clear();
+        level.inner.sky_light = None;
+        level.set_raw(ground, glass);
+        assert!(!b.can_survive(&mut level, &mut ticks, pos, mushroom));
+        assert!(
+            !b.sim(&mut level, &mut ticks)
+                .mushroom_can_spread_to(mushroom, pos)
+        );
+        // Mycelium is in the light-override tag, so a soil no still lets it spread at daylight.
+        level.answers = vec![(b.block(mycelium), false)];
+        level.set_raw(ground, mycelium);
+        assert!(
+            b.sim(&mut level, &mut ticks)
+                .mushroom_can_spread_to(mushroom, pos)
+        );
+        // A soil yes on glass is a substrate bypass of the spread light threshold.
+        level.answers = vec![(b.block(glass), true)];
+        level.set_raw(ground, glass);
+        assert!(
+            b.sim(&mut level, &mut ticks)
+                .mushroom_can_spread_to(mushroom, pos)
+        );
+    }
 }
 
 #[test]
