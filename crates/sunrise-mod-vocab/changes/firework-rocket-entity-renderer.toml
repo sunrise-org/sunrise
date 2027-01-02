@@ -1,0 +1,9 @@
+ids = [
+    "type:EntityRenderPayload.Rocket",
+    "type:RocketRenderState",
+    "type:RocketRenderState.stack",
+    "type:RocketRenderState.angled",
+    "handle:EntityRenderState::rocket",
+]
+why = "Adds the firework rocket entity renderer route: the tagged EntityRenderPayload gains a Rocket variant carrying RocketRenderState (stack and angled), and EntityRenderState::rocket reads it. With no renderer or modifier registered the route does one relaxed atomic load and draws stock unchanged. A registered renderer for minecraft:firework_rocket draws in place of the stock camera-facing item draw; flight yaw, pitch and velocity are not exposed, modifiers run exactly once per eligible rocket, and a failed draw falls back to stock for that frame."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::rocket(). Existing renderers need no changes."

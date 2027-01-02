@@ -1,7 +1,7 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, firework rockets and your own general entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -50,6 +50,7 @@ impl EntityRenderer for Bolt {
 | `orb_value()` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting()` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame()` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `rocket()` | A firework rocket's own frame (`RocketRenderState`, below); none for any other entity. |
 | `attachments()` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -169,6 +170,20 @@ from.
 The stack itself is not in the state: a frame allocates nothing, so a renderer that needs the item
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
+
+### A firework rocket's frame
+
+A firework rocket's payload holds a `RocketRenderState`. A renderer registered for
+`minecraft:firework_rocket` draws in place of the stock camera-facing item draw. The rocket's
+flight yaw, pitch and velocity are not exposed in the state; the pose stack starts at the
+rocket's interpolated position, not turned, as for the other families. Render-state modifiers
+run exactly once per eligible rocket, and a failed or refused draw falls back to the untouched
+stock draw for that frame.
+
+| `RocketRenderState` | Meaning |
+| --- | --- |
+| `stack` | The stack it was launched from; none when empty or unconvertible, and the renderer is still asked. |
+| `angled` | `DATA_SHOT_AT_ANGLE`: shot from a dispenser or crossbow at constant velocity. |
 
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death

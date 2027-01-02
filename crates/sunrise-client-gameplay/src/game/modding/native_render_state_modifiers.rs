@@ -339,12 +339,25 @@ impl ClientGame<'_> {
         entity_id: Option<u32>,
         state: &mut EntityRenderState,
     ) {
-        let Some(modifiers) = modifiers_for(entity_type, player_model) else {
+        let modifiers = modifiers_for(entity_type, player_model);
+        self.apply_resolved_render_state_modifiers(lp, modifiers.as_ref(), entity_id, state);
+    }
+
+    /// Run an already-resolved modifier list once for `state`, so a route can do one modifier
+    /// lookup and feeding both a replacement renderer and the stock fallback from one extraction.
+    pub(in crate::game) fn apply_resolved_render_state_modifiers(
+        &self,
+        lp: &crate::game::ClientTurn,
+        modifiers: Option<&Modifiers>,
+        entity_id: Option<u32>,
+        state: &mut EntityRenderState,
+    ) {
+        let Some(modifiers) = modifiers else {
             return;
         };
         let entity = entity_id.and_then(|id| self.client_entity_ref_by_wire(id));
         run_modifiers(
-            &modifiers,
+            modifiers,
             &crate::game::client_side::ClientAtRef { g: self, lp },
             entity,
             state,

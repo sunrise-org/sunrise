@@ -548,6 +548,19 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
         }
     }
 }
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: the stack is a native ItemStack; the engine converts this native staging record
+// directly into the render frame.
+pub struct RocketRenderState {
+    pub stack: Option<crate::ItemStack>,
+    pub angled: bool,
+}
+impl From<RocketRenderState> for super::RocketRenderState {
+    fn from(v: RocketRenderState) -> Self {
+        let RocketRenderState { stack, angled } = v;
+        Self { stack, angled }
+    }
+}
 
 // exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.

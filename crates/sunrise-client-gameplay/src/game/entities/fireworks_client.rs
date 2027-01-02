@@ -2,6 +2,7 @@ use super::item_draw::owner_at;
 use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::{block_entity_render::vertex_light, mesher::Vertex};
 use sunrise_core::random::RandomSource;
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_sim::store::key::EntityKey;
 
@@ -49,20 +50,71 @@ impl crate::game::ClientGame<'_> {
                 previous.y + (pos.y - previous.y) * alpha,
                 previous.z + (pos.z - previous.z) * alpha,
             );
-            self.run_stock_render_state_modifiers(lp, "minecraft:firework_rocket", id, || {
-                let partial = alpha as f32;
-                super::native_render_state_modifiers::basic_entity_render_state(
+            let partial = alpha as f32;
+            let resolved = super::native_entity_renderers::firework_rocket_renderer();
+            let modifiers = super::native_render_state_modifiers::modifiers_for(
+                "minecraft:firework_rocket",
+                None,
+            );
+            let mut packed_light = None;
+            if resolved.is_some() || modifiers.is_some() {
+                let mut entity = mod_api::EntityRenderStateBuilder::new(
                     id,
                     partial,
-                    r.life as f32 + partial,
-                    0.0,
-                    0.0,
                     p.to_array(),
-                    [0.25, 0.25],
-                    0.25 * 0.85,
-                    camera,
+                    camera.to_array(),
                 )
-            });
+                .age(r.life as f32 + partial)
+                .rotation(0.0, 0.0)
+                .size([0.25, 0.25], 0.25 * 0.85)
+                .payload(mod_api::EntityRenderPayload::Rocket(
+                    mod_api::__private::built::RocketRenderState {
+                        stack: (r.item.count > 0)
+                            .then(|| r.item.as_ref().try_into_api().ok())
+                            .flatten(),
+                        angled: r.angled,
+                    }
+                    .into(),
+                ))
+                .build();
+                self.apply_resolved_render_state_modifiers(
+                    lp,
+                    modifiers.as_ref(),
+                    (id != 0).then_some(id),
+                    &mut entity,
+                );
+                if let Some(resolved) = resolved {
+                    // Frame generation and temporal upscaling follow its own flight.
+                    self.mark_motion(
+                        out.len(),
+                        sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
+                    );
+                    // getLightProbePosition: the eye, 0.85 of its 0.25 height.
+                    let light = lp.common.lv.world.light(
+                        p.x.floor() as i32,
+                        (p.y + 0.2125).floor() as i32,
+                        p.z.floor() as i32,
+                    );
+                    let packed = vertex_light(light);
+                    let block = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        &resolved,
+                        &entity,
+                        "minecraft:firework_rocket",
+                        p - camera,
+                        Some(p),
+                        camera,
+                        None,
+                        block,
+                        packed,
+                        out,
+                    ) {
+                        continue;
+                    }
+                    packed_light = Some(packed);
+                }
+            }
             // `updateForNonLiving`: GROUND, owned by the rocket.
             let mut owner = owner_at(p.to_array(), 0.0, "minecraft:firework_rocket");
             owner.entity_id = Some(id);
@@ -76,18 +128,26 @@ impl crate::game::ClientGame<'_> {
                     * glam::Mat4::from_rotation_y(std::f32::consts::PI)
                     * glam::Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
             }
-            // getLightProbePosition: the eye, 0.85 of its 0.25 height.
-            let light = lp.common.lv.world.light(
-                p.x.floor() as i32,
-                (p.y + 0.2125).floor() as i32,
-                p.z.floor() as i32,
-            );
-            // Frame generation and temporal upscaling follow its own flight.
-            self.mark_motion(
-                out.len(),
-                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
-            );
-            self.submit_item_world(lp, &state, pose, vertex_light(light), out);
+            let packed = match packed_light {
+                Some(packed) => packed,
+                None => {
+                    // getLightProbePosition: the eye, 0.85 of its 0.25 height.
+                    let light = lp.common.lv.world.light(
+                        p.x.floor() as i32,
+                        (p.y + 0.2125).floor() as i32,
+                        p.z.floor() as i32,
+                    );
+                    vertex_light(light)
+                }
+            };
+            if packed_light.is_none() {
+                // Frame generation and temporal upscaling follow its own flight.
+                self.mark_motion(
+                    out.len(),
+                    sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
+                );
+            }
+            self.submit_item_world(lp, &state, pose, packed, out);
         }
         self.mark_motion(out.len(), 0);
     }

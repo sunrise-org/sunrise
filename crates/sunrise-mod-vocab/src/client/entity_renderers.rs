@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A firework rocket's frame.
+    Rocket(RocketRenderState),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A firework rocket's own frame ([`RocketRenderState`]); none for any other entity.
+    pub fn rocket(&self) -> Option<&RocketRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Rocket(state) => Some(state),
             _ => None,
         }
     }
@@ -371,6 +381,23 @@ pub struct ItemFrameRenderState {
     pub has_map: bool,
 }
 
+/// What a firework rocket's frame adds to [`EntityRenderState`]: the stack it was launched
+/// from and whether it was shot at an angle. Replacement only: a renderer redraws the stack
+/// with `draw.item(stack, ItemDisplayContext::Ground, ..)` under its own pose, facing the
+/// camera as vanilla does; an angled rocket's vanilla pose additionally flips by pi about Z,
+/// pi about Y, then pi/2 about X. Attached rockets are never asked. The base `age` is ticks
+/// lived plus the partial tick, and `yaw` and `pitch` are 0; the rocket's flight yaw, pitch
+/// and velocity are not exposed in this frame snapshot.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct RocketRenderState {
+    /// The stack it was launched from; none when empty or unconvertible (renderer still asked).
+    pub stack: Option<crate::ItemStack>,
+    /// `DATA_SHOT_AT_ANGLE`: shot from a dispenser or crossbow at constant velocity.
+    pub angled: bool,
+}
+
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
 /// type it is registered for. Entities of a type share one renderer, so what differs between them
 /// comes from [`EntityRenderState`].
@@ -577,6 +604,22 @@ mod tests {
                 assert!(Arc::ptr_eq(winner, &healthy));
             },
         );
+    }
+
+    #[test]
+    fn rocket_payload_is_read_through_its_getter() {
+        let state = EntityRenderStateBuilder::new(5, 0.25, [1.0, 2.0, 3.0], [0.0; 3])
+            .payload(EntityRenderPayload::Rocket(RocketRenderState {
+                stack: None,
+                angled: true,
+            }))
+            .build();
+        let rocket = state.rocket().expect("rocket getter");
+        assert!(rocket.angled);
+        assert!(rocket.stack.is_none());
+        assert!(state.living().is_none());
+        assert!(state.painting().is_none());
+        assert!(state.item_frame().is_none());
     }
 
     #[test]
