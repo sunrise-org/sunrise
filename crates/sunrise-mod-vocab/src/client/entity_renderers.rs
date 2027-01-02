@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A boat, chest boat or raft's frame.
+    Boat(BoatRenderState),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A boat, chest boat or raft's own frame ([`BoatRenderState`]); none for any other entity.
+    pub fn boat(&self) -> Option<&BoatRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Boat(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +379,43 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a boat, chest boat or raft's frame adds to [`EntityRenderState`], as
+/// `AbstractBoatRenderer.extractRenderState` fills a `BoatRenderState`: the hurt wobble, the
+/// bubble-column wobble and the paddle phases, already interpolated to the frame's partial tick.
+/// Replacement only: a renderer redraws the hull under its own pose; vanilla turns it by
+/// `180 - yaw` about Y, lifts it 0.375, rocks it about X by
+/// `sin(hurt) * hurt * damage / 10 * hurt_dir` degrees while `hurt` is positive, wobbles it
+/// about the axis (1, 0, 1) by `bubble_angle` degrees when not under water, then scales
+/// (-1, -1, 1) and turns 90 degrees about Y. The replacement owns the water patch that hides the water inside the hull, as vanilla's
+/// replacement renderer replaces `BoatRenderer.submitTypeAdditions` too: the vanilla patch
+/// draws only when the renderer calls `draw.boat_water_patch()` in `submit`, submitted after
+/// the renderer's geometry, once, and rolled back on an `Err` or panic. The call answers
+/// false for a raft, while the boat is under water, when the patch model or an opaque mask
+/// source is missing, or when the draw is not a boat replacement's. A renderer that never
+/// calls it hides the patch and may draw its own mask. A registered renderer is still asked
+/// when the stock boat model or texture is missing, but render-state modifiers do not run
+/// then, so it receives unmodified state, and it may still invoke the vanilla patch. An
+/// unregistered boat or a failed replacement with missing stock assets draws no hull and no
+/// patch and runs no modifiers; a failed replacement with the assets present falls back to
+/// the vanilla hull and patch for that frame. Passengers and the blob shadow are not part of the draw.
+// no wire: lives in the native entity render state.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BoatRenderState {
+    /// `hurtTime - partial`: ticks of hurt wobble left, at or below 0 when not wobbling.
+    pub hurt: f32,
+    /// `damage - partial`, floored at 0: how hard the last hit was.
+    pub damage: f32,
+    /// `hurtDir`: the wobble's sign, 1 or -1.
+    pub hurt_dir: i32,
+    /// `bubbleAngle`, in degrees: the bubble-column wobble at the frame.
+    pub bubble_angle: f32,
+    /// `rowingTime` per side (left, right): the paddle phase at the frame, 0 when that side is not paddling.
+    pub rowing_time: [f32; 2],
+    /// `isUnderWater`: the boat is under water (the bubble wobble and water patch are off).
+    pub under_water: bool,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the

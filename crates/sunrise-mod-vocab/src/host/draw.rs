@@ -457,6 +457,19 @@ pub trait BlockEntityDrawContext {
     fn crumbling(&mut self, on: bool) {
         unimplemented!("BlockEntityDrawContext::draw_crumbling")
     }
+    /// Requests the vanilla boat water patch (`BoatRenderer.submitTypeAdditions`): the
+    /// depth-only mask that hides the water inside the hull. A renderer registered for a
+    /// boat, chest boat or raft type owns the patch, as vanilla's replacement renderer
+    /// replaces `submitTypeAdditions` too: the patch draws only when the renderer calls
+    /// this in `submit`, submitted after the renderer's geometry, once however often it is
+    /// called, and rolled back when `submit` returns an `Err` or panics. Returns whether
+    /// the patch is available: false when the draw is not a boat replacement's, for a raft
+    /// (vanilla rafts have no patch), while the boat is under water, or when the patch
+    /// model or an opaque mask source is missing. A renderer that never calls this hides
+    /// the patch and may draw its own mask instead.
+    fn boat_water_patch(&mut self) -> bool {
+        unimplemented!("BlockEntityDrawContext::draw_boat_water_patch")
+    }
     /// Draws a quad with `corners` in blocks under `draw`'s pose, in a model
     /// face's order (top left, bottom left, bottom right, top right as seen
     /// from its front), textured with the `uv` rectangle (u0, v0, u1, v1 in

@@ -1,0 +1,6 @@
+sunrise-client-gameplay game::native_boat_renderers_tests::a_boat_renderer_is_asked_without_vanilla_assets lib daily child-process
+sunrise-client-gameplay game::native_boat_renderers_tests::a_burning_boat_is_lit_at_block_light_15 lib daily child-process
+sunrise-client-gameplay game::native_boat_renderers_tests::a_failed_boat_renderer_falls_back_to_the_hull_for_that_frame_only lib daily child-process
+sunrise-client-gameplay game::native_boat_renderers_tests::a_registered_boat_draws_its_renderer_in_place_of_the_hull lib daily child-process
+sunrise-client-gameplay game::native_boat_renderers_tests::a_submerged_boat_reads_its_state_and_skips_the_water_patch lib daily child-process
+sunrise-client-gameplay game::native_boat_renderers_tests::an_unregistered_boat_is_byte_identical_to_the_vanilla_route lib daily child-process

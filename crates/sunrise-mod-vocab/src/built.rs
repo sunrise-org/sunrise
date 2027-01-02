@@ -548,6 +548,36 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
         }
     }
 }
+// exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+pub struct BoatRenderState {
+    pub hurt: f32,
+    pub damage: f32,
+    pub hurt_dir: i32,
+    pub bubble_angle: f32,
+    pub rowing_time: [f32; 2],
+    pub under_water: bool,
+}
+impl From<BoatRenderState> for super::BoatRenderState {
+    fn from(v: BoatRenderState) -> Self {
+        let BoatRenderState {
+            hurt,
+            damage,
+            hurt_dir,
+            bubble_angle,
+            rowing_time,
+            under_water,
+        } = v;
+        Self {
+            hurt,
+            damage,
+            hurt_dir,
+            bubble_angle,
+            rowing_time,
+            under_water,
+        }
+    }
+}
 
 // exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.

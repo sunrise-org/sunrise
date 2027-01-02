@@ -319,20 +319,16 @@ impl crate::game::ClientGame<'_> {
             } else {
                 &self.client.boat_models.models
             };
-            let Some(model) = models.get(&*b.wood) else {
-                continue;
-            };
+            let model = models.get(&*b.wood);
             let folder = if b.chest { "chest_boat" } else { "boat" };
-            let Some(uv) = self
+            let uv = self
                 .client
                 .gui
                 .atlas
                 .sprites
                 .get(&format!("entity/{folder}/{}", b.wood))
-                .map(|r| [r.u0, r.v0, r.u1, r.v1])
-            else {
-                continue;
-            };
+                .map(|r| [r.u0, r.v0, r.u1, r.v1]);
+            let has_assets = model.is_some() && uv.is_some();
             let now = base.position();
             let p = glam::DVec3::new(
                 old_pos.x + (now.x - old_pos.x) * alpha,
@@ -340,29 +336,26 @@ impl crate::game::ClientGame<'_> {
                 old_pos.z + (now.z - old_pos.z) * alpha,
             ) - camera;
             let yaw = sunrise_core::mth::rot_lerp_f32(a, old_yaw, base.yaw);
-            if super::native_render_state_modifiers::any_render_state_modifiers() {
-                let kind = b.entity_type();
-                self.run_stock_render_state_modifiers(lp, &kind, id, || {
-                    super::native_render_state_modifiers::basic_entity_render_state(
-                        id,
-                        a,
-                        b.age as f32 + a,
-                        yaw,
-                        base.pitch,
-                        (p + camera).to_array(),
-                        [WIDTH as f32, HEIGHT as f32],
-                        (HEIGHT as f32) * 0.85,
-                        camera,
-                    )
-                });
-            }
             let hurt = b.hurt_time as f32 - a;
             let damage = (b.damage - a).max(0.0);
-            let mut base =
+            // EntityRenderer.getPackedLightCoords / getBlockLightLevel, eye height 0.5625.
+            let eye = p + camera;
+            let burning = base.fire_ticks > 0
+                || base
+                    .synced()
+                    .shared_flag(sunrise_sim::store::base::SHARED_FLAG_ON_FIRE);
+            let l = lp.common.lv.world.light(
+                eye.x.floor() as i32,
+                (eye.y + 0.5625).floor() as i32,
+                eye.z.floor() as i32,
+            );
+            let block_light = if burning { 15 } else { l & 15 };
+            let packed = (u32::from(l >> 4) * 16) | ((u32::from(block_light) * 16) << 8);
+            let mut pose =
                 glam::Mat4::from_translation(p.as_vec3() + glam::Vec3::new(0.0, 0.375, 0.0))
                     * glam::Mat4::from_rotation_y((180.0 - yaw) * trig::DEG_TO_RAD);
             if hurt > 0.0 {
-                base *= glam::Mat4::from_rotation_x(
+                pose *= glam::Mat4::from_rotation_x(
                     trig::sin(f64::from(hurt)) * hurt * damage / 10.0
                         * b.hurt_dir as f32
                         * trig::DEG_TO_RAD,
@@ -370,78 +363,139 @@ impl crate::game::ClientGame<'_> {
             }
             // AbstractBoatRenderer.extractRenderState: bubbleAngle.
             let wobble = b.bubble_angle(a);
-            // AbstractBoatRenderer.submit: a boat above water wobbles in a
-            // bubble column, about the axis (1, 0, 1).
+            // AbstractBoatRenderer.submit: a boat above water wobbles in a bubble column, about the axis (1, 0, 1).
             if !b.under_water() && wobble.abs() >= 1.0e-5 {
-                base *= glam::Mat4::from_axis_angle(
+                pose *= glam::Mat4::from_axis_angle(
                     glam::Vec3::new(1.0, 0.0, 1.0).normalize(),
                     wobble * (std::f64::consts::PI / 180.0) as f32,
                 );
             }
-            base *= glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
+            pose *= glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
                 * glam::Mat4::from_rotation_y(90.0 * trig::DEG_TO_RAD);
-            let mut poses = Poses::new(model);
-            // AbstractBoatModel.animatePaddle
-            for (side, name) in [(0usize, "left_paddle"), (1, "right_paddle")] {
-                if !poses.has(name) {
-                    continue;
-                }
-                let t = b.rowing_time(side, a);
-                let lerp = |f: f32, lo: f32, hi: f32| lo + f.clamp(0.0, 1.0) * (hi - lo);
-                let pose = poses.get(name);
-                pose[3] = lerp(
-                    (trig::sin(f64::from(-t)) + 1.0) / 2.0,
-                    -PI / 3.0,
-                    -PI / 12.0,
-                );
-                pose[4] = lerp(
-                    (trig::sin(f64::from(-t + 1.0)) + 1.0) / 2.0,
-                    -PI / 4.0,
-                    PI / 4.0,
-                );
-                if side == 1 {
-                    pose[4] = PI - pose[4];
-                }
+            let kind = b.entity_type_name();
+            let resolved = super::native_entity_renderers::boat_renderer(&b.wood, b.chest);
+            if resolved.is_none() && !has_assets {
+                continue;
             }
-            let l = lp.common.lv.world.light(
-                now.x.floor() as i32,
-                (now.y + 0.3).floor() as i32,
-                now.z.floor() as i32,
-            );
-            let packed = (u32::from(l >> 4) * 16) | ((u32::from(l & 15) * 16) << 8);
-            sunrise_client::mobs::render::draw(
-                model,
-                base,
-                &poses,
-                uv,
-                0xFFFF_FFFF,
-                packed,
-                0,
-                out,
-            );
-            // BoatRenderer.submitTypeAdditions: the water patch hides the water
-            // inside the hull unless the boat is under water (RaftRenderer has none).
-            if let Some(patch) = self.client.boat_models.water_patch.as_ref()
+            // Only a replacement renderer can invoke the patch, so availability is resolved here.
+            let patch_available = self.client.boat_models.water_patch.is_some()
                 && &*b.wood != "bamboo"
                 && !matches!(b.status, Status::UnderWater | Status::UnderFlowingWater)
+                && (self.client.gui.atlas.sprites.contains_key("sunrise/white") || uv.is_some());
+            let replace_modifiers = has_assets
+                && super::native_render_state_modifiers::has_render_state_modifiers(kind);
+            let mut replaced = false;
+            let mut patch_requested = false;
+            if resolved.is_some() || replace_modifiers {
+                let mut entity = mod_api::EntityRenderStateBuilder::new(
+                    id,
+                    a,
+                    (p + camera).to_array(),
+                    camera.to_array(),
+                )
+                .age(base.tick_count as f32 + a)
+                .rotation(yaw, base.pitch)
+                .size([WIDTH as f32, HEIGHT as f32], 0.5625)
+                .payload(mod_api::EntityRenderPayload::Boat(
+                    mod_api::__private::built::BoatRenderState {
+                        hurt,
+                        damage,
+                        hurt_dir: b.hurt_dir,
+                        bubble_angle: wobble,
+                        rowing_time: [b.rowing_time(0, a), b.rowing_time(1, a)],
+                        under_water: b.under_water(),
+                    }
+                    .into(),
+                ))
+                .build();
+                if replace_modifiers {
+                    self.apply_render_state_modifiers(
+                        lp,
+                        kind,
+                        None,
+                        (id != 0).then_some(id),
+                        &mut entity,
+                    );
+                }
+                if let Some(resolved) = resolved {
+                    let block = (p + camera).to_array().map(|x| x.floor() as i32);
+                    let (drew, requested) = self
+                        .mod_entity_renderer_geometry_prepared_with_water_patch(
+                            lp,
+                            &resolved,
+                            &entity,
+                            kind,
+                            p,
+                            Some(p + camera),
+                            camera,
+                            None,
+                            block,
+                            packed,
+                            patch_available,
+                            out,
+                        );
+                    replaced = drew;
+                    patch_requested = requested;
+                }
+            }
+            if !replaced && let (Some(model), Some(uv)) = (model, uv) {
+                let mut poses = Poses::new(model);
+                // AbstractBoatModel.animatePaddle
+                for (side, name) in [(0usize, "left_paddle"), (1, "right_paddle")] {
+                    if !poses.has(name) {
+                        continue;
+                    }
+                    let t = b.rowing_time(side, a);
+                    let lerp = |f: f32, lo: f32, hi: f32| lo + f.clamp(0.0, 1.0) * (hi - lo);
+                    let paddle = poses.get(name);
+                    paddle[3] = lerp(
+                        (trig::sin(f64::from(-t)) + 1.0) / 2.0,
+                        -PI / 3.0,
+                        -PI / 12.0,
+                    );
+                    paddle[4] = lerp(
+                        (trig::sin(f64::from(-t + 1.0)) + 1.0) / 2.0,
+                        -PI / 4.0,
+                        PI / 4.0,
+                    );
+                    if side == 1 {
+                        paddle[4] = PI - paddle[4];
+                    }
+                }
+                sunrise_client::mobs::render::draw(
+                    model,
+                    pose,
+                    &poses,
+                    uv,
+                    0xFFFF_FFFF,
+                    packed,
+                    0,
+                    out,
+                );
+            }
+            // BoatRenderer.submitTypeAdditions: the water patch hides the water inside the hull unless the boat is under water (RaftRenderer has none).
+            if patch_available
+                && (patch_requested || !replaced)
+                && let Some(patch) = self.client.boat_models.water_patch.as_ref()
             {
-                // Depth only, so its texture is never seen; one texel of the white sprite, the
-                // same at every corner (no derivatives, so the base level at any distance), keeps
-                // a shader pack's alpha test from throwing the patch away.
-                let white = (self.client.gui.atlas.sprites.get("sunrise/white")).map_or(uv, |r| {
+                // Depth only, so its texture is never seen; one texel of the white sprite, the same at every corner, keeps a shader pack's alpha test from throwing the patch away.
+                // The replacement owns the patch and invokes the vanilla one with boat_water_patch; mask source is the white texel, or the stock hull texture rectangle when sunrise/white is missing, never a zero UV.
+                let white = self.client.gui.atlas.sprites.get("sunrise/white").map(|r| {
                     let (u, v) = ((r.u0 + r.u1) / 2.0, (r.v0 + r.v1) / 2.0);
                     [u, v, u, v]
                 });
-                sunrise_client::mobs::render::draw(
-                    patch,
-                    base,
-                    &Poses::new(patch),
-                    white,
-                    0xFFFF_FFFF,
-                    packed,
-                    sunrise_client::gfx::WATER_MASK_OVERLAY,
-                    out,
-                );
+                if let Some(mask) = white.or(uv) {
+                    sunrise_client::mobs::render::draw(
+                        patch,
+                        pose,
+                        &Poses::new(patch),
+                        mask,
+                        0xFFFF_FFFF,
+                        packed,
+                        sunrise_client::gfx::WATER_MASK_OVERLAY,
+                        out,
+                    );
+                }
             }
             self.finish_entity_occlusion(lp, culling, key, out, entity_start);
         }

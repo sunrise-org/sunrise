@@ -1,0 +1,14 @@
+ids = [
+    "type:EntityRenderPayload.Boat",
+    "type:BoatRenderState",
+    "type:BoatRenderState.hurt",
+    "type:BoatRenderState.damage",
+    "type:BoatRenderState.hurt_dir",
+    "type:BoatRenderState.bubble_angle",
+    "type:BoatRenderState.rowing_time",
+    "type:BoatRenderState.under_water",
+    "handle:EntityRenderState::boat",
+    "method:BlockEntityDrawContext::boat_water_patch",
+]
+why = "Boats, chest boats and rafts read the registered entity renderer table (#1296): the tagged EntityRenderPayload gains a Boat variant carrying BoatRenderState (hurt, damage, hurt_dir, bubble_angle, rowing_time, under_water) interpolated to the partial tick, and EntityRenderState::boat reads it. Per-type relaxed atomic flags keep unregistered boats off the table lock, with no clone or allocation. A registered replacement owns the water patch and invokes the vanilla one with draw.boat_water_patch() after its geometry, once, rolled back on Err or panic; the call answers false for a raft, under water, a missing patch model or mask source, or a non-boat draw. Age is the client tick count plus the partial tick, and light is read at the interpolated eye position (y + 0.5625) with block light 15 while burning. A registered renderer is still asked when the stock boat model or texture is missing, receiving unmodified state because render-state modifiers do not run then. A failed replacement with missing stock assets draws nothing and runs no modifiers; with the assets present it falls back to hull plus patch for that frame; an unregistered boat and any failed replacement with missing assets draw no modifiers."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::boat(), and match EntityRenderPayload::Boat for a boat, chest boat or raft frame. A replacement renderer now owns the water patch: call draw.boat_water_patch() in submit to keep the vanilla one. Other renderers need no changes."

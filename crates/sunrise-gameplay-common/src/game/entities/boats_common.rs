@@ -1416,22 +1416,98 @@ pub(in crate::game) fn boat_wood(item: &str) -> Option<&str> {
 }
 /// `EntityType.<WOOD>_BOAT` and `<WOOD>_CHEST_BOAT` (rafts for bamboo): the plain and chest keys of a vanilla wood.
 pub fn boat_keys(wood: &str) -> Option<[mod_api::EntityTypeKey; 2]> {
-    use mod_api::__private::entity_types as types;
-    Some(match wood {
-        "acacia" => [types::ACACIA_BOAT, types::ACACIA_CHEST_BOAT],
-        "bamboo" => [types::BAMBOO_RAFT, types::BAMBOO_CHEST_RAFT],
-        "birch" => [types::BIRCH_BOAT, types::BIRCH_CHEST_BOAT],
-        "cherry" => [types::CHERRY_BOAT, types::CHERRY_CHEST_BOAT],
-        "dark_oak" => [types::DARK_OAK_BOAT, types::DARK_OAK_CHEST_BOAT],
-        "jungle" => [types::JUNGLE_BOAT, types::JUNGLE_CHEST_BOAT],
-        "mangrove" => [types::MANGROVE_BOAT, types::MANGROVE_CHEST_BOAT],
-        "oak" => [types::OAK_BOAT, types::OAK_CHEST_BOAT],
-        "pale_oak" => [types::PALE_OAK_BOAT, types::PALE_OAK_CHEST_BOAT],
-        "poplar" => [types::POPLAR_BOAT, types::POPLAR_CHEST_BOAT],
-        "spruce" => [types::SPRUCE_BOAT, types::SPRUCE_CHEST_BOAT],
-        _ => return None,
-    })
+    boat_catalog_slot(wood, false).map(|slot| BOAT_CATALOG[slot / 2].1)
 }
+
+/// The canonical boat wood catalog: each wood with its plain and chest entity keys.
+pub const BOAT_CATALOG: [(&str, [mod_api::EntityTypeKey; 2]); 11] = [
+    (
+        "acacia",
+        [
+            mod_api::__private::entity_types::ACACIA_BOAT,
+            mod_api::__private::entity_types::ACACIA_CHEST_BOAT,
+        ],
+    ),
+    (
+        "bamboo",
+        [
+            mod_api::__private::entity_types::BAMBOO_RAFT,
+            mod_api::__private::entity_types::BAMBOO_CHEST_RAFT,
+        ],
+    ),
+    (
+        "birch",
+        [
+            mod_api::__private::entity_types::BIRCH_BOAT,
+            mod_api::__private::entity_types::BIRCH_CHEST_BOAT,
+        ],
+    ),
+    (
+        "cherry",
+        [
+            mod_api::__private::entity_types::CHERRY_BOAT,
+            mod_api::__private::entity_types::CHERRY_CHEST_BOAT,
+        ],
+    ),
+    (
+        "dark_oak",
+        [
+            mod_api::__private::entity_types::DARK_OAK_BOAT,
+            mod_api::__private::entity_types::DARK_OAK_CHEST_BOAT,
+        ],
+    ),
+    (
+        "jungle",
+        [
+            mod_api::__private::entity_types::JUNGLE_BOAT,
+            mod_api::__private::entity_types::JUNGLE_CHEST_BOAT,
+        ],
+    ),
+    (
+        "mangrove",
+        [
+            mod_api::__private::entity_types::MANGROVE_BOAT,
+            mod_api::__private::entity_types::MANGROVE_CHEST_BOAT,
+        ],
+    ),
+    (
+        "oak",
+        [
+            mod_api::__private::entity_types::OAK_BOAT,
+            mod_api::__private::entity_types::OAK_CHEST_BOAT,
+        ],
+    ),
+    (
+        "pale_oak",
+        [
+            mod_api::__private::entity_types::PALE_OAK_BOAT,
+            mod_api::__private::entity_types::PALE_OAK_CHEST_BOAT,
+        ],
+    ),
+    (
+        "poplar",
+        [
+            mod_api::__private::entity_types::POPLAR_BOAT,
+            mod_api::__private::entity_types::POPLAR_CHEST_BOAT,
+        ],
+    ),
+    (
+        "spruce",
+        [
+            mod_api::__private::entity_types::SPRUCE_BOAT,
+            mod_api::__private::entity_types::SPRUCE_CHEST_BOAT,
+        ],
+    ),
+];
+
+/// The catalog slot of `wood`'s boat (`chest` false) or chest boat/raft: `wood * 2 + chest`.
+pub fn boat_catalog_slot(wood: &str, chest: bool) -> Option<usize> {
+    let wood = BOAT_CATALOG.iter().position(|(name, _)| *name == wood)?;
+    Some(wood * 2 + usize::from(chest))
+}
+
+/// How many boat, chest boat and raft slots the catalog holds.
+pub const BOAT_SLOTS: usize = BOAT_CATALOG.len() * 2;
 /// `EntityType.by`: a boat-shaped id still needs a registered entity type.
 pub fn registered_boat<'a>(
     kind: &'a str,

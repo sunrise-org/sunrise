@@ -1012,6 +1012,9 @@ pub struct BlockEntityDraw<'v> {
     crumbling: bool,
     /// The breaking stage at the block drawn, when it is cracked (`crumbling_stage`).
     crumbling_stage: Option<u8>,
+    /// The boat water patch's availability, and whether the renderer requested it
+    /// (`boat_water_patch`): `Some(false)` when available, `Some(true)` when requested.
+    boat_water_patch: Option<bool>,
     /// The vertex ranges drawn under `crumbling`, beside `spins`.
     crumbled: Vec<(usize, usize)>,
     /// Each element drawn under `level_light` (vertex range and local centre),
@@ -1343,6 +1346,7 @@ impl<'v> BlockEntityDraw<'v> {
             unlit: false,
             crumbling: false,
             crumbling_stage: None,
+            boat_water_patch: None,
             crumbled: Vec::new(),
             lit: Vec::new(),
             prepared: false,
@@ -1821,6 +1825,24 @@ impl<'v> BlockEntityDraw<'v> {
     }
     pub(in crate::game) fn vertices_mut(&mut self) -> &mut Vec<Vertex> {
         &mut self.vertices
+    }
+    /// Marks the boat water patch as available for a boat replacement renderer's draw.
+    pub(in crate::game) fn with_boat_water_patch(mut self) -> Self {
+        self.boat_water_patch = Some(false);
+        self
+    }
+    /// Requests the boat water patch: true when it is available (`Some`), else false.
+    pub(in crate::game) fn request_boat_water_patch(&mut self) -> bool {
+        if self.boat_water_patch.is_some() {
+            self.boat_water_patch = Some(true);
+            true
+        } else {
+            false
+        }
+    }
+    /// Whether the boat water patch was requested (`Some(true)`).
+    pub(in crate::game) fn boat_water_patch_requested(&self) -> bool {
+        matches!(self.boat_water_patch, Some(true))
     }
     /// The light the helpers draw with (`native_draw_light`).
     pub(in crate::game) fn light(&self) -> u32 {
@@ -2691,6 +2713,7 @@ impl crate::game::ClientGame<'_> {
                 unlit: false,
                 crumbling: false,
                 crumbling_stage: None,
+                boat_water_patch: None,
                 crumbled: Vec::new(),
                 lit: Vec::new(),
                 prepared: prepared_route(
