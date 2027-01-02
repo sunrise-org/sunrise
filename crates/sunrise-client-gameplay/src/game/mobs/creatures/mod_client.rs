@@ -15,6 +15,7 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_game_data::Result;
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::creatures::MobDrawFrame;
 use sunrise_gameplay_common::game::creatures::Skinned;
 use sunrise_gameplay_common::game::creatures::is_item_billboard;
@@ -652,6 +653,7 @@ impl crate::game::ClientGame<'_> {
                 pose.old_pitch,
                 a,
                 super::pickups::position(p, alpha),
+                false,
                 out,
             );
             if let Some(rgb) = outline {
@@ -756,27 +758,91 @@ impl crate::game::ClientGame<'_> {
         old_pitch: f32,
         a: &Projectile,
         at: [f64; 3],
+        consult: bool,
         out: &mut Vec<Vertex>,
     ) {
         let atlas = &self.client.gui.atlas;
         let p = glam::DVec3::from_array(at) - camera;
         let c = p.as_vec3();
         let (_, packed) = Self::projectile_light(lp, a, pos, old_pos, at, alpha);
-        self.run_stock_render_state_modifiers(lp, a.entity_type(), wire, || {
+        let entity_type = a.entity_type();
+        let spectral = matches!(a.kind, ProjectileKind::SpectralArrow { .. });
+        let resolved = (consult && entity_type == a.kind.id())
+            .then(|| super::native_entity_renderers::arrow_renderer(spectral))
+            .flatten();
+        let modifiers = consult
+            .then(|| super::native_render_state_modifiers::modifiers_for(entity_type, None))
+            .flatten();
+        if resolved.is_some() || modifiers.is_some() {
             let partial = alpha as f32;
             let [width, height, eye_height] = self.projectile_dimensions(key, a);
-            crate::game::client_side::native_render_state_modifiers::basic_entity_render_state(
-                wire,
-                partial,
-                a.age as f32 + partial,
-                old_yaw + partial * (base_yaw - old_yaw),
-                old_pitch + partial * (base_pitch - old_pitch),
-                at,
-                [width, height],
-                eye_height,
-                camera,
-            )
-        });
+            let arrow = a.arrow.as_deref();
+            let effect_color = match a.kind {
+                ProjectileKind::Arrow { .. } => arrow
+                    .map(|state| state.effect_color)
+                    .filter(|&color| color != -1),
+                _ => None,
+            };
+            let critical = match a.kind {
+                ProjectileKind::Arrow { critical, .. }
+                | ProjectileKind::SpectralArrow { critical, .. } => critical,
+                _ => false,
+            };
+            let mut entity_state =
+                mod_api::EntityRenderStateBuilder::new(wire, partial, at, camera.to_array())
+                    .age(a.age as f32 + partial)
+                    .rotation(
+                        old_yaw + partial * (base_yaw - old_yaw),
+                        old_pitch + partial * (base_pitch - old_pitch),
+                    )
+                    .size([width, height], eye_height)
+                    .payload(mod_api::EntityRenderPayload::Projectile(Box::new(
+                        mod_api::__private::built::ProjectileRenderState {
+                            item: arrow
+                                .filter(|state| state.pickup_item.count > 0)
+                                .and_then(|state| state.pickup_item.try_into_api().ok()),
+                            effect_color,
+                            critical,
+                            in_ground: arrow.is_some_and(|state| state.in_ground),
+                            shake: arrow.map_or(0, |state| state.shake),
+                            dangerous: false,
+                            velocity: [pos.x - old_pos.x, pos.y - old_pos.y, pos.z - old_pos.z],
+                        }
+                        .into(),
+                    )))
+                    .build();
+            if modifiers.is_some() {
+                self.apply_render_state_modifiers(
+                    lp,
+                    entity_type,
+                    None,
+                    (wire != 0).then_some(wire),
+                    &mut entity_state,
+                );
+            }
+            if let Some(resolved) = resolved {
+                let block = [
+                    at[0].floor() as i32,
+                    at[1].floor() as i32,
+                    at[2].floor() as i32,
+                ];
+                if self.mod_entity_renderer_geometry_prepared(
+                    lp,
+                    &resolved,
+                    &entity_state,
+                    entity_type,
+                    p,
+                    Some(glam::DVec3::from_array(at)),
+                    camera,
+                    None,
+                    block,
+                    packed,
+                    out,
+                ) {
+                    return;
+                }
+            }
+        }
         let Some(model) = self.client.arrow_model.as_ref() else {
             return;
         };
@@ -873,6 +939,7 @@ impl crate::game::ClientGame<'_> {
                     old.pitch,
                     a,
                     at,
+                    true,
                     out,
                 );
                 continue;

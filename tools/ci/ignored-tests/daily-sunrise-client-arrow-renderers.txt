@@ -1,0 +1,5 @@
+sunrise-client-gameplay game::client_side::native_arrow_renderers_tests::a_failed_arrow_renderer_falls_back_to_the_stock_arrow_for_that_frame_only lib daily child-process
+sunrise-client-gameplay game::client_side::native_arrow_renderers_tests::a_registered_arrow_draws_its_renderer_with_synced_tipped_color lib daily child-process
+sunrise-client-gameplay game::client_side::native_arrow_renderers_tests::an_unregistered_arrow_is_byte_identical_to_the_stock_draw lib daily child-process
+sunrise-client-gameplay game::client_side::native_arrow_renderers_tests::pickup_arrow_never_consults_the_arrow_renderer_or_modifiers lib daily child-process
+sunrise-client-gameplay game::client_side::native_arrow_renderers_tests::spectral_arrow_uses_its_own_slot_and_reports_no_effect_color lib daily child-process

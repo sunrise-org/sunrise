@@ -1,0 +1,14 @@
+ids = [
+    "type:EntityRenderPayload.Projectile",
+    "type:ProjectileRenderState",
+    "type:ProjectileRenderState.item",
+    "type:ProjectileRenderState.effect_color",
+    "type:ProjectileRenderState.critical",
+    "type:ProjectileRenderState.in_ground",
+    "type:ProjectileRenderState.shake",
+    "type:ProjectileRenderState.dangerous",
+    "type:ProjectileRenderState.velocity",
+    "handle:EntityRenderState::projectile",
+]
+why = "Publishes the shared projectile payload for the arrow entity renderer route: EntityRenderPayload gains Projectile(Box<ProjectileRenderState>), EntityRenderState::projectile() reads it, and ProjectileRenderState carries the pickup stack (replica-local, none when empty or unconvertible), synced tipped-arrow effect colour (Some for tipped, None for spectral, untipped and non-arrow kinds), critical flag, in-ground and shake state, the wither skull dangerous flag (always false for arrows), and the replica velocity in blocks per tick. Arrows and spectral arrows each read their own slot through per-type flags in the entity renderer table, so an unregistered kind does only relaxed atomic loads and a registered sibling kind does not send it through the table lock. A registered renderer draws in place of the stock arrow model after stock extraction and modifiers run once; an Err falls back to the untouched stock draw for that frame; pickup arrow particles never consult the renderer or modifiers."
+migrate = "Additive public surface. Existing renderers compile; projectile() is none unless the entity is an arrow or spectral arrow. Rebuild native mods against the new SDK to read the new payload and getter."

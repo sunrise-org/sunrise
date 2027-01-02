@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A vanilla projectile's frame.
+    Projectile(Box<ProjectileRenderState>),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,15 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A vanilla projectile's own frame ([`ProjectileRenderState`]); some for an arrow or a
+    /// spectral arrow, none for any other entity.
+    pub fn projectile(&self) -> Option<&ProjectileRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Projectile(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +380,38 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a vanilla projectile's frame adds to [`EntityRenderState`]: one shape for the projectile
+/// family, filled per kind. This route asks arrows and spectral arrows. `item` is the pickup
+/// stack; it is replica-local, so remote arrows may have none. `effect_color` is the synced
+/// tipped-arrow colour; `critical`, `in_ground` and `shake` are the arrow's flight and stuck
+/// state; `dangerous` is always false for arrows (it is the wither skull's flag); `velocity` is
+/// the replica's motion in blocks per tick. Replacement only: the pose stack starts at the arrow's
+/// interpolated position, not turned. Vanilla turns by `yaw - 90` degrees about Y, then `pitch`
+/// degrees about Z, plus the shake roll; fire flames and trail particles stay with the route. A
+/// picked-up arrow flying to its collector is a pickup particle and never asks the renderer or
+/// modifiers.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectileRenderState {
+    /// The stack the projectile carries or gives back; for an arrow its replica-local pickup
+    /// stack, none when empty or unconvertible (the renderer is still asked).
+    pub item: Option<crate::ItemStack>,
+    /// The synced tipped-arrow colour (`Arrow.ID_EFFECT_COLOR`); some for a tipped arrow, none
+    /// for a spectral arrow, an untipped arrow or any non-arrow kind.
+    pub effect_color: Option<i32>,
+    /// The critical flag; false for non-arrow kinds.
+    pub critical: bool,
+    /// Stuck in a block; false for non-arrow kinds.
+    pub in_ground: bool,
+    /// Ticks of shake left after sticking; 0 for non-arrow kinds.
+    pub shake: i32,
+    /// A dangerous (blue) wither skull; always false for arrows.
+    pub dangerous: bool,
+    /// The replica's real motion in blocks per tick.
+    pub velocity: [f64; 3],
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the

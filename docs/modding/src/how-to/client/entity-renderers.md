@@ -1,7 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, arrows and spectral arrows and your own
+general entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -50,6 +51,7 @@ impl EntityRenderer for Bolt {
 | `orb_value()` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting()` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame()` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `projectile()` | A vanilla projectile's own frame (`ProjectileRenderState`, below); some for an arrow or spectral arrow, none for any other entity. |
 | `attachments()` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -170,6 +172,25 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### An arrow's frame
+
+An arrow's or spectral arrow's payload holds a `ProjectileRenderState`, one shape for the projectile
+family filled per kind. `yaw` and `pitch` are interpolated to the frame; vanilla turns the model by
+`yaw - 90` degrees about Y, then `pitch` degrees about Z, plus a roll from `shake` while it sticks.
+The pose stack starts at the arrow's interpolated position, not turned. Fire flames and critical or
+spectral trail particles stay with the route, and a picked-up arrow flying to its collector is a
+pickup particle that never consults the renderer or modifiers.
+
+| `ProjectileRenderState` | Meaning |
+| --- | --- |
+| `item` | The pickup stack; it is replica-local, so a remote arrow may have none (also none when empty or unconvertible, and the renderer is still asked). |
+| `effect_color` | The synced tipped colour (`Arrow.ID_EFFECT_COLOR`): some for a tipped arrow, none for a spectral arrow, an untipped arrow or any non-arrow kind. Read the synced value; do not recompute it from the local pickup stack or effect. |
+| `critical` | The critical flag; false for non-arrow kinds. |
+| `in_ground` | Stuck in a block; false for non-arrow kinds. |
+| `shake` | Ticks of shake left after sticking; 0 for non-arrow kinds. |
+| `dangerous` | A dangerous (blue) wither skull; always false for arrows. |
+| `velocity` | The replica's real motion in blocks per tick. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -245,8 +266,12 @@ Registered renderers draw these routes:
   `item_frame()`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- arrows and spectral arrows (`minecraft:arrow`, `minecraft:spectral_arrow`): each kind reads its
+  own slot, and the renderer draws instead of the arrow model, reading `projectile()`. Flames and
+  trail particles stay with the route, and a picked-up arrow never consults the renderer or
+  modifiers. Without a renderer, the model is unchanged.
 
-Registrations for other known entity families, including boats, displays, vanilla projectiles, the
+Registrations for other known entity families, including boats, displays, other vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
 routes of their own), are retained without changing their drawing.
 
