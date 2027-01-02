@@ -1,8 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
-your own renderer. This is the counterpart of
+mod's), primed TNT, experience orbs, paintings, item frames, ominous item spawners and your own
+general entity types with your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
 view to it, once a frame.

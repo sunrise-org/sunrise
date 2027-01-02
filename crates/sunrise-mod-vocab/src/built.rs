@@ -550,6 +550,18 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
 }
 
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: the engine converts this native staging record directly into the render frame.
+pub struct OminousItemSpawnerRenderState {
+    pub stack: Option<crate::ItemStack>,
+}
+impl From<OminousItemSpawnerRenderState> for super::OminousItemSpawnerRenderState {
+    fn from(v: OminousItemSpawnerRenderState) -> Self {
+        let OminousItemSpawnerRenderState { stack } = v;
+        Self { stack }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct ContainerLootFilled<'a> {
     pub table: &'a str,

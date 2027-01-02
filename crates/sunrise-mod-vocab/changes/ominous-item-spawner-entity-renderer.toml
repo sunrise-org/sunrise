@@ -1,0 +1,8 @@
+ids = [
+    "type:EntityRenderPayload.OminousItemSpawner",
+    "type:OminousItemSpawnerRenderState",
+    "type:OminousItemSpawnerRenderState.stack",
+    "handle:EntityRenderState::ominous_item_spawner",
+]
+why = "Ominous item spawners read the registered entity renderer table (#1296): a renderer for minecraft:ominous_item_spawner draws in place of the held item's cluster draw. EntityRenderPayload gains OminousItemSpawner(OminousItemSpawnerRenderState), the held stack (none when empty), and EntityRenderState::ominous_item_spawner() reads it. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; match EntityRenderPayload::OminousItemSpawner to read it, or call entity.ominous_item_spawner()."
