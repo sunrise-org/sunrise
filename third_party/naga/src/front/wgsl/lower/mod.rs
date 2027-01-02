@@ -3310,6 +3310,7 @@ impl<'source, 'temp> Lowerer<'source, 'temp> {
                             _ => unreachable!(),
                         },
                         value,
+                        result: None,
                     };
                     rctx.block.push(stmt, function_span);
                     return Ok(None);

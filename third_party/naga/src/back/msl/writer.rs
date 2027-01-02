@@ -1574,6 +1574,7 @@ impl<W: Write> Writer<W> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn put_image_atomic(
         &mut self,
         level: back::Level,
@@ -1581,9 +1582,15 @@ impl<W: Write> Writer<W> {
         address: &TexelAddress,
         fun: crate::AtomicFunction,
         value: Handle<crate::Expression>,
+        result: Option<Handle<crate::Expression>>,
         context: &StatementContext,
     ) -> BackendResult {
         write!(self.out, "{level}")?;
+        if let Some(result) = result {
+            let res_name = Baked(result).to_string();
+            self.start_baking_expression(result, &context.expression, &res_name)?;
+            self.named_expressions.insert(result, res_name);
+        }
         self.put_expression(image, &context.expression, false)?;
         let op = if context.expression.resolve_type(value).scalar_width() == Some(8) {
             fun.to_msl_64_bit()?
@@ -1593,6 +1600,10 @@ impl<W: Write> Writer<W> {
         write!(self.out, ".atomic_{op}(")?;
         // coordinates in IR are int, but Metal expects uint
         self.put_cast_to_uint_scalar_or_vector(address.coordinate, &context.expression)?;
+        if let Some(array_index) = address.array_index {
+            write!(self.out, ", ")?;
+            self.put_expression(array_index, &context.expression, true)?;
+        }
         write!(self.out, ", ")?;
         self.put_expression(value, &context.expression, true)?;
         writeln!(self.out, ");")?;
@@ -4283,6 +4294,7 @@ impl<W: Write> Writer<W> {
                     array_index,
                     fun,
                     value,
+                    result,
                 } => {
                     let address = TexelAddress {
                         coordinate,
@@ -4290,7 +4302,7 @@ impl<W: Write> Writer<W> {
                         sample: None,
                         level: None,
                     };
-                    self.put_image_atomic(level, image, &address, fun, value, context)?
+                    self.put_image_atomic(level, image, &address, fun, value, result, context)?
                 }
                 crate::Statement::WorkGroupUniformLoad { pointer, result } => {
                     self.write_barrier(crate::Barrier::WORK_GROUP, level)?;

@@ -129,6 +129,23 @@ a source-located `ErrorKind::RecursionLimitExceeded` instead of overflowing the 
 `&&` and `||` evaluate a right operand that has side effects (a function call, an assignment, an
 atomic) only when the left operand does not decide the result (GLSL 4.60 §5.9); a side-effect-free
 right operand stays one expression.
+`Statement::ImageAtomic` carries an optional `result` (`Expression::AtomicResult`) and allows
+`AtomicFunction::Exchange { compare: None }` on 32-bit integer storage images; SPIR-V, HLSL, MSL
+(with arrayed `array_index` forwarded), and GLSL (with arrayed coordinate width) emit the result
+while WGSL returns `Unsupported`.
+The SPIR-V backend emits `OpFUnordNotEqual` for floating-point `!=` (scalar and vector) so NaN
+comparisons evaluate to `true` per IEEE-754, GLSL 4.60, and WGSL.
+The SPIR-V backend enumerates `Statement::Switch` cases before filtering empty fall-through cases,
+preventing self-loops and backward branches when an empty fall-through case precedes a non-empty
+fall-through case.
+The SPIR-V backend omits explicit layout decorations (`ArrayStride`, `Offset`, `ColMajor`,
+`MatrixStride`) on `Array` and `Struct` types used only in non-buffer storage classes (`Function`,
+`Private`, `Workgroup`), and emits distinct logical and explicit-layout SPIR-V types for dual-use
+types with `OpCopyLogical` (SPIR-V 1.4+) or a member-wise conversion helper (SPIR-V < 1.4) at
+buffer loads and stores, satisfying `VUID-StandaloneSpirv-None-10684`.
+The SPIR-V backend's `std140` uniform compatibility pass also recurses into nested `Struct`
+members containing two-row matrices (`matCx2`), preventing panics on dynamic column indexing and
+invalid access chains on static indexing.
 
 ## DirectX Shader Compiler
 

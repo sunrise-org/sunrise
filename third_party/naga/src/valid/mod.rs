@@ -393,7 +393,7 @@ pub struct Validator {
     /// For example:
     ///
     /// - [`CallResult`] expressions must be visited by a [`Call`] statement.
-    /// - [`AtomicResult`] expressions must be visited by an [`Atomic`] statement.
+    /// - [`AtomicResult`] expressions must be visited by an [`Atomic`] or [`ImageAtomic`] statement.
     ///
     /// Be sure not to remove any [`Expression`] handle from this set unless
     /// you've explicitly checked that it is the right kind of expression for
@@ -403,6 +403,7 @@ pub struct Validator {
     /// [`Call`]: crate::Statement::Call
     /// [`AtomicResult`]: crate::Expression::AtomicResult
     /// [`Atomic`]: crate::Statement::Atomic
+    /// [`ImageAtomic`]: crate::Statement::ImageAtomic
     /// [`Expression`]: crate::Expression
     /// [`Statement`]: crate::Statement
     needs_visit: HandleSet<crate::Expression>,
