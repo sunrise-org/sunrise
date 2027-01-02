@@ -257,68 +257,88 @@ impl crate::game::ClientGame<'_> {
         }
         // ClientMannequin.updateSkin (PlayerSkinRenderCache.lookup): a
         // mannequin's DATA_PROFILE `textures` property resolves like a
-        // player's, never required to be signed.
+        // player's, never required to be signed. `None`: the services have not
+        // answered yet.
         let mannequins: Vec<(
             sunrise_sim::store::key::EntityKey,
-            sunrise_client::skins::Textures,
+            Option<(u128, sunrise_client::skins::Textures)>,
         )> = lp
             .common
             .lv
             .bodies
             .mobs
             .iter()
-            .filter(|(key, m)| {
-                &*m.kind.id == "minecraft:mannequin"
-                    && sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, *key)
-                        .is_some_and(|synced| synced.profile().is_some())
-            })
+            .filter(|(_, m)| &*m.kind.id == "minecraft:mannequin")
             .map(|(key, _)| {
-                let profile = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
-                    .and_then(|synced| synced.profile());
-                let t = profile.and_then(|p| p.properties.iter().find(|p| p.name == "textures"));
-                let textures = if let Some(t) = t {
-                    skins::unpack_insecure(&t.value)
-                } else {
-                    // `ResolvableProfile.resolveProfile`: no `textures` and
-                    // only a name or an id resolves through the services.
-                    let key = profile.and_then(|p| match (&p.name, p.uuid) {
-                        (Some(name), None) => {
-                            Some(sunrise_client::skins::NameOrId::Name(name.clone()))
-                        }
-                        (None, Some(id)) => Some(sunrise_client::skins::NameOrId::Id(id)),
-                        _ => None,
-                    });
-                    key.and_then(
-                        |key| match self.client.skin_profiles.borrow_mut().state(&key) {
-                            sunrise_client::skins::Resolve::Done(Some(profile)) => {
-                                profile.textures().map(skins::unpack_insecure)
-                            }
-                            _ => None,
-                        },
-                    )
-                    .unwrap_or_default()
+                let Some(profile) =
+                    sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+                        .and_then(|synced| synced.profile())
+                else {
+                    // `Mannequin.DEFAULT_PROFILE`: the nil UUID, no textures.
+                    return (key, Some((0, Default::default())));
                 };
-                (key, textures)
+                // `ResolvableProfile.createPartialProfile`.
+                let partial_id = profile.uuid.unwrap_or_else(|| {
+                    profile
+                        .name
+                        .as_deref()
+                        .map_or(0, sunrise_protocol::crypto::offline_uuid)
+                });
+                if let Some(t) = profile.properties.iter().find(|p| p.name == "textures") {
+                    return (key, Some((partial_id, skins::unpack_insecure(&t.value))));
+                }
+                // `ResolvableProfile.Dynamic`: only a name or only an id
+                // resolves through the services.
+                let query = match (&profile.name, profile.uuid) {
+                    _ if !profile.properties.is_empty() => {
+                        return (key, Some((partial_id, Default::default())));
+                    }
+                    (Some(name), None) => sunrise_client::skins::NameOrId::Name(name.clone()),
+                    (None, Some(id)) => sunrise_client::skins::NameOrId::Id(id),
+                    _ => return (key, Some((partial_id, Default::default()))),
+                };
+                let found = match self.client.skin_profiles.borrow_mut().state(&query) {
+                    sunrise_client::skins::Resolve::Pending => None,
+                    sunrise_client::skins::Resolve::Done(None) => {
+                        Some((partial_id, Default::default()))
+                    }
+                    sunrise_client::skins::Resolve::Done(Some(profile)) => Some((
+                        profile.id,
+                        profile
+                            .textures()
+                            .map(skins::unpack_insecure)
+                            .unwrap_or_default(),
+                    )),
+                };
+                (key, found)
             })
             .collect();
-        let mut resolved: Vec<(sunrise_sim::store::key::EntityKey, Option<String>, bool)> =
-            Vec::new();
-        for (key, textures) in mannequins {
-            let mut downloads = self.client.skin_downloads.0.borrow_mut();
-            let (skin, slim) =
+        for (key, found) in mannequins {
+            let skin = found.and_then(|(id, textures)| {
+                let mut downloads = self.client.skin_downloads.0.borrow_mut();
                 match skins::lookup(&textures, false, |kind, url| downloads.state(kind, url)) {
-                    skins::SkinLookup::Ready(skin) => skin.custom_body.unzip(),
-                    _ => (None, None),
-                };
-            resolved.push((key, skin, slim.unwrap_or(false)));
-        }
-        for (key, skin, slim) in resolved {
-            let skin = skin.filter(|s| !s.starts_with("skins/") || self.again_skin(s));
+                    skins::SkinLookup::Ready(skin) => {
+                        let (body, slim) = skin.body(id);
+                        Some((body.to_owned(), slim))
+                    }
+                    _ => None,
+                }
+            });
+            let skin = skin.filter(|(s, _)| !s.starts_with("skins/") || self.again_skin(s));
             let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
-            mob.slim = slim && skin.is_some();
-            mob.skin = skin;
+            // ClientMannequin.tick: `setSkin` once a lookup is done. Until then it keeps the
+            // skin it has, at first `DEFAULT_SKIN` (the default profile's).
+            if let Some((body, slim)) = skin {
+                mob.skin = Some(body);
+                mob.slim = slim;
+            } else if mob.skin.is_none() {
+                let default = skins::ResolvedSkin::default();
+                let (body, slim) = default.body(0);
+                mob.skin = Some(body.to_owned());
+                mob.slim = slim;
+            }
         }
     }
 }

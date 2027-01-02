@@ -1,0 +1,2 @@
+# #9032: the default skin of a mannequin without textures (prepared client resources).
+sunrise-client-gameplay game::client_side::remote_client::mannequin_skin_tests::a_mannequin_without_textures_wears_its_uuids_default_skin lib daily resources

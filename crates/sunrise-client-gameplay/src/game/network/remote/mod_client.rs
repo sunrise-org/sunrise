@@ -1654,6 +1654,10 @@ mod client_break_progress_tests;
 #[path = "client_payload_player_tests.rs"]
 mod client_payload_player_tests;
 
+#[cfg(all(test, feature = "client"))]
+#[path = "mannequin_skin_tests.rs"]
+mod mannequin_skin_tests;
+
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
