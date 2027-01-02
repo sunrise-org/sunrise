@@ -69,6 +69,8 @@ pub enum EntityRenderPayload {
     },
     /// A painting's frame.
     Painting(PaintingRenderState),
+    /// A thrown trident's frame.
+    Trident(TridentRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
     /// A general entity's immutable synced fields, including changes and removals received
@@ -117,6 +119,14 @@ impl EntityRenderState {
     pub fn painting(&self) -> Option<&PaintingRenderState> {
         match &self.payload {
             EntityRenderPayload::Painting(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A thrown trident's own frame ([`TridentRenderState`]); none for any other entity.
+    pub fn trident(&self) -> Option<&TridentRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Trident(state) => Some(state),
             _ => None,
         }
     }
@@ -347,6 +357,29 @@ pub struct PaintingRenderState {
     pub width: i32,
     /// Height in blocks.
     pub height: i32,
+}
+
+/// What a thrown trident's frame adds to [`EntityRenderState`]: the stack it was thrown from,
+/// the authoritative synced glint, whether it is stuck in the ground, and how long it shakes.
+/// A local client may carry the real thrown stack; a remote client receives only the synced
+/// loyalty and foil bit, so there `stack` is a placeholder plain trident and `foil` is the
+/// authoritative glint. The base `age` is `AbstractArrow.life` plus the partial tick, not
+/// `tickCount`. The route replaces the trident model and its emissive overlay; fire flames stay
+/// with the route. A picked-up trident flying to its collector is a pickup particle and is never
+/// asked of the table. Replacement only: vanilla turns the model yaw about Y by `yaw - 90`
+/// degrees, then pitch about Z by `pitch + 90` degrees.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct TridentRenderState {
+    /// The stack it was thrown from, enchantments included; on a remote client this is a placeholder plain trident, not the authoritative item, and none only when empty or unconvertible.
+    pub stack: Option<crate::ItemStack>,
+    /// The authoritative glint (`ThrownTrident.ID_FOIL`); on a remote client this is synced, while `stack` is not.
+    pub foil: bool,
+    /// `AbstractArrow.inGround`: stuck in a block.
+    pub in_ground: bool,
+    /// `AbstractArrow.shakeTime`: ticks of shake left after sticking, 7 down to 0.
+    pub shake: i32,
 }
 
 /// What an item frame's frame adds to [`EntityRenderState`]: the way it faces, whether it is a

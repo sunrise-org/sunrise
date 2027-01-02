@@ -1,0 +1,7 @@
+# PACKAGE TEST TARGET daily REASON
+sunrise-client-gameplay game::client_side::native_trident_renderers_tests::a_failed_trident_renderer_falls_back_to_the_model_for_that_frame_only lib daily child-process
+sunrise-client-gameplay game::client_side::native_trident_renderers_tests::a_pickup_trident_asks_the_registered_renderer_with_captured_state lib daily child-process
+sunrise-client-gameplay game::client_side::native_trident_renderers_tests::a_registered_trident_draws_its_renderer_and_reads_the_payload lib daily child-process
+sunrise-client-gameplay game::client_side::native_trident_renderers_tests::a_remote_trident_carries_synced_foil_not_a_full_stack lib daily child-process
+sunrise-client-gameplay game::client_side::native_trident_renderers_tests::an_unregistered_trident_is_byte_identical_to_the_vanilla_route lib daily child-process
+sunrise-client-gameplay game::client_side::native_trident_renderers_tests::modifier_only_trident_runs_once_and_keeps_the_stock_model lib daily child-process

@@ -317,6 +317,7 @@ impl crate::game::ServerGame<'_> {
         );
         let mut trident = ThrownTrident::remote(at, 0.0, 0.0);
         trident.stack = stack;
+        trident.foil = trident.stack.has_foil(None);
         self.resolve_trident_loyalty(lp, &mut trident, &mut own.random);
         (base, trident)
     }

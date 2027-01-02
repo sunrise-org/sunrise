@@ -40,10 +40,24 @@ pub(in crate::game::client_side) struct ItemPickupRender {
     pub on_fire: bool,
 }
 
+/// Render state extracted at `handleTakeItemEntity` for a taken trident and reused across
+/// the pickup's life, so the particle submits through the registered renderer.
+pub(in crate::game::client_side) struct TridentPickupRender {
+    /// The extracted entity render state (`extractEntity(from, 1.0F)`), captured when a
+    /// renderer or render-state modifier for `minecraft:trident` is registered; none otherwise.
+    pub state: Option<mod_api::EntityRenderState>,
+    /// The block's packed light at the extracted eye probe (`EntityRenderState.lightCoords`).
+    pub scene_light: u8,
+    /// `EntityRenderState.displayFireAnimation`: the flame overlay the particle draws.
+    pub on_fire: bool,
+}
+
 pub struct Pickup {
     pub(in crate::game) taken: Taken,
     /// Extracted render state captured at `handleTakeItemEntity` for `Taken::Item`.
     pub(in crate::game::client_side) item_render: Option<ItemPickupRender>,
+    /// Extracted render state captured at `handleTakeItemEntity` for `Taken::Trident`.
+    pub(in crate::game::client_side) trident_render: Option<TridentPickupRender>,
     collector: Collector,
     /// The taken entity's wire id and snapshot when taken; its position at take is `pose.pos`.
     pub(in crate::game) wire: u32,
@@ -196,6 +210,10 @@ impl ClientGame<'_> {
             Taken::Item(item) => Some(self.extract_item_pickup(lp, wire, &pose, item)),
             _ => None,
         };
+        let trident_render = match &taken {
+            Taken::Trident(t) => Some(self.extract_trident_pickup(lp, wire, &pose, t)),
+            _ => None,
+        };
         let kind = match taken {
             Taken::Item(_) => "item",
             Taken::Orb(_) => "orb",
@@ -206,6 +224,7 @@ impl ClientGame<'_> {
         self.client.pickups.0.added.push(Pickup {
             taken,
             item_render,
+            trident_render,
             collector,
             wire,
             pose,
@@ -264,6 +283,7 @@ mod tests {
         let mut p = Pickup {
             taken: orb_at(0.0, 64.0, 0.0),
             item_render: None,
+            trident_render: None,
             collector: Collector::Player,
             wire: 1,
             pose: pose_at(0.0, 64.0, 0.0),

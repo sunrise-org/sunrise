@@ -550,6 +550,31 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
 }
 
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: native game-to-hook staging record; the stack is a native ItemStack.
+pub struct TridentRenderState {
+    pub stack: Option<crate::ItemStack>,
+    pub foil: bool,
+    pub in_ground: bool,
+    pub shake: i32,
+}
+impl From<TridentRenderState> for super::TridentRenderState {
+    fn from(v: TridentRenderState) -> Self {
+        let TridentRenderState {
+            stack,
+            foil,
+            in_ground,
+            shake,
+        } = v;
+        Self {
+            stack,
+            foil,
+            in_ground,
+            shake,
+        }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct ContainerLootFilled<'a> {
     pub table: &'a str,

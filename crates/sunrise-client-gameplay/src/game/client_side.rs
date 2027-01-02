@@ -590,6 +590,10 @@ pub(in crate::game) mod native_terrain_model;
 #[path = "modding/native_text_meshes.rs"]
 pub(in crate::game) mod native_text_meshes;
 #[cfg(feature = "client")]
+#[cfg(test)]
+#[path = "modding/native_trident_renderers_tests.rs"]
+pub(in crate::game) mod native_trident_renderers_tests;
+#[cfg(feature = "client")]
 #[path = "modding/native_use_prediction.rs"]
 pub(in crate::game) mod native_use_prediction;
 #[cfg(feature = "client")]

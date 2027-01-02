@@ -1,0 +1,11 @@
+ids = [
+    "type:EntityRenderPayload.Trident",
+    "type:TridentRenderState",
+    "type:TridentRenderState.stack",
+    "type:TridentRenderState.foil",
+    "type:TridentRenderState.in_ground",
+    "type:TridentRenderState.shake",
+    "handle:EntityRenderState::trident",
+]
+why = "Adds the thrown trident entity renderer route: the tagged EntityRenderPayload gains a Trident variant carrying TridentRenderState (the thrown stack placeholder or local stack, authoritative synced foil glint, in-ground flag and shake ticks), and EntityRenderState::trident reads it. With no renderer or modifier registered the route does relaxed atomic loads only and draws its stock trident model and emissive overlay unchanged. A registered renderer draws instead of the model and overlay after fire flames; render-state modifiers run once for the live extraction feeding both replacement and stock fallback, and a picked-up trident submits the state captured at pick-up through the registered renderer."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::trident(), and match EntityRenderPayload::Trident for a thrown trident's frame. Existing renderers need no changes."

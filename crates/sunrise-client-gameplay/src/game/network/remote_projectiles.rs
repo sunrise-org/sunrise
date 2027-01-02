@@ -551,7 +551,7 @@ impl crate::game::ClientGame<'_> {
                     _ => {}
                 }
             } else if let Some(t) = bodies.tridents.get_mut(key) {
-                // AbstractArrow.ID_FLAGS, IN_GROUND, and ThrownTrident.ID_LOYALTY.
+                // AbstractArrow.ID_FLAGS, IN_GROUND, ThrownTrident.ID_LOYALTY and ID_FOIL.
                 match value {
                     Value::Bool(no_gravity) if *index == EntityC::DATA_NO_GRAVITY.index() => {
                         t.no_gravity = *no_gravity;
@@ -565,6 +565,9 @@ impl crate::game::ClientGame<'_> {
                     }
                     Value::Byte(loyalty) if *index == ThrownTridentC::ID_LOYALTY.index() => {
                         t.loyalty = u32::from(*loyalty as u8);
+                    }
+                    Value::Bool(foil) if *index == ThrownTridentC::ID_FOIL.index() => {
+                        t.foil = *foil;
                     }
                     _ => {}
                 }

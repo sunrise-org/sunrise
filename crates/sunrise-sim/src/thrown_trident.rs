@@ -12,6 +12,8 @@ pub struct ThrownTrident {
     /// Entity-owned registration metadata; content clones are detached.
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
     pub stack: ItemStack,
+    /// `ThrownTrident.ID_FOIL`: the synced glint; on a remote client this is authoritative while `stack` is a placeholder.
+    pub foil: bool,
     pub previous: Vec3,
     pub sync_delta: SyncBits,
     pub yaw: f32,
@@ -126,6 +128,7 @@ impl ThrownTrident {
         // The server resolves Loyalty against its current enchantment table after this read.
         self.loyalty = 0;
         self.stack = n.item;
+        self.foil = self.stack.has_foil(None);
         self.in_ground = n.in_ground;
         self.life = n.life;
         self.in_ground_time = 0;
@@ -197,6 +200,7 @@ impl ThrownTrident {
             size_answer: None,
             attachment_lifetime: Default::default(),
             stack: ItemStack::new("minecraft:trident", 1),
+            foil: false,
             previous: position,
             sync_delta: SyncBits::EMPTY,
             yaw,

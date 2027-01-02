@@ -1,7 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, thrown tridents and your own general
+entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -50,6 +51,7 @@ impl EntityRenderer for Bolt {
 | `orb_value()` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting()` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame()` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `trident()` | A thrown trident's own frame (`TridentRenderState`, below); none for any other entity. |
 | `attachments()` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -170,6 +172,25 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A thrown trident's frame
+
+A thrown trident's payload holds a `TridentRenderState`. `age` is the client `Entity.tickCount` plus the
+partial tick, not `AbstractArrow.life`; yaw and pitch are interpolated. The pose stack starts at the
+trident's interpolated position, not turned. Vanilla turns the model yaw about Y by `yaw - 90`
+degrees, then pitch about Z by `pitch + 90` degrees. The renderer replaces the trident model and
+its OptiFine emissive overlay; fire flames stay with the route. On a remote client the wire syncs
+only Loyalty and `ID_FOIL`, not the full item stack, so `stack` is a placeholder plain trident and
+`foil` is the authoritative synced glint. Render-state modifiers run once for the live extraction
+feeding both replacement and stock fallback; a picked-up trident submits the state captured
+at pick-up through the registered renderer, with modifiers already applied once.
+
+| `TridentRenderState` | Meaning |
+| --- | --- |
+| `stack` | The stack it was thrown from, enchantments included; on a remote client a placeholder plain trident, not authoritative; none when empty or unconvertible. |
+| `foil` | The authoritative glint (`ThrownTrident.ID_FOIL`), synced on a remote client. |
+| `in_ground` | `AbstractArrow.inGround`: stuck in a block. |
+| `shake` | `AbstractArrow.shakeTime`: ticks of shake left after sticking, 7 down to 0. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -245,6 +266,13 @@ Registered renderers draw these routes:
   `item_frame()`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- thrown tridents (`minecraft:trident`): the renderer draws instead of the trident model and its
+  emissive overlay, and reads `trident()`. `age` is the client `Entity.tickCount` plus the partial tick,
+  and yaw and pitch are interpolated. Fire flames stay with the route. A picked-up trident flying
+  to its collector is a pickup particle that submits the state captured at pick-up through the
+  registered renderer. Modifiers run once for the live extraction feeding replacement and stock
+  fallback, and once at pick-up extraction for the captured state. Without a renderer, the model and
+  overlay are unchanged.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
