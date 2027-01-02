@@ -20,7 +20,7 @@ impl LivingVisibility {
     fn of(
         mob: &Mob,
         synced: MobSyncedRef<'_>,
-        is_player: bool,
+        avatar: bool,
         outline: Option<u32>,
         seen_invisible: bool,
     ) -> Self {
@@ -28,7 +28,7 @@ impl LivingVisibility {
         // `IllusionerRenderer.isBodyVisible` is always true: an invisible illusioner
         // hides its real body and draws its four mirror images in the normal render type.
         let illusioner_mirrors = invisible && mob.species() == Species::Illusioner;
-        let layers_only = invisible && outline.is_none() && is_player && !seen_invisible;
+        let layers_only = invisible && outline.is_none() && avatar && !seen_invisible;
         // Controls GPU outline eligibility (`SkinFrame::outline_since`) when glowing:
         // glowing invisible mobs take the CPU outline path instead.
         let silhouette_on_gpu = outline.is_none() || !invisible;
@@ -157,6 +157,8 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let is_player = &*mob.kind.id == "minecraft:player";
+        // `AvatarRenderer`: a mannequin draws the layers a player does.
+        let avatar = sunrise_client::mobs::render::avatar(mob);
         let edge = super::super::entity_culling::living_render_edge(mob);
         if !self.within_render_distance(wire, pose.pos, edge, scale, camera) {
             return;
@@ -179,7 +181,7 @@ impl crate::game::ClientGame<'_> {
         let outline = self.mob_outline(lp, key, mob);
         // Entity.DATA_SHARED_FLAGS_ID invisible (the flag the invisibility
         // effect sets): only the name tag draws (and the outline of a
-        // glowing mob, LivingEntityRenderer.getRenderType). A player keeps
+        // glowing mob, LivingEntityRenderer.getRenderType). A player or mannequin keeps
         // its armour, elytra and held items (`LivingEntityRenderer.submit`
         // skips only the body); an illusioner draws its four mirror images
         // (`IllusionerRenderer.isBodyVisible` is always true).
@@ -195,7 +197,7 @@ impl crate::game::ClientGame<'_> {
                     true,
                 )
             });
-        let vis = LivingVisibility::of(mob, synced, is_player, outline, seen_invisible);
+        let vis = LivingVisibility::of(mob, synced, avatar, outline, seen_invisible);
         if vis.skips(outline) {
             return;
         }
@@ -331,8 +333,8 @@ impl crate::game::ClientGame<'_> {
                 out,
             );
         }
-        // Other players on a server: PlayerRenderer's HumanoidArmorLayer.
-        let armor = if is_player {
+        // AvatarRenderer's HumanoidArmorLayer: other players on a server, and mannequins.
+        let armor = if avatar {
             self.worn_armor_layers(lp, mob, hidden)
         } else {
             Vec::new()
@@ -399,8 +401,8 @@ impl crate::game::ClientGame<'_> {
                 v.layer |= u32::from(tier) << 16;
             }
         }
-        if is_player && layers {
-            // PlayerRenderer's CapeLayer, WingsLayer, ParrotOnShoulderLayer
+        if avatar && layers {
+            // AvatarRenderer's CapeLayer, WingsLayer, ParrotOnShoulderLayer
             // and SpinAttackEffectLayer. Only the cape hides with the body;
             // the others have no `isInvisible` check.
             let chest = mob.extra.slot_id(sunrise_items::equipment::CHEST);
@@ -592,6 +594,10 @@ impl crate::game::ClientGame<'_> {
 }
 
 use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1 as _;
+
+#[cfg(test)]
+#[path = "mannequin_layers_tests.rs"]
+mod mannequin_layers_tests;
 
 #[cfg(test)]
 mod tests {

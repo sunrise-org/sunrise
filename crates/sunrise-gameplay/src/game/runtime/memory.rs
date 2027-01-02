@@ -163,7 +163,8 @@ impl ServerGame<'_> {
                     + custom_name_bytes(custom_name)
                     + string_bytes(&m.standing_on)
                     + string_bytes(&m.skin)
-                    + string_bytes(&m.cape);
+                    + string_bytes(&m.cape)
+                    + string_bytes(&m.elytra);
                 let row = by_type.entry(m.kind.id.clone()).or_default();
                 row.0 += 1;
                 row.1 += bytes;

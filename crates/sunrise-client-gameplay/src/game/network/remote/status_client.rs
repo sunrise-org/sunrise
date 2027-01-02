@@ -301,24 +301,35 @@ impl crate::game::ClientGame<'_> {
                 (key, textures)
             })
             .collect();
-        let mut resolved: Vec<(sunrise_sim::store::key::EntityKey, Option<String>, bool)> =
-            Vec::new();
+        let mut resolved = Vec::new();
         for (key, textures) in mannequins {
             let mut downloads = self.client.skin_downloads.0.borrow_mut();
-            let (skin, slim) =
-                match skins::lookup(&textures, false, |kind, url| downloads.state(kind, url)) {
-                    skins::SkinLookup::Ready(skin) => skin.custom_body.unzip(),
-                    _ => (None, None),
-                };
-            resolved.push((key, skin, slim.unwrap_or(false)));
+            let skin = match skins::lookup(&textures, false, |kind, url| downloads.state(kind, url))
+            {
+                skins::SkinLookup::Ready(skin) => skin,
+                _ => skins::ResolvedSkin::default(),
+            };
+            resolved.push((key, skin));
         }
-        for (key, skin, slim) in resolved {
-            let skin = skin.filter(|s| !s.starts_with("skins/") || self.again_skin(s));
+        for (key, skin) in resolved {
+            let (body, slim) = skin.custom_body.unzip();
+            // Ask for each: the atlas can queue a missing upload on every call.
+            let drawable = [&body, &skin.cape, &skin.elytra]
+                .into_iter()
+                .flatten()
+                .filter(|location| !self.again_skin(location))
+                .count()
+                == 0;
+            // Avatar.isModelPartShown(CAPE): its `hidden_layers`.
+            let show_cape = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+                .is_some_and(|synced| synced.hidden_model_parts() & 1 == 0);
             let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
-            mob.slim = slim && skin.is_some();
-            mob.skin = skin;
+            mob.slim = drawable && slim.unwrap_or(false);
+            mob.skin = body.filter(|_| drawable);
+            mob.cape = skin.cape.filter(|_| drawable && show_cape);
+            mob.elytra = skin.elytra.filter(|_| drawable);
         }
     }
 }

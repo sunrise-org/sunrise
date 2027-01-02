@@ -1583,6 +1583,15 @@ impl crate::game::ClientGame<'_> {
                     Some(false) => {}
                 }
             }
+            // LivingEntity.tick's elytraAnimationState, then ClientMannequin.tick's
+            // ClientAvatarState.tick from where this tick left it.
+            if m.species() == sunrise_sim::mobs::Species::Mannequin {
+                let crouching = m.avatar_crouching(synced);
+                m.extra
+                    .elytra
+                    .tick(synced.fall_flying(), crouching, base.velocity);
+                m.extra.avatar.tick(base.position().components());
+            }
             // WalkAnimationState.update from the horizontal distance.
             let d = sunrise_core::geometry::length(
                 base.position().x - old.pos.x,

@@ -1071,7 +1071,7 @@ impl Downloader {
                     match key.0 {
                         Kind::Skin => self.queue(skin_location(&key.1), rgba),
                         Kind::Cape => self.queue(cape_location(&key.1), rgba),
-                        Kind::Elytra => {}
+                        Kind::Elytra => self.queue(location("elytra/", &key.1), rgba),
                     }
                     self.failed.remove(&key);
                     Download::Ready
@@ -1162,8 +1162,7 @@ impl Downloader {
             let (w, h, rgba) = crate::hud::decode_bytes(bytes).ok()?;
             match kind {
                 Kind::Skin => process_legacy_skin(w, h, &rgba),
-                Kind::Cape => process_cape(w, h, &rgba),
-                Kind::Elytra => Some(rgba),
+                Kind::Cape | Kind::Elytra => process_cape(w, h, &rgba),
             }
         };
         if let Some(image) = std::fs::read(&file).ok().and_then(|b| decode(&b)) {
@@ -1212,7 +1211,10 @@ impl Downloader {
         let (digest, process): (_, fn(u32, u32, &[u8]) -> Option<Vec<u8>>) =
             if let Some(digest) = location.strip_prefix("skins/") {
                 (digest, process_legacy_skin)
-            } else if let Some(digest) = location.strip_prefix("capes/") {
+            } else if let Some(digest) = location
+                .strip_prefix("capes/")
+                .or_else(|| location.strip_prefix("elytra/"))
+            {
                 (digest, process_cape)
             } else {
                 return false;
@@ -1830,6 +1832,7 @@ mod tests {
             std::env::temp_dir().join(format!("sunrise-test-skin-cache-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let body = png([7, 8, 9, 255]);
+        let image = super::process_cape(1, 1, &[7, 8, 9, 255]);
         let file = root.join("ab").join("abcdef");
         let load = |fetched: Option<&[u8]>| {
             let fetched = fetched.map(<[u8]>::to_vec);
@@ -1841,13 +1844,13 @@ mod tests {
                 |_| fetched.clone(),
             )
         };
-        assert_eq!(load(Some(&body)), Some(vec![7, 8, 9, 255]));
+        assert_eq!(load(Some(&body)), image);
         assert_eq!(std::fs::read(&file).unwrap(), body);
         // From then on the cache answers; no fetch is needed.
-        assert_eq!(load(None), Some(vec![7, 8, 9, 255]));
+        assert_eq!(load(None), image);
         // A broken file is fetched again and replaced, not kept.
         std::fs::write(&file, b"<html>not a png</html>").unwrap();
-        assert_eq!(load(Some(&body)), Some(vec![7, 8, 9, 255]));
+        assert_eq!(load(Some(&body)), image);
         assert_eq!(std::fs::read(&file).unwrap(), body);
         // A body that does not decode is not cached at all.
         std::fs::remove_dir_all(&root).unwrap();

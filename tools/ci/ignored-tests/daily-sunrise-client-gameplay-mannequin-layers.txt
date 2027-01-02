@@ -1,0 +1,4 @@
+# #8868: a mannequin draws the layers AvatarRenderer gives a player (prepared client resources).
+sunrise-client-gameplay game::client_side::creatures_client::living_draw::mannequin_layers_tests::a_mannequin_draws_the_layers_a_player_does lib daily resources
+sunrise-client-gameplay game::client_side::creatures_client::living_draw::mannequin_layers_tests::a_crouching_mannequins_wings_follow_its_pose lib daily resources
+sunrise-client-gameplay game::client_side::creatures_client::living_draw::mannequin_layers_tests::a_mannequin_wears_its_profiles_cape_and_elytra lib daily resources

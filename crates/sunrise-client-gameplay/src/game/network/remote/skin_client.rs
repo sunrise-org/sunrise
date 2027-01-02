@@ -148,8 +148,8 @@ impl crate::game::ClientGame<'_> {
             height: 64,
             rgba,
         });
-        // A cape is a 64x32 texture in the top half of the slot (skins::process_cape).
-        if location.starts_with("capes/") {
+        // A cape or elytra is a 64x32 texture in the top half of the slot (skins::process_cape).
+        if location.starts_with("capes/") || location.starts_with("elytra/") {
             rect.v1 = (rect.v0 + rect.v1) / 2.0;
         }
         self.client.gui.atlas.sprites.insert(location, rect);

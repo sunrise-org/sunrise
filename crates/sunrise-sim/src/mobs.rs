@@ -1178,6 +1178,8 @@ pub struct Mob {
     /// `PlayerSkin.cape`: a player's cape texture, once every download of
     /// its skin is ready.
     pub cape: Option<String>,
+    /// `PlayerSkin.elytra` of a mannequin: the wings' own texture, before the cape's.
+    pub elytra: Option<String>,
     /// The packs' random texture variants it wears (`random_textures::choose`).
     pub random_textures: random_texture_choice::RandomTextureChoice,
     /// What `entity_size` answered for its pose and vanilla size (`EntityEvent.Size`):
@@ -4163,6 +4165,7 @@ impl Mob {
             skin: None,
             slim: false,
             cape: None,
+            elytra: None,
             random_textures: Default::default(),
             size_answer: None,
             attrs: Attrs {
@@ -6142,6 +6145,15 @@ impl Mob {
             head_yaw: self.head_yaw,
             body_yaw: self.body_yaw,
         });
+    }
+
+    /// Whether an avatar's wings take their crouching angles: a mannequin never has the shift key flag, so its pose decides.
+    pub fn avatar_crouching(&self, synced: MobSyncedRef<'_>) -> bool {
+        if self.species() == Species::Mannequin {
+            self.extra.avatar_pose == crate::pose::Pose::Crouching
+        } else {
+            synced.crouching()
+        }
     }
 
     /// The part of `LivingEntity.tick` and `aiStep` that animates another

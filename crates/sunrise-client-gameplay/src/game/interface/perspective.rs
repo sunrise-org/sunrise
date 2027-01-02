@@ -1530,7 +1530,7 @@ impl crate::game::ClientGame<'_> {
         self.wings_geometry(
             chest,
             stack,
-            m.cape.as_deref(),
+            m.elytra.as_deref().or(m.cape.as_deref()),
             false,
             sunrise_client::mobs::render::base_transform(
                 m,
@@ -1543,7 +1543,7 @@ impl crate::game::ClientGame<'_> {
                 self.mob_render_offset(m, base, partial),
             ),
             m.extra.elytra.angles(partial),
-            synced.crouching(),
+            m.avatar_crouching(synced),
             light,
             self.wings_overlay(stack),
             out,
@@ -1566,8 +1566,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `WingsLayer.submit` for any wearer: the wings of `chest`'s equipment
     /// asset on `base` (the wearer's model transform), `baby` for the baby
-    /// elytra model. `cape` is a player's own cape texture, which has its
-    /// elytra (`WingsLayer.getPlayerElytraTexture`). `stack` is the worn
+    /// elytra model. `cape` is an avatar's own elytra texture, else its cape's
+    /// (`WingsLayer.getPlayerElytraTexture`). `stack` is the worn
     /// stack when known: an OptiFine CIT elytra rule for it replaces the
     /// texture, the cape's too, as OptiFine's `LayerElytra` does.
     #[allow(clippy::too_many_arguments)]
