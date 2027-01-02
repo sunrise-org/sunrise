@@ -1,8 +1,8 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
-your own renderer. This is the counterpart of
+mod's), primed TNT, experience orbs, paintings, item frames, dragon fireballs and your own general
+entity types with your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
 view to it, once a frame.
@@ -50,6 +50,7 @@ impl EntityRenderer for Bolt {
 | `orb_value()` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting()` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame()` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `projectile()` | A projectile's own frame (`ProjectileRenderState`, below), shared by arrows, hurting projectiles and dragon fireballs; none for any other entity. |
 | `attachments()` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -170,6 +171,27 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A projectile's frame
+
+Arrows, hurting projectiles and dragon fireballs share a `projectile()` payload. Fields that do
+not apply to a kind are `None`, false or zero, and the renderer is still asked. A dragon fireball's
+`item` and `effect_color` are `None`, its arrow flags (`critical`, `in_ground`, `shake`) are false
+or zero, and `dangerous` is false. Its `velocity` is the real replica motion at the frame, blocks
+per tick, so a replacement can turn or stretch with flight. `age` is the maintained client
+projectile tick counter plus the partial tick, and yaw and pitch are interpolated. The pose stack
+starts at the interpolated position, not turned; vanilla draws a camera-facing sprite at scale 2
+turned by the camera's orientation. The stock sprite draws with full sky and block light; vanilla
+overrides this renderer's block-light-only level (block 15, world sky), and that stock parity
+difference is left outside this route.
+
+| `ProjectileRenderState` | Meaning |
+| --- | --- |
+| `item` | The pickup stack for arrows or carried item for fireballs; `None` where the kind has none, or the stack is empty or unconvertible. |
+| `effect_color` | The synced tipped-arrow colour; `None` for spectral or untipped arrows and every non-arrow kind. |
+| `critical`, `in_ground`, `shake` | Arrow flags and shake amount; false or zero for every other kind. |
+| `dangerous` | Whether a wither skull is dangerous; false for every other kind. |
+| `velocity` | Real replica motion at the frame, blocks per tick; supplied for dragon fireballs. |
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -245,6 +267,15 @@ Registered renderers draw these routes:
   `item_frame()`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- dragon fireballs (`minecraft:dragon_fireball`): the renderer draws instead of the
+  camera-facing sprite, and reads `projectile()`. `age` is the maintained client projectile tick
+  counter plus the partial tick, and yaw and pitch are interpolated. The pose stack starts at the
+  fireball's interpolated position, not turned; vanilla turns its sprite by the camera's
+  orientation at scale 2. The stock sprite draws with full sky and block light; vanilla overrides
+  this renderer's block-light-only level (block 15, world sky), a stock parity difference left
+  outside this route. The dragon breath trail and burst particles stay with the route. Without a
+  renderer or modifier, the sprite is unchanged; with a renderer or modifier and no sprite, the
+  route is still consulted and falls back to the absent sprite.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through

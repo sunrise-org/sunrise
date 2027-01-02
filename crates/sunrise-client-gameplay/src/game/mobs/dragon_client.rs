@@ -726,7 +726,7 @@ impl ClientGame<'_> {
             (last_sin, last_cos, last_u) = (sin, cos, uu);
         }
     }
-    /// Dragon fireballs as the dragon_fireball sprite facing the camera.
+    /// Dragon fireballs drawn by a registered renderer, or else as the camera-facing sprite.
     pub(in crate::game) fn dragon_fireball_geometry(
         &self,
         lp: &crate::game::ClientTurn,
@@ -734,16 +734,20 @@ impl ClientGame<'_> {
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        let Some(s) = self
+        let sprite = self
             .client
             .gui
             .atlas
             .sprites
             .get("entity/enderdragon/dragon_fireball")
-            .copied()
-        else {
+            .copied();
+        let resolved = super::native_entity_renderers::dragon_fireball_renderer();
+        let has_modifiers = super::native_render_state_modifiers::has_render_state_modifiers(
+            "minecraft:dragon_fireball",
+        );
+        if sprite.is_none() && resolved.is_none() && !has_modifiers {
             return;
-        };
+        }
         // DragonFireballRenderer.submit: turned by the camera's orientation.
         let [right, up] = super::billboard_axes(self.camera_orientation(lp));
         let store = self.client.replica_store.view();
@@ -762,11 +766,76 @@ impl ClientGame<'_> {
                 continue;
             }
             let now = base.position();
-            let p = glam::DVec3::new(
+            let at = glam::DVec3::new(
                 live.old_pos.x + (now.x - live.old_pos.x) * alpha,
                 live.old_pos.y + (now.y - live.old_pos.y) * alpha,
                 live.old_pos.z + (now.z - live.old_pos.z) * alpha,
-            ) - camera;
+            );
+            let p = at - camera;
+            if resolved.is_some() || has_modifiers {
+                let partial = alpha as f32;
+                let mut entity_state = mod_api::EntityRenderStateBuilder::new(
+                    wire.get(),
+                    partial,
+                    at.to_array(),
+                    camera.to_array(),
+                )
+                .age(live.tick_count as f32 + partial)
+                .rotation(
+                    live.old_yaw + (base.yaw - live.old_yaw) * partial,
+                    live.old_pitch + (base.pitch - live.old_pitch) * partial,
+                )
+                // EntityTypes.DRAGON_FIREBALL: sized(1.0F, 1.0F), eye height 0.85.
+                .size([1.0, 1.0], 0.85)
+                .payload(mod_api::EntityRenderPayload::Projectile(Box::new(
+                    mod_api::__private::built::ProjectileRenderState {
+                        item: None,
+                        effect_color: None,
+                        critical: false,
+                        in_ground: false,
+                        shake: 0,
+                        dangerous: false,
+                        velocity: [base.velocity.x, base.velocity.y, base.velocity.z],
+                    }
+                    .into(),
+                )))
+                .build();
+                if has_modifiers {
+                    self.apply_render_state_modifiers(
+                        lp,
+                        "minecraft:dragon_fireball",
+                        None,
+                        (wire.get() != 0).then_some(wire.get()),
+                        &mut entity_state,
+                    );
+                }
+                if let Some(resolved) = &resolved {
+                    let block = [
+                        at.x.floor() as i32,
+                        at.y.floor() as i32,
+                        at.z.floor() as i32,
+                    ];
+                    // Fixed full-sky light, matching the stock sprite.
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        resolved,
+                        &entity_state,
+                        "minecraft:dragon_fireball",
+                        p,
+                        None,
+                        camera,
+                        None,
+                        block,
+                        240 | 240 << 8,
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            let Some(s) = sprite else {
+                continue;
+            };
             // DragonFireballRenderer: scale 2, full bright.
             let h = 1.0;
             for (c, uv) in [

@@ -1,0 +1,14 @@
+ids = [
+    "type:EntityRenderPayload.Projectile",
+    "type:ProjectileRenderState",
+    "type:ProjectileRenderState.item",
+    "type:ProjectileRenderState.effect_color",
+    "type:ProjectileRenderState.critical",
+    "type:ProjectileRenderState.in_ground",
+    "type:ProjectileRenderState.shake",
+    "type:ProjectileRenderState.dangerous",
+    "type:ProjectileRenderState.velocity",
+    "handle:EntityRenderState::projectile",
+]
+why = "Adds the dragon fireball entity renderer route: the tagged EntityRenderPayload gains a shared Projectile variant carrying ProjectileRenderState (carried item, synced arrow fields and real replica velocity), and EntityRenderState::projectile reads it. With no renderer or modifier registered the route draws the stock camera-facing sprite unchanged. A registered renderer draws in place of the sprite after the camera-hide check and interpolation; render-state modifiers run once per entity per frame. Slots are minecraft:dragon_fireball via dragon_fireball_renderer()."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::projectile(), and match EntityRenderPayload::Projectile for a projectile frame. Existing renderers need no changes."

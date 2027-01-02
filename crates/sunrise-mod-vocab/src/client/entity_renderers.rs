@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A projectile's frame: arrows, hurting projectiles and dragon fireballs.
+    Projectile(Box<ProjectileRenderState>),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A projectile's own frame ([`ProjectileRenderState`]); none for any other entity.
+    pub fn projectile(&self) -> Option<&ProjectileRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Projectile(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +379,33 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a projectile's frame adds to [`EntityRenderState`]: the carried stack or item, the
+/// synced arrow fields and the real replica motion. Replacement only: a renderer draws under
+/// its own pose; vanilla's sprite or model is not applied. Arrows, hurting projectiles and
+/// dragon fireballs share this frame; fields that do not apply to a kind are `None`, false or
+/// zero, and the renderer is still asked.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectileRenderState {
+    /// The pickup stack for arrows or the carried item for fireballs; none where the kind has
+    /// none, or the stack is empty or unconvertible (renderer still asked).
+    pub item: Option<crate::ItemStack>,
+    /// The synced tipped-arrow colour; none for spectral or untipped arrows and every
+    /// non-arrow kind.
+    pub effect_color: Option<i32>,
+    /// Whether an arrow is critical; false for every other kind.
+    pub critical: bool,
+    /// Whether an arrow is stuck in the ground; false for every other kind.
+    pub in_ground: bool,
+    /// The arrow's shake amount; 0 for every other kind.
+    pub shake: i32,
+    /// Whether a wither skull is dangerous; false for every other kind.
+    pub dangerous: bool,
+    /// Real replica motion at the frame, blocks per tick; supplied for dragon fireballs.
+    pub velocity: [f64; 3],
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the
