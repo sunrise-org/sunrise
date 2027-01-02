@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A thrown splash or lingering potion's frame.
+    Potion(PotionRenderState),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A thrown splash or lingering potion's own frame ([`PotionRenderState`]).
+    pub fn potion(&self) -> Option<&PotionRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Potion(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +379,19 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a thrown splash or lingering potion's frame adds to [`EntityRenderState`]: the stack it
+/// flies as, whose `potion_contents` carries the colour. Replacement only: redraw the stack with
+/// `draw.item(stack, ItemDisplayContext::Ground, ..)` under your own pose, facing the camera as
+/// vanilla's thrown item draw does.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct PotionRenderState {
+    /// The stack it flies as (`ThrowableItemProjectile.getItem`, honouring a custom thrown
+    /// item); none when empty or unconvertible, and the renderer is still asked.
+    pub stack: Option<crate::ItemStack>,
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the

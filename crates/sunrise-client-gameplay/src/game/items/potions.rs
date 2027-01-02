@@ -12,6 +12,8 @@ use sunrise_client::{
 use sunrise_core::geometry::Aabb;
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::text::Text;
+#[cfg(feature = "client")]
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_items::items::ItemStack;
 #[cfg(test)]
 use sunrise_level::effects::EffectInstance;
@@ -72,7 +74,7 @@ impl crate::game::ClientGame<'_> {
         );
         self.apply_effect_status(lp);
     }
-    /// The thrown potions in the level (`ProjectileKind::Potion` replicas), as the client draws them.
+    /// The thrown potions and experience bottles in the level as the client draws them.
     fn thrown_potion_views(&self, lp: &crate::game::ClientTurn) -> Vec<ThrownPotionView> {
         let replicas = self.client.replica_store.view();
         lp.common
@@ -81,13 +83,12 @@ impl crate::game::ClientGame<'_> {
             .projectiles
             .iter()
             .filter_map(|(key, p)| {
-                let stack = match &p.kind {
-                    ProjectileKind::Potion(stack, _) => (**stack).clone(),
-                    ProjectileKind::ExperienceBottle => {
-                        ItemStack::new("minecraft:experience_bottle", 1)
-                    }
+                let lingering = match &p.kind {
+                    ProjectileKind::Potion(_, lingering) => Some(*lingering),
+                    ProjectileKind::ExperienceBottle => None,
                     _ => return None,
                 };
+                let stack = p.drawn_item()?;
                 let base = replicas.base(key)?;
                 let position = base.position();
                 let previous = self
@@ -101,14 +102,18 @@ impl crate::game::ClientGame<'_> {
                     previous,
                     position,
                     stack,
+                    lingering,
+                    entity_type: p.kind.id(),
                 })
             })
             .collect()
     }
     /// `ThrownItemRenderer` for thrown splash and lingering potions and
     /// experience bottles: the item (GROUND) facing the camera at scale 1,
-    /// lit at the light probe (the eye, 0.85 of the 0.25 height).
-    pub(in crate::game::client_side) fn thrown_potion_geometry(
+    /// lit at the light probe (the eye, 0.85 of the 0.25 height). A splash
+    /// or lingering potion a mod registered a renderer for is drawn by that
+    /// renderer instead; on failure it falls back to the item.
+    pub(in crate::game) fn thrown_potion_geometry(
         &self,
         lp: &mut crate::game::ClientTurn,
         camera: glam::DVec3,
@@ -140,20 +145,99 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             let p = previous.lerp(position, alpha);
-            self.run_stock_render_state_modifiers(lp, &t.stack.item, t.id, || {
+            let entity_type = t.entity_type;
+            let light = lp.common.lv.world.light(
+                p.x.floor() as i32,
+                (p.y + 0.2125).floor() as i32,
+                p.z.floor() as i32,
+            );
+            let packed = vertex_light(light);
+            let motion = if t.id == 0 {
+                0
+            } else {
+                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(t.id)
+            };
+            let resolved = t
+                .lingering
+                .and_then(super::native_entity_renderers::potion_renderer);
+            let mut prepared = false;
+            let mut motion_marked = false;
+            if resolved.is_some()
+                || super::native_render_state_modifiers::has_render_state_modifiers(entity_type)
+            {
                 let partial = alpha as f32;
-                super::native_render_state_modifiers::basic_entity_render_state(
+                let payload = match t.lingering {
+                    Some(_) => mod_api::EntityRenderPayload::Potion(
+                        mod_api::__private::built::PotionRenderState {
+                            stack: (t.stack.count > 0)
+                                .then(|| t.stack.try_into_api().ok())
+                                .flatten(),
+                        }
+                        .into(),
+                    ),
+                    None => mod_api::EntityRenderPayload::None,
+                };
+                let mut entity = mod_api::EntityRenderStateBuilder::new(
                     t.id,
                     partial,
-                    t.age as f32 + partial,
-                    0.0,
-                    0.0,
                     p.to_array(),
-                    [0.25, 0.25],
-                    0.25 * 0.85,
-                    camera,
+                    camera.to_array(),
                 )
-            });
+                .age(t.age as f32 + partial)
+                .rotation(0.0, 0.0)
+                .size([0.25, 0.25], 0.25 * 0.85)
+                .payload(payload)
+                .build();
+                self.apply_render_state_modifiers(
+                    lp,
+                    entity_type,
+                    None,
+                    (t.id != 0).then_some(t.id),
+                    &mut entity,
+                );
+                prepared = true;
+                if let Some(resolved) = resolved {
+                    let at = p;
+                    let block = [
+                        at.x.floor() as i32,
+                        at.y.floor() as i32,
+                        at.z.floor() as i32,
+                    ];
+                    self.mark_motion(out.len(), motion);
+                    motion_marked = true;
+                    if self.mod_entity_renderer_geometry_prepared(
+                        lp,
+                        &resolved,
+                        &entity,
+                        entity_type,
+                        at - camera,
+                        Some(at),
+                        camera,
+                        None,
+                        block,
+                        packed,
+                        out,
+                    ) {
+                        continue;
+                    }
+                }
+            }
+            if !prepared {
+                self.run_stock_render_state_modifiers(lp, &t.stack.item, t.id, || {
+                    let partial = alpha as f32;
+                    super::native_render_state_modifiers::basic_entity_render_state(
+                        t.id,
+                        partial,
+                        t.age as f32 + partial,
+                        0.0,
+                        0.0,
+                        p.to_array(),
+                        [0.25, 0.25],
+                        0.25 * 0.85,
+                        camera,
+                    )
+                });
+            }
             let mut owner = owner_at(p.to_array(), 0.0, &t.stack.item);
             owner.entity_id = (t.id != 0).then_some(t.id);
             let state = self.resolve_item(lp, &t.stack, DisplayContext::Ground, Some(&owner), 0);
@@ -161,20 +245,10 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             let pose = glam::Mat4::from_translation((p - camera).as_vec3()) * orientation;
-            let light = lp.common.lv.world.light(
-                p.x.floor() as i32,
-                (p.y + 0.2125).floor() as i32,
-                p.z.floor() as i32,
-            );
-            // Frame generation and temporal upscaling follow its own flight; one not yet
-            // given an id (0) can't be told apart from another, so it keeps the camera's.
-            let motion = if t.id == 0 {
-                0
-            } else {
-                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(t.id)
-            };
-            self.mark_motion(out.len(), motion);
-            self.submit_item_world(lp, &state, pose, vertex_light(light), out);
+            if !motion_marked {
+                self.mark_motion(out.len(), motion);
+            }
+            self.submit_item_world(lp, &state, pose, packed, out);
         }
         self.mark_motion(out.len(), 0);
     }
@@ -410,7 +484,8 @@ pub(in crate::game::client_side) fn client_tick_effects(
     *darkness = super::sculk::darkness_blend_tick(effects, *darkness);
 }
 
-/// A thrown potion as the client draws it: its wire id, age, positions and stack.
+/// A thrown potion or experience bottle as the client draws it: its wire id, age, positions,
+/// stack and whether it is a lingering potion (`None` for an experience bottle).
 #[cfg(feature = "client")]
 struct ThrownPotionView {
     id: u32,
@@ -418,6 +493,8 @@ struct ThrownPotionView {
     previous: Vec3,
     position: Vec3,
     stack: ItemStack,
+    lingering: Option<bool>,
+    entity_type: &'static str,
 }
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;

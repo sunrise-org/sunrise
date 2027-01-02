@@ -1,0 +1,8 @@
+ids = [
+    "type:EntityRenderPayload.Potion",
+    "type:PotionRenderState",
+    "type:PotionRenderState.stack",
+    "handle:EntityRenderState::potion",
+]
+why = "Splash and lingering potions read the registered entity renderer table (#1296): a renderer for minecraft:splash_potion or minecraft:lingering_potion draws in place of the vanilla thrown item draw, and EntityRenderState gains the Potion payload with the stack it flies as (honouring a custom thrown item override). EntityRenderState::potion() reads it; none for every other family. Splash particles never consult the renderer. New route, no hook version change."
+migrate = "Additive. Existing renderers compile; potion() is None unless the entity is a thrown splash or lingering potion. Rebuild native mods against the new SDK."

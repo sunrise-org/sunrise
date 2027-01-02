@@ -550,6 +550,18 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
 }
 
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+pub struct PotionRenderState {
+    pub stack: Option<crate::ItemStack>,
+}
+impl From<PotionRenderState> for super::PotionRenderState {
+    fn from(v: PotionRenderState) -> Self {
+        let PotionRenderState { stack } = v;
+        Self { stack }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct ContainerLootFilled<'a> {
     pub table: &'a str,
