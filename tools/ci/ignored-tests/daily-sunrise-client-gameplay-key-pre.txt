@@ -1,0 +1,4 @@
+# A replayed cleanup release retires the agent hold a replayed press took.
+sunrise-client-gameplay game::client_side::native_client_input::tests::replayed_cleanup_release_retires_agent_hold lib daily gpu
+# Routed keys cancel Escape and release held movement through `key_pre`.
+sunrise-client-gameplay game::client_side::native_client_input::tests::routed_keys_cancel_escape_and_release_held_movement lib daily gpu
