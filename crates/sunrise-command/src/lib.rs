@@ -103,6 +103,13 @@ impl CommandError {
         e.key = key.to_owned();
         e
     }
+    /// A translatable error whose key may be absent from the language files:
+    /// `fallback` is the text shown then (Component.translatableWithFallback).
+    pub fn tr_fallback_at(key: &str, fallback: &str, reader: &Reader) -> Self {
+        let mut e = Self::at(Text::translate_with_fallback(key, fallback, &[]), reader);
+        e.key = key.to_owned();
+        e
+    }
     /// The cursor as Java counts it (`CommandSyntaxException.getCursor`): UTF-16 code units
     /// before it, where `cursor` is a byte offset into `input`. Without an input, the byte
     /// offset itself.

@@ -1687,6 +1687,60 @@ fn local_coordinate_missing_after_space_expects_a_coordinate() {
     assert_eq!(parse("^1 ~"), ("argument.pos.mixed".into(), 0));
 }
 
+#[test]
+fn disallowed_local_coordinates_report_the_unsupported_form() {
+    // MC-126913: a pure local form in an argument that disallows local
+    // coordinates reports argument.pos.local.disallowed; mixed forms keep
+    // argument.pos.mixed.
+    let reg = reg();
+    let err = |ty: ArgType, text: &str| {
+        let mut r = Reader::new(text);
+        let e = ty.parse(&mut r, &reg).map(|_| ()).unwrap_err();
+        (e.key, e.cursor)
+    };
+    let ok = |ty: ArgType, text: &str| {
+        let mut r = Reader::new(text);
+        ty.parse(&mut r, &reg).is_ok()
+    };
+    let disallowed = "argument.pos.local.disallowed";
+    let mixed = "argument.pos.mixed";
+
+    assert_eq!(err(ArgType::Rotation, "^1 ^2"), (disallowed.into(), 0));
+    assert_eq!(err(ArgType::Rotation, "^1 ~"), (disallowed.into(), 0));
+    assert_eq!(err(ArgType::Rotation, "~ ^2"), (disallowed.into(), 2));
+    assert_eq!(err(ArgType::Rotation, "1 ^2"), (disallowed.into(), 2));
+    assert!(ok(ArgType::Rotation, "1 2"));
+    assert!(ok(ArgType::Rotation, "~1 ~-2"));
+    assert!(ok(ArgType::Rotation, "1 ~2"));
+    assert!(ok(ArgType::Rotation, "~ 2"));
+
+    let vec2 = ArgType::Vec2 { center: true };
+    assert_eq!(err(vec2.clone(), "^1 ^2"), (disallowed.into(), 0));
+    assert_eq!(err(vec2.clone(), "^1 ~2"), (mixed.into(), 0));
+    assert_eq!(err(vec2.clone(), "^1 2"), (mixed.into(), 0));
+    assert_eq!(err(vec2.clone(), "~1 ^2"), (mixed.into(), 3));
+    assert_eq!(err(vec2.clone(), "1 ^2"), (mixed.into(), 2));
+    assert!(ok(vec2.clone(), "1 2"));
+    assert!(ok(vec2.clone(), "~1 ~2"));
+    assert!(ok(vec2.clone(), "1 ~2"));
+
+    assert_eq!(err(ArgType::ColumnPos, "^1 ^2"), (disallowed.into(), 0));
+    assert_eq!(err(ArgType::ColumnPos, "^1 ~2"), (mixed.into(), 0));
+    assert_eq!(err(ArgType::ColumnPos, "~1 ^2"), (mixed.into(), 3));
+    assert!(ok(ArgType::ColumnPos, "1 2"));
+    assert!(ok(ArgType::ColumnPos, "~ ~"));
+    assert!(ok(ArgType::ColumnPos, "1 ~2"));
+
+    let vec3 = ArgType::Vec3 { center: true };
+    assert!(ok(vec3.clone(), "^1 ^2 ^3"));
+    assert_eq!(err(vec3.clone(), "^1 ~2 ^3"), (mixed.into(), 0));
+    assert_eq!(err(vec3.clone(), "1 ^2 3"), (mixed.into(), 2));
+
+    let mut r = Reader::new("^1 ^2");
+    let e = ArgType::Rotation.parse(&mut r, &reg).unwrap_err();
+    assert_eq!(e.message.plain(), "Local coordinates aren't allowed here");
+}
+
 /// `execute … run` redirects back to the root, so a crafted deeply nested chain
 /// recurses `parse_nodes` once per level. It must be rejected by the depth guard,
 /// never overflow the parsing thread's stack (a stack overflow would abort this

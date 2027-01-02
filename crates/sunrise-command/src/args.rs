@@ -855,6 +855,16 @@ pub fn read_double_bounds(reader: &mut Reader) -> CmdResult<DoubleRange> {
 pub fn read_float_bounds(reader: &mut Reader) -> CmdResult<(Option<f32>, Option<f32>)> {
     read_bounds(reader, parse_java_float, "parsing.float.invalid")
 }
+/// MC-126913: a pure local form in an argument that disallows local
+/// coordinates is not a mix of world and local forms; name the unsupported
+/// form instead of reporting `argument.pos.mixed`.
+fn local_disallowed(reader: &Reader) -> CommandError {
+    CommandError::tr_fallback_at(
+        "argument.pos.local.disallowed",
+        "Local coordinates aren't allowed here",
+        reader,
+    )
+}
 fn parse_coord_int(reader: &mut Reader) -> CmdResult<Coord> {
     if reader.can_read() && reader.peek() == '^' {
         return Err(CommandError::tr_at("argument.pos.mixed", &[], reader));
@@ -877,8 +887,11 @@ fn parse_coord_int(reader: &mut Reader) -> CmdResult<Coord> {
     };
     Ok(Coord { relative, value })
 }
-fn parse_coord_double(reader: &mut Reader, center: bool) -> CmdResult<Coord> {
+fn parse_coord_double(reader: &mut Reader, center: bool, disallow_local: bool) -> CmdResult<Coord> {
     if reader.can_read() && reader.peek() == '^' {
+        if disallow_local {
+            return Err(local_disallowed(reader));
+        }
         return Err(CommandError::tr_at("argument.pos.mixed", &[], reader));
     }
     if !reader.can_read() {
@@ -967,7 +980,7 @@ fn parse_world(reader: &mut Reader, block: bool, center: bool) -> CmdResult<Coor
         *slot = if block {
             parse_coord_int(reader)?
         } else {
-            parse_coord_double(reader, center && i != 1)?
+            parse_coord_double(reader, center && i != 1, false)?
         };
     }
     Ok(Coordinates::World(c))
@@ -1360,6 +1373,7 @@ impl ArgType {
                 }
             }
             ArgType::Rotation => {
+                // Rotation disallows local coordinates (MC-126913).
                 if !reader.can_read() {
                     return Err(CommandError::tr_at(
                         "argument.rotation.incomplete",
@@ -1367,7 +1381,7 @@ impl ArgType {
                         reader,
                     ));
                 }
-                let yaw = parse_coord_double(reader, false)?;
+                let yaw = parse_coord_double(reader, false, true)?;
                 if !reader.can_read() || reader.peek() != ' ' {
                     reader.cursor = start;
                     return Err(CommandError::tr_at(
@@ -1377,7 +1391,7 @@ impl ArgType {
                     ));
                 }
                 reader.skip();
-                let pitch = parse_coord_double(reader, false)?;
+                let pitch = parse_coord_double(reader, false, true)?;
                 Arg::Coords(Coordinates::World([
                     yaw,
                     pitch,
@@ -1739,8 +1753,17 @@ impl ArgType {
             ArgType::FloatRange => Arg::DoubleRange(read_double_bounds(reader)?),
             ArgType::Name(_) => Arg::Str(reader.read_string()?),
             ArgType::Vec2 { .. } | ArgType::ColumnPos => {
+                // A pure local pair is the unsupported form, not a mix (MC-126913).
+                let rest = &reader.string[start..];
+                if rest.starts_with('^')
+                    && let Some(i) = rest.find(' ')
+                    && rest[i + 1..].starts_with('^')
+                {
+                    reader.cursor = start;
+                    return Err(local_disallowed(reader));
+                }
                 let one = |reader: &mut Reader| match self {
-                    ArgType::Vec2 { center } => parse_coord_double(reader, *center),
+                    ArgType::Vec2 { center } => parse_coord_double(reader, *center, false),
                     _ => parse_coord_int(reader),
                 };
                 let x = one(reader)?;
