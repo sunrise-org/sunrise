@@ -200,6 +200,7 @@ pub fn draw_ordered<'a>(
     instances: &'a wgpu::Buffer,
     draws: &[PreparedModelDraw],
     ranges: &[OrderedSpan],
+    draw_entities: impl Fn(&mut wgpu::RenderPass<'_>, std::ops::Range<u32>),
 ) {
     for span in ranges {
         if span.end / 4 > span.start / 4 {
@@ -207,7 +208,7 @@ pub fn draw_ordered<'a>(
             pass.set_pipeline(entities.pipeline);
             pass.set_vertex_buffer(0, entities.vertices.slice(..));
             pass.set_index_buffer(entities.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(first..last, 0, 0..1);
+            draw_entities(pass, span.start / 4..span.end / 4);
             if entities.hdr {
                 pass.set_pipeline(entities.hdr_pipeline);
                 pass.draw_indexed(first..last, 0, 0..1);

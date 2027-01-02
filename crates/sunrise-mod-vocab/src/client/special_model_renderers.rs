@@ -280,6 +280,8 @@ pub enum SpecialModelRenderType {
     ItemTranslucent,
     /// Route through a resolved built-in or custom [`RenderTypeRef`] from
     /// [`RenderAssets::render_type`](crate::RenderAssets::render_type).
+    /// A mod pipeline draws the layer in the world and hands. Submission refuses an
+    /// incompatible pass or missing binding (see [`crate::RenderSetup::pipeline`]).
     Custom(RenderTypeRef),
 }
 

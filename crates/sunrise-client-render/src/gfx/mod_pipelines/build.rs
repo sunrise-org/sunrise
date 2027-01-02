@@ -220,6 +220,7 @@ pub(super) fn compiled_mut_in<'a>(
 }
 
 /// Owned vertex buffer layout for one binding slot of a compiled mod pipeline.
+#[derive(Clone)]
 pub(super) struct OwnedVertexBufferLayout {
     pub(super) binding: u8,
     pub(super) stride: u64,
@@ -228,6 +229,7 @@ pub(super) struct OwnedVertexBufferLayout {
 }
 
 /// GPU inputs shared by a pipeline's base and all its target / sampler variants.
+#[derive(Clone)]
 pub(super) struct PipelineSource {
     pub(super) recipe: Arc<Built>,
     pub(super) group: wgpu::BindGroup,
@@ -345,6 +347,7 @@ impl ModPipelines {
             }
         }
         self.generation = set.generation();
+        self.items.take();
         self.pipelines = pipelines;
         self.variants.clear();
         self.warned_variants.clear();

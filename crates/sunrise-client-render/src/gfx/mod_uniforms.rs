@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// store's counter each time (`ModGpuResources::replace_world_depth`).
 pub const ATLAS_VIEW_ID: u64 = 1;
 pub const LIGHTMAP_VIEW_ID: u64 = 2;
+pub const OVERLAY_VIEW_ID: u64 = 3;
 const FIRST_CUSTOM_VIEW_ID: u64 = 16;
 /// Set on the view ID of a dynamic texture, whose ID is its GPU texture's revision from the HUD's
 /// own counter: that keeps it apart from the IDs above, which a bind group's cache key shares.
@@ -38,6 +39,7 @@ pub struct ModUniformBuffers {
     pub(super) next_generation: u64,
     slots: Vec<Option<ModUniformBuffer>>,
     next_view_id: u64,
+    pub(super) overlay: Option<wgpu::TextureView>,
     standalone_textures: BTreeMap<Identifier, Option<CachedStandaloneTexture>>,
 }
 
@@ -47,6 +49,7 @@ impl Default for ModUniformBuffers {
             next_generation: 0,
             slots: Vec::new(),
             next_view_id: FIRST_CUSTOM_VIEW_ID,
+            overlay: None,
             standalone_textures: BTreeMap::new(),
         }
     }

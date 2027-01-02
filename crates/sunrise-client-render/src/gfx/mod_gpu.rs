@@ -143,6 +143,34 @@ impl ModGpuResources {
         (ATLAS_VIEW_ID, views.entity_atlas.clone())
     }
 
+    /// The same device capability the world renderer checks for Improved Transparency.
+    pub fn supports_oit(&self) -> bool {
+        super::oit::supported(&self.device)
+    }
+
+    /// Vanilla OverlayTexture, made only when a special item asks for Sampler1.
+    pub fn mod_overlay_texture_view(&self) -> (u64, wgpu::TextureView) {
+        let mut uniforms = self.uniforms.lock().unwrap_or_else(|e| e.into_inner());
+        let view = uniforms.overlay.get_or_insert_with(|| {
+            let pixels: [[u8; 4]; 256] = std::array::from_fn(|i| {
+                if i < 128 {
+                    crate::overlay::HURT_TEXEL
+                } else {
+                    [255, 255, 255, crate::overlay::white_alpha((i % 16) as u32)]
+                }
+            });
+            super::mod_uniforms::create_rgba_texture(
+                &self.device,
+                &self.queue,
+                "OverlayTexture",
+                [16, 16],
+                bytemuck::cast_slice(&pixels),
+            )
+            .1
+        });
+        (super::mod_uniforms::OVERLAY_VIEW_ID, view.clone())
+    }
+
     /// The active lightmap view for `TextureSource::Lightmap`.
     pub fn mod_lightmap_texture_view(&self) -> (u64, wgpu::TextureView) {
         let views = self.frame_views.lock().unwrap_or_else(|e| e.into_inner());
