@@ -2,7 +2,9 @@
 //! and the `cfg`s they are compiled under, following `mod` declarations, `#[path]`s and inline
 //! modules.
 
-use mod_source::modules::{ModuleFile, ModuleWalk, test_only, walk_module_files};
+use mod_source::modules::{
+    ModuleFile, ModuleWalk, cfg_predicates, evaluate_cfg, gated, test_only, walk_module_files,
+};
 use quote::ToTokens;
 use std::{
     fs,
@@ -41,6 +43,19 @@ impl GameDomain {
             },
         )?;
         files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
+    /// The files every build of this crate compiles, those under a gate that always holds in it
+    /// ([`holds`]) included.
+    pub(crate) fn built_files(self, root: &Path) -> Result<Vec<ModuleFile>, String> {
+        let mut files = self.files(root, true)?;
+        files.extend(self.files(root, false)?.into_iter().filter(|file| {
+            !file.cfg.is_empty()
+                && file.cfg.iter().all(|condition| {
+                    evaluate_cfg(condition, |atom| holds(self.key, atom)) == Some(true)
+                })
+        }));
         Ok(files)
     }
 
@@ -231,6 +246,25 @@ pub(crate) fn inline_module_items<'a>(
         }
         _ => None,
     })
+}
+
+/// Whether the cfg `atom` is known to hold in every build of the crate `krate`. The game takes the
+/// client gameplay crate only with its `client` feature (a server build has no such crate), so
+/// that feature's gate leaves nothing out of a build.
+fn holds(krate: &str, atom: &str) -> Option<bool> {
+    let client =
+        crate::GameplayPackage::from_library(krate) == Some(crate::GameplayPackage::Client);
+    (client && atom == "feature = \"client\"").then_some(true)
+}
+
+/// Whether some build of `module`'s crate may leave out an item with `attrs`.
+pub(crate) fn conditional(module: &str, attrs: &[Attribute]) -> bool {
+    let krate = module.split("::").next().unwrap_or_default();
+    gated(attrs)
+        && (attrs.iter().any(|attr| attr.path().is_ident("cfg_attr"))
+            || cfg_predicates(attrs)
+                .iter()
+                .any(|cfg| cfg.evaluate(|atom| holds(krate, atom)) != Some(true)))
 }
 
 /// Syn puts attributes on the concrete expression nodes, not on the enclosing enum.
