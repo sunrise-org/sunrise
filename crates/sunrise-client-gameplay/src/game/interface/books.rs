@@ -23,6 +23,46 @@ pub(in crate::game) const PAGE_CHARS: usize = 1024;
 pub(in crate::game) const MAX_PAGES: usize = 100;
 pub(in crate::game) const LINES: usize = 14;
 
+/// Writable books show the forward control while another page exists or a
+/// new page can still be created (`pageForward` / MC-166792).
+fn edit_forward_visible(page: usize, count: usize) -> bool {
+    page + 1 < count || count < MAX_PAGES
+}
+
+/// Advance or retreat a writable book's page. Returns whether the page
+/// index changed (`pageForward` creates a page while `pages.len() < MAX_PAGES`).
+fn edit_turn(pages: &mut Vec<String>, page: &mut usize, forward: bool) -> bool {
+    let before = *page;
+    if forward {
+        if *page + 1 >= pages.len() && pages.len() < MAX_PAGES {
+            pages.push(String::new());
+        }
+        if *page + 1 < pages.len() {
+            *page += 1;
+        }
+    } else if *page > 0 {
+        *page -= 1;
+    }
+    *page != before
+}
+
+/// Advance or retreat a view-only book's page. Returns whether the page
+/// index changed.
+fn view_turn(page: &mut usize, count: usize, forward: bool) -> bool {
+    let before = *page;
+    if forward && *page + 1 < count {
+        *page += 1;
+    } else if !forward && *page > 0 {
+        *page -= 1;
+    }
+    *page != before
+}
+
+/// LecternScreen's page buttons click the menu's (1 back, 2 forward).
+fn lectern_page_button_id(forward: bool) -> i32 {
+    if forward { 2 } else { 1 }
+}
+
 pub(in crate::game::client_side) fn book_title_box() -> ui::EditBox {
     let mut edit = ui::EditBox::new(0.0, 0.0, 114.0, 9.0);
     edit.bordered = false;
@@ -794,6 +834,7 @@ impl ClientGame<'_> {
         forward: bool,
     ) {
         let mut lectern_page = None;
+        let mut turned = false;
         match self.client.book.as_mut() {
             Some(BookScreen::Edit {
                 pages,
@@ -801,18 +842,8 @@ impl ClientGame<'_> {
                 page_edit,
                 ..
             }) => {
-                let before = *page;
-                if forward {
-                    if *page + 1 >= pages.len() && pages.len() < MAX_PAGES {
-                        pages.push(String::new());
-                    }
-                    if *page + 1 < pages.len() {
-                        *page += 1;
-                    }
-                } else if *page > 0 {
-                    *page -= 1;
-                }
-                if *page != before {
+                turned = edit_turn(pages, page, forward);
+                if turned {
                     let text = pages[*page].clone();
                     page_edit.set_value(&text);
                 }
@@ -821,21 +852,19 @@ impl ClientGame<'_> {
                 lectern: Some(key), ..
             }) => lectern_page = Some(*key),
             Some(BookScreen::View { pages, page, .. }) => {
-                if forward && *page + 1 < pages.len() {
-                    *page += 1;
-                } else if !forward && *page > 0 {
-                    *page -= 1;
-                }
+                turned = view_turn(page, pages.len(), forward);
             }
             None => return,
         }
         // LecternScreen's page buttons click the menu's (1 back, 2 forward);
         // the page turns with the server's data slot and level event 1043.
         if let Some(key) = lectern_page {
-            self.lectern_button(lp, key, if forward { 2 } else { 1 });
+            self.lectern_button(lp, key, lectern_page_button_id(forward));
             return;
         }
-        self.play_audio(lp, "minecraft:item.book.page_turn", None, 1.0, 1.0);
+        if turned {
+            self.play_audio(lp, "minecraft:item.book.page_turn", None, 1.0, 1.0);
+        }
     }
     /// `LecternBlock.openScreen`: reading the lectern's book.
     #[allow(dead_code)]
@@ -1027,7 +1056,12 @@ impl ClientGame<'_> {
             0 => {
                 // Page forward
                 match &self.client.book {
-                    Some(BookScreen::Edit { signing: false, .. }) => {
+                    Some(BookScreen::Edit {
+                        signing: false,
+                        pages,
+                        page,
+                        ..
+                    }) if edit_forward_visible(*page, pages.len()) => {
                         self.turn_page(lp, true);
                         true
                     }
@@ -1205,9 +1239,11 @@ impl ClientGame<'_> {
                     return true;
                 }
             }
-            Some(BookScreen::Edit { page, .. }) => {
+            Some(BookScreen::Edit { page, pages, .. }) => {
                 let page = *page;
-                if inside(left + 116.0, 159.0, 23.0, 13.0) {
+                if edit_forward_visible(page, pages.len())
+                    && inside(left + 116.0, 159.0, 23.0, 13.0)
+                {
                     self.turn_page(lp, true);
                     return true;
                 } else if page > 0 && inside(left + 43.0, 159.0, 23.0, 13.0) {
@@ -1615,7 +1651,7 @@ impl ClientGame<'_> {
                         n
                     });
                 }
-                page_narratables(*page > 0, true, false);
+                page_narratables(*page > 0, edit_forward_visible(*page, pages.len()), false);
                 indicator(batch, *page, pages.len());
                 if let Some((draw_rect, active, alpha, _, _, _)) = page_draw {
                     let (dx, dy) = (draw_rect[0] - page_rect[0], draw_rect[1] - page_rect[1]);
@@ -1671,7 +1707,7 @@ impl ClientGame<'_> {
                         );
                     }
                 }
-                page_buttons(batch, *page > 0, true);
+                page_buttons(batch, *page > 0, edit_forward_visible(*page, pages.len()));
                 widgets::with_native_action(4, || {
                     button(
                         batch,
@@ -1902,6 +1938,55 @@ pub(in crate::game) mod link_cursor_tests {
         };
         assert_eq!(link_cursor(&link), Some(Cursor::PointingHand));
         assert_eq!(link_cursor(&hover_only), None);
+    }
+}
+
+#[cfg(feature = "client")]
+#[cfg(test)]
+pub(in crate::game) mod forward_limit_tests {
+    use super::{MAX_PAGES, edit_forward_visible, edit_turn, lectern_page_button_id, view_turn};
+
+    fn pages(count: usize) -> Vec<String> {
+        (0..count).map(|i| format!("p{i}")).collect()
+    }
+
+    /// On page 99 a writable book still shows forward; turning creates page
+    /// 100 and moves onto it (`pageForward` while `pages.size() < 100`).
+    #[test]
+    fn page_99_forward_creates_page_100_and_turns() {
+        assert!(edit_forward_visible(98, 99));
+        let mut pages = pages(99);
+        let mut page = 98;
+        assert!(edit_turn(&mut pages, &mut page, true));
+        assert_eq!(page, 99);
+        assert_eq!(pages.len(), 100);
+        assert_eq!(pages[99], "");
+    }
+
+    /// On page 100 the forward control is gone; a forward attempt leaves the
+    /// page and the page list alone, so `turn_page` plays no page-turn sound.
+    #[test]
+    fn page_100_forward_is_hidden_and_a_rejected_advance_does_not_turn() {
+        assert!(!edit_forward_visible(99, MAX_PAGES));
+        let mut pages = pages(MAX_PAGES);
+        let mut page = 99;
+        assert!(!edit_turn(&mut pages, &mut page, true));
+        assert_eq!(page, 99);
+        assert_eq!(pages.len(), MAX_PAGES);
+        let mut view_page = 2;
+        assert!(!view_turn(&mut view_page, 3, true));
+        assert_eq!(view_page, 2);
+        let mut first = 0;
+        assert!(!edit_turn(&mut pages, &mut first, false));
+        assert_eq!(first, 0);
+    }
+
+    /// LecternScreen's forward button is menu click 2; `turn_page` returns
+    /// after that click and does not play a local page-turn sound.
+    #[test]
+    fn lectern_forward_uses_the_server_menu_button() {
+        assert_eq!(lectern_page_button_id(true), 2);
+        assert_eq!(lectern_page_button_id(false), 1);
     }
 }
 
