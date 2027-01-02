@@ -160,7 +160,7 @@ impl ClientGame<'_> {
         position: [f64; 3],
         rotation: (f32, f32),
     ) {
-        let Some(root) = self.remote_move_vehicle(position, rotation) else {
+        let Some(root) = self.remote_move_vehicle(lp, position, rotation) else {
             return;
         };
         let Some(base) = self.client.replica_store.view().base(root).copied() else {

@@ -149,13 +149,13 @@ pub(crate) mod tests {
                     );
                 }
                 assert_eq!(
-                    game.driven_mount_key(),
+                    game.driven_mount_key(lp),
                     Some(boat_key),
                     "riding the boat steers it"
                 );
                 game.remote_set_passengers(lp, CART, vec![ME]);
                 assert!(
-                    !game.controls_boat(boat_key) && game.driven_mount_key() != Some(boat_key),
+                    !game.controls_boat(boat_key) && game.driven_mount_key(lp) != Some(boat_key),
                     "riding the cart steers no boat"
                 );
             });
@@ -195,14 +195,8 @@ pub(crate) mod tests {
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:carrot_on_a_stick", 1));
                 game.client.endpoint_facts.get_mut(pig).unwrap().saddled = true;
-                let local = key_of(game, ME);
-                game.client
-                    .endpoint_facts
-                    .get_mut(local)
-                    .unwrap()
-                    .holding_carrot_on_a_stick = true;
                 game.remote_set_passengers(lp, PIG, vec![ME]);
-                assert!(game.driven_mount_key().is_some());
+                assert!(game.driven_mount_key(lp).is_some());
                 use sunrise_protocol::packets::play::relative as rel;
                 game.apply_packet(
                     lp,
@@ -795,7 +789,6 @@ pub(crate) mod tests {
             game.connect_local(lp, client, "SteeringTest").unwrap();
             game.client.remote.as_mut().unwrap().joined = true;
             game.handle_packet(lp, login(ME)).unwrap();
-            let local = key_of(game, ME);
             lp.common
                 .pl
                 .player
@@ -839,16 +832,7 @@ pub(crate) mod tests {
                     _ => None,
                 };
                 lp.common.pl.offhand = (hand == "off").then(|| ItemStack::new(stick, 1));
-                let held = match hand {
-                    "main" | "off" => Some(stick),
-                    "wrong" => Some(wrong),
-                    _ => None,
-                };
                 game.client.endpoint_facts.get_mut(mount).unwrap().saddled = saddled;
-                let fact = game.client.endpoint_facts.get_mut(local).unwrap();
-                fact.holding_carrot_on_a_stick = held == Some("minecraft:carrot_on_a_stick");
-                fact.holding_warped_fungus_on_a_stick =
-                    held == Some("minecraft:warped_fungus_on_a_stick");
                 let riders = if row["first"].as_bool().unwrap() {
                     vec![ME]
                 } else {
@@ -856,7 +840,7 @@ pub(crate) mod tests {
                 };
                 game.remote_set_passengers(lp, MOUNT, riders);
                 let controlled = row["controlled"].as_bool().unwrap();
-                assert_eq!(game.driven_mount_key().is_some(), controlled, "{row}");
+                assert_eq!(game.driven_mount_key(lp).is_some(), controlled, "{row}");
                 let packets = game.remote_vehicle_packets(lp);
                 let moves: Vec<_> = packets
                     .iter()

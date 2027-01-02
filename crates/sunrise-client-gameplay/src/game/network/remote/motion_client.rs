@@ -237,9 +237,9 @@ impl crate::game::ClientGame<'_> {
         })
     }
     /// The vehicle this client's player directly controls and moves.
-    pub fn driven_mount_key(&self) -> Option<EntityKey> {
+    pub fn driven_mount_key(&self, lp: &crate::game::ClientTurn) -> Option<EntityKey> {
         let (local, _) = self.client.replicas.local()?;
-        let source = self.live_fact_source(false);
+        let source = self.control_fact_source(lp, false);
         let facts = ReplicaFacts::new(&self.client.replicas, &source);
         self.client
             .replica_store
@@ -247,7 +247,7 @@ impl crate::game::ClientGame<'_> {
             .riding()
             .direct_controlled_vehicle(ClientOccupant(local), &facts)
             .map(ClientOccupant::key)
-            .filter(|&vehicle| self.controls_vehicle(vehicle))
+            .filter(|&vehicle| self.controls_vehicle(lp, vehicle))
     }
     /// `handleMoveVehicle`'s `getInterpolation().cancel()` for the mount this client steers.
     pub(in crate::game::client_side) fn cancel_driven_mount_interpolation(&mut self, id: u32) {
@@ -504,7 +504,7 @@ impl crate::game::ClientGame<'_> {
     ) {
         let key = self.client.replicas.key_by_wire_i32(id);
         let driven =
-            key.is_some_and(|k| self.driven_mount_key() == Some(k) || self.controls_boat(k));
+            key.is_some_and(|k| self.driven_mount_key(lp) == Some(k) || self.controls_boat(k));
         let tracked = key
             .and_then(|k| self.client.replicas.live_pose(k))
             .map(|pose| pose.codec_base);
@@ -1133,7 +1133,7 @@ impl crate::game::ClientGame<'_> {
         let key = self.client.replicas.key_by_wire_i32(id);
         let bodies = &lp.common.lv.bodies;
         key.is_some_and(|k| {
-            self.driven_mount_key() == Some(k)
+            self.driven_mount_key(lp) == Some(k)
                 || self.controls_boat(k)
                 || match self.client.replicas.column_of(k) {
                     Some(ReplicaColumn::Body(family)) => match family {

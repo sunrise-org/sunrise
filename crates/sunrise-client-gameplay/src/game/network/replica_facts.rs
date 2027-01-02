@@ -177,10 +177,19 @@ impl ReplicaFactSource for ClientStoreFactSource<'_> {
     }
 }
 
+/// Which steering sticks the local player holds now, in either hand.
+#[derive(Clone, Copy)]
+pub struct LocalHands {
+    pub key: EntityKey,
+    pub carrot_on_a_stick: bool,
+    pub warped_fungus_on_a_stick: bool,
+}
+
 /// Packet hints overlaid on the live store row, the one source the client's resolvers read; a key with no store row is unadmitted.
 pub struct LiveReplicaFactSource<'a> {
     store: StoreView<'a, ClientOccupant>,
     endpoints: &'a EndpointFactTable,
+    local: Option<LocalHands>,
     frozen_ticks: bool,
 }
 
@@ -193,8 +202,13 @@ impl<'a> LiveReplicaFactSource<'a> {
         Self {
             store,
             endpoints,
+            local: None,
             frozen_ticks,
         }
+    }
+
+    pub const fn with_local_hands(self, local: Option<LocalHands>) -> Self {
+        Self { local, ..self }
     }
 }
 
@@ -206,7 +220,11 @@ impl ReplicaFactSource for LiveReplicaFactSource<'_> {
 
     fn resolve(&self, key: EntityKey) -> Option<ReplicaFact> {
         let live = ClientStoreFactSource::new(self.store).resolve(key)?;
-        let hints = self.endpoints.get(key).copied().unwrap_or(live.hints);
+        let mut hints = self.endpoints.get(key).copied().unwrap_or(live.hints);
+        if let Some(hands) = self.local.filter(|hands| hands.key == key) {
+            hints.holding_carrot_on_a_stick = hands.carrot_on_a_stick;
+            hints.holding_warped_fungus_on_a_stick = hands.warped_fungus_on_a_stick;
+        }
         Some(ReplicaFact {
             hints,
             frozen: self.frozen_ticks && !hints.is_player,

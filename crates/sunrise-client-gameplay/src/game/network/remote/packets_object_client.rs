@@ -180,7 +180,7 @@ impl crate::game::ClientGame<'_> {
             pose.codec_base = Vec3::new(x, y, z);
         }
         let authoritative = key.is_some_and(|key| {
-            let source = self.live_fact_source(false);
+            let source = self.control_fact_source(lp, false);
             let facts = ReplicaFacts::new(&self.client.replicas, &source);
             is_local_instance_authoritative(
                 self.client.replica_store.view().riding(),

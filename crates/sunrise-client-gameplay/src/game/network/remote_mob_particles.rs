@@ -166,7 +166,7 @@ impl ClientGame<'_> {
             p.velocity = p.velocity.add_vector(strong_knockback(p.position));
         }
         let pushed: Vec<(EntityKey, Vec3)> = self
-            .controlled_mounts()
+            .controlled_mounts(lp)
             .into_iter()
             .filter_map(|mount| {
                 let base = self.client.replica_store.view().base(mount).copied()?;
@@ -192,10 +192,10 @@ impl ClientGame<'_> {
     }
 
     /// The replicas the local player rides and moves, nearest first (`isLocalInstanceAuthoritative`).
-    fn controlled_mounts(&self) -> Vec<EntityKey> {
+    fn controlled_mounts(&self, lp: &crate::game::ClientTurn) -> Vec<EntityKey> {
         let mut mounts = Vec::new();
         let mut next = self.local_vehicle_key();
-        while let Some(vehicle) = next.filter(|&vehicle| self.controls_vehicle(vehicle)) {
+        while let Some(vehicle) = next.filter(|&vehicle| self.controls_vehicle(lp, vehicle)) {
             mounts.push(vehicle);
             next = self
                 .client

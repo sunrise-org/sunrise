@@ -1,13 +1,15 @@
 use super::*;
 
 #[cfg(feature = "client")]
-use super::super::replica_facts::{LiveReplicaFactSource, ReplicaFacts};
+use super::super::replica_facts::{LiveReplicaFactSource, LocalHands, ReplicaFacts};
 #[cfg(feature = "client")]
 use mod_api::EntityId;
 #[cfg(feature = "client")]
+use sunrise_gameplay_common::game::mounts_common::steering_item;
+#[cfg(feature = "client")]
 use sunrise_sim::mobs::MobRides as _;
 #[cfg(feature = "client")]
-use sunrise_sim::mobs::{MobSyncedWork, mob_synced_ref};
+use sunrise_sim::mobs::{MobSyncedWork, Species, mob_synced_ref};
 #[cfg(feature = "client")]
 use sunrise_sim::store::{
     base::{BaseFlags, EntityBase},
@@ -21,6 +23,7 @@ use sunrise_sim::store::{
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// The packet hints overlaid on the live replica store, with every non-player frozen when `frozen_ticks`.
+    /// It doesn't know what the local player holds: who controls a mount asks `control_fact_source`.
     pub(in crate::game) fn live_fact_source(
         &self,
         frozen_ticks: bool,
@@ -32,13 +35,36 @@ impl crate::game::ClientGame<'_> {
         )
     }
 
+    /// `live_fact_source` with the local player's hands read from its inventory: a server sends no player its own equipment.
+    pub(in crate::game) fn control_fact_source(
+        &self,
+        lp: &crate::game::ClientTurn,
+        frozen_ticks: bool,
+    ) -> LiveReplicaFactSource<'_> {
+        self.live_fact_source(frozen_ticks)
+            .with_local_hands(self.local_hands(lp))
+    }
+
+    /// The steering sticks in the local player's hands; a loop over entities reads them once before it.
+    pub(in crate::game) fn local_hands(&self, lp: &crate::game::ClientTurn) -> Option<LocalHands> {
+        let (key, _) = self.client.replicas.local()?;
+        let main = self.common.held(&lp.common).map(|s| s.item.as_ref());
+        let offhand = lp.common.pl.offhand.as_ref().map(|s| s.item.as_ref());
+        Some(LocalHands {
+            key,
+            carrot_on_a_stick: steering_item(Species::Pig, main, offhand),
+            warped_fungus_on_a_stick: steering_item(Species::Strider, main, offhand),
+        })
+    }
+
     /// How the client level ticks the replica `key` this tick: skipped, as a root, or at its ride visit.
     pub(in crate::game) fn client_tick_eligibility(
         &self,
+        hands: Option<LocalHands>,
         key: EntityKey,
         frozen: bool,
     ) -> TickEligibility {
-        let source = self.live_fact_source(frozen);
+        let source = self.live_fact_source(frozen).with_local_hands(hands);
         let facts = ReplicaFacts::new(&self.client.replicas, &source);
         client_tick(
             self.client.replica_store.view().riding(),
@@ -990,7 +1016,7 @@ impl crate::game::ClientGame<'_> {
             .replicas
             .local()
             .and_then(|(local, _)| {
-                let source = self.live_fact_source(false);
+                let source = self.control_fact_source(lp, false);
                 let facts = ReplicaFacts::new(&self.client.replicas, &source);
                 self.client
                     .replica_store
@@ -999,7 +1025,7 @@ impl crate::game::ClientGame<'_> {
                     .direct_controlled_vehicle(ClientOccupant(local), &facts)
                     .map(ClientOccupant::key)
             })
-            .filter(|&vehicle| self.controls_vehicle(vehicle));
+            .filter(|&vehicle| self.controls_vehicle(lp, vehicle));
         // Each living body takes its old pose in its own turn, the driven mount in `drive_mount` after reading its prior position.
         let mobs = &lp.common.lv.bodies.mobs;
         let steps_own_living = |key: EntityKey| mobs.get(key).is_some();
@@ -1241,6 +1267,7 @@ impl crate::game::ClientGame<'_> {
         let mut mob_fx = water_fx;
         let tick_listened = mod_api::__private::listened(mod_api::HookId::PlayerTickPre)
             || mod_api::__private::listened(mod_api::HookId::PlayerTickPost);
+        let hands = self.local_hands(lp);
         for (slot, rain) in rain.iter().copied().enumerate() {
             let key = mob_keys[slot];
             let Some(wire) = self.client.replicas.wire_of_key(key) else {
@@ -1257,7 +1284,7 @@ impl crate::game::ClientGame<'_> {
                 .unwrap()
                 .level_players
                 .contains_key(&(id as i32));
-            let eligibility = self.client_tick_eligibility(key, !running);
+            let eligibility = self.client_tick_eligibility(hands, key, !running);
             let ticks_frozen = running
                 || player
                 || self

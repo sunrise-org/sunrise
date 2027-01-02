@@ -2,7 +2,10 @@
 #[cfg(feature = "client")]
 use super::replicas::ReplicaRegistry;
 #[cfg(feature = "client")]
-use super::{Keys, replica_facts::ReplicaFacts};
+use super::{
+    Keys,
+    replica_facts::{LiveReplicaFactSource, ReplicaFacts},
+};
 #[cfg(feature = "client")]
 use mod_api::{__private::entity_types as vt, EntityId, EntityTypeKey};
 #[cfg(feature = "client")]
@@ -689,9 +692,12 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Whether this client moves `vehicle` (`isLocalInstanceAuthoritative` on the client side).
-    pub fn controls_vehicle(&self, vehicle: EntityKey) -> bool {
-        let source = self.live_fact_source(false);
-        let facts = ReplicaFacts::new(&self.client.replicas, &source);
+    pub fn controls_vehicle(&self, lp: &crate::game::ClientTurn, vehicle: EntityKey) -> bool {
+        self.moves_vehicle(vehicle, &self.control_fact_source(lp, false))
+    }
+
+    fn moves_vehicle(&self, vehicle: EntityKey, source: &LiveReplicaFactSource<'_>) -> bool {
+        let facts = ReplicaFacts::new(&self.client.replicas, source);
         facts.is_admitted(vehicle)
             && is_local_instance_authoritative(
                 self.client.replica_store.view().riding(),
@@ -703,7 +709,7 @@ impl crate::game::ClientGame<'_> {
 
     /// `AbstractBoat.getControllingPassenger`: `vehicle` is a boat whose first passenger is this client's player.
     pub fn controls_boat(&self, vehicle: EntityKey) -> bool {
-        self.controls_vehicle(vehicle)
+        self.moves_vehicle(vehicle, &self.live_fact_source(false))
             && self
                 .client
                 .replica_store
@@ -713,9 +719,9 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// The root vehicle the local player sends `MoveVehicle` for (`LocalPlayer.tick`).
-    fn driven_root(&self) -> Option<EntityKey> {
+    fn driven_root(&self, lp: &crate::game::ClientTurn) -> Option<EntityKey> {
         let local = self.local_key()?;
-        let source = self.live_fact_source(false);
+        let source = self.control_fact_source(lp, false);
         let facts = ReplicaFacts::new(&self.client.replicas, &source);
         let riding = self.client.replica_store.view().riding();
         if !facts.is_admitted(riding.root_of(ClientOccupant(local)).key()) {
@@ -730,7 +736,7 @@ impl crate::game::ClientGame<'_> {
             return 0.0;
         };
         let jump_vehicle = {
-            let source = self.live_fact_source(false);
+            let source = self.control_fact_source(lp, false);
             let facts = ReplicaFacts::new(&self.client.replicas, &source);
             let riding = self.client.replica_store.view().riding();
             riding
@@ -782,7 +788,7 @@ impl crate::game::ClientGame<'_> {
             self.seat_local_on_boat(lp, vehicle, false);
             return true;
         }
-        if lp.common.lv.bodies.mobs.contains(vehicle) && self.controls_vehicle(vehicle) {
+        if lp.common.lv.bodies.mobs.contains(vehicle) && self.controls_vehicle(lp, vehicle) {
             self.drive_mount(lp, vehicle, keys, jump);
         }
         self.seat_local_rider(lp, vehicle, false);
@@ -974,7 +980,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> Option<S> {
-        let root = self.driven_root()?;
+        let root = self.driven_root(lp)?;
         let (at, yaw, pitch) = self.driven_heading(lp, root)?;
         let on_ground = self
             .client
@@ -992,7 +998,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         vehicle: EntityKey,
     ) -> Option<(Vec3, f32, f32, Vec3)> {
-        if self.local_key() == Some(vehicle) || !self.controls_vehicle(vehicle) {
+        if self.local_key() == Some(vehicle) || !self.controls_vehicle(lp, vehicle) {
             return None;
         }
         let (at, yaw, pitch) = self.driven_heading(lp, vehicle)?;
@@ -1010,7 +1016,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> Option<Vec3> {
-        let root = self.driven_root()?;
+        let root = self.driven_root(lp)?;
         self.driven_heading(lp, root).map(|(at, _, _)| at)
     }
 
@@ -1166,10 +1172,11 @@ impl crate::game::ClientGame<'_> {
     /// `ClientPacketListener.handleMoveVehicle`: the server put the root vehicle the player moves back (`absSnapTo`); returns it so its interpolation can be cancelled.
     pub(in crate::game::client_side) fn remote_move_vehicle(
         &mut self,
+        lp: &crate::game::ClientTurn,
         position: [f64; 3],
         (yaw, pitch): (f32, f32),
     ) -> Option<EntityKey> {
-        let root = self.driven_root()?;
+        let root = self.driven_root(lp)?;
         let at = Vec3::new(position[0], position[1], position[2]);
         // fallback: Entity.absSnapRotationTo clamps a pitch, it is not a wire id
         let rotation = (yaw % 360.0, pitch.clamp(-90.0, 90.0) % 360.0);
@@ -1226,8 +1233,10 @@ impl crate::game::ClientGame<'_> {
             .map(|(key, _)| key)
             .filter(|&key| ticks(key))
             .collect();
+        let hands = self.local_hands(lp);
         for key in keys {
-            let driven = self.controls_vehicle(key);
+            let source = self.live_fact_source(false).with_local_hands(hands);
+            let driven = self.moves_vehicle(key, &source);
             if !driven {
                 if let Some(base) = self.client.replica_store.view().base(key) {
                     self.tick_passive_boat_water(lp, key, base.position(), base.velocity);
@@ -1326,7 +1335,7 @@ impl crate::game::ClientGame<'_> {
         window: i32,
     ) -> sunrise_game_data::Result<()> {
         let mount = self.local_key().and_then(|local| {
-            let source = self.live_fact_source(false);
+            let source = self.control_fact_source(lp, false);
             let facts = ReplicaFacts::new(&self.client.replicas, &source);
             let riding = self.client.replica_store.view().riding();
             riding
