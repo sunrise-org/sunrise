@@ -595,6 +595,9 @@ pub use client_side::native_mob_draw;
 pub(in crate::game) use client_side::native_model_3d;
 #[allow(unused_imports)]
 pub(in crate::game) use client_side::native_net;
+#[cfg(all(feature = "client", test))]
+#[path = "game/modding/native_minecart_renderers_tests.rs"]
+mod native_minecart_renderers_tests;
 #[cfg(test)]
 #[path = "game/modding/native_painting_renderers_tests.rs"]
 mod native_painting_renderers_tests;

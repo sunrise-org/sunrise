@@ -1844,7 +1844,7 @@ pub struct ClientState {
     pub(in crate::game::client_side) map_slots: super::atlas_slots::AtlasSlots<i32>,
     /// Runtime trim slots and the last completed preparation for this atlas.
     pub(in crate::game::client_side) trim_slots: sunrise_client::trims::TrimSlots,
-    pub(in crate::game::client_side) cart_models: minecarts_client::CartModels,
+    pub(in crate::game) cart_models: minecarts_client::CartModels,
     /// The horse inventory (game/interface/mount_menu.rs).
     pub mount_menu: mount_menu::MountMenu,
     pub remote_clouds: Vec<sunrise_client_gameplay::remote::projectiles::RemoteCloud>,

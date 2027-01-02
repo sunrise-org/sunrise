@@ -41,6 +41,20 @@ pub enum CartKind {
     Spawner,
 }
 impl CartKind {
+    /// The number of vanilla minecart kinds.
+    pub const COUNT: usize = 7;
+    /// This kind's fixed slot in a per-kind table, in vanilla entity type order.
+    pub fn slot(self) -> usize {
+        match self {
+            Self::Rideable => 0,
+            Self::Chest => 1,
+            Self::Hopper => 2,
+            Self::Furnace => 3,
+            Self::Tnt => 4,
+            Self::CommandBlock => 5,
+            Self::Spawner => 6,
+        }
+    }
     /// Whether this cart's `interact` passes on the client, so that
     /// `Minecraft.startUseItem` uses the held item instead: `MinecartTNT` has
     /// none of its own (`Entity.interact`), `MinecartCommandBlock.interact`

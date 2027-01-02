@@ -1,0 +1,17 @@
+ids = [
+    "type:EntityRenderPayload.Minecart",
+    "type:MinecartRenderState",
+    "type:MinecartRenderState.hurt",
+    "type:MinecartRenderState.damage",
+    "type:MinecartRenderState.hurt_dir",
+    "type:MinecartRenderState.display_block",
+    "type:MinecartRenderState.display_offset",
+    "type:MinecartRenderState.fuse",
+    "type:MinecartRenderState.pos_on_rail",
+    "type:MinecartRenderState.front",
+    "type:MinecartRenderState.back",
+    "type:MinecartRenderState.is_new_render",
+    "handle:EntityRenderState::minecart",
+]
+why = "Minecarts read the registered entity renderer table (#1296): a renderer for any of the seven minecraft:*minecart types draws in place of the cart and its display block. EntityRenderPayload gains a Minecart variant carrying MinecartRenderState (hurt rock inputs, display block and offset, primed TNT fuse, and the rail data pos_on_rail, front, back and is_new_render; the base state stays plain interpolated and the payload is boxed so the state size budget holds), and EntityRenderState::minecart reads it. Each kind has its own slot and fast-path flag; with no renderer or modifier registered the route pays relaxed atomic loads and draws stock geometry unchanged, and render-state modifiers run once per applicable cart on every outcome. No hook version change."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::minecart(), and match EntityRenderPayload::Minecart for a minecart's frame. Existing renderers need no changes."

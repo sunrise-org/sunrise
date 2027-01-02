@@ -1,0 +1,4 @@
+sunrise-client-gameplay game::native_minecart_renderers_tests::a_minecart_on_a_sloped_rail_reads_plain_base_and_rail_data lib daily child-process
+sunrise-client-gameplay game::native_minecart_renderers_tests::an_unregistered_tnt_minecart_matches_the_independent_stock_geometry lib daily child-process
+sunrise-client-gameplay game::native_minecart_renderers_tests::minecart_modifiers_run_once_and_failure_falls_back_for_that_frame lib daily child-process
+sunrise-client-gameplay game::native_minecart_renderers_tests::minecart_renderers_draw_distinct_kinds_and_read_payloads lib daily child-process

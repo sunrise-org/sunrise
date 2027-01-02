@@ -2,6 +2,7 @@ mod __private {
     mod built {
         pub use crate::built::ItemFrameRenderState;
         pub use crate::built::LivingRenderState;
+        pub use crate::built::MinecartRenderState;
         pub use crate::built::PaintingRenderState;
         pub use crate::built::RespawnTarget;
         pub use crate::built::{

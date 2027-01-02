@@ -1,7 +1,7 @@
 # Drawing an entity type with your own renderer
 
 You can draw content-defined thrown entities, living entity types (mobs, vanilla's or a content
-mod's), primed TNT, experience orbs, paintings, item frames and your own general entity types with
+mod's), primed TNT, experience orbs, paintings, item frames, minecarts and your own general entity types with
 your own renderer. This is the counterpart of
 NeoForge 26.3's `EntityRenderersEvent.RegisterRenderers` (`registerEntityRenderer`): the mod
 registers one renderer per entity type at start, and the game hands each entity of that type in
@@ -50,6 +50,7 @@ impl EntityRenderer for Bolt {
 | `orb_value()` | An experience orb's value (`ExperienceOrb.DATA_VALUE`); none for any other entity. |
 | `painting()` | A painting's own frame (`PaintingRenderState`, below); none for any other entity. |
 | `item_frame()` | An item frame or glow item frame's own frame (`ItemFrameRenderState`, below); none for any other entity. |
+| `minecart()` | A minecart's own frame (`MinecartRenderState`, below); none for any other entity. |
 | `attachments()` | A general entity's frozen synced attachments (below); none for other entity families. |
 
 The pose stack starts at the entity's interpolated position, in blocks, and is not turned. `draw`
@@ -170,6 +171,39 @@ The stack itself is not in the state: a frame allocates nothing, so a renderer t
 reads it in a hook and keeps what it read. The renderer replaces the frame model and the item or
 map on its face.
 
+### A minecart's frame
+
+A minecart's payload holds a `MinecartRenderState`. Register a renderer for any of the seven minecart
+types: `minecraft:minecart`, `minecraft:chest_minecart`, `minecraft:hopper_minecart`,
+`minecraft:furnace_minecart`, `minecraft:tnt_minecart`, `minecraft:command_block_minecart` or
+`minecraft:spawner_minecart`. `age` is the cart's `tickCount` plus the partial tick. `position`, `yaw` and `pitch` stay plain
+interpolated, as vanilla's extract leaves them; the rail transform is yours to apply from the
+payload's rail data, as vanilla's renderer does. The pose stack still starts at the rail-adjusted
+draw position in the old rotation mode. `display_block` is the custom display
+state when the cart has one, else the kind's default (a furnace cart's `lit` property follows its
+fuel); `display_offset` is its lift in sixteenths before the -8 shift.
+
+| `MinecartRenderState` | Meaning |
+| --- | --- |
+| `hurt` | `hurtTime - partial`: the hurt rock runs while this is positive. |
+| `damage` | `damage - partial`, clamped at 0: the hurt rock's strength. |
+| `hurt_dir` | `hurtDir`: the hurt rock's direction sign. |
+| `display_block` | The display block state (custom display state wins, else the kind's default); none when the cart shows no block or the state cannot be converted. |
+| `display_offset` | `getDisplayBlockOffset`: the display block's lift in sixteenths, before the -8 shift. |
+| `fuse` | A primed TNT cart's remaining fuse, `fuse - partial + 1`; none when unprimed or the cart is not a TNT cart. |
+| `pos_on_rail` | `posOnRail`: the position snapped onto the rail in the old rotation mode; none in the new rotation mode or off a rail. |
+| `front` | `front`: the rail position 0.3 blocks ahead of the cart; none with `pos_on_rail`. |
+| `back` | `back`: the rail position 0.3 blocks behind the cart; none with `pos_on_rail`. Vanilla turns the cart from `back` toward `front` and lifts it to their mean height. |
+| `is_new_render` | `isNewRender`: the new rotation mode is active, so the cart turns by the base `yaw` and `pitch` and the rail positions are none. |
+
+The renderer replaces the cart and its display block. Redraw the display block with `draw.block`
+under its own pose: at 0.75 scale, lifted by `(display_offset - 8) / 16` blocks, and turned 90
+degrees about Y. `draw.block` emits baked block geometry, not the special chest block-entity model;
+a chest cart's special chest model is not available through `draw.block`. A primed TNT cart's
+display swells and flashes white while `fuse` runs under 10. The cart's passenger, shadow and sounds
+stay vanilla around the renderer. Render-state modifiers run once per applicable cart. A failed
+renderer falls back to the vanilla cart and its display block.
+
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death
 tip-over aren't applied for it: the pose stack starts at the feet, not turned, so the renderer turns by
@@ -245,6 +279,13 @@ Registered renderers draw these routes:
   `item_frame()`. `age` is the unsaved `Entity.tickCount` plus the partial tick. Yaw and pitch
   follow `ItemFrame.setDirection` and are not interpolated (it has no previous rotation).
   Without a renderer, that geometry is unchanged.
+- minecarts (`minecraft:minecart`, `minecraft:chest_minecart`, `minecraft:hopper_minecart`,
+  `minecraft:furnace_minecart`, `minecraft:tnt_minecart`, `minecraft:command_block_minecart`,
+  `minecraft:spawner_minecart`): the renderer draws instead of the cart and its display block, and
+  reads `minecart()`. `age` is `tickCount` plus the partial tick. `position`, `yaw` and `pitch`
+  are plain interpolated; the payload's `pos_on_rail`, `front`, `back` and `is_new_render` carry
+  the rail data vanilla's renderer applies. Without a renderer, the cart and its display block are
+  unchanged.
 
 Registrations for other known entity families, including boats, displays, vanilla projectiles, the
 player (whose model goes by its skin), the armour stand and the ender dragon (which draw through
