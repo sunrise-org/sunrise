@@ -1,0 +1,14 @@
+ids = [
+    "type:EntityRenderPayload.Projectile",
+    "type:ProjectileRenderState",
+    "type:ProjectileRenderState.item",
+    "type:ProjectileRenderState.effect_color",
+    "type:ProjectileRenderState.critical",
+    "type:ProjectileRenderState.in_ground",
+    "type:ProjectileRenderState.shake",
+    "type:ProjectileRenderState.dangerous",
+    "type:ProjectileRenderState.velocity",
+    "handle:EntityRenderState::projectile",
+]
+why = "Adds the hurting projectile entity renderer route on the tagged EntityRenderPayload: a renderer registered for minecraft:fireball, minecraft:small_fireball, minecraft:wither_skull, minecraft:wind_charge, minecraft:breeze_wind_charge or minecraft:shulker_bullet draws in place of the vanilla model, item or sprite. ProjectileRenderState carries the fireball item, the dangerous blue-skull flag and the replica velocity; arrow-only fields stay empty. EntityRenderState::projectile reads the payload. With no renderer or modifier registered for the entity's type, its route does one relaxed atomic flag load and draws the stock projectile unchanged; a registered sibling type does not lock the table for an unregistered type. Render-state modifiers run once per entity for every outcome, and a refused draw falls back to the untouched stock draw for that frame. minecraft:dragon_fireball is its own sibling route on the same Projectile payload; minecraft:llama_spit stays unrouted."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::projectile() and match EntityRenderPayload::Projectile for a hurting projectile's frame. Existing renderers need no changes."

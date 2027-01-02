@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A hurting projectile's frame, built with [`EntityRenderPayload::Projectile`].
+    Projectile(Box<ProjectileRenderState>),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A hurting projectile's own frame ([`ProjectileRenderState`]); none for any other entity.
+    pub fn projectile(&self) -> Option<&ProjectileRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Projectile(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +379,33 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a hurting projectile's frame adds to [`EntityRenderState`]: one shape for every vanilla
+/// projectile kind, with fields a kind does not have at their empty values. `yaw` and `pitch`
+/// carry the projectile's interpolated rotation. Replacement only: a renderer redraws under its
+/// own pose; fire flames, glow outline and trail particles stay with the route.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectileRenderState {
+    /// The stack the projectile flies as (`Fireball.getItem`, a fire charge until `setItem`
+    /// gave it another); none for kinds with no item, and none when empty or unconvertible
+    /// (the renderer is still asked).
+    pub item: Option<crate::ItemStack>,
+    /// A tipped arrow's potion effect colour; none for every other kind.
+    pub effect_color: Option<i32>,
+    /// `AbstractArrow.isCritArrow`; false for kinds that are not arrows.
+    pub critical: bool,
+    /// `AbstractArrow.inGround`: stuck in a block; false for kinds that never stick.
+    pub in_ground: bool,
+    /// `AbstractArrow.shakeTime`: ticks of shake left after sticking, 7 down to 0; 0 for
+    /// kinds that never stick.
+    pub shake: i32,
+    /// `WitherSkull.isDangerous`: the blue skull; false for every other kind.
+    pub dangerous: bool,
+    /// The projectile's real replica motion in blocks per tick; zero when the kind supplies none.
+    pub velocity: [f64; 3],
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the

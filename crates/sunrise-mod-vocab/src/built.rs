@@ -550,6 +550,40 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
 }
 
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: the engine converts this native staging record directly into the render frame; the stack is a native ItemStack.
+pub struct ProjectileRenderState {
+    pub item: Option<crate::ItemStack>,
+    pub effect_color: Option<i32>,
+    pub critical: bool,
+    pub in_ground: bool,
+    pub shake: i32,
+    pub dangerous: bool,
+    pub velocity: [f64; 3],
+}
+impl From<ProjectileRenderState> for super::ProjectileRenderState {
+    fn from(v: ProjectileRenderState) -> Self {
+        let ProjectileRenderState {
+            item,
+            effect_color,
+            critical,
+            in_ground,
+            shake,
+            dangerous,
+            velocity,
+        } = v;
+        Self {
+            item,
+            effect_color,
+            critical,
+            in_ground,
+            shake,
+            dangerous,
+            velocity,
+        }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct ContainerLootFilled<'a> {
     pub table: &'a str,
