@@ -1039,6 +1039,8 @@ pub struct BlockEntityDraw<'v> {
     /// Quads of the additive pass were drawn ([`Self::begin_additive_pass`]): the world frame
     /// moves them each frame, so this block's draw is not kept.
     additive: bool,
+    /// Pose-transformed, camera-relative line endpoints and colors drawn with [`Self::line`].
+    lines: Vec<([f32; 3], [f32; 3], u32)>,
 }
 
 /// One element (`block`, `model`, `terrain_model`, `cube` or `quad`) drawn under
@@ -1354,6 +1356,7 @@ impl<'v> BlockEntityDraw<'v> {
             nested: false,
             first_person: false,
             additive: false,
+            lines: Vec::new(),
         }
     }
 
@@ -1686,7 +1689,27 @@ impl<'v> BlockEntityDraw<'v> {
     /// item drawn with `native_draw_item` whose model reads the time (a clock,
     /// a compass), stop where they were.
     fn keep(&mut self) {
-        self.kept = true;
+        self.kept = self.lines.is_empty();
+    }
+    /// A line from `from` to `to`, in blocks under the pose, in 0xAARRGGBB `color`; false
+    /// with nothing added for a non-finite endpoint or transformed point.
+    pub(in crate::game) fn line(&mut self, from: [f32; 3], to: [f32; 3], color: u32) -> bool {
+        if !from.into_iter().chain(to).all(|c| c.is_finite()) {
+            return false;
+        }
+        let pose = self.pose();
+        let from = pose.transform_point3(Vec3::from_array(from));
+        let to = pose.transform_point3(Vec3::from_array(to));
+        if !from.is_finite() || !to.is_finite() {
+            return false;
+        }
+        self.lines.push((from.to_array(), to.to_array(), color));
+        self.kept = false;
+        true
+    }
+    /// Takes the lines drawn through [`Self::line`] this draw, draining them.
+    pub(in crate::game) fn take_lines(&mut self) -> Vec<([f32; 3], [f32; 3], u32)> {
+        std::mem::take(&mut self.lines)
     }
     /// What is drawn next turns by itself: `degrees_per_tick` degrees each
     /// tick of this client's animation clock (`animation`; a shaft at `rpm`
@@ -2267,6 +2290,7 @@ impl KeptGeometry {
         draw.light = target.key.light;
         draw.kept = false;
         draw.additive = false;
+        draw.lines.clear();
         draw.spins.clear();
         draw.level_lit = false;
         draw.unlit = false;
@@ -2693,6 +2717,7 @@ impl crate::game::ClientGame<'_> {
                 crumbling_stage: None,
                 crumbled: Vec::new(),
                 lit: Vec::new(),
+                lines: Vec::new(),
                 prepared: prepared_route(
                     self.client.pack_ids.is_some(),
                     !self.client.native_shaders.picked.is_empty(),

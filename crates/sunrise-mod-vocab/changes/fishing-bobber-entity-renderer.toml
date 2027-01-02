@@ -1,0 +1,11 @@
+ids = [
+    "type:EntityRenderPayload.Bobber",
+    "type:BobberRenderState",
+    "type:BobberRenderState.owner",
+    "type:BobberRenderState.hooked_entity",
+    "type:BobberRenderState.line_origin_offset",
+    "handle:EntityRenderState::bobber",
+    "method:BlockEntityDrawContext::line",
+]
+why = "Adds the fishing bobber entity renderer route: the tagged EntityRenderPayload gains a Bobber variant carrying BobberRenderState (the casting player's wire id `owner`, the hooked entity's wire id `hooked_entity`, and the hand offset `line_origin_offset`), EntityRenderState::bobber reads it, and BlockEntityDrawContext::line draws a straight line in RenderTypes.lines() geometry. With no renderer or modifier registered the route does two atomic loads (the ANY_FISHING_BOBBER flag and the modifier ANY flag) and draws its stock camera-facing quad and line unchanged. A registered renderer owns the bobber and the line: it draws the line via `line_origin_offset` and `draw.line`, after render-state modifiers run once per hook; a failed replacement rolls back and falls back to the stock quad and line without leaking motion. New route, no hook version change."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::bobber(), and match EntityRenderPayload::Bobber for a fishing bobber's frame. Existing renderers need no changes."

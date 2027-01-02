@@ -457,6 +457,15 @@ pub trait BlockEntityDrawContext {
     fn crumbling(&mut self, on: bool) {
         unimplemented!("BlockEntityDrawContext::draw_crumbling")
     }
+    /// Draws a straight line from `from` to `to`, in blocks under `draw`'s pose, in solid
+    /// `0xAARRGGBB` `color`, at the window's line width (`Window.getAppropriateLineWidth`, the
+    /// width vanilla's fishing line and outlines use), depth tested against the world. This is
+    /// `RenderTypes.lines()` geometry: a fishing bobber replacement draws its line with it, in
+    /// segments for the sag. False, with nothing drawn, for a non-finite endpoint, or outside a
+    /// world draw (a screen, a preview, a first-person hand).
+    fn line(&mut self, from: [f32; 3], to: [f32; 3], color: u32) -> bool {
+        unimplemented!("BlockEntityDrawContext::draw_line")
+    }
     /// Draws a quad with `corners` in blocks under `draw`'s pose, in a model
     /// face's order (top left, bottom left, bottom right, top right as seen
     /// from its front), textured with the `uv` rectangle (u0, v0, u1, v1 in

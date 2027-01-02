@@ -1597,6 +1597,10 @@ pub struct ClientState {
     pub entity_motion: std::cell::RefCell<Vec<(u32, u64)>>,
     /// The GPU-posed vertex count at each of `entity_motion`'s marks (`Frame::entity_motion_posed`).
     pub(in crate::game::client_side) entity_motion_posed: std::cell::RefCell<Vec<u32>>,
+    /// Lines a world entity/block-entity replacement drew this frame (`BlockEntityDrawContext::line`), world-space endpoints and color; drained by `fishing_line`, which sets the window line width.
+    pub entity_draw_lines: std::cell::RefCell<Vec<([f64; 3], [f64; 3], u32)>>,
+    /// Hook wire ids whose replacement succeeded this frame; their stock fishing line is skipped.
+    pub replaced_hooks: std::cell::RefCell<Vec<u32>>,
     pub skin_frame: std::cell::RefCell<sunrise_client::gfx::entity_skin::SkinFrame>,
     /// The glowing entities' silhouettes this frame (game/entities/glowing.rs).
     pub glowing_vertices: std::cell::RefCell<Vec<Vertex>>,
@@ -2422,6 +2426,8 @@ impl ClientState {
             entity_run_keys: Vec::new(),
             entity_motion: Default::default(),
             entity_motion_posed: Default::default(),
+            entity_draw_lines: Default::default(),
+            replaced_hooks: Default::default(),
             skin_frame: Default::default(),
             glowing_vertices: Default::default(),
             mod_sounds: Default::default(),

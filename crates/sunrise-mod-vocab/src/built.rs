@@ -550,6 +550,28 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
 }
 
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: lives in the native entity render state.
+pub struct BobberRenderState {
+    pub owner: Option<u32>,
+    pub hooked_entity: Option<u32>,
+    pub line_origin_offset: [f32; 3],
+}
+impl From<BobberRenderState> for super::BobberRenderState {
+    fn from(v: BobberRenderState) -> Self {
+        let BobberRenderState {
+            owner,
+            hooked_entity,
+            line_origin_offset,
+        } = v;
+        Self {
+            owner,
+            hooked_entity,
+            line_origin_offset,
+        }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct ContainerLootFilled<'a> {
     pub table: &'a str,

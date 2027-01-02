@@ -91,6 +91,10 @@ impl BlockEntityDrawContext for GameBlockEntityDrawContext<'_, '_, '_> {
         self.game.native_draw_crumbling(&mut *self.surface, on)
     }
     #[inline]
+    fn line(&mut self, from: [f32; 3], to: [f32; 3], color: u32) -> bool {
+        self.surface.line(from, to, color)
+    }
+    #[inline]
     fn quad(&mut self, sprite: &str, corners: [[f32; 3]; 4], uv: [f32; 4], tint: u32) -> bool {
         self.game
             .native_draw_quad(&mut *self.surface, sprite, corners, uv, tint)

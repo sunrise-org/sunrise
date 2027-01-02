@@ -15,6 +15,15 @@ use sunrise_sim::store::{
 };
 use sunrise_world::stepped_interpolation::PosRot;
 
+/// One hook's draw identity for the mod route.
+struct HookDraw {
+    key: EntityKey,
+    id: u32,
+    pos: glam::DVec3,
+    owner: Option<u32>,
+    hand: Option<glam::DVec3>,
+}
+
 impl crate::game::ClientGame<'_> {
     /// FishingHookRenderer: camera-facing half-block quads centred on each bobber.
     pub(in crate::game) fn fishing_geometry(
@@ -24,10 +33,164 @@ impl crate::game::ClientGame<'_> {
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        let hooks: Vec<glam::DVec3> = self
-            .own_hook_position(lp, alpha)
+        let resolved = crate::game::native_entity_renderers::fishing_bobber_renderer();
+        let has_modifiers =
+            crate::game::client_side::native_render_state_modifiers::has_render_state_modifiers(
+                "minecraft:fishing_bobber",
+            );
+        self.client.replaced_hooks.borrow_mut().clear();
+        if resolved.is_none() && !has_modifiers {
+            self.fishing_geometry_stock(lp, camera, alpha, out);
+            return;
+        }
+        let hooks: Vec<HookDraw> = self
+            .own_hook_draw(lp, alpha)
             .into_iter()
-            .chain(self.remote_hook_ends(lp, alpha).into_iter().map(|(h, _)| h))
+            .chain(
+                self.remote_hook_draws(lp, alpha)
+                    .into_iter()
+                    .map(|(mut h, hand)| {
+                        h.hand = Some(hand);
+                        h
+                    }),
+            )
+            .collect();
+        if hooks.is_empty() {
+            return;
+        }
+        let sprite = self
+            .client
+            .gui
+            .atlas
+            .sprites
+            .get("entity/fishing/fishing_hook")
+            .copied();
+        // FishingHookRenderer.submit: turned by the camera's orientation.
+        let [right, up] = billboard_axes(self.camera_orientation(lp));
+        let s = 0.25;
+        let uv = sprite.map(|r| [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]]);
+        let partial = alpha as f32;
+        for h in hooks {
+            // EntityTypes.FISHING_BOBBER: sized(0.25F, 0.25F), default eyeHeight 0.85 * 0.25,
+            // unless an `entity_size` answer replaced it.
+            let [width, height, eye] =
+                self.client_copy_answer(lp, h.id)
+                    .unwrap_or([0.25, 0.25, 0.25 * 0.85]);
+            // FishingHookRenderer.getPackedLightCoords: at the eye, block light 15 while burning.
+            let eye_pos = h.pos + glam::DVec3::new(0.0, f64::from(eye), 0.0);
+            let block = [
+                eye_pos.x.floor() as i32,
+                eye_pos.y.floor() as i32,
+                eye_pos.z.floor() as i32,
+            ];
+            let light = lp.common.lv.world.light(block[0], block[1], block[2]);
+            let block_light = if self.tracked_entity_on_fire(h.id) {
+                15
+            } else {
+                light & 15
+            };
+            let packed = (u32::from(light >> 4) * 16) | ((u32::from(block_light) * 16) << 8);
+            let age = self
+                .client
+                .replicas
+                .live_pose(h.key)
+                .map_or(partial, |pose| pose.tick_count as f32 + partial);
+            let hook = lp.common.lv.bodies.hooks.get(h.key);
+            // Real hooks sit at rotation 0 and moves drop rotation; the body's is the truth.
+            let (yaw, pitch) = hook.map_or((0.0, 0.0), |hook| (hook.yaw, hook.pitch));
+            // The exposed hooked entity clears on detach even while the state stays Hooked.
+            let hooked_entity = hook.and_then(|hook| hook.hooked_in);
+            let line_origin_offset = h
+                .hand
+                .map_or([0.0; 3], |hand| (hand - h.pos).as_vec3().to_array());
+            let mut entity = mod_api::EntityRenderStateBuilder::new(
+                h.id,
+                partial,
+                h.pos.to_array(),
+                camera.to_array(),
+            )
+            .age(age)
+            .rotation(yaw, pitch)
+            .size([width, height], eye)
+            .payload(mod_api::EntityRenderPayload::Bobber(
+                mod_api::__private::built::BobberRenderState {
+                    owner: h.owner,
+                    hooked_entity,
+                    line_origin_offset,
+                }
+                .into(),
+            ))
+            .build();
+            self.apply_render_state_modifiers(
+                lp,
+                "minecraft:fishing_bobber",
+                None,
+                (h.id != 0).then_some(h.id),
+                &mut entity,
+            );
+            if let Some(resolved) = &resolved {
+                self.mark_motion(
+                    out.len(),
+                    sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(h.id),
+                );
+                if self.mod_entity_renderer_geometry_prepared(
+                    lp,
+                    resolved,
+                    &entity,
+                    "minecraft:fishing_bobber",
+                    h.pos - camera,
+                    Some(h.pos),
+                    camera,
+                    None,
+                    block,
+                    packed,
+                    out,
+                ) {
+                    // The replacement owns the line too: skip this hook's stock line.
+                    self.client.replaced_hooks.borrow_mut().push(h.id);
+                    self.mark_motion(out.len(), 0);
+                    continue;
+                }
+                self.mark_motion(out.len(), 0);
+            }
+            let Some(uv) = uv else {
+                continue;
+            };
+            let p = h.pos;
+            let corners = [
+                p - right * s - up * s,
+                p + right * s - up * s,
+                p + right * s + up * s,
+                p - right * s + up * s,
+            ];
+            for (v, uv) in corners.iter().zip(uv) {
+                out.push(Vertex {
+                    normal: [0; 4],
+                    pos: (*v - camera).as_vec3().to_array(),
+                    uv,
+                    layer: 0,
+                    color: 0xFFFF_FFFF,
+                    light: packed,
+                    glint_uv: [0.0, 0.0],
+                });
+            }
+        }
+    }
+    fn fishing_geometry_stock(
+        &self,
+        lp: &crate::game::ClientTurn,
+        camera: glam::DVec3,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
+        let hooks: Vec<HookDraw> = self
+            .own_hook_draw(lp, alpha)
+            .into_iter()
+            .chain(
+                self.remote_hook_draws(lp, alpha)
+                    .into_iter()
+                    .map(|(h, _)| h),
+            )
             .collect();
         if hooks.is_empty() {
             return;
@@ -46,13 +209,22 @@ impl crate::game::ClientGame<'_> {
         let [right, up] = billboard_axes(self.camera_orientation(lp));
         let s = 0.25;
         let uv = [[r.u0, r.v1], [r.u1, r.v1], [r.u1, r.v0], [r.u0, r.v0]];
-        for p in hooks {
+        for h in hooks {
+            let p = h.pos;
+            let eye = self
+                .client_copy_answer(lp, h.id)
+                .map_or(0.25 * 0.85, |[_, _, eye]| eye);
             let light = lp.common.lv.world.light(
                 p.x.floor() as i32,
-                p.y.floor() as i32,
+                (p.y + f64::from(eye)).floor() as i32,
                 p.z.floor() as i32,
             );
-            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+            let block_light = if self.tracked_entity_on_fire(h.id) {
+                15
+            } else {
+                light & 15
+            };
+            let packed = (u32::from(light >> 4) * 16) | ((u32::from(block_light) * 16) << 8);
             let corners = [
                 p - right * s - up * s,
                 p + right * s - up * s,
@@ -87,8 +259,7 @@ impl crate::game::ClientGame<'_> {
             .key_by_wire(mod_api::EntityId::new(id)?)?;
         lp.common.lv.bodies.hooks.contains(key).then_some(key)
     }
-    fn own_hook_position(&self, lp: &crate::game::ClientTurn, alpha: f64) -> Option<glam::DVec3> {
-        let (key, _) = self.own_hook_entry(lp)?;
+    fn hook_position(&self, key: EntityKey, alpha: f64) -> Option<glam::DVec3> {
         let at = self.client.replica_store.view().base(key)?.position();
         let old = self
             .client
@@ -101,6 +272,18 @@ impl crate::game::ClientGame<'_> {
             lerp(old.y, at.y),
             lerp(old.z, at.z),
         ))
+    }
+    fn own_hook_draw(&self, lp: &crate::game::ClientTurn, alpha: f64) -> Option<HookDraw> {
+        let (key, id) = self.own_hook_entry(lp)?;
+        let pos = self.hook_position(key, alpha)?;
+        let own_id = self.client_own_entity_id(lp);
+        Some(HookDraw {
+            key,
+            id,
+            pos,
+            owner: (own_id != 0).then_some(own_id as u32),
+            hand: self.rod_hand_position(lp, alpha),
+        })
     }
     pub(in crate::game) fn discard_own_hook(&mut self, lp: &mut crate::game::ClientTurn) {
         if let Some((_, id)) = self.own_hook_entry(lp) {
@@ -188,7 +371,7 @@ impl crate::game::ClientGame<'_> {
         Some((position, hook.nibble > 0))
     }
     /// `FishingHook.onSyncedDataUpdated`: updates biting nibble/impulse and hooked entity state.
-    pub(in crate::game::client_side) fn remote_hook_data(
+    pub(in crate::game) fn remote_hook_data(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         id: u32,
@@ -204,10 +387,6 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let time = self.level_data.game_time;
-        let hooked = |value: &Value| match value {
-            Value::Int(v) if *v > 0 => Some(State::Hooked(*v as u32 - 1)),
-            _ => None,
-        };
         for (index, _, value) in values {
             match value {
                 Value::Bool(biting) if *index == FishingHookC::DATA_BITING.index() => {
@@ -220,22 +399,49 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
                 value if *index == FishingHookC::DATA_HOOKED_ENTITY.index() => {
-                    if let Some(state) = hooked(value)
+                    if let Value::Int(v) = value
                         && let Some(hook) = lp.common.lv.bodies.hooks.get_mut(key)
                     {
-                        hook.state = state;
+                        // Vanilla: a synced 0 clears hookedIn and leaves currentState
+                        // HOOKED_IN_ENTITY; tick moves it only when the entity is gone.
+                        if *v > 0 {
+                            hook.state = State::Hooked(*v as u32 - 1);
+                            hook.hooked_in = Some(*v as u32 - 1);
+                        } else {
+                            hook.hooked_in = None;
+                        }
                     }
                 }
                 _ => {}
             }
         }
     }
-    /// Other players' hooks as (hook, hand) endpoints this frame.
-    pub(in crate::game) fn remote_hook_ends(
+    fn remote_hook_draws(
         &self,
         lp: &crate::game::ClientTurn,
         alpha: f64,
-    ) -> Vec<(glam::DVec3, glam::DVec3)> {
+    ) -> Vec<(HookDraw, glam::DVec3)> {
+        let mut ends = Vec::new();
+        self.visit_remote_hooks(lp, alpha, |key, id, owner, pos, hand| {
+            ends.push((
+                HookDraw {
+                    key,
+                    id,
+                    pos,
+                    owner: Some(owner),
+                    hand: Some(hand),
+                },
+                hand,
+            ));
+        });
+        ends
+    }
+    fn visit_remote_hooks(
+        &self,
+        lp: &crate::game::ClientTurn,
+        alpha: f64,
+        mut visit: impl FnMut(EntityKey, u32, u32, glam::DVec3, glam::DVec3),
+    ) {
         let lerp = |a: Vec3, b: Vec3| {
             glam::DVec3::new(
                 a.x + (b.x - a.x) * alpha,
@@ -244,45 +450,52 @@ impl crate::game::ClientGame<'_> {
             )
         };
         let view = self.client.replica_store.view();
-        self.client
-            .replicas
-            .iter_hook_owners()
-            .filter_map(|(key, meta)| {
-                let wire = self.client.replicas.wire_of_key(key)?.get();
-                if self.hides_as_camera(lp, wire) {
-                    return None;
-                }
-                let _ = lp.common.lv.bodies.hooks.get(key)?;
-                let hook_base = view.base(key)?;
-                let owner_key = self.client.replicas.key_by_wire_i32(meta.owner as i32)?;
-                let owner = lp.common.lv.bodies.mobs.get(owner_key)?;
-                let base = view.base(owner_key)?;
-                let pose = self.client.replicas.live_pose(owner_key)?;
-                let feet = lerp(pose.old_pos, base.position());
-                let body = mod_api::client::camera::lerp(
-                    alpha as f32,
-                    pose.old_living().body_yaw,
-                    owner.body_yaw,
-                );
-                let angle = f64::from(body * (std::f64::consts::PI / 180.0) as f32);
-                let (sin, cos) = (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)));
-                // The right arm; a crouching owner's eyes are lower.
-                let eye = owner.eye_y(base) - base.position().y;
-                let hand = feet
-                    + glam::DVec3::new(
-                        -cos * 0.35 - sin * 0.8,
-                        eye - 0.45,
-                        -sin * 0.35 + cos * 0.8,
-                    );
-                let hook_pos = hook_base.position();
-                let hook_old = self
-                    .client
-                    .replicas
-                    .live_pose(key)
-                    .map_or(hook_pos, |pose| pose.old_pos);
-                Some((lerp(hook_old, hook_pos), hand))
-            })
-            .collect()
+        for (key, meta) in self.client.replicas.iter_hook_owners() {
+            let Some(wire) = self.client.replicas.wire_of_key(key) else {
+                continue;
+            };
+            let id = wire.get();
+            if self.hides_as_camera(lp, id) {
+                continue;
+            }
+            if !lp.common.lv.bodies.hooks.contains(key) {
+                continue;
+            }
+            let Some(hook_base) = view.base(key) else {
+                continue;
+            };
+            let Some(owner_key) = self.client.replicas.key_by_wire_i32(meta.owner as i32) else {
+                continue;
+            };
+            let Some(owner) = lp.common.lv.bodies.mobs.get(owner_key) else {
+                continue;
+            };
+            let Some(base) = view.base(owner_key) else {
+                continue;
+            };
+            let Some(pose) = self.client.replicas.live_pose(owner_key) else {
+                continue;
+            };
+            let feet = lerp(pose.old_pos, base.position());
+            let body = mod_api::client::camera::lerp(
+                alpha as f32,
+                pose.old_living().body_yaw,
+                owner.body_yaw,
+            );
+            let angle = f64::from(body * (std::f64::consts::PI / 180.0) as f32);
+            let (sin, cos) = (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)));
+            // The right arm; a crouching owner's eyes are lower.
+            let eye = owner.eye_y(base) - base.position().y;
+            let hand = feet
+                + glam::DVec3::new(-cos * 0.35 - sin * 0.8, eye - 0.45, -sin * 0.35 + cos * 0.8);
+            let hook_pos = hook_base.position();
+            let hook_old = self
+                .client
+                .replicas
+                .live_pose(key)
+                .map_or(hook_pos, |pose| pose.old_pos);
+            visit(key, id, meta.owner, lerp(hook_old, hook_pos), hand);
+        }
     }
     /// `Entity.lerpMotion` for a server-tracked hook between tracker updates.
     pub(in crate::game::client_side) fn remote_hook_motion(
@@ -581,21 +794,33 @@ impl crate::game::ClientGame<'_> {
             self.tick_hook_replica(lp, key);
         }
     }
-    /// FishingHookRenderer: each line, 16 black `lines` segments sagging
+    /// FishingHookRenderer: each stock line, 16 black `lines` segments sagging
     /// from a quarter block above the hook to the rod in its owner's hand,
-    /// `width` pixels wide (`Window.getAppropriateLineWidth`).
+    /// `width` pixels wide (`Window.getAppropriateLineWidth`). A hook whose
+    /// replacement renderer succeeded this frame owns its line, so its stock
+    /// line is skipped and the lines it drew join here at the same width; a
+    /// failed replacement falls back to the stock line.
     pub(in crate::game) fn fishing_line(
         &self,
         lp: &crate::game::ClientTurn,
         alpha: f64,
         size: [u32; 2],
     ) -> Vec<Line> {
-        let own = self
-            .own_hook_position(lp, alpha)
-            .zip(self.rod_hand_position(lp, alpha));
+        let replaced = std::mem::take(&mut *self.client.replaced_hooks.borrow_mut());
+        let hooks: Vec<(u32, glam::DVec3, glam::DVec3)> = self
+            .own_hook_draw(lp, alpha)
+            .and_then(|h| h.hand.map(|hand| (h.id, h.pos, hand)))
+            .into_iter()
+            .chain(
+                self.remote_hook_draws(lp, alpha)
+                    .into_iter()
+                    .map(|(h, hand)| (h.id, h.pos, hand)),
+            )
+            .filter(|(id, _, _)| !replaced.contains(id))
+            .collect();
         let width = sunrise_client::gfx::outline_width(size[0]);
         let mut lines = Vec::new();
-        for (hook, hand) in own.into_iter().chain(self.remote_hook_ends(lp, alpha)) {
+        for (_, hook, hand) in hooks {
             let offset = (hand - (hook + glam::DVec3::new(0.0, 0.25, 0.0))).as_vec3();
             let point = |a: f32| {
                 let y = offset.y * (a * a + a) * 0.5 + 0.25;
@@ -608,6 +833,16 @@ impl crate::game::ClientGame<'_> {
                 width,
             }));
         }
+        lines.extend(
+            std::mem::take(&mut *self.client.entity_draw_lines.borrow_mut())
+                .into_iter()
+                .map(|(start, end, color)| Line {
+                    start,
+                    end,
+                    color,
+                    width,
+                }),
+        );
         lines
     }
     /// Client-side bobber collision response without server tables or sound/event writes.
