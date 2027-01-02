@@ -1,0 +1,12 @@
+ids = [
+    "type:EntityRenderPayload.Item",
+    "type:ItemRenderState",
+    "type:ItemRenderState.stack",
+    "type:ItemRenderState.bob_offset",
+    "type:ItemRenderState.count",
+    "type:ItemRenderState.seed",
+    "type:ItemRenderState.model_bounding_box",
+    "handle:EntityRenderState::item",
+]
+why = "Adds the dropped item entity renderer route: the tagged EntityRenderPayload gains an Item variant carrying ItemRenderState (the carried stack, ItemEntity.bobOffset, the copy count, the cluster seed and the model bounding box), and EntityRenderState::item reads it. With no renderer or modifier registered the route does two relaxed atomic loads and draws the stock dropped item unchanged. A registered renderer draws instead of the stock item model after vanilla visibility checks pass; render-state modifiers run once per entity for every visible dropped item. Pickup particles consult the registered renderer with the state captured at pick-up (partial tick 1.0, light at pick-up, no outline)."
+migrate = "Additive public surface. Rebuild native mods against the new SDK; read the payload with EntityRenderState::item(), and match EntityRenderPayload::Item for a dropped item's frame. Existing renderers need no changes."

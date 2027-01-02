@@ -502,6 +502,10 @@ pub use crate::game::native_hooks as native_hooks_client;
 pub mod native_hotbar_slot;
 
 #[cfg(feature = "client")]
+#[cfg(test)]
+#[path = "modding/native_dropped_item_renderers_tests.rs"]
+pub(in crate::game) mod native_dropped_item_renderers_tests;
+#[cfg(feature = "client")]
 #[path = "modding/native_instance_groups.rs"]
 pub(in crate::game) mod native_instance_groups;
 #[cfg(feature = "client")]

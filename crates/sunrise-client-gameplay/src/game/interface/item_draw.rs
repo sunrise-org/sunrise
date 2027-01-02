@@ -1569,21 +1569,7 @@ impl<'g> crate::game::ClientGame<'g> {
             {
                 continue;
             }
-            if entity {
-                self.run_stock_render_state_modifiers(lp, "minecraft:item", wire, || {
-                    super::native_render_state_modifiers::basic_entity_render_state(
-                        wire,
-                        partial,
-                        item.age as f32 + partial,
-                        0.0,
-                        0.0,
-                        at,
-                        [0.25, 0.25],
-                        0.125,
-                        camera,
-                    )
-                });
-            }
+            // Pickup particles use the renderer with their captured state, falling back to the captured model.
             // Pickups replay their captured model for the current resource generation; live drops resolve each frame.
             let memo_key = entity
                 .then(|| self.world_item_key(&item.stack, DisplayContext::Ground))
@@ -1611,9 +1597,140 @@ impl<'g> crate::game::ClientGame<'g> {
                 (None, Some(cached)) => &**cached,
                 (None, None) => live_state.as_ref().expect("a live item resolved its model"),
             };
+            let (lo, hi) = state.bounding_box();
+            let count = item_render::rendered_amount(item.stack.count);
+            let seed = i64::from(self.common.item_number(&item.stack.item).unwrap_or(0))
+                + i64::from(item.stack.damage);
+            let resolved = super::native_entity_renderers::item_renderer();
+            if entity {
+                if resolved.is_some()
+                    || super::native_render_state_modifiers::has_render_state_modifiers(
+                        "minecraft:item",
+                    )
+                {
+                    let dimensions = sunrise_sim::entities::ItemEntity::DIMENSIONS;
+                    let [width, height, eye_height] = key
+                        .and_then(|key| self.client.replicas.live_pose(key))
+                        .and_then(|pose| pose.size_answer)
+                        .filter(|answer| answer.vanilla == dimensions)
+                        .and_then(|answer| answer.size)
+                        .unwrap_or(dimensions);
+                    let mut entity_state = mod_api::EntityRenderStateBuilder::new(
+                        wire,
+                        partial,
+                        at,
+                        camera.to_array(),
+                    )
+                    .age(item.age as f32 + partial)
+                    .rotation(0.0, 0.0)
+                    .size([width, height], eye_height)
+                    .payload(mod_api::EntityRenderPayload::Item(
+                        mod_api::__private::built::ItemRenderState {
+                            stack: (item.stack.count > 0)
+                                .then(|| item.stack.try_into_api().ok())
+                                .flatten(),
+                            bob_offset: item.bob_offset,
+                            count,
+                            seed,
+                            model_bounding_box: [lo.to_array(), hi.to_array()],
+                        }
+                        .into(),
+                    ))
+                    .build();
+                    self.apply_render_state_modifiers(
+                        lp,
+                        "minecraft:item",
+                        None,
+                        (wire != 0).then_some(wire),
+                        &mut entity_state,
+                    );
+                    if let Some(resolved) = resolved
+                        && let Some(key) = key
+                    {
+                        let packed = sunrise_sim::entities::ItemEntity::render_light(
+                            self.dropped_item_eye_light(lp, at),
+                            self.dropped_item_is_on_fire(key, item),
+                        );
+                        let block = [
+                            at[0].floor() as i32,
+                            at[1].floor() as i32,
+                            at[2].floor() as i32,
+                        ];
+                        if self.mod_entity_renderer_geometry_prepared(
+                            lp,
+                            &resolved,
+                            &entity_state,
+                            "minecraft:item",
+                            pos,
+                            Some(glam::DVec3::from_array(at)),
+                            camera,
+                            None,
+                            block,
+                            packed,
+                            out,
+                        ) {
+                            match self.thing_outline(lp, wire, "minecraft:item") {
+                                Some(rgb) => self.mark_outline(&out[entity_start..], rgb),
+                                None => {
+                                    // Vertex bounds refine the replacement; the stock posed-envelope cull runs only on fallback.
+                                    let culling = if self.client.settings.sunrise.entity_culling
+                                        == EntityCullingMode::Off
+                                    {
+                                        EntityCullDecision::Bypass
+                                    } else {
+                                        EntityCullDecision::CheckVertices
+                                    };
+                                    self.finish_entity_occlusion(
+                                        lp,
+                                        culling,
+                                        key,
+                                        out,
+                                        entity_start,
+                                    );
+                                }
+                            }
+                            continue;
+                        }
+                    }
+                }
+            } else if let Some(captured) = pickup
+                && let Some(resolved) = resolved
+                && let Some(captured_state) = &captured.state
+            {
+                let mut entity_state = captured_state.clone();
+                entity_state.position = at;
+                let dx = at[0] - camera.x;
+                let dy = at[1] - camera.y;
+                let dz = at[2] - camera.z;
+                entity_state.distance_to_camera_sq = dx * dx + dy * dy + dz * dz;
+                let block = [
+                    at[0].floor() as i32,
+                    at[1].floor() as i32,
+                    at[2].floor() as i32,
+                ];
+                let light = sunrise_sim::entities::ItemEntity::render_light(
+                    captured.scene_light,
+                    captured.on_fire,
+                );
+                if self.mod_entity_renderer_geometry_prepared(
+                    lp,
+                    &resolved,
+                    &entity_state,
+                    "minecraft:item",
+                    pos,
+                    None,
+                    camera,
+                    None,
+                    block,
+                    light,
+                    out,
+                ) {
+                    self.pickup_flames(captured, at, camera, out);
+                    continue;
+                }
+            }
             if !state.is_empty() {
                 let age = item.age as f32 + partial;
-                let (lo, hi) = state.bounding_box();
                 let min_offset_y = -lo.y + 0.0625;
                 let motion = self.dropped_stack_motion(lp, &item.stack);
                 let bob = item_render::item_bob(age, item.bob_offset, motion.bob);
@@ -1636,15 +1753,8 @@ impl<'g> crate::game::ClientGame<'g> {
                     ),
                     (None, None) => unreachable!("a live dropped item is a replica"),
                 };
-                let seed = i64::from(self.common.item_number(&item.stack.item).unwrap_or(0))
-                    + i64::from(item.stack.damage);
-                let copies = item_render::dropped_copy_poses(
-                    pose,
-                    item_render::rendered_amount(item.stack.count),
-                    seed,
-                    hi.z - lo.z,
-                    motion.spread,
-                );
+                let copies =
+                    item_render::dropped_copy_poses(pose, count, seed, hi.z - lo.z, motion.spread);
                 // Use the same animated, spun, clustered transforms as the draw.
                 // The 0.25-block item box can't prove the larger model is occluded, so cull by the posed envelope (`Bypass` with culling off).
                 let culling = key.map(|key| {
@@ -1724,29 +1834,39 @@ impl<'g> crate::game::ClientGame<'g> {
                     self.cull_skinned(lp, out, entity_start, skinned);
                 }
             }
-            // Emit captured pickup flames in the same particle pass and rollback boundary as
-            // the pickup model (`EntityRenderDispatcher.submit` draws fire even when
-            // `ItemEntityRenderer.submit` returns early for an empty model).
-            if let Some(captured) = pickup
-                && captured.on_fire
-            {
-                let fire_yaw = self
-                    .client
-                    .posed_rotation
-                    .map_or(self.client.view.y_rot, |(y, _, _)| y);
-                self.mark_entity(out.len(), "minecraft:entity_flame");
-                sunrise_client::fire_render::flames(
-                    at,
-                    0.25,
-                    0.25,
-                    camera,
-                    fire_yaw,
-                    &self.client.gui.atlas.sprites,
-                    captured.scene_light,
-                    out,
-                );
-                self.mark_entity(out.len(), "minecraft:item");
+            if let Some(captured) = pickup {
+                self.pickup_flames(captured, at, camera, out);
             }
+        }
+    }
+
+    /// Emit captured pickup flames in the same particle pass and rollback boundary as
+    /// the pickup model (`EntityRenderDispatcher.submit` draws fire even when
+    /// `ItemEntityRenderer.submit` returns early for an empty model).
+    fn pickup_flames(
+        &self,
+        captured: &super::pickups::ItemPickupRender,
+        at: [f64; 3],
+        camera: glam::DVec3,
+        out: &mut Vec<Vertex>,
+    ) {
+        if captured.on_fire {
+            let fire_yaw = self
+                .client
+                .posed_rotation
+                .map_or(self.client.view.y_rot, |(y, _, _)| y);
+            self.mark_entity(out.len(), "minecraft:entity_flame");
+            sunrise_client::fire_render::flames(
+                at,
+                0.25,
+                0.25,
+                camera,
+                fire_yaw,
+                &self.client.gui.atlas.sprites,
+                captured.scene_light,
+                out,
+            );
+            self.mark_entity(out.len(), "minecraft:item");
         }
     }
 }

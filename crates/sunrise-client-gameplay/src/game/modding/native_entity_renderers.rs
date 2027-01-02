@@ -8,8 +8,9 @@
 //! (`ProjectileKind::Thrown`, by [`ThrownType::slot`]), the living types drawn as mobs (by
 //! their shared `MobType`, which the game's types never replace while it runs), whose renderer
 //! draws in place of the model and its vanilla layers, primed TNT (`minecraft:tnt`), experience
-//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), and item frames
-//! (`minecraft:item_frame`, `minecraft:glow_item_frame`), and a mod's general entity types (by
+//! orbs (`minecraft:experience_orb`), paintings (`minecraft:painting`), dropped items
+//! (`minecraft:item`), and item frames (`minecraft:item_frame`, `minecraft:glow_item_frame`),
+//! and a mod's general entity types (by
 //! their slot in the frozen catalog, `general_type_catalog`). Each other entity family becomes a route
 //! of its own; until then a registration for one of its types is kept and the type keeps its
 //! drawing.
@@ -79,6 +80,9 @@ static ANY_TNT: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for an experience orb: a frame checks only this when
 /// none was registered, so the vanilla orb route stays off the table lock.
 static ANY_EXPERIENCE_ORB: AtomicBool = AtomicBool::new(false);
+/// Whether the last load resolved a renderer for a dropped item: a frame checks only this when
+/// none was registered, so the vanilla dropped-item route stays off the table lock.
+static ANY_ITEM: AtomicBool = AtomicBool::new(false);
 /// Whether the last load resolved a renderer for a painting: a frame checks only this when none
 /// was registered, so the vanilla painting route stays off the table lock.
 static ANY_PAINTING: AtomicBool = AtomicBool::new(false);
@@ -97,6 +101,8 @@ const PLAYER: &str = "minecraft:player";
 const TNT: &str = "minecraft:tnt";
 /// An experience orb's entity type.
 const EXPERIENCE_ORB: &str = "minecraft:experience_orb";
+/// A dropped item's entity type.
+const ITEM: &str = "minecraft:item";
 /// A painting's entity type.
 const PAINTING: &str = "minecraft:painting";
 /// An item frame's entity type.
@@ -131,6 +137,8 @@ pub struct EntityRendererTable {
     tnt: Option<RegisteredEntityRenderer>,
     /// An experience orb (`minecraft:experience_orb`).
     experience_orb: Option<RegisteredEntityRenderer>,
+    /// A dropped item (`minecraft:item`).
+    item: Option<RegisteredEntityRenderer>,
     /// A painting (`minecraft:painting`).
     painting: Option<RegisteredEntityRenderer>,
     /// An item frame (`minecraft:item_frame`).
@@ -159,6 +167,7 @@ impl EntityRendererTable {
             living: FxHashMap::default(),
             tnt: None,
             experience_orb: None,
+            item: None,
             painting: None,
             item_frame: None,
             glow_item_frame: None,
@@ -177,6 +186,8 @@ impl EntityRendererTable {
                 table.tnt = Some(renderer.clone());
             } else if id == EXPERIENCE_ORB {
                 table.experience_orb = Some(renderer.clone());
+            } else if id == ITEM {
+                table.item = Some(renderer.clone());
             } else if id == PAINTING {
                 table.painting = Some(renderer.clone());
             } else if id == ITEM_FRAME {
@@ -210,6 +221,11 @@ impl EntityRendererTable {
     /// The renderer of an experience orb, when a mod registered one for `minecraft:experience_orb`.
     pub(in crate::game) fn experience_orb(&self) -> Option<&RegisteredEntityRenderer> {
         self.experience_orb.as_ref()
+    }
+
+    /// The renderer of a dropped item, when a mod registered one for `minecraft:item`.
+    pub(in crate::game) fn item(&self) -> Option<&RegisteredEntityRenderer> {
+        self.item.as_ref()
     }
 
     /// The renderer of a painting, when a mod registered one for `minecraft:painting`.
@@ -288,6 +304,16 @@ pub(in crate::game) fn experience_orb_renderer() -> Option<RegisteredEntityRende
         .cloned()
 }
 
+/// The renderer the last resource load resolved for a dropped item, when a mod registered one:
+/// with none registered, one flag check, with no lock.
+pub(in crate::game) fn item_renderer() -> Option<RegisteredEntityRenderer> {
+    if !ANY_ITEM.load(Ordering::Relaxed) {
+        return None;
+    }
+    let table = TABLE.read().unwrap_or_else(PoisonError::into_inner);
+    table.as_ref()?.item().filter(|r| r.is_enabled()).cloned()
+}
+
 /// The renderer the last resource load resolved for a painting, when a mod registered one: with
 /// none registered, one flag check, with no lock.
 pub(in crate::game) fn painting_renderer() -> Option<RegisteredEntityRenderer> {
@@ -353,6 +379,7 @@ impl crate::game::ClientGame<'_> {
         let any_living = !table.living.is_empty();
         let any_tnt = table.tnt.is_some();
         let any_experience_orb = table.experience_orb.is_some();
+        let any_item = table.item.is_some();
         let any_painting = table.painting.is_some();
         let any_item_frame = table.item_frame.is_some() || table.glow_item_frame.is_some();
         let any_general = table.general.iter().any(Option::is_some);
@@ -360,6 +387,7 @@ impl crate::game::ClientGame<'_> {
         ANY_LIVING.store(any_living, Ordering::Relaxed);
         ANY_TNT.store(any_tnt, Ordering::Relaxed);
         ANY_EXPERIENCE_ORB.store(any_experience_orb, Ordering::Relaxed);
+        ANY_ITEM.store(any_item, Ordering::Relaxed);
         ANY_PAINTING.store(any_painting, Ordering::Relaxed);
         ANY_ITEM_FRAME.store(any_item_frame, Ordering::Relaxed);
         ANY_GENERAL.store(any_general, Ordering::Relaxed);

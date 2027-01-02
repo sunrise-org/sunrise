@@ -71,6 +71,8 @@ pub enum EntityRenderPayload {
     Painting(PaintingRenderState),
     /// An item frame or glow item frame's frame.
     ItemFrame(ItemFrameRenderState),
+    /// A dropped item's frame.
+    Item(ItemRenderState),
     /// A general entity's immutable synced fields, including changes and removals received
     /// since pairing. The snapshot stays fixed for this frame.
     General(crate::EntityRenderAttachments),
@@ -125,6 +127,14 @@ impl EntityRenderState {
     pub fn item_frame(&self) -> Option<&ItemFrameRenderState> {
         match &self.payload {
             EntityRenderPayload::ItemFrame(state) => Some(state),
+            _ => None,
+        }
+    }
+
+    /// A dropped item's own frame ([`ItemRenderState`]); none for any other entity.
+    pub fn item(&self) -> Option<&ItemRenderState> {
+        match &self.payload {
+            EntityRenderPayload::Item(state) => Some(state),
             _ => None,
         }
     }
@@ -369,6 +379,34 @@ pub struct ItemFrameRenderState {
     pub has_item: bool,
     /// Whether that item is a filled map (vanilla draws the map on the face).
     pub has_map: bool,
+}
+
+/// What a dropped item's frame adds to [`EntityRenderState`]: the stack it carries, the phase
+/// of vanilla's bob and spin, the copy count, the cluster seed and the model bounding box.
+/// Replacement only: a renderer redraws the stack with
+/// `draw.item(stack, ItemDisplayContext::Ground, ..)` under its own pose; vanilla bob is
+/// `sin(age / 10 + bob_offset) * 0.1 + 0.1` blocks up (when the item bobs) and spin is
+/// `age / 20 + bob_offset` radians about Y, with `age` the base state's age.
+// no wire: lives in the native entity render state; the stack is a native ItemStack.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ItemRenderState {
+    /// The carried stack; none when empty or unconvertible (renderer still asked).
+    pub stack: Option<crate::ItemStack>,
+    /// `ItemEntity.bobOffset`: phase of the vanilla bob and spin.
+    pub bob_offset: f32,
+    /// Copies vanilla draws for this stack (`ItemClusterRenderState.getRenderedAmount`: 1 for a
+    /// stack of 0-1, then 2/3/4/5 by count band); one `draw.item` call is one copy, so a
+    /// renderer matching vanilla draws this many.
+    pub count: u32,
+    /// The cluster seed vanilla spreads copies with (`ItemClusterRenderState.getSeedForItemStack`,
+    /// the item's registry number plus its damage).
+    pub seed: i64,
+    /// `ItemStackRenderState.getModelBoundingBox` of the stack resolved for the ground display
+    /// context, as [min, max] in blocks; vanilla lifts the model by `-min[1] + 0.0625` and spreads
+    /// copies in 3D when the depth `max[2] - min[2]` is over 0.0625, else in a flat row; a zero
+    /// box when the model draws nothing.
+    pub model_bounding_box: [[f32; 3]; 2],
 }
 
 /// A mod's entity renderer: NeoForge's `EntityRenderer`, held by the game for every entity of the

@@ -6,6 +6,7 @@ use crate::game::ClientGame;
 use crate::game::client_side::replicas::OwnedPose;
 use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::item_render::ItemRenderState;
+use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{
     entities::{ExperienceOrb, ItemEntity},
@@ -38,6 +39,10 @@ pub(in crate::game::client_side) struct ItemPickupRender {
     pub scene_light: u8,
     /// `EntityRenderState.displayFireAnimation`: the flame overlay the particle draws.
     pub on_fire: bool,
+    /// The extracted entity render state (`extractEntity(from, 1.0F)`), captured when a
+    /// renderer or render-state modifier for `minecraft:item` is registered, so the
+    /// pick-up particle submits through the registered renderer; none otherwise.
+    pub state: Option<mod_api::EntityRenderState>,
 }
 
 pub struct Pickup {
@@ -153,7 +158,8 @@ impl ClientGame<'_> {
             self.add_pickup_toward(lp, taken, collector, wire, pose, target);
         }
     }
-    /// Extract the item model, eye light, and fire flag at `handleTakeItemEntity`.
+    /// Extract the item model, eye light, fire flag, and entity render state at
+    /// `handleTakeItemEntity`.
     fn extract_item_pickup(
         &self,
         lp: &crate::game::ClientTurn,
@@ -165,21 +171,58 @@ impl ClientGame<'_> {
         // The dropped entity ID seeds model resolution.
         let mut owner = super::item_draw::owner_at(at, 0.0, "minecraft:item");
         owner.entity_id = Some(wire);
+        let model = self.resolve_item(
+            lp,
+            &item.stack,
+            DisplayContext::Ground,
+            Some(&owner),
+            wire as i32,
+        );
+        let scene_light = self.dropped_item_eye_light(lp, at);
         let on_fire = self
             .client
             .replicas
             .key_by_wire_i32(wire as i32)
             .is_some_and(|key| self.dropped_item_is_on_fire(key, item));
-        ItemPickupRender {
-            model: self.resolve_item(
+        let state = if super::native_entity_renderers::item_renderer().is_some()
+            || super::native_render_state_modifiers::has_render_state_modifiers("minecraft:item")
+        {
+            let (lo, hi) = model.bounding_box();
+            let [width, height, eye_height] = sunrise_sim::entities::ItemEntity::DIMENSIONS;
+            let mut state = mod_api::EntityRenderStateBuilder::new(wire, 1.0, at, at)
+                .age(item.age as f32 + 1.0)
+                .rotation(0.0, 0.0)
+                .size([width, height], eye_height)
+                .payload(mod_api::EntityRenderPayload::Item(
+                    mod_api::__private::built::ItemRenderState {
+                        stack: (item.stack.count > 0)
+                            .then(|| item.stack.try_into_api().ok())
+                            .flatten(),
+                        bob_offset: item.bob_offset,
+                        count: sunrise_client::item_render::rendered_amount(item.stack.count),
+                        seed: i64::from(self.common.item_number(&item.stack.item).unwrap_or(0))
+                            + i64::from(item.stack.damage),
+                        model_bounding_box: [lo.to_array(), hi.to_array()],
+                    }
+                    .into(),
+                ))
+                .build();
+            self.apply_render_state_modifiers(
                 lp,
-                &item.stack,
-                DisplayContext::Ground,
-                Some(&owner),
-                wire as i32,
-            ),
-            scene_light: self.dropped_item_eye_light(lp, at),
+                "minecraft:item",
+                None,
+                (wire != 0).then_some(wire),
+                &mut state,
+            );
+            Some(state)
+        } else {
+            None
+        };
+        ItemPickupRender {
+            model,
+            scene_light,
             on_fire,
+            state,
         }
     }
     /// [`Self::add_pickup`] with the collector's first target given.

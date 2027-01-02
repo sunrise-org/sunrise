@@ -550,6 +550,34 @@ impl From<ItemFrameRenderState> for super::ItemFrameRenderState {
 }
 
 // exhaustive: the game builds it with a literal; mods only read it
+// no wire: the engine converts this native staging record directly into the render frame.
+pub struct ItemRenderState {
+    pub stack: Option<crate::ItemStack>,
+    pub bob_offset: f32,
+    pub count: u32,
+    pub seed: i64,
+    pub model_bounding_box: [[f32; 3]; 2],
+}
+impl From<ItemRenderState> for super::ItemRenderState {
+    fn from(v: ItemRenderState) -> Self {
+        let ItemRenderState {
+            stack,
+            bob_offset,
+            count,
+            seed,
+            model_bounding_box,
+        } = v;
+        Self {
+            stack,
+            bob_offset,
+            count,
+            seed,
+            model_bounding_box,
+        }
+    }
+}
+
+// exhaustive: the game builds it with a literal; mods only read it
 // no wire: borrowed game-to-hook adapter; its call fields cross separately.
 pub struct ContainerLootFilled<'a> {
     pub table: &'a str,
