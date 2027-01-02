@@ -476,7 +476,7 @@ impl ClientGame<'_> {
         light: u32,
         out: &mut Vec<Vertex>,
     ) {
-        if mob.species() != Species::CopperGolem || synced.invisible() {
+        if mob.species() != Species::CopperGolem {
             return;
         }
         let Some(stack) = mob.saddle_item() else {
@@ -588,7 +588,7 @@ impl ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) {
         use glam::{Mat4, Vec3};
-        if mob.species() != Species::IronGolem || mob.extra.counter <= 0 || synced.invisible() {
+        if mob.species() != Species::IronGolem || mob.extra.counter <= 0 {
             return;
         }
         let Some(state) = self

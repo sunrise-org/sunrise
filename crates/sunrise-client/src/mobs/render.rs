@@ -1414,7 +1414,7 @@ pub fn base_transform_at(
     }
     root *= species_rotations(m, base, old, alpha);
     root *= glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
-    root *= species_scale(m, alpha);
+    root *= species_scale(m, alpha, synced.invisible());
     root * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0))
 }
 /// `PufferfishRenderer.setupRotations`: `translate(0, cos(ageInTicks * 0.05) * 0.08, 0)`
@@ -1501,7 +1501,7 @@ pub fn red_overlay(m: &Mob) -> bool {
     (m.hurt_animation_time > 0 || (m.death_time > 0 && !super::creaking::tearing_down(m)))
         && !m.extra.no_overlay
 }
-fn species_scale(m: &Mob, alpha: f32) -> glam::Mat4 {
+fn species_scale(m: &Mob, alpha: f32, invisible: bool) -> glam::Mat4 {
     if avatar(m) {
         // AvatarRenderer.scale, shared by the inventory and world renderer.
         // The entity's own `scale` is `LivingEntityRenderer.submit`'s, applied
@@ -1523,7 +1523,7 @@ fn species_scale(m: &Mob, alpha: f32) -> glam::Mat4 {
             glam::Mat4::from_scale(glam::Vec3::new(xz, y, xz))
         }
         Species::Slime | Species::MagmaCube => super::cube::scale(m, alpha),
-        Species::SulfurCube => super::sulfur_cube::scale(m, alpha),
+        Species::SulfurCube => super::sulfur_cube::scale(m, alpha, invisible),
         Species::Phantom => {
             // PhantomRenderer.scale: 15% bigger per size, and the model moved
             // down to the box (it is modelled 1.3125 blocks above the feet).

@@ -1681,8 +1681,9 @@ fn player_push(
     }
 }
 /// `SulfurCubeRenderer.scale` (after the cube's size and squish, flat when
-/// holding a block): the fuse swell, half size for an adult and the lift.
-pub fn scale(m: &Mob, alpha: f32) -> glam::Mat4 {
+/// holding a block): the fuse swell, half size for an adult and the lift, a
+/// pixel less while `invisible`.
+pub fn scale(m: &Mob, alpha: f32, invisible: bool) -> glam::Mat4 {
     let size = m.extra.size.max(1) as f32;
     let squish = if has_body(m) {
         0.0
@@ -1705,8 +1706,9 @@ pub fn scale(m: &Mob, alpha: f32) -> glam::Mat4 {
     }
     let baby = m.is_baby();
     let (offset, down) = if baby { (1.24, 1.0) } else { (0.98, 0.5) };
+    let pixel_up = if invisible { 0.0 } else { 1.0 / 16.0 };
     t * glam::Mat4::from_scale(glam::Vec3::splat(down))
-        * glam::Mat4::from_translation(glam::Vec3::new(0.0, offset - 1.0 / 16.0, 0.0))
+        * glam::Mat4::from_translation(glam::Vec3::new(0.0, offset - pixel_up, 0.0))
 }
 /// The outer body model and texture.
 pub fn body(m: &Mob) -> (String, String) {

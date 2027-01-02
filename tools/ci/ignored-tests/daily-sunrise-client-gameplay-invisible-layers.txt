@@ -1,0 +1,2 @@
+# #9019: an invisible mob keeps the layers LivingEntityRenderer submits (prepared client resources).
+sunrise-client-gameplay game::client_side::creatures_client::living_draw::invisible_layers_tests::an_invisible_mob_keeps_its_layers lib daily resources

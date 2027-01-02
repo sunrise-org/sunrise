@@ -17,18 +17,14 @@ struct LivingVisibility {
 }
 
 impl LivingVisibility {
-    fn of(
-        mob: &Mob,
-        synced: MobSyncedRef<'_>,
-        is_player: bool,
-        outline: Option<u32>,
-        seen_invisible: bool,
-    ) -> Self {
+    fn of(mob: &Mob, synced: MobSyncedRef<'_>, outline: Option<u32>, seen_invisible: bool) -> Self {
         let invisible = synced.invisible();
         // `IllusionerRenderer.isBodyVisible` is always true: an invisible illusioner
         // hides its real body and draws its four mirror images in the normal render type.
         let illusioner_mirrors = invisible && mob.species() == Species::Illusioner;
-        let layers_only = invisible && outline.is_none() && is_player && !seen_invisible;
+        // `LivingEntityRenderer.submit` leaves out an invisible body and still submits the layers;
+        // those that hide with it have their own `isInvisible` check.
+        let layers_only = invisible && outline.is_none() && !seen_invisible && !illusioner_mirrors;
         // Controls GPU outline eligibility (`SkinFrame::outline_since`) when glowing:
         // glowing invisible mobs take the CPU outline path instead.
         let silhouette_on_gpu = outline.is_none() || !invisible;
@@ -39,14 +35,6 @@ impl LivingVisibility {
             layers_only,
             silhouette_on_gpu,
         }
-    }
-
-    fn skips(self, outline: Option<u32>) -> bool {
-        self.invisible
-            && outline.is_none()
-            && !self.layers_only
-            && !self.seen_invisible
-            && !self.illusioner_mirrors
     }
 
     fn posable(
@@ -178,9 +166,9 @@ impl crate::game::ClientGame<'_> {
         }
         let outline = self.mob_outline(lp, key, mob);
         // Entity.DATA_SHARED_FLAGS_ID invisible (the flag the invisibility
-        // effect sets): only the name tag draws (and the outline of a
-        // glowing mob, LivingEntityRenderer.getRenderType). A player keeps
-        // its armour, elytra and held items (`LivingEntityRenderer.submit`
+        // effect sets): the body hides (but for the outline of a glowing
+        // mob, LivingEntityRenderer.getRenderType), and the armour, held
+        // items and other layers stay (`LivingEntityRenderer.submit`
         // skips only the body); an illusioner draws its four mirror images
         // (`IllusionerRenderer.isBodyVisible` is always true).
         let invisible = synced.invisible();
@@ -195,8 +183,12 @@ impl crate::game::ClientGame<'_> {
                     true,
                 )
             });
-        let vis = LivingVisibility::of(mob, synced, is_player, outline, seen_invisible);
-        if vis.skips(outline) {
+        let vis = LivingVisibility::of(mob, synced, outline, seen_invisible);
+        // A mod's renderer draws body and layers as one and is not told that the mob is invisible.
+        if vis.layers_only
+            && !is_player
+            && super::super::native_entity_renderers::living_renderer(mob).is_some()
+        {
             return;
         }
         let culling = if PRECHECK
@@ -312,7 +304,7 @@ impl crate::game::ClientGame<'_> {
         } else {
             resolved.hidden
         };
-        if mob.species() == Species::SulfurCube && !invisible && !modded {
+        if mob.species() == Species::SulfurCube && !modded {
             self.sulfur_cube_body_geometry(
                 mob,
                 synced,
@@ -594,6 +586,10 @@ impl crate::game::ClientGame<'_> {
 use sunrise_gameplay_common::game::game_mode_common::GameModeCommonGameExt1 as _;
 
 #[cfg(test)]
+#[path = "invisible_layers_tests.rs"]
+mod invisible_layers_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
@@ -720,39 +716,28 @@ mod tests {
         let mut player_synced = MobSyncedWork::for_mob(&player, None);
 
         // Visible illusioner can take GPU skinning.
-        let vis = LivingVisibility::of(&ill, ill_synced.read(), false, None, false);
-        assert!(!vis.skips(None));
+        let vis = LivingVisibility::of(&ill, ill_synced.read(), None, false);
         assert!(vis.posable(&ill, true, false, false, true));
 
         // Invisible illusioner for ordinary viewer: stays in pass, falls back to CPU mirrors,
         // and keeps its mirrors when glowing.
         ill_synced.set_invisible(true);
-        let vis = LivingVisibility::of(&ill, ill_synced.read(), false, None, false);
-        assert!(!vis.skips(None));
+        let vis = LivingVisibility::of(&ill, ill_synced.read(), None, false);
         assert!(!vis.posable(&ill, true, false, false, true));
-        let glow = LivingVisibility::of(&ill, ill_synced.read(), false, Some(0x00FF_FFFF), false);
-        assert!(!glow.skips(Some(0x00FF_FFFF)));
+        let glow = LivingVisibility::of(&ill, ill_synced.read(), Some(0x00FF_FFFF), false);
         assert!(!glow.outline_only());
 
-        // Ordinary invisible mob still skips when not glowing and drops body when glowing.
+        // An ordinary invisible mob keeps its layers when not glowing and drops its body when glowing.
         zombie_synced.set_invisible(true);
-        let z_vis = LivingVisibility::of(&zombie, zombie_synced.read(), false, None, false);
-        assert!(z_vis.skips(None));
-        let z_glow = LivingVisibility::of(
-            &zombie,
-            zombie_synced.read(),
-            false,
-            Some(0x00FF_FFFF),
-            false,
-        );
-        assert!(!z_glow.skips(Some(0x00FF_FFFF)));
+        let z_vis = LivingVisibility::of(&zombie, zombie_synced.read(), None, false);
+        assert!(z_vis.layers_only);
+        let z_glow = LivingVisibility::of(&zombie, zombie_synced.read(), Some(0x00FF_FFFF), false);
         assert!(z_glow.outline_only());
 
         // Invisible player keeps layers_only.
         player_synced.set_invisible(true);
-        let p_vis = LivingVisibility::of(&player, player_synced.read(), true, None, false);
+        let p_vis = LivingVisibility::of(&player, player_synced.read(), None, false);
         assert!(p_vis.layers_only);
-        assert!(!p_vis.skips(None));
     }
 
     #[test]
@@ -912,12 +897,9 @@ mod tests {
         let run_case = |invisible: bool, outline: Option<u32>, seen_invisible: bool| {
             let mut synced = MobSyncedWork::for_mob(&mob, None);
             synced.set_invisible(invisible);
-            let vis = LivingVisibility::of(&mob, synced.read(), false, outline, seen_invisible);
+            let vis = LivingVisibility::of(&mob, synced.read(), outline, seen_invisible);
             let mut body_out = Vec::new();
             let mut outline_out = Vec::new();
-            if vis.skips(outline) {
-                return (body_out, outline_out);
-            }
             let entity_start = body_out.len();
             let mut frame_draw = FrameDraw::new(true);
             vis.render_cpu_body(
